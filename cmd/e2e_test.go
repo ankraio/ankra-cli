@@ -1762,6 +1762,22 @@ func (m baseMock) GetSecurityHistory(string, int) (*client.SecurityHistory, erro
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetOrganisationSecurityHistory(client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetSecurityFixPerformance(client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetSecuritySettings() (*client.SecuritySettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateSecuritySettings(client.SecuritySettingsUpdate) (*client.SecuritySettings, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetSecurityReportSchedule(string) (*client.SecurityReportScheduleStatus, error) {
 	return nil, errors.New("not implemented")
 }

@@ -31,8 +31,9 @@ The reads cover the project you act in (see 'ankra project current'). Pass
 --all-projects to read the whole organisation, or the global --project to read
 another project. A pinned token or a member limited to projects cannot read past
 their project, and --all-projects is refused for them. The compliance frameworks,
-report and export are the organisation's whatever the project, so they do not
-take the flag, and neither do 'history' and 'report-schedule'.
+report and export and the fix deadlines ('settings') are the organisation's
+whatever the project, so they do not take the flag, and neither does
+'report-schedule'.
 
 Pass -o json (or yaml) for the full API document.`,
 }

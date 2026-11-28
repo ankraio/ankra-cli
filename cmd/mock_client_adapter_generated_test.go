@@ -3942,6 +3942,14 @@ func (m mockClientAdapter) GetOrganisationProvenancePolicy(a0 context.Context) (
 	}
 	return baseMock{}.GetOrganisationProvenancePolicy(a0)
 }
+func (m mockClientAdapter) GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error)
+	}); ok {
+		return target.GetOrganisationSecurityHistory(a0)
+	}
+	return baseMock{}.GetOrganisationSecurityHistory(a0)
+}
 func (m mockClientAdapter) GetOrganisationUsage(a0 context.Context, a1 client.UsageOptions) (*client.UsageReport, error) {
 	if target, ok := m.target.(interface {
 		GetOrganisationUsage(a0 context.Context, a1 client.UsageOptions) (*client.UsageReport, error)
@@ -4494,6 +4502,14 @@ func (m mockClientAdapter) GetSecurityFindingRebuildPlan(a0 context.Context, a1 
 	}
 	return baseMock{}.GetSecurityFindingRebuildPlan(a0, a1)
 }
+func (m mockClientAdapter) GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error) {
+	if target, ok := m.target.(interface {
+		GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
+	}); ok {
+		return target.GetSecurityFixPerformance(a0)
+	}
+	return baseMock{}.GetSecurityFixPerformance(a0)
+}
 func (m mockClientAdapter) GetSecurityHistory(a0 string, a1 int) (*client.SecurityHistory, error) {
 	if target, ok := m.target.(interface {
 		GetSecurityHistory(a0 string, a1 int) (*client.SecurityHistory, error)
@@ -4541,6 +4557,14 @@ func (m mockClientAdapter) GetSecuritySBOMImage(a0 client.SecuritySBOMImageOptio
 		return target.GetSecuritySBOMImage(a0)
 	}
 	return baseMock{}.GetSecuritySBOMImage(a0)
+}
+func (m mockClientAdapter) GetSecuritySettings() (*client.SecuritySettings, error) {
+	if target, ok := m.target.(interface {
+		GetSecuritySettings() (*client.SecuritySettings, error)
+	}); ok {
+		return target.GetSecuritySettings()
+	}
+	return baseMock{}.GetSecuritySettings()
 }
 func (m mockClientAdapter) GetServiceClusterPolicy(a0 context.Context, a1 string) (*client.ServiceClusterPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -9866,6 +9890,14 @@ func (m mockClientAdapter) UpdateSecurityDisposition(a0 string, a1 client.Securi
 	}
 	return baseMock{}.UpdateSecurityDisposition(a0, a1)
 }
+func (m mockClientAdapter) UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error) {
+	if target, ok := m.target.(interface {
+		UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error)
+	}); ok {
+		return target.UpdateSecuritySettings(a0)
+	}
+	return baseMock{}.UpdateSecuritySettings(a0)
+}
 func (m mockClientAdapter) UpdateStackProfile(a0 context.Context, a1 string, a2 client.UpdateStackProfileRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		UpdateStackProfile(a0 context.Context, a1 string, a2 client.UpdateStackProfileRequest) (json.RawMessage, error)
@@ -12880,6 +12912,19 @@ var _ interface {
 var _ interface {
 	SetSecurityPolicyMode(a0 string, a1 string) (*client.SecurityPolicyModeResult, error)
 } = (*securityComplianceMock)(nil)
+var _ interface {
+	GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error)
+} = (*securityDashboardMock)(nil)
+var _ interface {
+	GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
+} = (*securityDashboardMock)(nil)
+var _ interface {
+	GetSecuritySettings() (*client.SecuritySettings, error)
+} = (*securityDashboardMock)(nil)
+var _ interface{ SetSecurityProjectScope(a0 string) } = (*securityDashboardMock)(nil)
+var _ interface {
+	UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error)
+} = (*securityDashboardMock)(nil)
 var _ interface {
 	CreateSecurityDisposition(a0 client.SecurityDispositionCreateRequest) (*client.SecurityDispositionMutation, error)
 } = (*securityDispositionsMock)(nil)

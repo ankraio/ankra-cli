@@ -55,6 +55,7 @@ func securityCommandTree() []*cobra.Command {
 		securityStacksCmd, securityStackCmd, securityPodCmd, securityAccessCmd,
 		securityHistoryCmd, securityReportScheduleCmd, securityReportScheduleSetCmd, securityReportScheduleSendCmd,
 		securityFixCandidatesCmd, securityImagesCmd, securityImagesDeclaredCmd,
+		securityFixPerformanceCmd, securitySettingsCmd, securitySettingsGetCmd, securitySettingsSetCmd,
 	}
 }
 
@@ -452,7 +453,8 @@ func TestSecurityAllProjectsSameClusterNameInTwoProjectsIsAmbiguous(t *testing.T
 
 func TestSecurityOrganisationDocumentsDoNotTakeAllProjects(t *testing.T) {
 	for _, command := range []*cobra.Command{securityComplianceCmd, securityComplianceFrameworksCmd, securityComplianceFrameworkReportCmd,
-		securityComplianceExportCmd, securityHistoryCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd} {
+		securityComplianceExportCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd,
+		securitySettingsGetCmd, securitySettingsSetCmd} {
 		if command.Flags().Lookup(securityAllProjectsFlag) != nil {
 			t.Errorf("%s takes --all-projects, but its route takes no project scope", command.CommandPath())
 		}
