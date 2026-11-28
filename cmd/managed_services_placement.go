@@ -104,7 +104,7 @@ func newServicesPackagesGetCommand() *cobra.Command {
 		Long: `Show a package version's contract: the modes it can run in, the parameters a
 setup may choose (with their bounds and defaults), the secret inputs it needs
 and the outputs it publishes. The package is a name, name@version or id.`,
-		Example: "  ankra services packages get postgresql\n  ankra services packages get postgresql@1.0.0 -o json",
+		Example: "  ankra services packages get postgresql\n  ankra services packages get postgresql@1.11.0 -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {

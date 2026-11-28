@@ -6,6 +6,17 @@
 
 - **`ankra cluster agent ci get` lists the CI nodes the platform quarantined.** On a cluster that runs pipeline steps, `get` now ends with the nodes carrying `ankra.io/ci-quarantined` because they did not start pipeline step pods (a sandbox the node could not create, a volume it could not mount), with the reason, since when, and whether the node is being replaced or about to return to rotation. Pipeline steps are kept off such a node and retried on another one. The platform quarantines nodes only for an organisation whose CI node quarantine is on, so on every other cluster the line reads `none`; a node listing that fails says so instead. `-o json` and `-o yaml` are unchanged.
 
+## v0.92.0 - 2026-11-28
+
+### Added
+
+- **`ankra security fix-performance` and `ankra security settings get|set` read the Security Dashboard's numbers, and `ankra security history` without `--cluster` reads the organisation's posture.** `fix-performance` shows, for critical and high issues over the last `--days` (default 90), how many were fixed, the median days to fix, how many within the deadline, how many are open and past it, and the oldest open one; `--daily` lists the days an issue was found or fixed, and with no issue history yet it says time to fix is unknown, not zero. `settings get` shows the organisation's fix deadlines (30 and 90 days until someone sets them), and `settings set --critical-fix-days N --high-fix-days N` changes one or both, keeping the one you leave out. `history` with no `--cluster` now lists the organisation's daily posture the Dashboard draws, where it used to stop with a usage error; with `--cluster` it still lists that cluster's snapshots. Both organisation reads cover the project you act in, with `--all-projects` for the whole organisation, and refuse a window outside 1 to 365 days.
+- **`ankra pipeline train enable --infrastructure-recovery on|off` lets the merge train recover from infrastructure outcomes itself.** It is off by default. On, a car that passed but that GitHub will not merge, because the pull request's own required check timed out, was cancelled or never got a CI node, is set aside: it shows as `queued (waiting_for_head_check)` in `ankra pipeline train list`, and the pull requests behind it go on merging. The train re-runs that check once and puts the pull request back at its place when the check passes. The detail names the run and the re-run. A check that failed on the change takes it out (`head_check_failed`). `ankra pipeline train list` and `enable` print the setting, and `-o json` carries `infrastructure_recovery`. It needs a platform that has the setting; an older one is reported as not storing it, with a non-zero exit.
+
+### Fixed
+
+- **`ankra services setup --help` no longer shows an example the platform refuses.** It named `postgresql@1.0.0`, a version a new service can no longer use, so copying it failed. The example now names 1.11.0, and the help says what `--package` with a name alone sets up, that a version older than the oldest one a new service can use is refused (the refusal names that oldest version), that a cluster whose Ankra agent is older than 2.1.1347 or has not reported its version is refused too, and that a service that already runs is not changed. `ankra services packages get --help` shows 1.11.0 as well.
+
 ## v0.91.0 - 2026-11-27
 
 ### Added
