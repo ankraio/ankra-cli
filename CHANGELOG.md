@@ -6,6 +6,10 @@
 
 - **`ankra pipeline train enable --infrastructure-recovery on|off` lets the merge train recover from infrastructure outcomes itself.** It is off by default. On, a car that passed but that GitHub will not merge, because the pull request's own required check timed out, was cancelled or never got a CI node, is set aside: it shows as `queued (waiting_for_head_check)` in `ankra pipeline train list`, and the pull requests behind it go on merging. The train re-runs that check once and puts the pull request back at its place when the check passes. The detail names the run and the re-run. A check that failed on the change takes it out (`head_check_failed`). `ankra pipeline train list` and `enable` print the setting, and `-o json` carries `infrastructure_recovery`. It needs a platform that has the setting; an older one is reported as not storing it, with a non-zero exit.
 
+### Fixed
+
+- **`ankra services setup --help` no longer shows an example the platform refuses.** It named `postgresql@1.0.0`, a version a new service can no longer use, so copying it failed. The example now names 1.11.0, and the help says what `--package` with a name alone sets up, that a version older than the oldest one a new service can use is refused (the refusal names that oldest version), that a cluster whose Ankra agent is older than 2.1.1347 or has not reported its version is refused too, and that a service that already runs is not changed. `ankra services packages get --help` shows 1.11.0 as well.
+
 ## v0.91.0 - 2026-11-27
 
 ### Added
