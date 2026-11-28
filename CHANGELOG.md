@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.92.0 - 2026-11-28
+
 ### Added
 
 - **`ankra security fix-performance` and `ankra security settings get|set` read the Security Dashboard's numbers, and `ankra security history` without `--cluster` reads the organisation's posture.** `fix-performance` shows, for critical and high issues over the last `--days` (default 90), how many were fixed, the median days to fix, how many within the deadline, how many are open and past it, and the oldest open one; `--daily` lists the days an issue was found or fixed, and with no issue history yet it says time to fix is unknown, not zero. `settings get` shows the organisation's fix deadlines (30 and 90 days until someone sets them), and `settings set --critical-fix-days N --high-fix-days N` changes one or both, keeping the one you leave out. `history` with no `--cluster` now lists the organisation's daily posture the Dashboard draws, where it used to stop with a usage error; with `--cluster` it still lists that cluster's snapshots. Both organisation reads cover the project you act in, with `--all-projects` for the whole organisation, and refuse a window outside 1 to 365 days.
