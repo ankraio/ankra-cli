@@ -23,7 +23,11 @@ func TestWAFClientUsesTheZoneNameRoutesAndTypesRefusals(t *testing.T) {
 		case request.Method == http.MethodPost:
 			writer.WriteHeader(http.StatusBadRequest)
 			_, _ = writer.Write([]byte(`{"detail":"invalid_waf_rule_action","reason":"invalid_waf_rule_action"}`))
-		case request.Method == http.MethodDelete && request.URL.Path != "/api/v1/org/dns/zones/prod.acme.ankra.cc/waf":
+		case request.Method == http.MethodDelete && request.URL.Path == "/api/v1/org/dns/zones/prod.acme.ankra.cc/waf/rules/rule-1":
+			writer.WriteHeader(http.StatusNoContent)
+		case request.URL.Path == "/api/v1/org/dns/zones/empty.ankra.cc/waf/rules":
+			_, _ = writer.Write([]byte(`{}`))
+		case request.URL.Path == "/api/v1/org/dns/zones/empty.ankra.cc/waf":
 			writer.WriteHeader(http.StatusNoContent)
 		case request.URL.Path == "/api/v1/org/dns/zones/prod.acme.ankra.cc/waf/events":
 			_, _ = writer.Write([]byte(`{"events":[],"next_cursor":null}`))
@@ -56,6 +60,13 @@ func TestWAFClientUsesTheZoneNameRoutesAndTypesRefusals(t *testing.T) {
 	if eventsError != nil || page.Events == nil {
 		t.Fatalf("events = %+v, %v", page, eventsError)
 	}
+	if _, emptyError := apiClient.ListZoneWAFRules(ctx, "empty.ankra.cc"); emptyError == nil {
+		t.Fatal("a 200 without rules must not read as zero rules")
+	}
+	if _, noContentError := apiClient.InheritZoneWAF(ctx, "empty.ankra.cc"); noContentError == nil {
+		t.Fatal("a 204 where settings were expected must not read as empty settings")
+	}
+	calls = calls[:len(calls)-2]
 	want := []string{
 		"GET /api/v1/org/dns/zones/prod.acme.ankra.cc/waf?",
 		"GET /api/v1/org/dns/zones/missing.ankra.cc/waf?",

@@ -125,6 +125,12 @@ func (refusal *WAFRefusalError) Error() string {
 
 const wafZonesPath = "/api/v1/org/dns/zones/"
 
+// errMissingWAFDocument is a success answer without the member the call reads: never shown as an empty result, which
+// would read as "no rules" or "no events" when the platform said nothing at all.
+func errMissingWAFDocument(member string) error {
+	return newUnexpectedResponseErrorWithMessage(http.StatusOK, "WAF response carried no "+member)
+}
+
 func (c *Client) wafPath(zone string, suffix string) string {
 	return c.BaseURL + wafZonesPath + url.PathEscape(zone) + "/waf" + suffix
 }
@@ -172,6 +178,9 @@ func (c *Client) wafRequest(ctx context.Context, method string, path string, pay
 		}
 		return nil
 	case http.StatusNoContent:
+		if into != nil {
+			return newUnexpectedResponseError("WAF request failed", response.StatusCode, "no document where one was expected")
+		}
 		return nil
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
@@ -192,12 +201,15 @@ func (c *Client) wafRequest(ctx context.Context, method string, path string, pay
 
 func (c *Client) wafSettings(ctx context.Context, method string, path string, payload any) (*WAFSettings, error) {
 	var envelope struct {
-		WAFSettings WAFSettings `json:"waf_settings"`
+		WAFSettings *WAFSettings `json:"waf_settings"`
 	}
 	if requestError := c.wafRequest(ctx, method, path, payload, &envelope); requestError != nil {
 		return nil, requestError
 	}
-	return &envelope.WAFSettings, nil
+	if envelope.WAFSettings == nil {
+		return nil, errMissingWAFDocument("waf_settings")
+	}
+	return envelope.WAFSettings, nil
 }
 
 // GetZoneWAF reads a hosted zone's WAF settings by its DNS name.
@@ -227,36 +239,44 @@ func (c *Client) RemoveHostnameWAF(ctx context.Context, zone string, hostname st
 
 // ListZoneWAFRules lists the rules that apply at or below a zone.
 func (c *Client) ListZoneWAFRules(ctx context.Context, zone string) (*WAFRules, error) {
-	var rules WAFRules
-	if requestError := c.wafRequest(ctx, http.MethodGet, c.wafPath(zone, "/rules"), nil, &rules); requestError != nil {
+	var envelope struct {
+		Rules *[]WAFRule `json:"rules"`
+	}
+	if requestError := c.wafRequest(ctx, http.MethodGet, c.wafPath(zone, "/rules"), nil, &envelope); requestError != nil {
 		return nil, requestError
 	}
-	if rules.Rules == nil {
-		rules.Rules = []WAFRule{}
+	if envelope.Rules == nil {
+		return nil, errMissingWAFDocument("rules")
 	}
-	return &rules, nil
+	return &WAFRules{Rules: *envelope.Rules}, nil
 }
 
 // CreateZoneWAFRule adds a rule at a zone.
 func (c *Client) CreateZoneWAFRule(ctx context.Context, zone string, input WAFRuleInput) (*WAFRule, error) {
 	var envelope struct {
-		Rule WAFRule `json:"rule"`
+		Rule *WAFRule `json:"rule"`
 	}
 	if requestError := c.wafRequest(ctx, http.MethodPost, c.wafPath(zone, "/rules"), input, &envelope); requestError != nil {
 		return nil, requestError
 	}
-	return &envelope.Rule, nil
+	if envelope.Rule == nil {
+		return nil, errMissingWAFDocument("rule")
+	}
+	return envelope.Rule, nil
 }
 
 // UpdateZoneWAFRule replaces a rule set at a zone.
 func (c *Client) UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input WAFRuleInput) (*WAFRule, error) {
 	var envelope struct {
-		Rule WAFRule `json:"rule"`
+		Rule *WAFRule `json:"rule"`
 	}
 	if requestError := c.wafRequest(ctx, http.MethodPut, c.wafPath(zone, "/rules/"+url.PathEscape(ruleID)), input, &envelope); requestError != nil {
 		return nil, requestError
 	}
-	return &envelope.Rule, nil
+	if envelope.Rule == nil {
+		return nil, errMissingWAFDocument("rule")
+	}
+	return envelope.Rule, nil
 }
 
 // DeleteZoneWAFRule removes a rule set at a zone.
@@ -280,12 +300,15 @@ func (c *Client) ListZoneWAFEvents(ctx context.Context, zone string, query WAFEv
 	if encoded := values.Encode(); encoded != "" {
 		path += "?" + encoded
 	}
-	var page WAFEventPage
-	if requestError := c.wafRequest(ctx, http.MethodGet, path, nil, &page); requestError != nil {
+	var envelope struct {
+		Events     *[]WAFEvent `json:"events"`
+		NextCursor *string     `json:"next_cursor"`
+	}
+	if requestError := c.wafRequest(ctx, http.MethodGet, path, nil, &envelope); requestError != nil {
 		return nil, requestError
 	}
-	if page.Events == nil {
-		page.Events = []WAFEvent{}
+	if envelope.Events == nil {
+		return nil, errMissingWAFDocument("events")
 	}
-	return &page, nil
+	return &WAFEventPage{Events: *envelope.Events, NextCursor: envelope.NextCursor}, nil
 }
