@@ -316,7 +316,7 @@ func newWAFRulesCommand() *cobra.Command {
 	update := &cobra.Command{
 		Use:     "update <zone> <rule-id>",
 		Short:   "Replace a rule set at a zone; a flag left out takes its default",
-		Example: "  ankra org waf rules update prod.acme.ankra.cc 0199a000-0000-7000-8000-0000000000f1 --action block --path /wp-admin --disabled",
+		Example: "  ankra org waf rules update prod.acme.ankra.cc 0b7c4d41-5f6a-4b8c-9d0e-1f2a3b4c5d6e --action block --path /wp-admin --disabled",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(command *cobra.Command, args []string) error {
 			input, inputError := wafRuleFromFlags(command)
@@ -337,7 +337,7 @@ func newWAFRulesCommand() *cobra.Command {
 	remove := &cobra.Command{
 		Use:     "delete <zone> <rule-id>",
 		Short:   "Delete a rule set at a zone",
-		Example: "  ankra org waf rules delete prod.acme.ankra.cc 0199a000-0000-7000-8000-0000000000f1",
+		Example: "  ankra org waf rules delete prod.acme.ankra.cc 0b7c4d41-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(command *cobra.Command, args []string) error {
 			ctx, cancel := wafContext(command)
