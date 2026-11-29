@@ -196,6 +196,49 @@ func TestCreateTransIPCredentialNeverEchoesTheKey(t *testing.T) {
 	}
 }
 
+// A create the platform refuses can also answer 2xx with success false and
+// the reasons in errors[]; the command prints each message, so an answer of
+// that shape that quotes the key is replaced like an error answer, and one
+// that does not keeps its own reasons.
+func TestCreateTransIPCredentialRefusedIn2xxNeverEchoesTheKey(t *testing.T) {
+	privateKey := transIPTestPrivateKey(t)
+	echoes := map[string]string{
+		"a key line in a message": "could not read " + transIPKeyBodyLines(privateKey)[1],
+		"the marker in a message": "unexpected -----BEGIN PRIVATE KEY----- block",
+	}
+	for echoName, message := range echoes {
+		t.Run(echoName, func(t *testing.T) {
+			testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
+				jsonResponse(t, responseWriter, http.StatusOK, map[string]any{
+					"success": false, "errors": []any{map[string]string{"key": "private_key", "message": message}},
+				})
+			})
+			result, createError := testClient.CreateTransIPCredential(CreateTransIPCredentialRequest{
+				Name: "transip-prod", Login: "example-login", PrivateKey: NewTransIPPrivateKey(privateKey),
+			})
+			if createError != nil || result.Success {
+				t.Fatalf("create = %+v, %v, want the refusal as a result", result, createError)
+			}
+			if len(result.Errors) != 1 || result.Errors[0].Message != transIPKeyQuotedMessage {
+				t.Fatalf("errors = %+v, want the one replacement message", result.Errors)
+			}
+			requireNoTransIPKeyMaterial(t, "errors", fmt.Sprintf("%+v", result.Errors), privateKey)
+		})
+	}
+
+	testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
+		jsonResponse(t, responseWriter, http.StatusOK, map[string]any{
+			"success": false, "errors": []any{map[string]string{"key": "name", "message": "A credential named transip-prod already exists"}},
+		})
+	})
+	result, createError := testClient.CreateTransIPCredential(CreateTransIPCredentialRequest{
+		Name: "transip-prod", Login: "example-login", PrivateKey: NewTransIPPrivateKey(privateKey),
+	})
+	if createError != nil || len(result.Errors) != 1 || result.Errors[0].Message != "A credential named transip-prod already exists" {
+		t.Fatalf("a refusal that does not quote the key = %+v, %v, want its own reason", result, createError)
+	}
+}
+
 func TestCreateTransIPCredentialFlagOffIsNotFound(t *testing.T) {
 	testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
 		jsonResponse(t, responseWriter, http.StatusNotFound, map[string]string{"detail": "Not Found"})

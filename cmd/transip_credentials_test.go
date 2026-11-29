@@ -1,12 +1,17 @@
 package cmd
 
 import (
-	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"ankra/internal/client"
@@ -34,14 +39,42 @@ func (mock *transIPCredentialMock) ListTransIPCredentials() ([]client.Credential
 	return mock.credentials, mock.listError
 }
 
-// transIPCommandTestKey is a well-formed PEM block that is not a key; built
-// at run time so no key-shaped literal sits in the repository.
+// transIPCommandTestRSAKey is an RSA key generated once per test binary, so
+// no key sits in the repository and the command's parse sees a real one.
+var transIPCommandTestRSAKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 2048)
+})
+
+func transIPCommandRSAKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	key, generateError := transIPCommandTestRSAKey()
+	if generateError != nil {
+		t.Fatalf("generate the test key: %v", generateError)
+	}
+	return key
+}
+
+// transIPCommandTestKey is the test key as PKCS #8 PEM, the form TransIP
+// shows a new key pair in.
 func transIPCommandTestKey(t *testing.T) string {
 	t.Helper()
-	return string(pem.EncodeToMemory(&pem.Block{
-		Type:  "PRIVATE KEY",
-		Bytes: bytes.Repeat([]byte("ankra-cli command test material, not a key. "), 12),
-	}))
+	der, marshalError := x509.MarshalPKCS8PrivateKey(transIPCommandRSAKey(t))
+	if marshalError != nil {
+		t.Fatalf("marshal the test key: %v", marshalError)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}
+
+// transIPCommandTestPKCS1Key is the test key as PKCS #1 PEM.
+func transIPCommandTestPKCS1Key(t *testing.T) string {
+	t.Helper()
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(transIPCommandRSAKey(t))}))
+}
+
+// transIPCommandTestKeyLine is one body line of the test key.
+func transIPCommandTestKeyLine(t *testing.T) string {
+	t.Helper()
+	return strings.Split(transIPCommandTestKey(t), "\n")[2]
 }
 
 func writeTransIPKeyFile(t *testing.T, content string) string {
@@ -127,6 +160,37 @@ func TestTransIPCredentialCreateReadsTheKeyFromStdin(t *testing.T) {
 	requireNoTransIPKeyInOutput(t, "output", output, keyPEM)
 }
 
+// What is sent is the key's own block, re-encoded: a PKCS #1 key is taken
+// as well as PKCS #8, and text before the block or a block after it never
+// leaves the machine.
+func TestTransIPCredentialCreateSendsOnlyTheKeyBlock(t *testing.T) {
+	keyPEM := transIPCommandTestKey(t)
+	pkcs1PEM := transIPCommandTestPKCS1Key(t)
+	trailer := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("a later block that must stay here")}))
+	testCases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"PKCS #1", pkcs1PEM, pkcs1PEM},
+		{"text around the block and a later block", "Bag Attributes: made by the control panel\n" + keyPEM + trailer + "trailing note\n", keyPEM},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			mock := &transIPCredentialMock{createResult: client.CreateTransIPCredentialResponse{Success: true}}
+			output, runError := runTransIPCredentialCommand(t, mock, "",
+				"create", "--name", "transip-prod", "--login", "example-login", "--private-key-file", writeTransIPKeyFile(t, testCase.content))
+			if runError != nil {
+				t.Fatalf("create: %v\noutput: %s", runError, output)
+			}
+			if len(mock.createRequests) != 1 || mock.createRequests[0].PrivateKey.PEM() != testCase.want {
+				t.Fatal("the key sent is not the key's own block alone")
+			}
+			requireNoTransIPKeyInOutput(t, "output", output, testCase.want)
+		})
+	}
+}
+
 func TestTransIPCredentialCreateTakesNoKeyAsAFlagValue(t *testing.T) {
 	for _, flagName := range []string{"private-key", "key", "secret"} {
 		if transIPCredentialCreateCmd.Flags().Lookup(flagName) != nil {
@@ -157,6 +221,17 @@ func TestTransIPCredentialCreateRefusesWhatCannotBeTheKey(t *testing.T) {
 		Type: "RSA PRIVATE KEY", Headers: map[string]string{"Proc-Type": "4,ENCRYPTED", "DEK-Info": "AES-256-CBC,00"},
 		Bytes: []byte("encrypted key bytes for the test"),
 	}))
+	_, ed25519Key, generateError := ed25519.GenerateKey(rand.Reader)
+	if generateError != nil {
+		t.Fatalf("generate the Ed25519 key: %v", generateError)
+	}
+	ed25519DER, marshalError := x509.MarshalPKCS8PrivateKey(ed25519Key)
+	if marshalError != nil {
+		t.Fatalf("marshal the Ed25519 key: %v", marshalError)
+	}
+	notRSAKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: ed25519DER}))
+	junkKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte("these bytes do not parse as a key")}))
+	absentPath := filepath.Join(t.TempDir(), "absent.key")
 	testCases := []struct {
 		name        string
 		stdin       string
@@ -166,10 +241,18 @@ func TestTransIPCredentialCreateRefusesWhatCannotBeTheKey(t *testing.T) {
 	}{
 		{name: "no key source", arguments: []string{}, wantMessage: "--private-key-file <path> or --private-key-stdin"},
 		{name: "both key sources", fileContent: &keyPEM, arguments: []string{"--private-key-stdin"}, wantMessage: "not both"},
-		{name: "missing file", arguments: []string{"--private-key-file", filepath.Join(t.TempDir(), "absent.key")}, wantMessage: "open the private key file"},
+		{name: "missing file", arguments: []string{"--private-key-file", absentPath}, wantMessage: "open the private key file: no such file or directory"},
+		{name: "the key given as the path", arguments: []string{"--private-key-file", keyPEM}, wantMessage: "key material, not a path"},
+		{name: "a line of the key given as the path", arguments: []string{"--private-key-file", transIPCommandTestKeyLine(t)}, wantMessage: "open the private key file"},
+		{name: "a PKCS #8 key that is not RSA", stdin: notRSAKey, arguments: []string{"--private-key-stdin"}, wantMessage: "does not parse as an RSA private key"},
+		{name: "a block that is no key", stdin: junkKey, arguments: []string{"--private-key-stdin"}, wantMessage: "does not parse as an RSA private key"},
+		{name: "an EC private key", stdin: string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: []byte("ec key bytes for the test")})),
+			arguments: []string{"--private-key-stdin"}, wantMessage: "a private key of another kind"},
+		{name: "an encrypted PKCS #8 key", stdin: string(pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte("encrypted bytes for the test")})),
+			arguments: []string{"--private-key-stdin"}, wantMessage: "passphrase-protected"},
 		{name: "empty stdin", stdin: "  \n", arguments: []string{"--private-key-stdin"}, wantMessage: "no private key was read from stdin"},
 		{name: "not PEM", stdin: secretLookingText, arguments: []string{"--private-key-stdin"}, wantMessage: "holds no PEM-encoded key"},
-		{name: "public key", fileContent: &publicKey, arguments: []string{}, wantMessage: `type "PUBLIC KEY"`},
+		{name: "public key", fileContent: &publicKey, arguments: []string{}, wantMessage: `labelled "PUBLIC KEY"`},
 		{name: "encrypted key", stdin: encryptedKey, arguments: []string{"--private-key-stdin"}, wantMessage: "passphrase-protected"},
 		{name: "oversized", stdin: strings.Repeat("A", transIPPrivateKeyReadLimit+10), arguments: []string{"--private-key-stdin"}, wantMessage: "more than 64 KiB"},
 		{name: "blank login", stdin: keyPEM, arguments: []string{"--private-key-stdin", "--login", "  "}, wantMessage: "--login must name"},
@@ -197,6 +280,9 @@ func TestTransIPCredentialCreateRefusesWhatCannotBeTheKey(t *testing.T) {
 				requireNoTransIPKeyInOutput(t, "refusal", text, keyPEM)
 				if strings.Contains(text, secretLookingText) {
 					t.Errorf("the refusal quotes what was read: %q", text)
+				}
+				if strings.Contains(text, absentPath) {
+					t.Errorf("the refusal quotes the path given: %q", text)
 				}
 			}
 		})
@@ -246,6 +332,35 @@ func TestTransIPCredentialCommandsSayTheClosedBetaOnNotFound(t *testing.T) {
 		if exitCodeFor(runError) != exitNotFound {
 			t.Errorf("%s: exit = %d, want %d", arguments[0], exitCodeFor(runError), exitNotFound)
 		}
+	}
+}
+
+// The closed-beta reason rides only the bare not-found the platform gives a
+// TransIP route while the flag is off, never a not-found that carries a
+// sentence of its own.
+func TestTransIPCredentialClosedBetaHintRidesOnlyTheBareNotFound(t *testing.T) {
+	keyPEM := transIPCommandTestKey(t)
+	testCases := []struct {
+		name       string
+		answer     error
+		isHintWant bool
+	}{
+		{"the flag-off answer", &client.UnexpectedResponseError{StatusCode: http.StatusNotFound, Detail: "Not Found"}, true},
+		{"a not-found without a detail", client.NewUnexpectedResponseError(http.StatusNotFound, "404 page not found"), true},
+		{"a not-found with a sentence of its own", &client.UnexpectedResponseError{StatusCode: http.StatusNotFound, Detail: "Credential not found"}, false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			mock := &transIPCredentialMock{createError: testCase.answer}
+			_, runError := runTransIPCredentialCommand(t, mock, keyPEM,
+				"create", "--name", "transip-prod", "--login", "example-login", "--private-key-stdin")
+			if runError == nil || strings.Contains(runError.Error(), "closed beta") != testCase.isHintWant {
+				t.Fatalf("error = %v, want the closed-beta reason %t", runError, testCase.isHintWant)
+			}
+			if exitCodeFor(runError) != exitNotFound {
+				t.Errorf("exit = %d, want %d", exitCodeFor(runError), exitNotFound)
+			}
+		})
 	}
 }
 

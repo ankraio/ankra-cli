@@ -600,7 +600,7 @@ var managedImportCmd = &cobra.Command{
 
 		result, err := apiClient.ImportManagedCluster(provider, request)
 		if err != nil {
-			return fmt.Errorf("importing managed cluster: %w", err)
+			return fmt.Errorf("importing managed cluster: %w", withTransIPNotEnabledHint(provider, err))
 		}
 
 		if handled, err := renderStructured(cmd, result); err != nil {

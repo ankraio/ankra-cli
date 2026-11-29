@@ -13364,6 +13364,9 @@ var _ interface {
 	DiscoverManagedClusters(a0 client.ManagedK8sProvider, a1 string) (*client.DiscoverManagedClustersResponse, error)
 } = (*transIPManagedMock)(nil)
 var _ interface {
+	ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
 	ScaleManagedNodePool(a0 client.ManagedK8sProvider, a1 string, a2 string, a3 int) (*client.ScaleManagedNodePoolResponse, error)
 } = (*transIPManagedMock)(nil)
 var _ interface {

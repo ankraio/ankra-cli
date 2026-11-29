@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"strings"
@@ -29,7 +32,7 @@ const transIPAccountScopeWarning = "A TransIP API key pair reaches the whole Tra
 // needs from the person creating the credential.
 const transIPAllowlistNote = "If the key pair only accepts whitelisted IP addresses (TransIP's default), " +
 	"the IPv4 addresses Ankra calls from must be on its list in the TransIP control panel (My Account, API); " +
-	"a refused create names the address Ankra called from."
+	"a refused create names the address Ankra called from when TransIP reports it."
 
 // transIPNotEnabledHint says why a TransIP route answered not found.
 const transIPNotEnabledHint = "TransIP is in closed beta and is not enabled for this organisation " +
@@ -171,9 +174,14 @@ Examples:
 }
 
 // readTransIPPrivateKey reads the private key from --private-key-file or
-// --private-key-stdin (exactly one), and refuses, before anything is sent,
-// what cannot be an unencrypted RSA private key in PEM. No message quotes
-// what was read.
+// --private-key-stdin (exactly one) and returns the one PEM block that holds
+// it, re-encoded, so text around the block and any later block are never
+// sent. It refuses, before anything is sent, a --private-key-file value that
+// is key material itself (the PEM given where its path belongs), and what
+// does not parse as an unencrypted RSA private key. No message quotes what
+// was read nor names a private key's PEM label, and the error of an open
+// that failed names the reason, not the path, since the path is what a
+// mistaken value would be.
 func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error) {
 	keyFile, _ := cmd.Flags().GetString("private-key-file")
 	keyFile = strings.TrimSpace(keyFile)
@@ -189,10 +197,15 @@ func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error)
 	source := "stdin"
 	reader := cmd.InOrStdin()
 	if keyFile != "" {
+		if isTransIPKeyMaterial(keyFile) {
+			return client.TransIPPrivateKey{}, withExitCode(exitUsage, errors.New(
+				"--private-key-file takes the path of the file that holds the key, and the value given is key material, not a path: "+
+					"write the key to a file and pass its path, or pipe it with --private-key-stdin"))
+		}
 		source = keyFile
 		keyHandle, openError := os.Open(keyFile)
 		if openError != nil {
-			return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf("open the private key file: %w", openError))
+			return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf("open the private key file: %w", withoutPath(openError)))
 		}
 		defer func() { _ = keyHandle.Close() }()
 		reader = keyHandle
@@ -200,7 +213,7 @@ func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error)
 
 	raw, readError := io.ReadAll(io.LimitReader(reader, transIPPrivateKeyReadLimit+1))
 	if readError != nil {
-		return client.TransIPPrivateKey{}, fmt.Errorf("read the private key from %s: %w", source, readError)
+		return client.TransIPPrivateKey{}, fmt.Errorf("read the private key from %s: %w", source, withoutPath(readError))
 	}
 	if len(raw) > transIPPrivateKeyReadLimit {
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
@@ -215,32 +228,83 @@ func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error)
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
 			"%s holds no PEM-encoded key: give the private key TransIP showed when the key pair was made, including its BEGIN and END lines", source))
 	}
-	if block.Type != "PRIVATE KEY" && block.Type != "RSA PRIVATE KEY" {
-		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
-			"%s holds a PEM block of type %q, and TransIP signs with an unencrypted RSA private key", source, block.Type))
-	}
-	if strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
+	if block.Type == "ENCRYPTED PRIVATE KEY" || strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
 			"%s holds a passphrase-protected key, and Ankra needs the unencrypted RSA private key TransIP showed", source))
 	}
-	return client.NewTransIPPrivateKey(content + "\n"), nil
+	if block.Type != "PRIVATE KEY" && block.Type != "RSA PRIVATE KEY" {
+		if strings.Contains(block.Type, "PRIVATE KEY") {
+			return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
+				"%s holds a private key of another kind, and TransIP signs with an unencrypted RSA private key", source))
+		}
+		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
+			"%s holds a PEM block labelled %q, and TransIP signs with an unencrypted RSA private key", source, block.Type))
+	}
+	if !isRSAPrivateKey(block) {
+		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
+			"%s holds a key block that does not parse as an RSA private key, and TransIP signs with one", source))
+	}
+	return client.NewTransIPPrivateKey(string(pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes}))), nil
 }
 
-// withTransIPNotEnabledHint adds the closed-beta reason to a not-found
-// answer from a TransIP route whose path names nothing of its own (the
-// credential listing and create, a managed create or discover), where a 404
-// means the organisation does not have TransIP yet. The not-found exit code
-// stays.
+// isTransIPKeyMaterial reports whether a --private-key-file value is key
+// material rather than a path: a PEM marker or a line break, which no path
+// a person types carries, is the key given where its path belongs.
+func isTransIPKeyMaterial(value string) bool {
+	return strings.ContainsAny(value, "\r\n") || strings.Contains(value, "-----") || strings.Contains(value, "PRIVATE KEY")
+}
+
+// withoutPath is a file error without the path it names: the reason (no
+// such file, permission denied, name too long) stays, so errors.Is still
+// matches it, and a path that was really part of a key is never printed.
+func withoutPath(fileError error) error {
+	var pathError *fs.PathError
+	if errors.As(fileError, &pathError) {
+		return pathError.Err
+	}
+	return fileError
+}
+
+// isRSAPrivateKey reports whether a PEM block parses as an RSA private key:
+// PKCS #1 under "RSA PRIVATE KEY", PKCS #8 holding an RSA key under
+// "PRIVATE KEY". The parse errors are dropped, never shown.
+func isRSAPrivateKey(block *pem.Block) bool {
+	if block.Type == "RSA PRIVATE KEY" {
+		_, parseError := x509.ParsePKCS1PrivateKey(block.Bytes)
+		return parseError == nil
+	}
+	parsed, parseError := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if parseError != nil {
+		return false
+	}
+	_, isRSA := parsed.(*rsa.PrivateKey)
+	return isRSA
+}
+
+// withTransIPNotEnabledHint adds the closed-beta reason to the bare
+// not-found answer of a TransIP route whose path names nothing of its own
+// (the credential listing and create, a managed create, discover or
+// import). The platform answers exactly {"detail":"Not Found"} while the
+// organisation's transip_provider flag is off, and a platform without the
+// route answers the same or no detail at all; a not-found that carries a
+// sentence of its own (a credential that does not exist) is the platform's
+// answer and gets no hint. The not-found exit code stays.
 func withTransIPNotEnabledHint(provider client.ManagedK8sProvider, err error) error {
 	if provider != client.ManagedK8sProviderTransIP {
 		return err
 	}
 	var unexpected *client.UnexpectedResponseError
-	if errors.As(err, &unexpected) && unexpected.StatusCode == http.StatusNotFound {
+	if errors.As(err, &unexpected) && unexpected.StatusCode == http.StatusNotFound &&
+		(unexpected.Detail == "" || unexpected.Detail == transIPBareNotFoundDetail) {
 		return fmt.Errorf("%w (%s)", err, transIPNotEnabledHint)
 	}
 	return err
 }
+
+// transIPBareNotFoundDetail is the detail of the platform's answer for a
+// TransIP route while the transip_provider flag is off, the same detail its
+// router gives a path it does not serve.
+const transIPBareNotFoundDetail = "Not Found"
 
 func init() {
 	transIPCredentialCreateCmd.Flags().String("name", "", "Credential name (required)")

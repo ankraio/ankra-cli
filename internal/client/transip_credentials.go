@@ -15,9 +15,12 @@ const transIPRedacted = "[redacted]"
 
 // TransIPPrivateKey holds the private key (PEM) of a TransIP API key pair on
 // its way to the platform. It is not a storage type: every fmt verb, slog and
-// encoding/json see "[redacted]", and only PEM hands the key out, to the one
-// request body that sends it. A request that carries one can therefore be
-// printed, logged or quoted in a test failure without the key in it.
+// encoding/json see "[redacted]", and only PEM hands the key out: to the one
+// request body that sends it, and inside this package to IsEmpty and to the
+// comparison that keeps the key out of an answer. A request that carries one
+// can therefore be printed or logged through fmt, slog or encoding/json, a
+// test failure included, without the key in it; a dumper that follows
+// pointers past those methods would reach it, and none is a dependency.
 type TransIPPrivateKey struct {
 	// pem sits behind a pointer for the one path that skips Format: %p on a
 	// value is a bad verb, and fmt then prints the value's fields without
@@ -152,21 +155,37 @@ func (c *Client) CreateTransIPCredential(createRequest CreateTransIPCredentialRe
 	if decodeError := json.Unmarshal(body, &result); decodeError != nil {
 		return nil, fmt.Errorf("parse response: %w", decodeError)
 	}
+	if !result.Success && transIPAnswerQuotesKey(body, createRequest.PrivateKey) {
+		result.Errors = []ResourceError{{Key: "private_key", Message: transIPKeyQuotedMessage}}
+	}
 	return &result, nil
 }
 
-// transIPKeyQuotedDetail replaces an error answer that quotes the key.
-const transIPKeyQuotedDetail = `{"detail":"The platform's answer quoted the private key, so it is not shown."}`
+// transIPKeyQuotedMessage replaces an answer that quotes the key.
+const transIPKeyQuotedMessage = "The platform's answer quoted the private key, so it is not shown."
 
-// withoutTransIPPrivateKey is an error body that cannot carry the key. A
-// validation answer can echo the request it refused, and the JSON redaction
-// on the way to the message only catches the key under a key name it knows,
-// so an answer that holds any line of the key, or the PEM marker, is
-// replaced as a whole.
+// transIPKeyQuotedDetail is transIPKeyQuotedMessage as an error body.
+const transIPKeyQuotedDetail = `{"detail":"` + transIPKeyQuotedMessage + `"}`
+
+// withoutTransIPPrivateKey is an error body that cannot carry the key: an
+// answer that quotes it is replaced as a whole.
 func withoutTransIPPrivateKey(body []byte, key TransIPPrivateKey) []byte {
+	if transIPAnswerQuotesKey(body, key) {
+		return []byte(transIPKeyQuotedDetail)
+	}
+	return body
+}
+
+// transIPAnswerQuotesKey reports whether an answer to the create carries the
+// key: the PEM marker, or any line of the key of 16 characters or more, raw
+// or with JSON's escaped slash. A validation answer can echo the request it
+// refused, in an error status or in a 2xx with success false, and the JSON
+// redaction on the way to a message only catches the key under a key name
+// it knows, so the whole answer is what is compared.
+func transIPAnswerQuotesKey(body []byte, key TransIPPrivateKey) bool {
 	text := string(body)
 	if strings.Contains(text, "PRIVATE KEY") {
-		return []byte(transIPKeyQuotedDetail)
+		return true
 	}
 	for _, line := range strings.Split(key.PEM(), "\n") {
 		line = strings.TrimSpace(line)
@@ -174,8 +193,8 @@ func withoutTransIPPrivateKey(body []byte, key TransIPPrivateKey) []byte {
 			continue
 		}
 		if strings.Contains(text, line) || strings.Contains(text, strings.ReplaceAll(line, "/", `\/`)) {
-			return []byte(transIPKeyQuotedDetail)
+			return true
 		}
 	}
-	return body
+	return false
 }

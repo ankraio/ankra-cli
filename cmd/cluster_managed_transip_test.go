@@ -14,6 +14,7 @@ import (
 type transIPManagedMock struct {
 	calls         []string
 	discoverError error
+	importError   error
 }
 
 func (m *transIPManagedMock) ScaleManagedNodePool(provider client.ManagedK8sProvider, clusterID, nodePoolName string, count int) (*client.ScaleManagedNodePoolResponse, error) {
@@ -39,6 +40,14 @@ func (m *transIPManagedMock) DiscoverManagedClusters(provider client.ManagedK8sP
 	return &client.DiscoverManagedClustersResponse{Clusters: []client.DiscoveredManagedCluster{
 		{ProviderClusterID: "k8s-ams0-1", Name: "k8s-ams0-1", Location: "ams0", Status: "running", NodeCount: 2},
 	}}, nil
+}
+
+func (m *transIPManagedMock) ImportManagedCluster(provider client.ManagedK8sProvider, request client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error) {
+	m.calls = append(m.calls, fmt.Sprintf("import %s %s %s", provider, request.CredentialID, request.ProviderClusterID))
+	if m.importError != nil {
+		return nil, m.importError
+	}
+	return &client.ImportManagedClusterResponse{}, nil
 }
 
 func transIPCreateArgs(extra ...string) []string {
@@ -238,5 +247,19 @@ func TestManagedDiscover_TransIPNotFoundSaysTheClosedBeta(t *testing.T) {
 	_, runError := runWithInput(t, mock, "", "cluster", "managed", "discover", "--provider", "transip", "--credential-id", "cred-1")
 	if runError == nil || !strings.Contains(runError.Error(), "closed beta") || exitCodeFor(runError) != exitNotFound {
 		t.Fatalf("error = %v (exit %d), want the closed-beta reason with exit %d", runError, exitCodeFor(runError), exitNotFound)
+	}
+}
+
+func TestManagedImport_TransIPNotFoundSaysTheClosedBeta(t *testing.T) {
+	for _, provider := range []string{"transip", "doks"} {
+		resetConfirmFlag(t, managedImportCmd)
+		mock := &transIPManagedMock{importError: client.NewUnexpectedResponseError(404, "Not Found")}
+		_, runError := runWithInput(t, mock, "", "cluster", "managed", "import", "--provider", provider,
+			"--credential-id", "cred-1", "--provider-cluster-id", "k8s-ams0-1")
+		isHint := runError != nil && strings.Contains(runError.Error(), "closed beta")
+		if isHint != (provider == "transip") || exitCodeFor(runError) != exitNotFound {
+			t.Fatalf("%s: error = %v (exit %d), want the closed-beta reason only for transip, with exit %d",
+				provider, runError, exitCodeFor(runError), exitNotFound)
+		}
 	}
 }
