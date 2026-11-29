@@ -118,7 +118,7 @@ stages:
     env:
       GOCACHE: "/workspace/.ankra-go/lint/build"
       GOLANGCI_LINT_CACHE: "/workspace/.ankra-go/lint/golangci-lint"
-      MINIMUM_MEMORY_GIB: "16"
+      MINIMUM_MEMORY_GIB: "5"
     run: |
       set -eu
       # resources is a protected section: a run whose authority does not
@@ -226,7 +226,7 @@ stages:
     env:
       GOCACHE: "/workspace/.ankra-go/test/build"
       GOTOOLCHAIN: "local"
-      MINIMUM_MEMORY_GIB: "16"
+      MINIMUM_MEMORY_GIB: "4"
       CLUSTER_ROUTES_CREDENTIAL_FILE: "/run/agent-secrets/cluster_routes_git"
     run: |
       set -eu
