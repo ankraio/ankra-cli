@@ -833,6 +833,8 @@
     "ankra credentials scaleway ssh-key list",
     "ankra credentials ssh-key create",
     "ankra credentials ssh-key list",
+    "ankra credentials transip create",
+    "ankra credentials transip list",
     "ankra credentials upcloud create",
     "ankra credentials upcloud list",
     "ankra credentials upcloud ssh-key create",

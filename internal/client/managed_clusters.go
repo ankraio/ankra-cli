@@ -18,11 +18,18 @@ const (
 	// ManagedK8sProviderAnkraCloudK8s is Ankra Cloud Kubernetes: the control
 	// plane is run by the Ankra team, and it reuses the ankracloud credential.
 	ManagedK8sProviderAnkraCloudK8s ManagedK8sProvider = "ankracloud_k8s"
+	// ManagedK8sProviderTransIP is TransIP Kubernetes: TransIP runs the
+	// control plane and the node pools are in the customer's TransIP
+	// account. Every route for it answers 404 while the organisation's
+	// transip_provider flag is off (closed beta).
+	ManagedK8sProviderTransIP ManagedK8sProvider = "transip"
 )
 
 // managedProviderDeleteIsExplicit reports whether a provider keeps the bare
 // DELETE as a disconnect and deletes the provider-side cluster only through
 // POST .../delete-provider-cluster. Kapsule and Ankra Cloud Kubernetes do.
+// TransIP does not: its bare DELETE cancels the cluster at TransIP, as on
+// GKE or OVH MKS, and needs force for an imported cluster.
 func managedProviderDeleteIsExplicit(provider ManagedK8sProvider) bool {
 	return provider == ManagedK8sProviderKapsule || provider == ManagedK8sProviderAnkraCloudK8s
 }

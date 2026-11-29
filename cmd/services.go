@@ -1052,6 +1052,8 @@ type APIClient interface {
 	DiagnoseAnkraCloudBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	ListAnkraCloudCredentials() ([]client.Credential, error)
 	CreateAnkraCloudCredential(createRequest client.CreateAnkraCloudCredentialRequest) (*client.CreateAnkraCloudCredentialResponse, error)
+	ListTransIPCredentials() ([]client.Credential, error)
+	CreateTransIPCredential(createRequest client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error)
 
 	CreateAwsCluster(request client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error)
 	PreflightAwsCluster(request client.CreateAwsClusterRequest) (*client.AwsPreflightResult, error)

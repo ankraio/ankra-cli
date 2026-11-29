@@ -3289,6 +3289,14 @@ func (m baseMock) CreateAnkraCloudCredential(createRequest client.CreateAnkraClo
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListTransIPCredentials() ([]client.Credential, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateTransIPCredential(createRequest client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreateAwsCluster(request client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }

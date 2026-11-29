@@ -50,7 +50,7 @@ with `ankra cluster ankracloud zones|plans|templates|networks|pricing --credenti
 `ankra cluster ankracloud preflight ... --network-mode ipv6_only`, then `create` with the same flag.
 
 For a control plane the *provider* runs - DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud
-Kubernetes - use `ankra cluster managed ...` and the `ankra-managed-kubernetes` skill instead. Rule
+Kubernetes, TransIP Kubernetes (closed beta) - use `ankra cluster managed ...` and the `ankra-managed-kubernetes` skill instead. Rule
 of thumb: this skill when you want cluster-admin over the control plane, node-level control, or a
 provider with no managed offering; `managed` when you want the provider to own the control plane's
 uptime. To just try something, `ankra cluster playground create` gives the organisation one
@@ -440,7 +440,8 @@ and AWS; on Proxmox it finishes when the host is unreachable and leaves the VMs 
 ## Related skills
 
 - `ankra-getting-started` — the whole path from an empty organisation to a first app.
-- `ankra-managed-kubernetes` — DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud Kubernetes.
+- `ankra-managed-kubernetes` — DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud Kubernetes,
+  TransIP Kubernetes (closed beta).
 - `ankra-observability`, `ankra-backups`, `ankra-alerts-webhooks` — the hub's services and the spokes' wiring.
 - `ankra-terraform` — the same clusters as Terraform resources.
 - `ankra-import-cluster` — adopting a cluster that already exists.

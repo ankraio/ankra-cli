@@ -402,6 +402,7 @@ func TestDeprovisionManagedCluster_DeletesProviderClusterExplicitly(t *testing.T
 		{ManagedK8sProviderAnkraCloudK8s, http.MethodPost, "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderKapsule, http.MethodPost, "/api/v1/clusters/managed/kapsule/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderDoks, http.MethodDelete, "/api/v1/clusters/managed/doks/cluster-1"},
+		{ManagedK8sProviderTransIP, http.MethodDelete, "/api/v1/clusters/managed/transip/cluster-1"},
 	}
 	for _, testCase := range testCases {
 		t.Run(string(testCase.provider), func(t *testing.T) {
