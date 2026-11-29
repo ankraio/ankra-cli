@@ -776,9 +776,18 @@ var aksOnlyFlags = []string{"resource-group", "network-plugin", "sku-tier", "pri
 // (parseTransIPPoolPlacementFlags).
 var aksPlacementFlags = []string{"zone", "os-disk-type", "os-disk-size-gb", "spot", "spot-max-price"}
 
+// transIPPlacementFlag is the one AKS placement flag TransIP has a
+// counterpart for: the availability zone of a pool.
+const transIPPlacementFlag = "zone"
+
 // transIPRefusedPlacementFlags are the AKS placement flags TransIP has no
-// counterpart for: it sizes the disk by the node size and sells no spot.
-var transIPRefusedPlacementFlags = []string{"os-disk-type", "os-disk-size-gb", "spot", "spot-max-price"}
+// counterpart for: it sizes the disk by the node size and sells no spot. It
+// is aksPlacementFlags without transIPPlacementFlag, so a placement flag
+// added for AKS is refused for TransIP until TransIP is taught it, rather
+// than sent and ignored.
+var transIPRefusedPlacementFlags = slices.DeleteFunc(slices.Clone(aksPlacementFlags), func(flagName string) bool {
+	return flagName == transIPPlacementFlag
+})
 
 func refuseFlagsForProvider(cmd *cobra.Command, provider client.ManagedK8sProvider, flagNames []string) error {
 	for _, flagName := range flagNames {

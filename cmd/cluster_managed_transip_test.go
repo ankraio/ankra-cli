@@ -202,6 +202,42 @@ func TestManagedNodePoolAdd_TransIPTakesOneZone(t *testing.T) {
 	}
 }
 
+// TestManagedNodePoolAdd_TransIPRefusesEveryAKSPlacementFlagButZone walks
+// aksPlacementFlags, so a placement flag added for AKS is refused for
+// TransIP, not sent and ignored, until TransIP is taught to take it.
+func TestManagedNodePoolAdd_TransIPRefusesEveryAKSPlacementFlagButZone(t *testing.T) {
+	flagArguments := map[string][]string{
+		"os-disk-type":    {"--os-disk-type", "Managed"},
+		"os-disk-size-gb": {"--os-disk-size-gb", "64"},
+		"spot":            {"--spot"},
+		"spot-max-price":  {"--spot-max-price", "0.05"},
+	}
+	for _, flagName := range aksPlacementFlags {
+		if flagName == transIPPlacementFlag {
+			continue
+		}
+		t.Run(flagName, func(t *testing.T) {
+			arguments, isKnown := flagArguments[flagName]
+			if !isKnown {
+				t.Fatalf("no test value for the AKS placement flag --%s: add one here, and refuse it for TransIP or teach TransIP to take it", flagName)
+			}
+			resetManagedFlags(t)
+			t.Cleanup(func() { resetManagedFlags(t) })
+			mock := &managedClusterMock{}
+			_, runError := runWithInput(t, mock, "", append([]string{
+				"cluster", "managed", "node-pool", "add", testClusterID,
+				"--provider", "transip", "--name", "burst", "--size", "node-p4",
+			}, arguments...)...)
+			if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--"+flagName+" is only supported with --provider aks") {
+				t.Fatalf("--%s on TransIP = %v, want a usage error naming it", flagName, runError)
+			}
+			if len(mock.addPoolRequests) != 0 {
+				t.Errorf("add calls = %d, want the refused one not sent", len(mock.addPoolRequests))
+			}
+		})
+	}
+}
+
 func TestManagedZoneRefusalNamesBothProvidersThatTakeIt(t *testing.T) {
 	resetManagedFlags(t)
 	t.Cleanup(func() { resetManagedFlags(t) })
