@@ -436,6 +436,14 @@ func (m mockClientAdapter) ChangeHetznerControlPlaneInstanceType(a0 string, a1 s
 	}
 	return baseMock{}.ChangeHetznerControlPlaneInstanceType(a0, a1, a2)
 }
+func (m mockClientAdapter) ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error) {
+	if target, ok := m.target.(interface {
+		ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+	}); ok {
+		return target.ChangeManagedControlPlane(a0, a1, a2)
+	}
+	return baseMock{}.ChangeManagedControlPlane(a0, a1, a2)
+}
 func (m mockClientAdapter) ChangeMorpheusControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error) {
 	if target, ok := m.target.(interface {
 		ChangeMorpheusControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error)
@@ -3773,6 +3781,22 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 		return target.GetMCPServerHealth(a0, a1)
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
+}
+func (m mockClientAdapter) GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
+	}); ok {
+		return target.GetManagedClusterStatus(a0, a1)
+	}
+	return baseMock{}.GetManagedClusterStatus(a0, a1)
+}
+func (m mockClientAdapter) GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
+	}); ok {
+		return target.GetManagedOptions(a0, a1, a2)
+	}
+	return baseMock{}.GetManagedOptions(a0, a1, a2)
 }
 func (m mockClientAdapter) GetManifestAddon(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -11973,6 +11997,18 @@ var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
 var _ interface {
+	ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	CreateManagedCluster(a0 client.ManagedK8sProvider, a1 client.CreateManagedClusterRequest) (*client.CreateManagedClusterResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -12684,6 +12720,12 @@ var _ interface {
 var _ interface {
 	StartProfileRuntimeQualification(a0 context.Context, a1 string) (*client.ProfileRuntimeQualification, error)
 } = (*qualificationMock)(nil)
+var _ interface {
+	EnrichExecutionDetailWithDrift(a0 *client.ExecutionDetail) error
+} = (*refusedExecutionDetailMock)(nil)
+var _ interface {
+	GetExecution(a0 string) (client.ExecutionDetail, error)
+} = (*refusedExecutionDetailMock)(nil)
 var _ interface {
 	CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)

@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 )
 
@@ -123,6 +124,17 @@ type CreateManagedClusterRequest struct {
 type CreateManagedClusterResponse struct {
 	ClusterID string `json:"cluster_id"`
 	Name      string `json:"name"`
+	// Warnings are what the provider said about the create while accepting
+	// it, such as credit that runs out soon. Empty on a create the provider
+	// had nothing to say about, and on platforms that predate the field.
+	Warnings []ManagedClusterCreateWarning `json:"warnings,omitempty"`
+}
+
+// ManagedClusterCreateWarning is one thing the provider said about a create
+// it accepted: a machine-readable code and the sentence to show a person.
+type ManagedClusterCreateWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 type DeprovisionManagedClusterResponse struct {
@@ -207,6 +219,122 @@ type UpgradeManagedK8sVersionResponse struct {
 	ClusterID   string `json:"cluster_id"`
 	Version     string `json:"version"`
 	OperationID string `json:"operation_id,omitempty"`
+}
+
+// ManagedControlPlaneTierDevelopment and ManagedControlPlaneTierProduction
+// are the Ankra Cloud Kubernetes control plane tiers: one replica with no
+// control plane fee, or three replicas.
+const (
+	ManagedControlPlaneTierDevelopment = "development"
+	ManagedControlPlaneTierProduction  = "production"
+)
+
+// ChangeManagedControlPlaneRequest moves a managed cluster to another control
+// plane tier. ConfirmAvailabilityReduction must be true to go from
+// production to development, which drops the control plane to one replica.
+type ChangeManagedControlPlaneRequest struct {
+	Tier                         string `json:"tier"`
+	ConfirmAvailabilityReduction bool   `json:"confirm_availability_reduction"`
+}
+
+// ChangeManagedControlPlaneResponse is the platform's answer to a tier
+// change: it accepted the tier and started the operation that applies it.
+// OperationID is empty only when the platform named none. -o json prints the
+// platform's whole answer.
+type ChangeManagedControlPlaneResponse struct {
+	RawDocument `json:"-" yaml:"-"`
+	ClusterID   string `json:"cluster_id"`
+	Tier        string `json:"tier,omitempty"`
+	OperationID string `json:"operation_id,omitempty"`
+}
+
+// ManagedClusterPlacement says where the provider stands on placing a
+// managed cluster's control plane: "placed", "pending_spread" (waiting for
+// room to spread its replicas) or "spreading". BillingNote says how the wait
+// is billed. Since is nil when the platform recorded no start.
+type ManagedClusterPlacement struct {
+	State       string   `json:"state"`
+	Reasons     []string `json:"reasons,omitempty"`
+	Since       *string  `json:"since,omitempty"`
+	BillingNote *string  `json:"billing_note,omitempty"`
+}
+
+// ManagedClusterNodePoolSummary is one node pool as the managed status
+// endpoint reports it. Fields the CLI does not render are left undecoded.
+type ManagedClusterNodePoolSummary struct {
+	Name  string `json:"name"`
+	Size  string `json:"size"`
+	Count int    `json:"count"`
+}
+
+// ManagedClusterStatusResponse is the provider-side status of a managed
+// cluster. Placement is nil for providers and platforms that report none.
+// -o json prints the platform's whole answer.
+type ManagedClusterStatusResponse struct {
+	RawDocument       `json:"-" yaml:"-"`
+	ClusterID         string                          `json:"cluster_id"`
+	ProviderClusterID string                          `json:"provider_cluster_id"`
+	Status            string                          `json:"status"`
+	Version           *string                         `json:"version"`
+	Endpoint          *string                         `json:"endpoint"`
+	CNI               *string                         `json:"cni"`
+	NodePools         []ManagedClusterNodePoolSummary `json:"node_pools"`
+	Placement         *ManagedClusterPlacement        `json:"placement,omitempty"`
+}
+
+// ManagedControlPlaneOption is one control plane tier a create can name.
+// EarlyAccess marks a tier offered before general availability; it is false
+// on platforms that predate the field.
+type ManagedControlPlaneOption struct {
+	ControlPlane          string  `json:"control_plane"`
+	Replicas              int     `json:"replicas"`
+	HighAvailability      bool    `json:"high_availability"`
+	FeeMonthly            float64 `json:"fee_monthly"`
+	IsDefault             bool    `json:"is_default"`
+	ProductionRecommended bool    `json:"production_recommended"`
+	Description           string  `json:"description"`
+	EarlyAccess           bool    `json:"early_access,omitempty"`
+}
+
+// ManagedLocationOption is one region or zone a create can name.
+type ManagedLocationOption struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+// ManagedVersionOption is one Kubernetes version a create can name.
+type ManagedVersionOption struct {
+	Version   string `json:"version"`
+	IsDefault bool   `json:"is_default"`
+}
+
+// ManagedSizeOption is one node size a pool can name. Nullable numbers stay
+// pointers, since providers do not report every one.
+type ManagedSizeOption struct {
+	Slug         string   `json:"slug"`
+	Label        string   `json:"label"`
+	Region       string   `json:"region"`
+	VCPUs        *int     `json:"vcpus"`
+	MemoryGB     *float64 `json:"memory_gb"`
+	DiskGB       *int     `json:"disk_gb"`
+	PriceMonthly *float64 `json:"price_monthly"`
+}
+
+// ManagedOptionsResponse is what a create can choose from at a provider:
+// locations, versions, node sizes and, on Ankra Cloud Kubernetes, the
+// control plane tiers. Fields the CLI does not render are left undecoded;
+// -o json prints the platform's whole answer.
+type ManagedOptionsResponse struct {
+	RawDocument            `json:"-" yaml:"-"`
+	Locations              []ManagedLocationOption     `json:"locations"`
+	VersionOptions         []ManagedVersionOption      `json:"version_options"`
+	Sizes                  []ManagedSizeOption         `json:"sizes"`
+	ControlPlanes          []ManagedControlPlaneOption `json:"control_planes,omitempty"`
+	ControlPlaneFeeMonthly *float64                    `json:"control_plane_fee_monthly,omitempty"`
+	PricingUnavailable     bool                        `json:"pricing_unavailable"`
+	Incomplete             bool                        `json:"incomplete"`
+	IncompleteRegions      []string                    `json:"incomplete_regions,omitempty"`
 }
 
 func (c *Client) managedClusterBasePath(provider ManagedK8sProvider) string {
@@ -322,6 +450,49 @@ func (c *Client) UpgradeManagedK8sVersion(provider ManagedK8sProvider, clusterID
 	var response UpgradeManagedK8sVersionResponse
 	requestBody := UpgradeManagedK8sVersionRequest{Version: version}
 	if err := c.postCSRFJSON(requestURL, requestBody, &response, "upgrade managed kubernetes version"); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// ChangeManagedControlPlane moves a managed cluster to another control
+// plane tier.
+func (c *Client) ChangeManagedControlPlane(provider ManagedK8sProvider, clusterID string, request ChangeManagedControlPlaneRequest) (*ChangeManagedControlPlaneResponse, error) {
+	requestURL := fmt.Sprintf("%s/%s/control-plane", c.managedClusterBasePath(provider), url.PathEscape(clusterID))
+	var response ChangeManagedControlPlaneResponse
+	if err := c.postCSRFJSON(requestURL, request, &response, "change managed control plane"); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// GetManagedClusterStatus reads a managed cluster's provider-side status.
+func (c *Client) GetManagedClusterStatus(provider ManagedK8sProvider, clusterID string) (*ManagedClusterStatusResponse, error) {
+	requestURL := fmt.Sprintf("%s/%s/status", c.managedClusterBasePath(provider), url.PathEscape(clusterID))
+	var response ManagedClusterStatusResponse
+	if err := c.sendJSON(http.MethodGet, requestURL, nil, &response); err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+// GetManagedOptions lists what a create can choose from at the provider.
+// credentialID may be empty for Ankra Cloud Kubernetes, which then uses the
+// organisation's built-in Ankra Cloud credential; region narrows the sizes.
+func (c *Client) GetManagedOptions(provider ManagedK8sProvider, credentialID, region string) (*ManagedOptionsResponse, error) {
+	query := url.Values{}
+	if credentialID != "" {
+		query.Set("credential_id", credentialID)
+	}
+	if region != "" {
+		query.Set("region", region)
+	}
+	requestURL := c.managedClusterBasePath(provider) + "/options"
+	if encoded := query.Encode(); encoded != "" {
+		requestURL += "?" + encoded
+	}
+	var response ManagedOptionsResponse
+	if err := c.sendJSON(http.MethodGet, requestURL, nil, &response); err != nil {
 		return nil, err
 	}
 	return &response, nil
