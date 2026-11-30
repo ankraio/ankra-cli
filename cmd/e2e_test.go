@@ -1185,6 +1185,46 @@ func (m baseMock) UpdateCloudDNSAccess(ctx context.Context, zoneID string, polic
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetZoneWAF(ctx context.Context, zone string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateZoneWAF(ctx context.Context, zone string, policy client.WAFPolicy) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) InheritZoneWAF(ctx context.Context, zone string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetHostnameWAF(ctx context.Context, zone string, hostname string, policy client.WAFPolicy) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveHostnameWAF(ctx context.Context, zone string, hostname string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListZoneWAFRules(ctx context.Context, zone string) (*client.WAFRules, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateZoneWAFRule(ctx context.Context, zone string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error) {
 	return nil, errors.New("not implemented")
 }
