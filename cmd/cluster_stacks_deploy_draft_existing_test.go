@@ -201,6 +201,30 @@ func TestDeployDraftMapsAPromoteRefusal(t *testing.T) {
 	}
 }
 
+// A deployed stack's draft that an Ankra AI answer is still changing is
+// refused with 409 DRAFT_HELD_BY_AI_TURN. The cluster is fine, so the
+// operator reads the platform's reason, not "cluster is not available"
+// (ankra-eup5n4).
+func TestDeployDraftSaysWhyADraftHeldByAnAnswerWasNotDeployed(t *testing.T) {
+	const heldSentence = "Ankra AI is still changing this draft in an answer that has not finished, so the draft may hold only part of its change. Nothing was deployed. Deploy when the answer has finished, or stop the answer first."
+	mock := &deployedDraftMock{
+		listings: [][]client.ClusterStackDocument{editedListing(t)},
+		draft:    editedDraftRead(t),
+		promoteError: &client.PatchStackError{
+			StatusCode: http.StatusConflict,
+			Body:       []byte(`{"detail":"` + heldSentence + `","error_code":"DRAFT_HELD_BY_AI_TURN"}`),
+		},
+	}
+
+	_, runError := runDeployDraftCommand(t, mock, "edited")
+	if runError == nil {
+		t.Fatal("a held draft must not deploy")
+	}
+	if got, want := runError.Error(), "deploying the draft: "+heldSentence; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}
+
 func TestDeployDraftRefusesAnUnknownStack(t *testing.T) {
 	mock := &deployedDraftMock{listings: [][]client.ClusterStackDocument{editedListing(t)}}
 

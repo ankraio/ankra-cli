@@ -415,7 +415,9 @@ func renderPatchResourceErrors(w io.Writer, resourceErrors []client.PatchStackRe
 //   - 400: validation (stack mismatch, count != 1) — should be unreachable
 //     via CLI preflight; print as-is so users see the underlying issue.
 //   - 403: sandbox cluster — cannot be modified through the CLI.
-//   - 409: stack pending deletion — orphaned resources marked for cleanup.
+//   - 409: a refusal the platform explains in its own sentence (a stack
+//     pending deletion, a draft an Ankra AI answer is still changing, ...),
+//     surfaced verbatim; none of them means the cluster is gone.
 //   - 422: a git push failure when the platform marks it GIT_PUSH_FAILED;
 //     every other refusal on this status (SOPS store guard, spec
 //     validation, secret slots, circular dependency, rejected name) is
@@ -449,7 +451,20 @@ func mapPatchError(perr *client.PatchStackError) error {
 		// preserving the historical default-branch message shape.
 		return withExitCode(exitNotFound, fmt.Errorf("update stack failed: status %d, body: %s", perr.StatusCode, detail))
 	case http.StatusConflict:
-		return fmt.Errorf("cluster is not available — stack may be pending deletion or cluster is deprovisioned: %s", detail)
+		// 409 on the stack-write routes is six different refusals, each a
+		// complete sentence in `detail`, some with an `error_code`: a stack
+		// pending deletion, a member a managed service owns, a stack name
+		// stored as more than one record, an uninstall still deleting the
+		// members (STACK_UNINSTALL_IN_PROGRESS), and a draft an Ankra AI
+		// answer is still changing (DRAFT_HELD_BY_AI_TURN). None of them
+		// means the cluster is gone: a removed cluster answers 404. Calling
+		// every 409 "cluster is not available" told the person deploying a
+		// held draft that their cluster had been deprovisioned
+		// (ankra-eup5n4), so the platform's sentence is the message.
+		if detail == "" {
+			return fmt.Errorf("update stack refused: status %d", perr.StatusCode)
+		}
+		return errors.New(detail)
 	case http.StatusUnprocessableEntity:
 		// 422 on the stack-write routes is seven different refusals, and only
 		// one of them is a git push failure: the store-time SOPS guards, the

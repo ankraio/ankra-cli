@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **A stack change the platform refuses with a conflict says why, instead of calling the cluster unavailable.** `ankra cluster stacks deploy-draft` on a deployed stack, and the commands that change a stack's add-ons, manifests, encrypted values or variables, answered every refusal of status 409 with "cluster is not available", adding that the stack may be pending deletion or the cluster deprovisioned, though none of them means the cluster is gone. A draft Ask Ankra is still changing therefore looked like a deprovisioned cluster. They now print the platform's own reason: the draft is still being changed and nothing was deployed, the stack is pending deletion, an uninstall is still removing the member, a managed service owns it, or the stack is stored as more than one record. The exit code is unchanged.
 - **Agents read the `ankra-sops-secrets` skill and the slash commands' descriptions correctly.** The skill's description was not valid YAML, and command descriptions holding a colon (`/ankra-new-cluster`, `/ankra-harden`) were misread, so an assistant could not see what they were for. `ankra skills install` now quotes them. The `ankra-cli` and `ankra-getting-started` skills point to the installer instructions at docs.ankra.ai instead of showing a `curl | sh` line, which the Claude plugin directory flags.
 
 ## v0.92.0 - 2026-11-28
