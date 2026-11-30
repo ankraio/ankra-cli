@@ -990,6 +990,7 @@
     "ankra pipeline get",
     "ankra pipeline list",
     "ankra pipeline logs",
+    "ankra pipeline outcomes",
     "ankra pipeline policy get",
     "ankra pipeline policy set",
     "ankra pipeline release-queue",
