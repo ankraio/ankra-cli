@@ -90,3 +90,34 @@ func TestEmbeddedSkillFrontmatterParsesAsYAML(t *testing.T) {
 		}
 	}
 }
+
+// List reads descriptions as YAML values: a quoted description comes back
+// without its quotes, and invalid YAML still lists through the line read.
+func TestParseFrontmatterUnquotesAndFallsBack(t *testing.T) {
+	cases := []struct{ content, name, description string }{
+		{"---\nname: a\ndescription: \"Encrypt: with SOPS \\\"and\\\" AGE\"\n---\nbody", "a", `Encrypt: with SOPS "and" AGE`},
+		{"---\nname: b\ndescription: plain text\n---\n", "b", "plain text"},
+		{"---\nname: c\ndescription: not: valid: yaml\n---\n", "c", "not: valid: yaml"},
+		{"no frontmatter", "", ""},
+	}
+	for _, c := range cases {
+		name, description := parseFrontmatter(c.content)
+		if name != c.name || description != c.description {
+			t.Errorf("parseFrontmatter(%q) = %q, %q; want %q, %q", c.content, name, description, c.name, c.description)
+		}
+	}
+
+	fsys, err := EmbeddedFS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := List(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, skill := range list {
+		if strings.HasPrefix(skill.Description, `"`) || strings.HasSuffix(skill.Description, `"`) {
+			t.Errorf("%s: listed description keeps its YAML quotes: %q", skill.Name, skill.Description)
+		}
+	}
+}
