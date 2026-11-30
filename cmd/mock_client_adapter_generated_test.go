@@ -1434,6 +1434,14 @@ func (m mockClientAdapter) CreateWorkspaceRunExport(a0 context.Context, a1 strin
 	}
 	return baseMock{}.CreateWorkspaceRunExport(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) CreateZoneWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error) {
+	if target, ok := m.target.(interface {
+		CreateZoneWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error)
+	}); ok {
+		return target.CreateZoneWAFRule(a0, a1, a2)
+	}
+	return baseMock{}.CreateZoneWAFRule(a0, a1, a2)
+}
 func (m mockClientAdapter) DecideTicket(a0 string, a1 client.TicketDecision) (*client.Ticket, error) {
 	if target, ok := m.target.(interface {
 		DecideTicket(a0 string, a1 client.TicketDecision) (*client.Ticket, error)
@@ -1965,6 +1973,14 @@ func (m mockClientAdapter) DeleteWorkspace(a0 context.Context, a1 string) (*clie
 		return target.DeleteWorkspace(a0, a1)
 	}
 	return baseMock{}.DeleteWorkspace(a0, a1)
+}
+func (m mockClientAdapter) DeleteZoneWAFRule(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		DeleteZoneWAFRule(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.DeleteZoneWAFRule(a0, a1, a2)
+	}
+	return baseMock{}.DeleteZoneWAFRule(a0, a1, a2)
 }
 func (m mockClientAdapter) DeployApplication(a0 context.Context, a1 string, a2 client.DeployApplicationRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -3942,6 +3958,14 @@ func (m mockClientAdapter) GetOrganisationProvenancePolicy(a0 context.Context) (
 	}
 	return baseMock{}.GetOrganisationProvenancePolicy(a0)
 }
+func (m mockClientAdapter) GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error)
+	}); ok {
+		return target.GetOrganisationSecurityHistory(a0)
+	}
+	return baseMock{}.GetOrganisationSecurityHistory(a0)
+}
 func (m mockClientAdapter) GetOrganisationUsage(a0 context.Context, a1 client.UsageOptions) (*client.UsageReport, error) {
 	if target, ok := m.target.(interface {
 		GetOrganisationUsage(a0 context.Context, a1 client.UsageOptions) (*client.UsageReport, error)
@@ -4053,6 +4077,14 @@ func (m mockClientAdapter) GetPipelineMergeTrain(a0 context.Context, a1 client.P
 		return target.GetPipelineMergeTrain(a0, a1)
 	}
 	return baseMock{}.GetPipelineMergeTrain(a0, a1)
+}
+func (m mockClientAdapter) GetPipelineOutcomeHistory(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineOutcomeHistory, error) {
+	if target, ok := m.target.(interface {
+		GetPipelineOutcomeHistory(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineOutcomeHistory, error)
+	}); ok {
+		return target.GetPipelineOutcomeHistory(a0, a1, a2)
+	}
+	return baseMock{}.GetPipelineOutcomeHistory(a0, a1, a2)
 }
 func (m mockClientAdapter) GetPipelinePolicy(a0 context.Context) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -4494,6 +4526,14 @@ func (m mockClientAdapter) GetSecurityFindingRebuildPlan(a0 context.Context, a1 
 	}
 	return baseMock{}.GetSecurityFindingRebuildPlan(a0, a1)
 }
+func (m mockClientAdapter) GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error) {
+	if target, ok := m.target.(interface {
+		GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
+	}); ok {
+		return target.GetSecurityFixPerformance(a0)
+	}
+	return baseMock{}.GetSecurityFixPerformance(a0)
+}
 func (m mockClientAdapter) GetSecurityHistory(a0 string, a1 int) (*client.SecurityHistory, error) {
 	if target, ok := m.target.(interface {
 		GetSecurityHistory(a0 string, a1 int) (*client.SecurityHistory, error)
@@ -4541,6 +4581,14 @@ func (m mockClientAdapter) GetSecuritySBOMImage(a0 client.SecuritySBOMImageOptio
 		return target.GetSecuritySBOMImage(a0)
 	}
 	return baseMock{}.GetSecuritySBOMImage(a0)
+}
+func (m mockClientAdapter) GetSecuritySettings() (*client.SecuritySettings, error) {
+	if target, ok := m.target.(interface {
+		GetSecuritySettings() (*client.SecuritySettings, error)
+	}); ok {
+		return target.GetSecuritySettings()
+	}
+	return baseMock{}.GetSecuritySettings()
 }
 func (m mockClientAdapter) GetServiceClusterPolicy(a0 context.Context, a1 string) (*client.ServiceClusterPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -4926,6 +4974,14 @@ func (m mockClientAdapter) GetZoneMove(a0 context.Context, a1 string) (*client.Z
 	}
 	return baseMock{}.GetZoneMove(a0, a1)
 }
+func (m mockClientAdapter) GetZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error) {
+	if target, ok := m.target.(interface {
+		GetZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error)
+	}); ok {
+		return target.GetZoneWAF(a0, a1)
+	}
+	return baseMock{}.GetZoneWAF(a0, a1)
+}
 func (m mockClientAdapter) GrantMCPTool(a0 context.Context, a1 string, a2 string, a3 string) (*client.MCPToolGrant, error) {
 	if target, ok := m.target.(interface {
 		GrantMCPTool(a0 context.Context, a1 string, a2 string, a3 string) (*client.MCPToolGrant, error)
@@ -4989,6 +5045,14 @@ func (m mockClientAdapter) ImportStackProfileAsDraft(a0 client.ImportStackProfil
 		return target.ImportStackProfileAsDraft(a0)
 	}
 	return baseMock{}.ImportStackProfileAsDraft(a0)
+}
+func (m mockClientAdapter) InheritZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error) {
+	if target, ok := m.target.(interface {
+		InheritZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error)
+	}); ok {
+		return target.InheritZoneWAF(a0, a1)
+	}
+	return baseMock{}.InheritZoneWAF(a0, a1)
 }
 func (m mockClientAdapter) InstallManifestAddon(a0 context.Context, a1 string, a2 client.InstallManifestAddonRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6910,6 +6974,22 @@ func (m mockClientAdapter) ListWorkspaces(a0 context.Context, a1 client.ListWork
 	}
 	return baseMock{}.ListWorkspaces(a0, a1)
 }
+func (m mockClientAdapter) ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error) {
+	if target, ok := m.target.(interface {
+		ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error)
+	}); ok {
+		return target.ListZoneWAFEvents(a0, a1, a2)
+	}
+	return baseMock{}.ListZoneWAFEvents(a0, a1, a2)
+}
+func (m mockClientAdapter) ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error) {
+	if target, ok := m.target.(interface {
+		ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error)
+	}); ok {
+		return target.ListZoneWAFRules(a0, a1)
+	}
+	return baseMock{}.ListZoneWAFRules(a0, a1)
+}
 func (m mockClientAdapter) MCPCatalog(a0 context.Context) (*client.MCPCatalogResult, error) {
 	if target, ok := m.target.(interface {
 		MCPCatalog(a0 context.Context) (*client.MCPCatalogResult, error)
@@ -7383,6 +7463,14 @@ func (m mockClientAdapter) RemoveEtcdMember(a0 context.Context, a1 string, a2 st
 		return target.RemoveEtcdMember(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.RemoveEtcdMember(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) RemoveHostnameWAF(a0 context.Context, a1 string, a2 string) (*client.WAFSettings, error) {
+	if target, ok := m.target.(interface {
+		RemoveHostnameWAF(a0 context.Context, a1 string, a2 string) (*client.WAFSettings, error)
+	}); ok {
+		return target.RemoveHostnameWAF(a0, a1, a2)
+	}
+	return baseMock{}.RemoveHostnameWAF(a0, a1, a2)
 }
 func (m mockClientAdapter) RemoveNodeGroupNode(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 client.DrainOptions, a6 bool) (*client.RemoveNodeGroupNodeResult, error) {
 	if target, ok := m.target.(interface {
@@ -8412,6 +8500,14 @@ func (m mockClientAdapter) SetCostRateCard(a0 context.Context, a1 client.CostRat
 		return target.SetCostRateCard(a0, a1)
 	}
 	return baseMock{}.SetCostRateCard(a0, a1)
+}
+func (m mockClientAdapter) SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error) {
+	if target, ok := m.target.(interface {
+		SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)
+	}); ok {
+		return target.SetHostnameWAF(a0, a1, a2, a3)
+	}
+	return baseMock{}.SetHostnameWAF(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) SetK3sDisabledComponents(a0 context.Context, a1 string, a2 string, a3 []string) (*client.K3sDisabledComponents, error) {
 	if target, ok := m.target.(interface {
@@ -9866,6 +9962,14 @@ func (m mockClientAdapter) UpdateSecurityDisposition(a0 string, a1 client.Securi
 	}
 	return baseMock{}.UpdateSecurityDisposition(a0, a1)
 }
+func (m mockClientAdapter) UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error) {
+	if target, ok := m.target.(interface {
+		UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error)
+	}); ok {
+		return target.UpdateSecuritySettings(a0)
+	}
+	return baseMock{}.UpdateSecuritySettings(a0)
+}
 func (m mockClientAdapter) UpdateStackProfile(a0 context.Context, a1 string, a2 client.UpdateStackProfileRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		UpdateStackProfile(a0 context.Context, a1 string, a2 client.UpdateStackProfileRequest) (json.RawMessage, error)
@@ -9953,6 +10057,22 @@ func (m mockClientAdapter) UpdateUpcloudZonePool(a0 context.Context, a1 string, 
 		return target.UpdateUpcloudZonePool(a0, a1, a2, a3)
 	}
 	return baseMock{}.UpdateUpcloudZonePool(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) UpdateZoneWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.WAFSettings, error) {
+	if target, ok := m.target.(interface {
+		UpdateZoneWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.WAFSettings, error)
+	}); ok {
+		return target.UpdateZoneWAF(a0, a1, a2)
+	}
+	return baseMock{}.UpdateZoneWAF(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateZoneWAFRule(a0 context.Context, a1 string, a2 string, a3 client.WAFRuleInput) (*client.WAFRule, error) {
+	if target, ok := m.target.(interface {
+		UpdateZoneWAFRule(a0 context.Context, a1 string, a2 string, a3 client.WAFRuleInput) (*client.WAFRule, error)
+	}); ok {
+		return target.UpdateZoneWAFRule(a0, a1, a2, a3)
+	}
+	return baseMock{}.UpdateZoneWAFRule(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UpgradeAnkraCloudK8sVersion(a0 string, a1 string, a2 bool) (*client.UpgradeK8sVersionResult, error) {
 	if target, ok := m.target.(interface {
@@ -10232,6 +10352,12 @@ var _ interface {
 var _ interface {
 	UpdateAgentCISettings(a0 context.Context, a1 string, a2 client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 } = (*agentCIMock)(nil)
+var _ interface {
+	GetAgentCISettings(a0 context.Context, a1 string) (*client.AgentCISettings, error)
+} = (*agentCIQuarantineMock)(nil)
+var _ interface {
+	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
+} = (*agentCIQuarantineMock)(nil)
 var _ interface {
 	DeleteCluster(a0 context.Context, a1 string) error
 } = (*agentCutOffMock)(nil)
@@ -11736,6 +11862,9 @@ var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*endlessClusterPages)(nil)
 var _ interface {
+	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
+} = (*errorListingMock)(nil)
+var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*executionByIDMock)(nil)
 var _ interface {
@@ -12881,6 +13010,19 @@ var _ interface {
 	SetSecurityPolicyMode(a0 string, a1 string) (*client.SecurityPolicyModeResult, error)
 } = (*securityComplianceMock)(nil)
 var _ interface {
+	GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error)
+} = (*securityDashboardMock)(nil)
+var _ interface {
+	GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
+} = (*securityDashboardMock)(nil)
+var _ interface {
+	GetSecuritySettings() (*client.SecuritySettings, error)
+} = (*securityDashboardMock)(nil)
+var _ interface{ SetSecurityProjectScope(a0 string) } = (*securityDashboardMock)(nil)
+var _ interface {
+	UpdateSecuritySettings(a0 client.SecuritySettingsUpdate) (*client.SecuritySettings, error)
+} = (*securityDashboardMock)(nil)
+var _ interface {
 	CreateSecurityDisposition(a0 client.SecurityDispositionCreateRequest) (*client.SecurityDispositionMutation, error)
 } = (*securityDispositionsMock)(nil)
 var _ interface {
@@ -13371,6 +13513,21 @@ var _ interface {
 var _ interface {
 	UpdateRegistryRetention(a0 context.Context, a1 client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error)
 } = (*versionedRetentionMock)(nil)
+var _ interface {
+	CreateZoneWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	InheritZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	UpdateZoneWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.WAFSettings, error)
+} = (*wafCommandMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*wrongKindListMock)(nil)
