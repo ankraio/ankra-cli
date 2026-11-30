@@ -306,15 +306,19 @@ node-group list` shows `zones=` per group.
 
 A Hetzner private network belongs to a network zone (`eu-central` holds `fsn1`, `nbg1` and `hel1`),
 so a node group pinned to another location of that zone joins the same network and the same
-cluster. Use it to run a second replica of something that must survive one location losing its
-connectivity (an ingress or tunnel connector, for example):
+cluster. Use it to put replicas on hardware in another location:
 
 ```bash
 ankra cluster node-group add <cluster_id> --name edge --instance-type cpx22 --count 1 --zone fsn1
 ```
 
 A location in another network zone (`ash`, `hil`, `sin` on an `eu-central` cluster) is refused.
-The load balancer and volumes stay in the cluster's own location, so keep stateful workloads there.
+**It does not give the group its own way out.** Ankra creates Hetzner nodes without a public
+address, so every node's internet traffic leaves through the bastion in the cluster's location, and
+the load balancer lives there too. When that location loses its connectivity, a group in another
+location keeps running but is cut off with it. That includes an ingress or tunnel connector placed
+there: it still reaches the internet through the cluster's location. A Hetzner volume is created in
+the location of the pod that first uses it and cannot attach in another one.
 Without `--zone` a group goes to the cluster's location. `ankra cluster node-group list` shows each
 group's location as `zones=`. To spread a Deployment across locations, use a topology spread
 constraint on `topology.kubernetes.io/region`: the Hetzner cloud controller manager
