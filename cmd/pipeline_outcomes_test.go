@@ -215,6 +215,8 @@ func TestDescribePipelineOutcomeSeconds(t *testing.T) {
 		{pointerToInt64(0), "0 s"},
 		{pointerToInt64(45), "45 s"},
 		{pointerToInt64(240), "4 min"},
+		{pointerToInt64(3569), "59 min"},
+		{pointerToInt64(3590), "1 h"},
 		{pointerToInt64(3600), "1 h"},
 		{pointerToInt64(5400), "1.5 h"},
 	} {
@@ -222,8 +224,10 @@ func TestDescribePipelineOutcomeSeconds(t *testing.T) {
 			t.Errorf("describePipelineOutcomeSeconds(%v) = %q, want %q", testCase.seconds, got, testCase.want)
 		}
 	}
-	if got := formatOutcomePercent(2.5); got != "2.5 %" {
-		t.Errorf("formatOutcomePercent(2.5) = %q", got)
+	for value, want := range map[float64]string{2.5: "2.5 %", 9.94: "9.9 %", 9.96: "10 %", 0: "0 %", 33.4: "33 %"} {
+		if got := formatOutcomePercent(value); got != want {
+			t.Errorf("formatOutcomePercent(%v) = %q, want %q", value, got, want)
+		}
 	}
 }
 

@@ -110,8 +110,9 @@ func runPipelineOutcomes(command *cobra.Command, _ []string) error {
 			if isPipelineOutcomeOrganisation(selector) {
 				return withExitCode(exitNotFound, errors.New("this platform does not report pipeline outcomes yet"))
 			}
-			return withExitCode(exitNotFound, errors.New("no pipeline outcomes to show: the application has no "+
-				"pipeline repository, or this platform does not report pipeline outcomes yet"))
+			return withExitCode(exitNotFound, errors.New("no pipeline outcomes to show: the repository or application "+
+				"is not one you can see here, the application has no pipeline repository, or this platform does not "+
+				"report pipeline outcomes yet"))
 		}
 		return readError
 	}
@@ -260,21 +261,22 @@ func describePipelineOutcomeSeconds(seconds *int64) string {
 		return "not known"
 	}
 	value := float64(*seconds)
-	switch {
-	case value < 60:
+	if value < 60 {
 		return fmt.Sprintf("%d s", int64(math.Round(value)))
-	case value < 3600:
-		return fmt.Sprintf("%d min", int64(math.Round(value/60)))
-	default:
-		return strconv.FormatFloat(math.Round(value/360)/10, 'f', -1, 64) + " h"
 	}
+	// The unit follows the rounded figure, so 3590 s is "1 h", never "60 min".
+	if minutes := math.Round(value / 60); minutes < 60 {
+		return fmt.Sprintf("%d min", int64(minutes))
+	}
+	return strconv.FormatFloat(math.Round(value/360)/10, 'f', -1, 64) + " h"
 }
 
 // formatOutcomePercent is "25 %", or "2.5 %" below ten so a small share is
 // not rounded away.
 func formatOutcomePercent(value float64) string {
-	if value > 0 && value < 10 {
-		return fmt.Sprintf("%.1f %%", value)
+	// The precision follows the rounded figure, so 9.96 is "10 %", never "10.0 %".
+	if tenths := math.Round(value*10) / 10; tenths > 0 && tenths < 10 {
+		return fmt.Sprintf("%.1f %%", tenths)
 	}
 	return fmt.Sprintf("%d %%", int64(math.Round(value)))
 }
