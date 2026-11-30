@@ -4078,6 +4078,14 @@ func (m mockClientAdapter) GetPipelineMergeTrain(a0 context.Context, a1 client.P
 	}
 	return baseMock{}.GetPipelineMergeTrain(a0, a1)
 }
+func (m mockClientAdapter) GetPipelineOutcomeHistory(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineOutcomeHistory, error) {
+	if target, ok := m.target.(interface {
+		GetPipelineOutcomeHistory(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineOutcomeHistory, error)
+	}); ok {
+		return target.GetPipelineOutcomeHistory(a0, a1, a2)
+	}
+	return baseMock{}.GetPipelineOutcomeHistory(a0, a1, a2)
+}
 func (m mockClientAdapter) GetPipelinePolicy(a0 context.Context) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetPipelinePolicy(a0 context.Context) (json.RawMessage, error)
