@@ -36,6 +36,21 @@ import (
 // TrustedHeadRun says whether the front car may merge on its pull request's own
 // run when the car is exactly that head (cluster ankra-8jp0tv.114). nil is a
 // platform that predates it, which is "not reported", never "off".
+//
+// AutoAdmitExcludedPaths, AutoAdmitExcludedLabels and AutoAdmitMaxChangedFiles
+// are the classes of pull request auto-admit never takes (cluster
+// ankra-ld8mcv.6): one that changes a matching path, carries one of the labels,
+// or changes more files than the bound. A platform that has them always sends
+// both lists, empty while nothing is excluded, and a null bound while there is
+// none; one that predates them sends none of the three. The lists are pointers
+// so that an empty one survives into -o json as [] and a missing one stays
+// missing. A nil bound is "no bound" on a platform that sent the lists and "not
+// reported" on one that did not.
+//
+// AutoAdmitStaleGreen is one of PipelineMergeTrainStaleGreenRules (cluster
+// ankra-ld8mcv.8): what auto-admit does with a pull request whose own run
+// passed more than 24 hours ago. Empty is a platform that predates the rule,
+// where such a pull request is held.
 type PipelineMergeTrainSettings struct {
 	Enabled                          bool      `json:"enabled"`
 	MaxCars                          int       `json:"max_cars"`
@@ -47,6 +62,10 @@ type PipelineMergeTrainSettings struct {
 	AutoAdmitProtectedPathsIsDefault *bool     `json:"auto_admit_protected_paths_is_default,omitempty" yaml:"auto_admit_protected_paths_is_default,omitempty"`
 	InfrastructureRecovery           *bool     `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun                   *bool     `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
+	AutoAdmitExcludedPaths           *[]string `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
+	AutoAdmitExcludedLabels          *[]string `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
+	AutoAdmitMaxChangedFiles         *int      `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitStaleGreen              string    `json:"auto_admit_stale_green,omitempty" yaml:"auto_admit_stale_green,omitempty"`
 }
 
 // The auto-admit criteria. green admits a pull request once its own run has
@@ -73,6 +92,30 @@ const (
 	PipelineMergeTrainProtectedPathsLimit      = 50
 	PipelineMergeTrainProtectedPathLengthLimit = 256
 )
+
+// The platform's bounds on auto-admit's exclusions (cluster
+// enginekit/mergetrain): how many path patterns and labels, how long one may be
+// once trimmed, and the largest changed-file bound.
+const (
+	PipelineMergeTrainExcludedPathsLimit       = 50
+	PipelineMergeTrainExcludedPathLengthLimit  = 256
+	PipelineMergeTrainExcludedLabelsLimit      = 20
+	PipelineMergeTrainExcludedLabelLengthLimit = 50
+	PipelineMergeTrainMaxChangedFilesLimit     = 100000
+)
+
+// The stale green rules. hold keeps a pull request whose own run passed more
+// than 24 hours ago out until a newer run passes (every repository's default).
+// admit puts it in the train anyway when every other rule holds, and its car
+// tests it merged onto the base branch.
+const (
+	PipelineMergeTrainStaleGreenHold  = "hold"
+	PipelineMergeTrainStaleGreenAdmit = "admit"
+)
+
+// PipelineMergeTrainStaleGreenRules lists the stale green rules, the default
+// first, which is also the order help text and refusals name them.
+var PipelineMergeTrainStaleGreenRules = []string{PipelineMergeTrainStaleGreenHold, PipelineMergeTrainStaleGreenAdmit}
 
 // PipelineMergeTrainEntry is one pull request in, or recently out of, a
 // train. The car fields are null until the train built a car for it.
@@ -137,20 +180,35 @@ type PipelineMergeTrain struct {
 
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
-// InfrastructureRecovery or TrustedHeadRun keeps the current value.
+// InfrastructureRecovery, TrustedHeadRun, AutoAdmitExcludedPaths,
+// AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles or AutoAdmitStaleGreen
+// keeps the current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
 // to a nil slice sends null, which restores the default list. A pointer to a
 // slice sends that list, and an empty one protects nothing.
+//
+// AutoAdmitExcludedPaths and AutoAdmitExcludedLabels are pointers the same way:
+// nil keeps the list, and a pointer to an empty slice sends [], which excludes
+// nothing by that class.
+//
+// AutoAdmitMaxChangedFiles is a pointer to a pointer because the platform
+// reads three things into it as well. A nil outer pointer leaves it out, which
+// keeps the bound. An outer pointer to a nil one sends null, which removes the
+// bound: the platform refuses 0. An outer pointer to a number sends that bound.
 type SetPipelineMergeTrainSettingsRequest struct {
-	Enabled                 bool      `json:"enabled"`
-	MaxCars                 *int      `json:"max_cars,omitempty"`
-	AutoAdmit               *string   `json:"auto_admit,omitempty"`
-	AutoAdmitCriterion      *string   `json:"auto_admit_criterion,omitempty"`
-	AutoAdmitProtectedPaths *[]string `json:"auto_admit_protected_paths,omitempty"`
-	InfrastructureRecovery  *bool     `json:"infrastructure_recovery,omitempty"`
-	TrustedHeadRun          *bool     `json:"trusted_head_run,omitempty"`
+	Enabled                  bool      `json:"enabled"`
+	MaxCars                  *int      `json:"max_cars,omitempty"`
+	AutoAdmit                *string   `json:"auto_admit,omitempty"`
+	AutoAdmitCriterion       *string   `json:"auto_admit_criterion,omitempty"`
+	AutoAdmitProtectedPaths  *[]string `json:"auto_admit_protected_paths,omitempty"`
+	InfrastructureRecovery   *bool     `json:"infrastructure_recovery,omitempty"`
+	TrustedHeadRun           *bool     `json:"trusted_head_run,omitempty"`
+	AutoAdmitExcludedPaths   *[]string `json:"auto_admit_excluded_paths,omitempty"`
+	AutoAdmitExcludedLabels  *[]string `json:"auto_admit_excluded_labels,omitempty"`
+	AutoAdmitMaxChangedFiles **int     `json:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitStaleGreen      *string   `json:"auto_admit_stale_green,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
@@ -174,7 +232,8 @@ func (c *Client) GetPipelineMergeTrain(ctx context.Context, selector PipelineSel
 }
 
 // SetPipelineMergeTrainSettings switches the train on or off and sets what the
-// request names: its max cars, auto-admit's mode, criterion and protected paths.
+// request names: its max cars, auto-admit's mode, criterion, protected paths,
+// exclusions and stale green rule.
 func (c *Client) SetPipelineMergeTrainSettings(ctx context.Context, selector PipelineSelector,
 	request SetPipelineMergeTrainSettingsRequest) (*PipelineMergeTrainSettings, error) {
 	base, selectorError := selector.basePath()

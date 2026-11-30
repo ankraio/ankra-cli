@@ -965,6 +965,11 @@ func TestSetPipelineMergeTrainSettingsSendsOnlyWhatIsNamed(t *testing.T) {
 	defaultList := []string(nil)
 	nothing := []string{}
 	patterns := []string{"alembic/**", "!alembic/docs/**"}
+	labels := []string{"security", "needs-review"}
+	maxChangedFiles := 40
+	bound := &maxChangedFiles
+	var noBound *int
+	staleGreen := PipelineMergeTrainStaleGreenAdmit
 	cases := map[string]struct {
 		request SetPipelineMergeTrainSettingsRequest
 		want    string
@@ -988,6 +993,34 @@ func TestSetPipelineMergeTrainSettingsSendsOnlyWhatIsNamed(t *testing.T) {
 		"a list": {
 			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitProtectedPaths: &patterns},
 			want:    `{"enabled":true,"auto_admit_protected_paths":["alembic/**","!alembic/docs/**"]}`,
+		},
+		"excluded paths": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedPaths: &patterns},
+			want:    `{"enabled":true,"auto_admit_excluded_paths":["alembic/**","!alembic/docs/**"]}`,
+		},
+		"no excluded path is an empty list": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedPaths: &nothing},
+			want:    `{"enabled":true,"auto_admit_excluded_paths":[]}`,
+		},
+		"excluded labels": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedLabels: &labels},
+			want:    `{"enabled":true,"auto_admit_excluded_labels":["security","needs-review"]}`,
+		},
+		"no excluded label is an empty list": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedLabels: &nothing},
+			want:    `{"enabled":true,"auto_admit_excluded_labels":[]}`,
+		},
+		"a changed-file bound": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitMaxChangedFiles: &bound},
+			want:    `{"enabled":true,"auto_admit_max_changed_files":40}`,
+		},
+		"no changed-file bound is null": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitMaxChangedFiles: &noBound},
+			want:    `{"enabled":true,"auto_admit_max_changed_files":null}`,
+		},
+		"the stale green rule": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitStaleGreen: &staleGreen},
+			want:    `{"enabled":true,"auto_admit_stale_green":"admit"}`,
 		},
 	}
 	for name, testCase := range cases {
@@ -1035,6 +1068,20 @@ func TestPipelineMergeTrainSettingsTellsAnEmptyListFromAMissingOne(t *testing.T)
 		"a platform that predates it": {
 			body: `{"enabled":true,"max_cars":1}`,
 			want: `{"enabled":true,"max_cars":1}`,
+		},
+		"a platform with exclusions set": {
+			body: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":["deploy/**"],` +
+				`"auto_admit_excluded_labels":["security"],"auto_admit_max_changed_files":40,` +
+				`"auto_admit_stale_green":"admit"}`,
+			want: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":["deploy/**"],` +
+				`"auto_admit_excluded_labels":["security"],"auto_admit_max_changed_files":40,` +
+				`"auto_admit_stale_green":"admit"}`,
+		},
+		"a platform that excludes nothing": {
+			body: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":[],"auto_admit_excluded_labels":[],` +
+				`"auto_admit_max_changed_files":null,"auto_admit_stale_green":"hold"}`,
+			want: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":[],"auto_admit_excluded_labels":[],` +
+				`"auto_admit_stale_green":"hold"}`,
 		},
 	}
 	for name, testCase := range cases {
