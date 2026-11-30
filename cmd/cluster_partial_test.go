@@ -594,6 +594,11 @@ func TestMapPatchError_ConflictIsThePlatformsSentence(t *testing.T) {
 			"Stack 'data' is stored as 2 separate records on this cluster, so Ankra cannot tell which one is meant. Nothing was changed. Retrying will not help: the stored records need a repair, so please contact Ankra support.",
 		},
 		{"no sentence at all", ``, "update stack refused: status 409"},
+		{"a blank body", "  \n", "update stack refused: status 409"},
+		{"a blank sentence", `{"detail":"   "}`, "update stack refused: status 409"},
+		{"a null detail", `{"detail":null}`, `update stack refused: status 409, body: {"detail":null}`},
+		{"an html page from a proxy", `<html><body>409 Conflict</body></html>`, "update stack refused: status 409, body: <html><body>409 Conflict</body></html>"},
+		{"a sentence with surrounding space", `{"detail":"  Stack is pending deletion.  "}`, "Stack is pending deletion."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

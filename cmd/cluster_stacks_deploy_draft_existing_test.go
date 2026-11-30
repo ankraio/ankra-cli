@@ -223,6 +223,12 @@ func TestDeployDraftSaysWhyADraftHeldByAnAnswerWasNotDeployed(t *testing.T) {
 	if got, want := runError.Error(), "deploying the draft: "+heldSentence; got != want {
 		t.Fatalf("message = %q, want %q", got, want)
 	}
+	if got := exitCodeFor(runError); got != exitError {
+		t.Fatalf("exit code = %d, want %d: a held draft is a refusal, not a missing cluster", got, exitError)
+	}
+	if len(mock.promoted) != 1 {
+		t.Fatalf("the held draft must reach the platform once and be refused there, promoted %d times", len(mock.promoted))
+	}
 }
 
 func TestDeployDraftRefusesAnUnknownStack(t *testing.T) {
