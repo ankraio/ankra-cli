@@ -123,8 +123,6 @@ func (refusal *WAFRefusalError) Error() string {
 	return refusal.Detail
 }
 
-const wafZonesPath = "/api/v1/org/dns/zones/"
-
 // errMissingWAFDocument is a success answer without the member the call reads: never shown as an empty result, which
 // would read as "no rules" or "no events" when the platform said nothing at all.
 func errMissingWAFDocument(member string) error {
@@ -132,7 +130,7 @@ func errMissingWAFDocument(member string) error {
 }
 
 func (c *Client) wafPath(zone string, suffix string) string {
-	return c.BaseURL + wafZonesPath + url.PathEscape(zone) + "/waf" + suffix
+	return c.BaseURL + fmt.Sprintf("/api/v1/org/dns/zones/%s/waf", url.PathEscape(zone)) + suffix
 }
 
 func (c *Client) wafRequest(ctx context.Context, method string, path string, payload any, into any) error {
