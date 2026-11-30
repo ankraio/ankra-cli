@@ -302,6 +302,25 @@ nodes) and PersistentVolumes (the UpCloud CSI provisions in one zone). Pin state
 primary zone, or run replicated storage (Longhorn) for workloads in other zones. `ankra cluster
 node-group list` shows `zones=` per group.
 
+### Hetzner node groups in another location
+
+A Hetzner private network belongs to a network zone (`eu-central` holds `fsn1`, `nbg1` and `hel1`),
+so a node group pinned to another location of that zone joins the same network and the same
+cluster. Use it to run a second replica of something that must survive one location losing its
+connectivity (an ingress or tunnel connector, for example):
+
+```bash
+ankra cluster node-group add <cluster_id> --name edge --instance-type cpx22 --count 1 --zone fsn1
+```
+
+A location in another network zone (`ash`, `hil`, `sin` on an `eu-central` cluster) is refused.
+The load balancer and volumes stay in the cluster's own location, so keep stateful workloads there.
+Without `--zone` a group goes to the cluster's location. `ankra cluster node-group list` shows each
+group's location as `zones=`. To spread a Deployment across locations, use a topology spread
+constraint on `topology.kubernetes.io/region`: the Hetzner cloud controller manager
+(`--external-cloud-provider`) sets it to the node's location. Without the controller manager the
+label is not there, so add your own with `--labels` on each group.
+
 ## 4. Operate — mostly provider-agnostic
 
 The provider is detected from the cluster, so these work everywhere:
