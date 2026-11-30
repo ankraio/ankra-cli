@@ -6,6 +6,10 @@
 
 - **`ankra cluster agent ci get` lists the CI nodes the platform quarantined.** On a cluster that runs pipeline steps, `get` now ends with the nodes carrying `ankra.io/ci-quarantined` because they did not start pipeline step pods (a sandbox the node could not create, a volume it could not mount), with the reason, since when, and whether the node is being replaced or about to return to rotation. Pipeline steps are kept off such a node and retried on another one. The platform quarantines nodes only for an organisation whose CI node quarantine is on, so on every other cluster the line reads `none`; a node listing that fails says so instead. `-o json` and `-o yaml` are unchanged.
 
+### Fixed
+
+- **Agents read the `ankra-sops-secrets` skill and the slash commands' descriptions correctly.** The skill's description was not valid YAML, and command descriptions holding a colon (`/ankra-new-cluster`, `/ankra-harden`) were misread, so an assistant could not see what they were for. `ankra skills install` now quotes them. The `ankra-cli` and `ankra-getting-started` skills point to the installer instructions at docs.ankra.ai instead of showing a `curl | sh` line, which the Claude plugin directory flags.
+
 ## v0.92.0 - 2026-11-28
 
 ### Added
