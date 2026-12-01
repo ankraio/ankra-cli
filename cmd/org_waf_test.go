@@ -217,3 +217,15 @@ func TestWAFHistoryPrintsWhoChangedWhatAndTheNextCursor(t *testing.T) {
 		t.Fatalf("json = %v; output %q", runError, structuredOutput.String())
 	}
 }
+
+func TestWAFHistoryNamesOnlyAnkraAsAnkra(t *testing.T) {
+	for kind, expected := range map[string]string{"ankra": "Ankra", "platform_user": "a member", "cloud_user": "an Ankra Cloud user", "": "unknown"} {
+		if word := wafHistoryActorWord(client.WAFHistoryActor{Kind: kind}); word != expected {
+			t.Errorf("%q without name or email reads %q, want %q", kind, word, expected)
+		}
+	}
+	email := "jane@acme.test"
+	if word := wafHistoryActorWord(client.WAFHistoryActor{Kind: "platform_user", Email: &email}); word != email {
+		t.Errorf("a member with only an email reads %q", word)
+	}
+}

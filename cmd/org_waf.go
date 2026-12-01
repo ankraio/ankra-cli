@@ -434,7 +434,15 @@ func wafHistoryActorWord(actor client.WAFHistoryActor) string {
 	if actor.Email != nil && strings.TrimSpace(*actor.Email) != "" {
 		return *actor.Email
 	}
-	return "Ankra"
+	switch actor.Kind {
+	case "ankra":
+		return "Ankra"
+	case "platform_user":
+		return "a member"
+	case "cloud_user":
+		return "an Ankra Cloud user"
+	}
+	return "unknown"
 }
 
 func wafHistorySubject(entry client.WAFHistoryEntry) string {
