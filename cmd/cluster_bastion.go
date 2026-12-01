@@ -31,9 +31,11 @@ type bastionOps struct {
 	resize   func(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 	health   func(clusterID string) (*client.BastionHealthResult, error)
 	diagnose func(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
-	// allowedIPs replaces the bastion SSH source allowlist; set only for
-	// the providers whose bastion lanes enforce it (newBastionAllowedIPsCmd).
-	allowedIPs func(ctx context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error)
+	// allowedIPs replaces the bastion SSH source policy and sshPolicy
+	// reads the stored one; set only for the providers whose bastion lanes
+	// enforce it (withBastionAllowedIPs).
+	allowedIPs func(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	sshPolicy  func(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
 }
 
 func hetznerBastionOps() bastionOps {
@@ -43,6 +45,7 @@ func hetznerBastionOps() bastionOps {
 		health:     apiClient.GetHetznerBastionHealth,
 		diagnose:   apiClient.DiagnoseHetznerBastion,
 		allowedIPs: apiClient.UpdateHetznerBastionAllowedIPs,
+		sshPolicy:  apiClient.GetHetznerBastionAllowedIPs,
 	}
 }
 
@@ -53,6 +56,7 @@ func ovhBastionOps() bastionOps {
 		health:     apiClient.GetOvhBastionHealth,
 		diagnose:   apiClient.DiagnoseOvhBastion,
 		allowedIPs: apiClient.UpdateOvhBastionAllowedIPs,
+		sshPolicy:  apiClient.GetOvhBastionAllowedIPs,
 	}
 }
 
@@ -63,6 +67,7 @@ func upcloudBastionOps() bastionOps {
 		health:     apiClient.GetUpcloudBastionHealth,
 		diagnose:   apiClient.DiagnoseUpcloudBastion,
 		allowedIPs: apiClient.UpdateUpcloudBastionAllowedIPs,
+		sshPolicy:  apiClient.GetUpcloudBastionAllowedIPs,
 	}
 }
 
@@ -73,6 +78,7 @@ func digitaloceanBastionOps() bastionOps {
 		health:     apiClient.GetDigitaloceanBastionHealth,
 		diagnose:   apiClient.DiagnoseDigitaloceanBastion,
 		allowedIPs: apiClient.UpdateDigitaloceanBastionAllowedIPs,
+		sshPolicy:  apiClient.GetDigitaloceanBastionAllowedIPs,
 	}
 }
 

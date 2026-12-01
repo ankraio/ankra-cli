@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Restrict a bastion's SSH to the platform and private networks with no address of your own, and read the stored policy.** On a Hetzner, OVHcloud, UpCloud or DigitalOcean cluster, `ankra cluster <provider> bastion allowed-ips <cluster> --platform-only` leaves port 22 reachable only from the platform's own egress addresses and private network sources; until now restricting a bastion needed at least one address of yours. `ankra cluster <provider> create --bastion-ssh-restricted` creates the cluster that way. `allowed-ips <cluster>` with no addresses and no flag was an error and now prints the stored policy and changes nothing: the sources the bastion is restricted to, that it is restricted to the platform and private networks only, or that it is reachable from anywhere. `-o json|yaml` prints the policy with `bastion_ssh_restricted` and `configured`. `--platform-only` cannot be combined with `--clear` or with addresses, and a contradicting combination exits 2 (`--clear` with addresses exited 1). It needs a platform that has the restriction: on an older one `--platform-only` refuses with exit 8 and changes nothing, and `create` ignores `--bastion-ssh-restricted`, which `bastion allowed-ips <cluster>` shows.
+
 ## v0.93.0 - 2026-12-01
 
 ### Added
