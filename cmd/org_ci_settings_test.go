@@ -956,3 +956,189 @@ func TestOrgCISettingsSetHelp_SaysACIPlaygroundCanBeBilled(t *testing.T) {
 		}
 	}
 }
+
+// --run-admission is written alone and as typed: a set that also restated
+// max parallel runs would turn "admit by capacity" into "and reset my ceiling".
+func TestRunOrgCISettingsSet_WritesTheRunAdmission(t *testing.T) {
+	for _, runAdmission := range []string{
+		client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
+	} {
+		t.Run(runAdmission, func(t *testing.T) {
+			stored := defaultCISettings()
+			stored.RunAdmission = runAdmission
+			mock := &orgCISettingsMock{settings: stored}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--run-admission", " "+runAdmission+" ")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			changes := mock.updateSeen[0]
+			if changes["ci_run_admission"] != runAdmission {
+				t.Errorf("ci_run_admission = %v, want %s", changes["ci_run_admission"], runAdmission)
+			}
+			if len(changes) != 1 {
+				t.Errorf("only the run admission may be written, got %v", changes)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteTheRunAdmissionWhenUntouched(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "12")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if _, isPresent := mock.updateSeen[0]["ci_run_admission"]; isPresent {
+		t.Errorf("an untouched --run-admission must not be written, got %v", mock.updateSeen[0])
+	}
+}
+
+// A platform that predates run admission ignores the member when another
+// setting rides along, stores that one and answers without ci_run_admission.
+// The write must not read as "capacity is on": the answer is printed and the
+// command fails naming the flag that was not stored.
+func TestRunOrgCISettingsSet_SaysWhenThePlatformDidNotStoreTheRunAdmission(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		outputArgs []string
+		wantOutput string
+	}{
+		"text": {wantOutput: "Max parallel runs:       4"},
+		"json": {outputArgs: []string{"-o", "json"}, wantOutput: `"ci_max_parallel_runs": 4`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			args := append([]string{"org", "ci-settings", "set",
+				"--run-admission", "capacity", "--max-parallel-runs", "12"}, testCase.outputArgs...)
+			output, executeError := runOrgCISettings(t, mock, args...)
+			if executeError == nil {
+				t.Fatalf("a run admission the platform did not store must fail the command, output: %s", output)
+			}
+			if !strings.Contains(executeError.Error(), "the platform did not store --run-admission capacity") {
+				t.Errorf("error = %v, want the unstored flag named", executeError)
+			}
+			if !strings.Contains(output, testCase.wantOutput) {
+				t.Errorf("the platform's answer is still printed, want %q in:\n%s", testCase.wantOutput, output)
+			}
+			if strings.Contains(output, "Run admission:") {
+				t.Errorf("a run admission the platform did not store must not be shown:\n%s", output)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_NamesTheVocabularyForAnUnknownRunAdmissionValue(t *testing.T) {
+	for _, runAdmission := range []string{"dynamic", ""} {
+		t.Run("value "+runAdmission, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--run-admission", runAdmission)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(), "--run-admission must be fixed, shadow or capacity") {
+				t.Errorf("error = %v, want the vocabulary named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+// `get` says beside each value what it does to a queued run, right under the
+// two numbers it changes the meaning of, and -o json carries the value as the
+// platform returned it.
+func TestRunOrgCISettingsGet_ShowsTheRunAdmission(t *testing.T) {
+	for runAdmission, wantLine := range map[string]string{
+		client.CIRunAdmissionFixed: "Run admission:           fixed (a queued run starts under max parallel runs)",
+		client.CIRunAdmissionShadow: "Run admission:           shadow (as fixed; what capacity would decide " +
+			"is counted)",
+		client.CIRunAdmissionCapacity: "Run admission:           capacity (max parallel runs is a ceiling; " +
+			"a queued run also waits for free CI step capacity)",
+		"a-later-value": "Run admission:           a-later-value",
+	} {
+		t.Run(runAdmission, func(t *testing.T) {
+			settings := defaultCISettings()
+			settings.RunAdmission = runAdmission
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, "Max parallel steps:      8\n"+wantLine+"\n") {
+				t.Errorf("get output must show %q right after max parallel steps:\n%s", wantLine, output)
+			}
+
+			jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+			if jsonError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+			}
+			var decoded map[string]any
+			if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+				t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+			}
+			if decoded["ci_run_admission"] != runAdmission {
+				t.Errorf("ci_run_admission = %v, want %s as the platform returned it",
+					decoded["ci_run_admission"], runAdmission)
+			}
+		})
+	}
+}
+
+// A platform that predates the setting sends no ci_run_admission: `get`
+// prints no line for it, never an empty value, and -o json leaves the key
+// out rather than inventing one.
+func TestRunOrgCISettingsGet_OlderPlatformShowsNoRunAdmissionLine(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "Run admission") {
+		t.Errorf("a platform that sends no run admission must not show the line:\n%s", output)
+	}
+
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+	}
+	if _, isPresent := decoded["ci_run_admission"]; isPresent {
+		t.Errorf("an unreported ci_run_admission must be absent, not invented: %s", jsonOutput)
+	}
+}
+
+// The flag's one sentence and the set help both name all three values, and
+// the help says what capacity never holds, so nobody turns it on expecting a
+// default-branch push to wait.
+func TestOrgCISettingsSetHelp_NamesEveryRunAdmissionValue(t *testing.T) {
+	registered := orgCISettingsSetCmd.Flags().Lookup("run-admission")
+	if registered == nil {
+		t.Fatalf("--run-admission is not registered")
+	}
+	for _, want := range []string{
+		client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
+	} {
+		if !strings.Contains(registered.Usage, want) {
+			t.Errorf("--run-admission help must name %q, got %q", want, registered.Usage)
+		}
+	}
+	help := orgCISettingsSetCmd.Long
+	for _, want := range []string{
+		"ankra org ci-settings set --run-admission capacity",
+		"default branch and a merge train car are never held",
+		"shadow starts runs as fixed does",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the set help must say %q, got:\n%s", want, help)
+		}
+	}
+}

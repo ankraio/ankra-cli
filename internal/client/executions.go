@@ -30,6 +30,11 @@ type ExecutionSummary struct {
 	Status         string      `json:"status"`
 	ErrorExcerpt   *string     `json:"error_excerpt"`
 	StepSummary    StepSummary `json:"step_summary"`
+	// Intent says what the execution does to its cluster as a whole:
+	// "cluster_create" or "cluster_delete". Nil on every other execution,
+	// on one started before the platform recorded it, and on platforms that
+	// predate the field.
+	Intent *string `json:"intent,omitempty"`
 	// UserID is the user the platform recorded as starting the execution;
 	// nil when none was recorded (an automated run, an older operation) or
 	// the platform predates the field.

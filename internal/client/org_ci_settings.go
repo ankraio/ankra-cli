@@ -66,6 +66,12 @@ type OrganisationCISettings struct {
 	AlwaysRunStages        []string `json:"ci_always_run_stages,omitempty" yaml:"ci_always_run_stages,omitempty"`
 	FullRunOnDefaultBranch *bool    `json:"ci_full_run_on_default_branch,omitempty" yaml:"ci_full_run_on_default_branch,omitempty"`
 	SkipMarkers            string   `json:"ci_skip_markers,omitempty" yaml:"ci_skip_markers,omitempty"`
+	// RunAdmission is how a queued run is admitted: fixed (whenever the
+	// organisation is under MaxParallelRuns), shadow (as fixed, counting what
+	// capacity would have decided) or capacity (MaxParallelRuns is a ceiling
+	// and a queued run also waits for free CI step capacity). It is absent
+	// from a platform that predates it rather than reading as empty.
+	RunAdmission string `json:"ci_run_admission,omitempty" yaml:"ci_run_admission,omitempty"`
 	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
 	// a run whose largest step no node of the pipeline cluster can hold moves
 	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
@@ -113,6 +119,23 @@ const (
 	CISkipMarkersExceptDefaultBranch = "except_default_branch"
 	// CISkipMarkersNever ignores every marker.
 	CISkipMarkersNever = "never"
+)
+
+// The run-admission vocabulary, mirroring enginekit/cisettings: how the
+// platform decides that a queued pipeline run may start. A push to a
+// repository's default branch and a merge train car are never held for
+// capacity.
+const (
+	// CIRunAdmissionFixed starts a queued run whenever the organisation is
+	// under its maximum parallel runs. It is Ankra's default.
+	CIRunAdmissionFixed = "fixed"
+	// CIRunAdmissionShadow admits as fixed and counts what capacity would
+	// have decided, holding nothing.
+	CIRunAdmissionShadow = "shadow"
+	// CIRunAdmissionCapacity keeps maximum parallel runs as a ceiling and
+	// also holds a queued run while the organisation's CI clusters have no
+	// step capacity left beside the runs already started.
+	CIRunAdmissionCapacity = "capacity"
 )
 
 // The CI playground idle time, mirroring enginekit/cisettings: how many
