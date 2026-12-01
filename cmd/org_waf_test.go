@@ -17,6 +17,7 @@ type wafCommandMock struct {
 	policy    client.WAFPolicy
 	rule      client.WAFRuleInput
 	query     client.WAFEventQuery
+	history   client.WAFHistoryQuery
 	inherited bool
 }
 
@@ -53,6 +54,21 @@ func (mock *wafCommandMock) ListZoneWAFEvents(_ context.Context, zone string, qu
 	next := "next-page"
 	return &client.WAFEventPage{Events: []client.WAFEvent{{Hostname: "sparql." + zone, Outcome: "blocked", Reason: "rule_denied", Method: "GET", Path: "/sparql",
 		ClientAddress: "2001:db8::7", RuleIDs: []int{942100, 942151}, Count: 3}}, NextCursor: &next}, nil
+}
+
+func (mock *wafCommandMock) ListZoneWAFHistory(_ context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error) {
+	mock.zone, mock.history = zone, query
+	next := "older"
+	name, hostname, path, enabled := "Jane Doe", "sparql."+zone, "/sparql", true
+	return &client.WAFHistoryPage{Entries: []client.WAFHistoryEntry{
+		{ID: "e1", Action: "rule_removed", Hostname: &hostname, Rule: &client.WAFHistoryRule{ID: "r1", Summary: "skip_rules /sparql"},
+			Before: &client.WAFHistoryState{Action: "skip_rules", Hostname: &hostname, PathPrefix: &path, Methods: []string{"POST"}, RuleIDs: []int{942151}, Enabled: &enabled},
+			Actor:  client.WAFHistoryActor{Kind: "platform_user", Name: &name}},
+		{ID: "e2", Action: "zone_set", Before: &client.WAFHistoryState{Mode: "block", Sensitivity: "standard"},
+			After: &client.WAFHistoryState{Mode: "monitor", Sensitivity: "standard"}, Actor: client.WAFHistoryActor{Kind: "ankra"}},
+		{ID: "e3", Action: "hostname_removed", Hostname: &hostname, Before: &client.WAFHistoryState{Mode: "off", Sensitivity: "standard"},
+			Actor: client.WAFHistoryActor{Kind: "cloud_user", Email: func() *string { email := "ops@acme.test"; return &email }()}},
+	}, NextCursor: &next}, nil
 }
 
 func runWAFCommand(t *testing.T, command interface {
@@ -159,5 +175,45 @@ func TestWAFErrorsUseTheirExitCodes(t *testing.T) {
 	}
 	if code := exitCodeFor(&client.WAFRefusalError{Detail: "invalid_waf_rule_action", Reason: "invalid_waf_rule_action"}); code != exitUsage {
 		t.Fatalf("refusal exit code = %d", code)
+	}
+}
+
+func TestWAFHistoryPrintsWhoChangedWhatAndTheNextCursor(t *testing.T) {
+	previous := apiClient
+	mock := &wafCommandMock{}
+	apiClient = adaptMockClient(mock)
+	defer func() { apiClient = adaptMockClient(previous) }()
+
+	tooMany := newWAFHistoryCommand()
+	tooMany.SetOut(&bytes.Buffer{})
+	if runError := runWAFCommand(t, tooMany, "prod.acme.ankra.cc", "--limit", "0"); exitCodeFor(runError) != exitUsage || mock.zone != "" {
+		t.Fatalf("limit 0 was sent or not refused as usage: %v", runError)
+	}
+	command := newWAFHistoryCommand()
+	output := &bytes.Buffer{}
+	command.SetOut(output)
+	if runError := runWAFCommand(t, command, "prod.acme.ankra.cc", "--cursor", "c1", "--limit", "20"); runError != nil {
+		t.Fatal(runError)
+	}
+	printed := output.String()
+	if mock.zone != "prod.acme.ankra.cc" || mock.history != (client.WAFHistoryQuery{Cursor: "c1", Limit: 20}) {
+		t.Fatalf("query = %s %+v", mock.zone, mock.history)
+	}
+	for _, expected := range []string{
+		"WHEN", "Jane Doe", "rule removed", "skip_rules /sparql", "skip_rules /sparql POST rule ids 942151 -> none",
+		"Ankra", "zone set", "block/standard -> monitor/standard",
+		"ops@acme.test", "hostname removed", "sparql.prod.acme.ankra.cc", "off/standard -> inherited",
+		"More: --cursor older",
+	} {
+		if !strings.Contains(printed, expected) {
+			t.Errorf("output lacks %q:\n%s", expected, printed)
+		}
+	}
+	structured := newWAFHistoryCommand()
+	structuredOutput := &bytes.Buffer{}
+	structured.SetOut(structuredOutput)
+	if runError := runWAFCommand(t, structured, "prod.acme.ankra.cc", "-o", "json"); runError != nil ||
+		!strings.Contains(structuredOutput.String(), `"next_cursor": "older"`) || strings.Contains(structuredOutput.String(), "More:") {
+		t.Fatalf("json = %v; output %q", runError, structuredOutput.String())
 	}
 }
