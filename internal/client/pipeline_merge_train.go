@@ -30,11 +30,20 @@ import (
 // InfrastructureRecovery says whether the train recovers from infrastructure
 // outcomes itself (cluster ankra-s0aetf): it parks a passed car whose own
 // required check timed out, was cancelled or never got a CI node, re-runs that
-// check once and puts the car back at its place when it passes. nil is a
-// platform that predates it, which is "not reported", never "off".
+// check once and puts the car back at its place when it passes; it rebuilds a
+// car whose run gave no verdict, paced and bounded, instead of failing it
+// (cluster ankra-4koi3l); and it builds no new car while the organisation's
+// runs keep ending untested (cluster ankra-37dvzm). nil is a platform that
+// predates it, which is "not reported", never "off".
 //
 // TrustedHeadRun says whether the front car may merge on its pull request's own
 // run when the car is exactly that head (cluster ankra-8jp0tv.114). nil is a
+// platform that predates it, which is "not reported", never "off".
+//
+// TreeVerifiedCars says whether a car's run counts on a pull request's own run
+// only when that run tested exactly the car's tree (cluster
+// ankra-q573dh.79.49): the stages a car skips for verified pull requests then
+// run in full on every batch and on a car whose base moved since. nil is a
 // platform that predates it, which is "not reported", never "off".
 //
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels and AutoAdmitMaxChangedFiles
@@ -62,6 +71,7 @@ type PipelineMergeTrainSettings struct {
 	AutoAdmitProtectedPathsIsDefault *bool     `json:"auto_admit_protected_paths_is_default,omitempty" yaml:"auto_admit_protected_paths_is_default,omitempty"`
 	InfrastructureRecovery           *bool     `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun                   *bool     `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
+	TreeVerifiedCars                 *bool     `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
 	AutoAdmitExcludedPaths           *[]string `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels          *[]string `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles         *int      `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
@@ -180,9 +190,9 @@ type PipelineMergeTrain struct {
 
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
-// InfrastructureRecovery, TrustedHeadRun, AutoAdmitExcludedPaths,
-// AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles or AutoAdmitStaleGreen
-// keeps the current value.
+// InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars,
+// AutoAdmitExcludedPaths, AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles or
+// AutoAdmitStaleGreen keeps the current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -205,6 +215,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitProtectedPaths  *[]string `json:"auto_admit_protected_paths,omitempty"`
 	InfrastructureRecovery   *bool     `json:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun           *bool     `json:"trusted_head_run,omitempty"`
+	TreeVerifiedCars         *bool     `json:"tree_verified_cars,omitempty"`
 	AutoAdmitExcludedPaths   *[]string `json:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels  *[]string `json:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles **int     `json:"auto_admit_max_changed_files,omitempty"`
