@@ -6878,6 +6878,14 @@ func (m mockClientAdapter) ListStackSecurityWorkloads(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.ListStackSecurityWorkloads(a0, a1)
 }
+func (m mockClientAdapter) ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error) {
+	if target, ok := m.target.(interface {
+		ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error)
+	}); ok {
+		return target.ListStateSnapshots(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListStateSnapshots(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ListSupportTickets(a0 context.Context, a1 client.ListSupportTicketsOptions) (*client.SupportTicketListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListSupportTickets(a0 context.Context, a1 client.ListSupportTicketsOptions) (*client.SupportTicketListResponse, error)

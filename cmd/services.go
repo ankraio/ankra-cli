@@ -785,6 +785,7 @@ type APIClient interface {
 	ConvergeHetznerExternalCloudProvider(ctx context.Context, clusterID string) (*client.HetznerExternalCloudProviderConvergence, error)
 	GetStateSnapshotRetention(ctx context.Context, clusterID string) (*client.StateSnapshotRetention, error)
 	GetLatestStateSnapshot(kind, clusterID string) (*client.LatestStateSnapshotResponse, error)
+	ListStateSnapshots(ctx context.Context, kind, clusterID string, limit int) (*client.StateSnapshotList, error)
 	SetStateSnapshotRetention(ctx context.Context, clusterID string, retentionDays int) (*client.StateSnapshotRetention, error)
 
 	GetOrganisationProvenancePolicy(ctx context.Context) (*client.OrganisationProvenancePolicy, error)
