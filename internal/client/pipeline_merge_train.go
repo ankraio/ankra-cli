@@ -32,6 +32,10 @@ import (
 // required check timed out, was cancelled or never got a CI node, re-runs that
 // check once and puts the car back at its place when it passes. nil is a
 // platform that predates it, which is "not reported", never "off".
+//
+// TrustedHeadRun says whether the front car may merge on its pull request's own
+// run when the car is exactly that head (cluster ankra-8jp0tv.114). nil is a
+// platform that predates it, which is "not reported", never "off".
 type PipelineMergeTrainSettings struct {
 	Enabled                          bool      `json:"enabled"`
 	MaxCars                          int       `json:"max_cars"`
@@ -42,6 +46,7 @@ type PipelineMergeTrainSettings struct {
 	AutoAdmitProtectedPaths          *[]string `json:"auto_admit_protected_paths,omitempty" yaml:"auto_admit_protected_paths,omitempty"`
 	AutoAdmitProtectedPathsIsDefault *bool     `json:"auto_admit_protected_paths_is_default,omitempty" yaml:"auto_admit_protected_paths_is_default,omitempty"`
 	InfrastructureRecovery           *bool     `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
+	TrustedHeadRun                   *bool     `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
 }
 
 // The auto-admit criteria. green admits a pull request once its own run has
@@ -131,8 +136,8 @@ type PipelineMergeTrain struct {
 }
 
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
-// body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths
-// or InfrastructureRecovery keeps the current value.
+// body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
+// InfrastructureRecovery or TrustedHeadRun keeps the current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -145,6 +150,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitCriterion      *string   `json:"auto_admit_criterion,omitempty"`
 	AutoAdmitProtectedPaths *[]string `json:"auto_admit_protected_paths,omitempty"`
 	InfrastructureRecovery  *bool     `json:"infrastructure_recovery,omitempty"`
+	TrustedHeadRun          *bool     `json:"trusted_head_run,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
