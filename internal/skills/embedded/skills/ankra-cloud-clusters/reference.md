@@ -96,7 +96,7 @@ Hetzner, DigitalOcean, OVH, UpCloud, AWS and Ankra Cloud (not Scaleway, Proxmox 
 | Bastion compute | `--bastion-server-type` | `--bastion-size` | `--gateway-flavor-id` | `--bastion-plan` |
 | External etcd compute | `--etcd-server-type` | `--etcd-size` | `--etcd-flavor-id` | `--etcd-plan` |
 | Private network | `--network-ip-range`, `--subnet-range` | `--network-ip-range` | `--network-vlan-id`, `--subnet-cidr`, `--dhcp-start/--dhcp-end` | `--network-ip-range` (auto-picked if omitted) |
-| Zones | — | — | `--availability-zones` | `--zones` (+ `--network-mode`, `ankra cluster upcloud zones` to grow; node-group `--zone`) |
+| Zones | node-group `--zone <location>` (a location of the cluster network's zone, e.g. `fsn1` on an `nbg1` cluster) | — | `--availability-zones` | `--zones` (+ `--network-mode`, `ankra cluster upcloud zones` to grow; node-group `--zone`) |
 | CNI | — | — | — | `--cni flannel\|calico\|cilium` |
 
 Scaleway (`--zone`/`--region`, `--*-type`, `--gateway-type`, `--private-network-id`) and AWS

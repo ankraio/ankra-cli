@@ -19,9 +19,11 @@ reads and operational fixes. If the CLI has no command for something, report the
 
 ## Install and verify
 
+Install the CLI with the official installer for macOS, Linux or Windows, described at
+https://docs.ankra.ai/integrations/ankra-cli#installation. It needs no prompts or `sudo`, verifies
+the download's checksum, and then runs `ankra onboard`.
+
 ```bash
-curl -fsSL https://ankra.ai/install | sh   # installs, then runs `ankra onboard`; no prompts, no sudo
-irm https://ankra.ai/install.ps1 | iex     # Windows PowerShell
 ankra --version
 ankra completion install            # once per machine
 ankra upgrade                       # later, to update
