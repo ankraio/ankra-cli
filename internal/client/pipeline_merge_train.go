@@ -47,6 +47,12 @@ import (
 // missing. A nil bound is "no bound" on a platform that sent the lists and "not
 // reported" on one that did not.
 //
+// AutoAdmitMaxChangedLines is the changed-line bound (cluster
+// ankra-ld8mcv.6.1): auto-admit never takes a pull request whose additions
+// plus deletions are more than it. It arrived after the other three, so a nil
+// bound is "no bound" or "not reported" alike; a write that named a bound and
+// reads nil back was not stored (pipelineTrainMaxChangedLinesNotStored).
+//
 // AutoAdmitStaleGreen is one of PipelineMergeTrainStaleGreenRules (cluster
 // ankra-ld8mcv.8): what auto-admit does with a pull request whose own run
 // passed more than 24 hours ago. Empty is a platform that predates the rule,
@@ -65,6 +71,7 @@ type PipelineMergeTrainSettings struct {
 	AutoAdmitExcludedPaths           *[]string `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels          *[]string `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles         *int      `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitMaxChangedLines         *int      `json:"auto_admit_max_changed_lines,omitempty" yaml:"auto_admit_max_changed_lines,omitempty"`
 	AutoAdmitStaleGreen              string    `json:"auto_admit_stale_green,omitempty" yaml:"auto_admit_stale_green,omitempty"`
 }
 
@@ -95,13 +102,14 @@ const (
 
 // The platform's bounds on auto-admit's exclusions (cluster
 // enginekit/mergetrain): how many path patterns and labels, how long one may be
-// once trimmed, and the largest changed-file bound.
+// once trimmed, and the largest changed-file and changed-line bounds.
 const (
 	PipelineMergeTrainExcludedPathsLimit       = 50
 	PipelineMergeTrainExcludedPathLengthLimit  = 256
 	PipelineMergeTrainExcludedLabelsLimit      = 20
 	PipelineMergeTrainExcludedLabelLengthLimit = 50
 	PipelineMergeTrainMaxChangedFilesLimit     = 100000
+	PipelineMergeTrainMaxChangedLinesLimit     = 10000000
 )
 
 // The stale green rules. hold keeps a pull request whose own run passed more
@@ -181,8 +189,8 @@ type PipelineMergeTrain struct {
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
 // InfrastructureRecovery, TrustedHeadRun, AutoAdmitExcludedPaths,
-// AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles or AutoAdmitStaleGreen
-// keeps the current value.
+// AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles, AutoAdmitMaxChangedLines
+// or AutoAdmitStaleGreen keeps the current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -197,6 +205,7 @@ type PipelineMergeTrain struct {
 // reads three things into it as well. A nil outer pointer leaves it out, which
 // keeps the bound. An outer pointer to a nil one sends null, which removes the
 // bound: the platform refuses 0. An outer pointer to a number sends that bound.
+// AutoAdmitMaxChangedLines is read the same way.
 type SetPipelineMergeTrainSettingsRequest struct {
 	Enabled                  bool      `json:"enabled"`
 	MaxCars                  *int      `json:"max_cars,omitempty"`
@@ -208,6 +217,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitExcludedPaths   *[]string `json:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels  *[]string `json:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles **int     `json:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitMaxChangedLines **int     `json:"auto_admit_max_changed_lines,omitempty"`
 	AutoAdmitStaleGreen      *string   `json:"auto_admit_stale_green,omitempty"`
 }
 

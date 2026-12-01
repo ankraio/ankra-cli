@@ -344,6 +344,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainExcludedPathsSentence(settings, named.AutoAdmitExcludedPaths != nil),
 		pipelineTrainExcludedLabelsSentence(settings, named.AutoAdmitExcludedLabels != nil),
 		pipelineTrainMaxChangedFilesSentence(settings, named.AutoAdmitMaxChangedFiles != nil),
+		pipelineTrainMaxChangedLinesSentence(settings, named.AutoAdmitMaxChangedLines != nil),
 		pipelineTrainStaleGreenSentence(settings, named.AutoAdmitStaleGreen != nil),
 		pipelineTrainInfrastructureRecoverySentence(settings),
 		pipelineTrainTrustedHeadRunSentence(settings),
@@ -458,6 +459,20 @@ func pipelineTrainMaxChangedFilesSentence(settings client.PipelineMergeTrainSett
 	}
 	return fmt.Sprintf("Changed files bound: %d; auto-admit never adds a pull request that changes more files.",
 		*settings.AutoAdmitMaxChangedFiles)
+}
+
+// pipelineTrainMaxChangedLinesSentence says how many changed lines auto-admit
+// takes at most. It is empty with no bound unless a write named it, and then
+// only when the platform answers the exclusions at all.
+func pipelineTrainMaxChangedLinesSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	if settings.AutoAdmitMaxChangedLines == nil {
+		if !isNamed || !pipelineTrainHasExclusions(settings) {
+			return ""
+		}
+		return "Changed lines bound: none; auto-admit takes a pull request of any number of changed lines."
+	}
+	return fmt.Sprintf("Changed lines bound: %d; auto-admit never adds a pull request whose additions plus "+
+		"deletions are more.", *settings.AutoAdmitMaxChangedLines)
 }
 
 // pipelineTrainStaleGreenSentence says what auto-admit does with a pull request
@@ -702,26 +717,40 @@ func pipelineTrainExclusionListFromFlags(command *cobra.Command, list pipelineTr
 	return &entries, nil
 }
 
-// pipelineTrainMaxChangedFilesFromFlags reads the changed-file bound's two
-// flags into the three things the platform takes: nil when neither is named, a
-// pointer to a nil bound to remove it, which is sent as null because the
-// platform refuses 0, and a pointer to the bound otherwise.
-func pipelineTrainMaxChangedFilesFromFlags(command *cobra.Command) (**int, error) {
-	if isNone, _ := command.Flags().GetBool("auto-admit-max-changed-files-none"); isNone {
+// pipelineTrainExclusionBound is one of auto-admit's size bounds as flags: the
+// flag that sets it (flag-none removes it) and the largest value the platform
+// takes.
+type pipelineTrainExclusionBound struct {
+	flag  string
+	limit int
+}
+
+var (
+	pipelineTrainMaxChangedFilesBound = pipelineTrainExclusionBound{flag: "auto-admit-max-changed-files",
+		limit: client.PipelineMergeTrainMaxChangedFilesLimit}
+	pipelineTrainMaxChangedLinesBound = pipelineTrainExclusionBound{flag: "auto-admit-max-changed-lines",
+		limit: client.PipelineMergeTrainMaxChangedLinesLimit}
+)
+
+// pipelineTrainBoundFromFlags reads a size bound's two flags into the three
+// things the platform takes: nil when neither is named, a pointer to a nil
+// bound to remove it, which is sent as null because the platform refuses 0,
+// and a pointer to the bound otherwise.
+func pipelineTrainBoundFromFlags(command *cobra.Command, bound pipelineTrainExclusionBound) (**int, error) {
+	if isNone, _ := command.Flags().GetBool(bound.flag + "-none"); isNone {
 		var noBound *int
 		return &noBound, nil
 	}
-	if !command.Flags().Changed("auto-admit-max-changed-files") {
+	if !command.Flags().Changed(bound.flag) {
 		return nil, nil
 	}
-	maxChangedFiles, _ := command.Flags().GetInt("auto-admit-max-changed-files")
-	if maxChangedFiles < 1 || maxChangedFiles > client.PipelineMergeTrainMaxChangedFilesLimit {
-		return nil, withExitCode(exitUsage, fmt.Errorf("--auto-admit-max-changed-files must be between 1 and %d, "+
-			"got %d; pass --auto-admit-max-changed-files-none to remove the bound",
-			client.PipelineMergeTrainMaxChangedFilesLimit, maxChangedFiles))
+	value, _ := command.Flags().GetInt(bound.flag)
+	if value < 1 || value > bound.limit {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be between 1 and %d, got %d; pass --%s-none "+
+			"to remove the bound", bound.flag, bound.limit, value, bound.flag))
 	}
-	bound := &maxChangedFiles
-	return &bound, nil
+	stored := &value
+	return &stored, nil
 }
 
 // pipelineTrainStaleGreenFromFlag reads --auto-admit-stale-green, nil when it
@@ -754,6 +783,21 @@ func pipelineTrainExclusionsNotStored(request client.SetPipelineMergeTrainSettin
 	}
 	return errors.New("the platform did not store the auto-admit exclusions: it predates them; " +
 		"the other settings shown were stored")
+}
+
+// pipelineTrainMaxChangedLinesNotStored is pipelineTrainCriterionNotStored for
+// --auto-admit-max-changed-lines. The line bound arrived after the other
+// exclusions, so a platform that answers them may still predate it: a bound
+// the write set that reads back null was not stored. A removed bound reads null
+// either way, so it says nothing.
+func pipelineTrainMaxChangedLinesNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.AutoAdmitMaxChangedLines == nil || *request.AutoAdmitMaxChangedLines == nil ||
+		settings.AutoAdmitMaxChangedLines != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --auto-admit-max-changed-lines %d: it predates the changed-line "+
+		"bound; the other settings shown were stored", **request.AutoAdmitMaxChangedLines)
 }
 
 // pipelineTrainStaleGreenNotStored is pipelineTrainCriterionNotStored for
@@ -828,22 +872,26 @@ values enter at ready too. An empty --auto-admit-protected-paths is refused.
 
 Exclusions are the pull requests auto-admit leaves to a person under every
 criterion. Auto-admit never adds a pull request that changes an excluded path,
-carries an excluded label, or changes more files than the bound; add it
-yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
+carries an excluded label, or changes more files or more lines than a bound;
+add it yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
 as excluded_path, excluded_label or excluded_size, with the reason. A pull
 request whose list of changes could not be read in full is left out the same
-way while a path or a bound is set. A repository excludes nothing until you set
-an exclusion.
+way while a path or the file bound is set, and one whose line count GitHub did
+not answer while the line bound is set. A repository excludes nothing until you
+set an exclusion.
 
 --auto-admit-excluded-paths <glob,...> sets the excluded paths: at most 50
 patterns of at most 256 characters, in the syntax of the protected paths.
 --auto-admit-excluded-labels <label,...> sets the excluded labels: at most 20
 labels of at most 50 characters, compared without regard to case.
---auto-admit-max-changed-files <n> sets the bound, from 1 to 100000 changed
-files.
---auto-admit-excluded-paths-none, --auto-admit-excluded-labels-none and
---auto-admit-max-changed-files-none each clear one of the three. An empty
---auto-admit-excluded-paths or --auto-admit-excluded-labels is refused.
+--auto-admit-max-changed-files <n> sets the file bound, from 1 to 100000
+changed files.
+--auto-admit-max-changed-lines <n> sets the line bound, from 1 to 10000000
+changed lines: additions plus deletions, as GitHub shows them.
+--auto-admit-excluded-paths-none, --auto-admit-excluded-labels-none,
+--auto-admit-max-changed-files-none and --auto-admit-max-changed-lines-none
+each clear one of the four. An empty --auto-admit-excluded-paths or
+--auto-admit-excluded-labels is refused.
 
 --auto-admit-stale-green hold|admit says what auto-admit does with a pull
 request whose own run passed more than 24 hours ago. hold, the default, keeps
@@ -884,6 +932,8 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit-excluded-labels security,needs-review
   ankra pipeline train enable --auto-admit-max-changed-files 40
   ankra pipeline train enable --auto-admit-max-changed-files-none
+  ankra pipeline train enable --auto-admit-max-changed-lines 1500
+  ankra pipeline train enable --auto-admit-max-changed-lines-none
   ankra pipeline train enable --auto-admit-stale-green admit
   ankra pipeline train enable --infrastructure-recovery on
   ankra pipeline train enable --trusted-head-run on`
@@ -1076,9 +1126,15 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if excludedLabelsError != nil {
 				return excludedLabelsError
 			}
-			maxChangedFiles, maxChangedFilesError := pipelineTrainMaxChangedFilesFromFlags(command)
+			maxChangedFiles, maxChangedFilesError := pipelineTrainBoundFromFlags(command,
+				pipelineTrainMaxChangedFilesBound)
 			if maxChangedFilesError != nil {
 				return maxChangedFilesError
+			}
+			maxChangedLines, maxChangedLinesError := pipelineTrainBoundFromFlags(command,
+				pipelineTrainMaxChangedLinesBound)
+			if maxChangedLinesError != nil {
+				return maxChangedLinesError
 			}
 			staleGreen, staleGreenError := pipelineTrainStaleGreenFromFlag(command)
 			if staleGreenError != nil {
@@ -1092,7 +1148,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				AutoAdmitProtectedPaths: protectedPaths, InfrastructureRecovery: infrastructureRecovery,
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
-				AutoAdmitStaleGreen: staleGreen}
+				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen}
 			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
 				maxCars, _ := command.Flags().GetInt("max-cars")
 				if maxCars < 1 || maxCars > 8 {
@@ -1120,6 +1176,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainInfrastructureRecoveryNotStored(request, settings),
 				pipelineTrainTrustedHeadRunNotStored(request, settings),
 				pipelineTrainExclusionsNotStored(request, settings),
+				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
@@ -1182,6 +1239,13 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			"Remove the changed-file bound, so auto-admit takes a pull request of any size")
 		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-max-changed-files",
 			"auto-admit-max-changed-files-none")
+		settingsCommand.Flags().Int("auto-admit-max-changed-lines", 0,
+			"The most lines (additions plus deletions) a pull request may change for auto-admit to add it "+
+				"(1-10000000); omitted keeps the current bound")
+		settingsCommand.Flags().Bool("auto-admit-max-changed-lines-none", false,
+			"Remove the changed-line bound, so auto-admit takes a pull request of any number of changed lines")
+		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-max-changed-lines",
+			"auto-admit-max-changed-lines-none")
 		settingsCommand.Flags().String("auto-admit-stale-green", "",
 			"What auto-admit does with a pull request whose own run passed more than 24 hours ago: hold (it "+
 				"waits for a newer run) or admit (it enters and its car tests it); omitted keeps the current rule")
