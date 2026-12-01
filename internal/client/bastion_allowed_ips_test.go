@@ -17,12 +17,13 @@ func TestUpdateBastionAllowedIPsPutsTheWholeList(t *testing.T) {
 		body, _ := io.ReadAll(request.Body)
 		gotBody = string(body)
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(`{"node_id":"n-1","kind":"upcloud_bastion","name":"b","bastion_allowed_ips":["203.0.113.7/32"],"operation_id":"op-1"}`))
+		_, _ = writer.Write([]byte(`{"node_id":"n-1","kind":"upcloud_bastion","name":"b","bastion_allowed_ips":["203.0.113.7/32"],"bastion_ssh_restricted":true,"operation_id":"op-1"}`))
 	}))
 	defer server.Close()
 	testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
 
-	result, updateError := testClient.UpdateUpcloudBastionAllowedIPs(context.Background(), "cluster-1", []string{"203.0.113.7"})
+	result, updateError := testClient.UpdateUpcloudBastionAllowedIPs(context.Background(), "cluster-1",
+		UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"203.0.113.7"}})
 	if updateError != nil {
 		t.Fatalf("UpdateUpcloudBastionAllowedIPs: %v", updateError)
 	}
@@ -35,10 +36,14 @@ func TestUpdateBastionAllowedIPsPutsTheWholeList(t *testing.T) {
 	if result.OperationID == nil || *result.OperationID != "op-1" || result.BastionAllowedIPs[0] != "203.0.113.7/32" {
 		t.Fatalf("result = %+v", result)
 	}
+	if result.BastionSSHRestricted == nil || !*result.BastionSSHRestricted || !result.IsRestricted() {
+		t.Fatalf("the answered restriction was not decoded: %+v", result)
+	}
 }
 
 // Clearing must send a present empty list: the platform reads a missing
-// member as a validation error, never as "clear".
+// member as a validation error, never as "clear". bastion_ssh_restricted
+// stays off the wire, so the body is the one every platform already reads.
 func TestUpdateBastionAllowedIPsSendsAnEmptyListToClear(t *testing.T) {
 	var gotBody string
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -49,11 +54,40 @@ func TestUpdateBastionAllowedIPsSendsAnEmptyListToClear(t *testing.T) {
 	defer server.Close()
 	testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
 
-	if _, updateError := testClient.UpdateDigitaloceanBastionAllowedIPs(context.Background(), "cluster-1", nil); updateError != nil {
+	result, updateError := testClient.UpdateDigitaloceanBastionAllowedIPs(context.Background(), "cluster-1", UpdateBastionAllowedIPsRequest{})
+	if updateError != nil {
 		t.Fatalf("UpdateDigitaloceanBastionAllowedIPs: %v", updateError)
 	}
 	if gotBody != `{"bastion_allowed_ips":[]}` {
 		t.Fatalf("body = %s, want an explicit empty list", gotBody)
+	}
+	// This answer is an older platform's: no bastion_ssh_restricted. The
+	// decode must not invent one, and the empty list reads as open.
+	if result.BastionSSHRestricted != nil || result.IsRestricted() {
+		t.Fatalf("an answer without bastion_ssh_restricted must decode as not answered and open, got %+v", result)
+	}
+}
+
+func TestUpdateBastionAllowedIPsSendsTheRestrictionWithAnEmptyList(t *testing.T) {
+	var gotBody string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, _ := io.ReadAll(request.Body)
+		gotBody = string(body)
+		_, _ = writer.Write([]byte(`{"node_id":"n-1","kind":"hetzner_bastion","name":"b","bastion_allowed_ips":[],"bastion_ssh_restricted":true,"operation_id":"op-2"}`))
+	}))
+	defer server.Close()
+	testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
+
+	result, updateError := testClient.UpdateHetznerBastionAllowedIPs(context.Background(), "cluster-1",
+		UpdateBastionAllowedIPsRequest{BastionSSHRestricted: boolPtr(true)})
+	if updateError != nil {
+		t.Fatalf("UpdateHetznerBastionAllowedIPs: %v", updateError)
+	}
+	if gotBody != `{"bastion_allowed_ips":[],"bastion_ssh_restricted":true}` {
+		t.Fatalf("body = %s", gotBody)
+	}
+	if !result.IsRestricted() || len(result.BastionAllowedIPs) != 0 {
+		t.Fatalf("result = %+v, want restricted with an empty list", result)
 	}
 }
 
@@ -65,9 +99,95 @@ func TestUpdateBastionAllowedIPsSurfacesTheValidationDetail(t *testing.T) {
 	defer server.Close()
 	testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
 
-	_, updateError := testClient.UpdateHetznerBastionAllowedIPs(context.Background(), "cluster-1", []string{"2001:db8::/32"})
+	_, updateError := testClient.UpdateHetznerBastionAllowedIPs(context.Background(), "cluster-1",
+		UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"2001:db8::/32"}})
 	if updateError == nil || !strings.Contains(updateError.Error(), "is IPv6") {
 		t.Fatalf("expected the platform's refusal to reach the caller, got %v", updateError)
+	}
+}
+
+// The read is a GET on the update's path, per provider, with no body. The
+// answer's bastion_ssh_restricted is optional: a platform that predates it
+// leaves it out, which decodes as "not answered", never as false.
+func TestGetBastionAllowedIPsReadsTheStoredPolicy(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		read           func(*Client) (*BastionAllowedIPsPolicy, error)
+		path           string
+		answer         string
+		wantAnswered   bool
+		wantRestricted bool
+		wantConfigured bool
+		wantEntries    int
+	}{
+		"hetzner, restricted with no address": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetHetznerBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/hetzner/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"hetzner_bastion","name":"b","bastion_allowed_ips":[],"bastion_ssh_restricted":true,"configured":false}`,
+			wantAnswered: true, wantRestricted: true,
+		},
+		"ovh, restricted to a list": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetOvhBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/ovh/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"ovh_gateway","name":"g","bastion_allowed_ips":["203.0.113.7/32"],"bastion_ssh_restricted":true,"configured":true}`,
+			wantAnswered: true, wantRestricted: true, wantConfigured: true, wantEntries: 1,
+		},
+		"upcloud, open": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetUpcloudBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/upcloud/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"upcloud_bastion","name":"b","bastion_allowed_ips":[],"bastion_ssh_restricted":false,"configured":true}`,
+			wantAnswered: true, wantConfigured: true,
+		},
+		"digitalocean, an older platform with a list": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetDigitaloceanBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:           "/api/v1/clusters/digitalocean/cluster-1/bastion/allowed-ips",
+			answer:         `{"node_id":"n-1","kind":"digitalocean_bastion","name":"b","bastion_allowed_ips":["203.0.113.7/32"],"configured":true}`,
+			wantRestricted: true, wantConfigured: true, wantEntries: 1,
+		},
+		"hetzner, an older platform with no list": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetHetznerBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:   "/api/v1/clusters/hetzner/cluster-1/bastion/allowed-ips",
+			answer: `{"node_id":"n-1","kind":"hetzner_bastion","name":"b","bastion_allowed_ips":[],"configured":false}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var gotMethod, gotPath, gotBody string
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				gotMethod, gotPath = request.Method, request.URL.Path
+				body, _ := io.ReadAll(request.Body)
+				gotBody = string(body)
+				_, _ = writer.Write([]byte(testCase.answer))
+			}))
+			defer server.Close()
+			testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
+
+			policy, readError := testCase.read(testClient)
+			if readError != nil {
+				t.Fatalf("reading the policy: %v", readError)
+			}
+			if gotMethod != http.MethodGet || gotPath != testCase.path || gotBody != "" {
+				t.Fatalf("request = %s %s with body %q, want a GET of %s with no body", gotMethod, gotPath, gotBody, testCase.path)
+			}
+			if isAnswered := policy.BastionSSHRestricted != nil; isAnswered != testCase.wantAnswered {
+				t.Errorf("bastion_ssh_restricted answered = %v, want %v", isAnswered, testCase.wantAnswered)
+			}
+			if policy.IsRestricted() != testCase.wantRestricted || policy.Configured != testCase.wantConfigured ||
+				len(policy.BastionAllowedIPs) != testCase.wantEntries {
+				t.Errorf("policy = %+v", policy)
+			}
+			if string(policy.RawJSON()) != testCase.answer {
+				t.Errorf("the answered document was not kept for -o json: %s", policy.RawJSON())
+			}
+		})
 	}
 }
 
@@ -81,6 +201,23 @@ func TestCreateRequestsOmitAnUnsetBastionAllowlist(t *testing.T) {
 		encoded, _ := json.Marshal(request)
 		if strings.Contains(string(encoded), "bastion_allowed_ips") {
 			t.Errorf("%s: an unset allowlist must stay off the wire, got %s", name, encoded)
+		}
+		if strings.Contains(string(encoded), "bastion_ssh_restricted") {
+			t.Errorf("%s: an unset restriction must stay off the wire, got %s", name, encoded)
+		}
+	}
+}
+
+func TestCreateRequestsSendTheBastionRestrictionWhenSet(t *testing.T) {
+	for name, request := range map[string]any{
+		"hetzner":      CreateHetznerClusterRequest{BastionSSHRestricted: true},
+		"ovh":          CreateOvhClusterRequest{BastionSSHRestricted: true},
+		"upcloud":      CreateUpcloudClusterRequest{BastionSSHRestricted: true},
+		"digitalocean": CreateDigitaloceanClusterRequest{BastionSSHRestricted: true},
+	} {
+		encoded, _ := json.Marshal(request)
+		if !strings.Contains(string(encoded), `"bastion_ssh_restricted":true`) {
+			t.Errorf("%s: the restriction must reach the wire, got %s", name, encoded)
 		}
 	}
 }

@@ -3542,6 +3542,14 @@ func (m mockClientAdapter) GetDeprovisionVolumes(a0 string, a1 string) (*client.
 	}
 	return baseMock{}.GetDeprovisionVolumes(a0, a1)
 }
+func (m mockClientAdapter) GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetDigitaloceanBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetDigitaloceanBastionAllowedIPs(a0, a1)
+}
 func (m mockClientAdapter) GetDigitaloceanBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetDigitaloceanBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -3693,6 +3701,14 @@ func (m mockClientAdapter) GetHelmReleaseHistory(a0 string, a1 string, a2 string
 		return target.GetHelmReleaseHistory(a0, a1, a2, a3)
 	}
 	return baseMock{}.GetHelmReleaseHistory(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetHetznerBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetHetznerBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetHetznerBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -3981,6 +3997,14 @@ func (m mockClientAdapter) GetOvhAccessInfo(a0 string) (*client.ClusterAccessInf
 		return target.GetOvhAccessInfo(a0)
 	}
 	return baseMock{}.GetOvhAccessInfo(a0)
+}
+func (m mockClientAdapter) GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetOvhBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetOvhBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetOvhBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -4845,6 +4869,14 @@ func (m mockClientAdapter) GetTicketSyncConnection(a0 context.Context, a1 string
 		return target.GetTicketSyncConnection(a0, a1)
 	}
 	return baseMock{}.GetTicketSyncConnection(a0, a1)
+}
+func (m mockClientAdapter) GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetUpcloudBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetUpcloudBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetUpcloudBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -9490,9 +9522,9 @@ func (m mockClientAdapter) UpdateCostSettings(a0 client.CostSettings) (*client.C
 	}
 	return baseMock{}.UpdateCostSettings(a0)
 }
-func (m mockClientAdapter) UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateDigitaloceanBastionAllowedIPs(a0, a1, a2)
 	}
@@ -9570,9 +9602,9 @@ func (m mockClientAdapter) UpdateHelmRegistryCredential(a0 string, a1 client.Upd
 	}
 	return baseMock{}.UpdateHelmRegistryCredential(a0, a1)
 }
-func (m mockClientAdapter) UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateHetznerBastionAllowedIPs(a0, a1, a2)
 	}
@@ -9738,9 +9770,9 @@ func (m mockClientAdapter) UpdateOrganisationVariable(a0 context.Context, a1 str
 	}
 	return baseMock{}.UpdateOrganisationVariable(a0, a1, a2, a3, a4)
 }
-func (m mockClientAdapter) UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateOvhBastionAllowedIPs(a0, a1, a2)
 	}
@@ -9994,9 +10026,9 @@ func (m mockClientAdapter) UpdateTicketSyncConnection(a0 context.Context, a1 str
 	}
 	return baseMock{}.UpdateTicketSyncConnection(a0, a1, a2)
 }
-func (m mockClientAdapter) UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateUpcloudBastionAllowedIPs(a0, a1, a2)
 	}
@@ -11061,10 +11093,16 @@ var _ interface {
 	VerifyBackupVault(a0 string) (*client.BackupVault, error)
 } = (*backupVaultsMock)(nil)
 var _ interface {
-	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
-	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	DiagnoseHetznerBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -11432,7 +11470,7 @@ var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*clusterFlagCommandMock)(nil)
 var _ interface {
-	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*clusterFlagCommandMock)(nil)
 var _ interface {
 	UpdateHetznerClusterSSHKeys(a0 string, a1 []string) (*client.UpdateClusterSSHKeysResult, error)
