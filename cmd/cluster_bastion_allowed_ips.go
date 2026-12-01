@@ -200,7 +200,10 @@ func runBastionAllowedIPs(cmd *cobra.Command, opsFn func() bastionOps, target ba
 		if readError != nil {
 			return fmt.Errorf("checking that the platform can restrict the bastion without an address (nothing was changed): %w", readError)
 		}
-		if storedPolicy == nil || storedPolicy.BastionSSHRestricted == nil {
+		if storedPolicy == nil {
+			return errors.New("checking that the platform can restrict the bastion without an address (nothing was changed): the platform answered without a result")
+		}
+		if storedPolicy.BastionSSHRestricted == nil {
 			return withExitCode(exitBlocked, fmt.Errorf(
 				"this platform does not support restricting a bastion without an address yet, so nothing was changed. "+
 					"Until it does, restrict the bastion to addresses of your own: %s",

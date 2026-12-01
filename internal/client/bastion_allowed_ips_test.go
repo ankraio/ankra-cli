@@ -49,7 +49,7 @@ func TestUpdateBastionAllowedIPsSendsAnEmptyListToClear(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		body, _ := io.ReadAll(request.Body)
 		gotBody = string(body)
-		_, _ = writer.Write([]byte(`{"name":"b","bastion_allowed_ips":[],"operation_id":null}`))
+		_, _ = writer.Write([]byte(`{"node_id":"n-1","name":"b","bastion_allowed_ips":[],"operation_id":null}`))
 	}))
 	defer server.Close()
 	testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
@@ -186,6 +186,40 @@ func TestGetBastionAllowedIPsReadsTheStoredPolicy(t *testing.T) {
 			}
 			if string(policy.RawJSON()) != testCase.answer {
 				t.Errorf("the answered document was not kept for -o json: %s", policy.RawJSON())
+			}
+		})
+	}
+}
+
+// A 2xx that does not name the bastion is an answer the client does not
+// recognise. Decoded as a policy it would read as "open, on a platform that
+// predates bastion_ssh_restricted", and decoded as a write result as a
+// cleared allowlist, so both are errors and neither returns a value.
+func TestBastionAllowedIPsRefusesAnAnswerWithoutABastion(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		answer string
+		want   string
+	}{
+		"an empty object":        {`{}`, "without a bastion"},
+		"an empty body":          {``, "parse response"},
+		"an unrelated document":  {`{"status":"ok","bastion_allowed_ips":[]}`, "without a bastion"},
+		"a null in place of one": {`null`, "without a bastion"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				_, _ = writer.Write([]byte(testCase.answer))
+			}))
+			defer server.Close()
+			testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
+
+			policy, readError := testClient.GetOvhBastionAllowedIPs(context.Background(), "cluster-1")
+			if readError == nil || policy != nil || !strings.Contains(readError.Error(), testCase.want) {
+				t.Errorf("read: expected an error naming %q and no policy, got %+v, %v", testCase.want, policy, readError)
+			}
+			result, updateError := testClient.UpdateOvhBastionAllowedIPs(context.Background(), "cluster-1",
+				UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"203.0.113.7"}})
+			if updateError == nil || result != nil || !strings.Contains(updateError.Error(), testCase.want) {
+				t.Errorf("update: expected an error naming %q and no result, got %+v, %v", testCase.want, result, updateError)
 			}
 		})
 	}

@@ -13,8 +13,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -385,6 +388,63 @@ func TestClusterBastionAllowedIPsPlatformOnlyWritesNothingWhenTheCheckFails(t *t
 	}
 	if !reflect.DeepEqual(mock.calls, []string{"read"}) {
 		t.Fatalf("a failed check must not be followed by a write, got %v", mock.calls)
+	}
+}
+
+// A read the platform answers 200 without naming a bastion says nothing
+// about the bastion. Through the real client it must reach the user as an
+// error: printed as a policy it would read "reachable from anywhere", and
+// as the --platform-only check "this platform does not support it yet".
+// Either way nothing is written.
+func TestClusterBastionAllowedIPsRefusesAnAnswerWithoutABastion(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		args []string
+		want []string
+	}{
+		"the read": {nil, []string{"reading the bastion SSH source policy", "without a bastion"}},
+		"the --platform-only check": {[]string{"--platform-only"},
+			[]string{"nothing was changed", "without a bastion"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeSelectedClusterJSON(t)
+			resetAllowedIPsFlags(t)
+			var mutex sync.Mutex
+			var methods []string
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				mutex.Lock()
+				methods = append(methods, request.Method+" "+request.URL.Path)
+				mutex.Unlock()
+				_, _ = writer.Write([]byte(`{}`))
+			}))
+			defer server.Close()
+			setMockClient(t, &bastionAllowedIPsMock{})
+			previousClient := apiClient
+			apiClient = client.New("test-token", server.URL)
+			t.Cleanup(func() { apiClient = previousClient })
+
+			var executeError error
+			args := append([]string{"cluster", "hetzner", "bastion", "allowed-ips", testClusterID}, testCase.args...)
+			stdoutOutput := captureStdout(t, func() { _, executeError = executeCommand(args...) })
+			if executeError == nil {
+				t.Fatal("expected an error for an answer that names no bastion")
+			}
+			for _, expected := range testCase.want {
+				if !strings.Contains(executeError.Error(), expected) {
+					t.Errorf("expected %q in the error, got: %v", expected, executeError)
+				}
+			}
+			for _, unexpected := range []string{"from anywhere", "does not support"} {
+				if strings.Contains(stdoutOutput+executeError.Error(), unexpected) {
+					t.Errorf("an unknown answer must not read as %q, got: %s%v", unexpected, stdoutOutput, executeError)
+				}
+			}
+			mutex.Lock()
+			defer mutex.Unlock()
+			wantMethods := []string{"GET /api/v1/clusters/hetzner/" + testClusterID + "/bastion/allowed-ips"}
+			if !reflect.DeepEqual(methods, wantMethods) {
+				t.Fatalf("expected one read and no write, got %v", methods)
+			}
+		})
 	}
 }
 

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	neturl "net/url"
@@ -121,12 +122,19 @@ func (c *Client) UpdateDigitaloceanBastionAllowedIPs(ctx context.Context, cluste
 }
 
 // getBastionAllowedIPs reads the stored policy from pathFormat. It changes
-// nothing on the platform.
+// nothing on the platform. Every answer for a bastion carries its node_id
+// (the platform answers 404 or 409 when the cluster has none), so a 2xx
+// without one is an answer this client does not recognise. It is an error,
+// never a policy: decoded as one it would read as an open bastion on a
+// platform that predates bastion_ssh_restricted.
 func (c *Client) getBastionAllowedIPs(ctx context.Context, pathFormat, clusterID string) (*BastionAllowedIPsPolicy, error) {
 	endpoint := c.BaseURL + fmt.Sprintf(pathFormat, neturl.PathEscape(clusterID))
 	var policy BastionAllowedIPsPolicy
 	if requestError := c.sendJSONContext(ctx, http.MethodGet, endpoint, nil, &policy); requestError != nil {
 		return nil, requestError
+	}
+	if policy.NodeID == "" {
+		return nil, errors.New("the platform answered the bastion SSH source policy without a bastion")
 	}
 	return &policy, nil
 }
@@ -136,7 +144,9 @@ func (c *Client) getBastionAllowedIPs(ctx context.Context, pathFormat, clusterID
 // entries) and answers a 422 naming the bad entry, which reaches the caller
 // as the backend's detail. A platform older than the endpoint answers 404 or
 // 405; one older than bastion_ssh_restricted ignores the member and answers
-// without it.
+// without it. A 2xx without the bastion's node_id is an answer this client
+// does not recognise, so what the platform stored is unknown and it is an
+// error rather than a result that would read as a cleared allowlist.
 func (c *Client) updateBastionAllowedIPs(ctx context.Context, pathFormat, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
 	endpoint := c.BaseURL + fmt.Sprintf(pathFormat, neturl.PathEscape(clusterID))
 	if request.BastionAllowedIPs == nil {
@@ -145,6 +155,9 @@ func (c *Client) updateBastionAllowedIPs(ctx context.Context, pathFormat, cluste
 	var result UpdateBastionAllowedIPsResult
 	if requestError := c.sendJSONContext(ctx, http.MethodPut, endpoint, request, &result); requestError != nil {
 		return nil, requestError
+	}
+	if result.NodeID == "" {
+		return nil, errors.New("the platform answered the bastion SSH allowlist update without a bastion, so what it stored is unknown")
 	}
 	return &result, nil
 }
