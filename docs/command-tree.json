@@ -697,6 +697,7 @@
     "ankra cluster stacks variables list",
     "ankra cluster stacks variables set",
     "ankra cluster state-snapshots latest",
+    "ankra cluster state-snapshots list",
     "ankra cluster state-snapshots retention",
     "ankra cluster storage-classes create",
     "ankra cluster storage-classes delete",
