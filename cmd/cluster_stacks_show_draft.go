@@ -44,10 +44,13 @@ var clusterStacksShowDraftCmd = &cobra.Command{
 		if listError != nil {
 			return fmt.Errorf("listing stacks: %w", listError)
 		}
-		document, selectError := selectDeployableDraft(documents, stackName)
+		document, selectError := selectStackDraft(documents, stackName, "show")
 		if selectError != nil {
 			return selectError
 		}
+		// The draft read answers lifecycle null, so the listing's value is
+		// carried across the swap (ankra-0xsdd.135).
+		listedLifecycle := document.Lifecycle()
 		// The listing elides the draft's bodies, so the draft is read in
 		// full. deploy-draft posts this same read for a stack that is only
 		// a draft (ankra-3g40f8.6), so what is shown is what deploys.
@@ -61,6 +64,9 @@ var clusterStacksShowDraftCmd = &cobra.Command{
 		review, reviewError := document.DraftReview()
 		if reviewError != nil {
 			return fmt.Errorf("reading the draft of stack %q: %w", document.Name(), reviewError)
+		}
+		if review.Lifecycle == "" {
+			review.Lifecycle = listedLifecycle
 		}
 		if rendered, renderError := renderStructured(cmd, review); rendered || renderError != nil {
 			return renderError

@@ -19,9 +19,11 @@ reads and operational fixes. If the CLI has no command for something, report the
 
 ## Install and verify
 
+Install the CLI with the official installer for macOS, Linux or Windows, described at
+https://docs.ankra.ai/integrations/ankra-cli#installation. It needs no prompts or `sudo`, verifies
+the download's checksum, and then runs `ankra onboard`.
+
 ```bash
-curl -fsSL https://ankra.ai/install | sh   # installs, then runs `ankra onboard`; no prompts, no sudo
-irm https://ankra.ai/install.ps1 | iex     # Windows PowerShell
 ankra --version
 ankra completion install            # once per machine
 ankra upgrade                       # later, to update
@@ -71,7 +73,7 @@ exits 3 saying so and everything else works as before.
 | Managed services, image registry | `ankra services ...`, `ankra registry projects\|robots\|storage ...` | `ankra-app-integrations`, `ankra-applications` |
 | Reusable parameterised stacks | `ankra stack-profiles ...` | `ankra-stack-profiles` |
 | Cloud clusters Ankra provisions | `ankra cluster hetzner\|ovh\|upcloud\|digitalocean\|scaleway\|ankracloud\|aws\|proxmox\|morpheus ...` (incl. `etcd members\|remove`, `os-patches status\|plan\|run\|policy\|node-policy`), `ankra cluster scale\|upgrade\|node-group\|power-schedules\|mesh ...` | `ankra-cloud-clusters` |
-| Provider-managed Kubernetes | `ankra cluster managed ...` | `ankra-managed-kubernetes` |
+| Provider-managed Kubernetes | `ankra cluster managed ... --provider doks\|uks\|gke\|ovh_mks\|aks\|eks\|kapsule\|ankracloud_k8s\|transip` (`transip` is a closed beta behind the `transip_provider` feature flag; until it is on for your organisation the commands answer not found) | `ankra-managed-kubernetes` |
 | A playground cluster to try things | `ankra cluster playground create\|status\|destroy` | `ankra-getting-started` |
 | Domains and DNS | `ankra cluster domain`, `ankra org domain\|dns\|custom-dns-zones\|cloudflare ...`, `ankra cluster custom-dns-zones` | `ankra-domains-dns` |
 | Helm chart sources | `ankra helm registries\|credentials ...`, `ankra charts` | `ankra-helm-registries` |
@@ -85,7 +87,7 @@ exits 3 saying so and everything else works as before.
 | AI provider, your own AI keys, tools, runs, board, memories | `ankra ai ...`, `ankra ai keys ...`, `ankra org mcp-servers ...`, `ankra agents ...`, `ankra tickets ...`, `ankra chat` | `ankra-ai-agents` |
 | Tokens, roles, cluster access | `ankra tokens create\|list\|rotate\|revoke\|delete` (`--service` for service accounts, `--project` to pin one to a project), `ankra org members\|roles\|invite`, `ankra cluster access grant\|list\|revoke\|elevate`, `ankra org access-policy get`, `ankra org oidc-trust` | `ankra-security` |
 | Projects (scope beneath the organisation) | `ankra project list\|current\|switch\|create\|get\|rename\|delete\|members\|move`, global `--project`, `ankra cost ... --all-projects`, `ankra cost object project`, `ankra org usage --group-by project` | `ankra-security`, `ankra-platform-principles` |
-| Credentials | `ankra credentials ...` | `ankra-security` |
+| Credentials | `ankra credentials ...` (`ankra credentials transip create\|list` takes the private key from `--private-key-file` or `--private-key-stdin`, never a flag value; closed beta like `--provider transip`) | `ankra-security`, `ankra-managed-kubernetes` |
 | Audit trail (who did what, agents included) | `ankra org audit-logs list\|export`, `ankra cluster audit-logs [cluster]` (CLI v0.73.0) | `ankra-security` |
 | Connecting an AI client or Slack | `ankra mcp connect --client claude-code\|cursor\|codex`, `ankra mcp token`, `ankra slack connect\|status` | below |
 | Vulnerabilities, CVEs, compliance | `ankra security overview\|findings\|clusters\|compliance\|dispositions ...` | `ankra-security` |
@@ -251,6 +253,23 @@ An agent being OOM-killed needs a bigger memory limit stored here, not a hand-ru
 away, while the stored one rides every install and upgrade Ankra generates. The command prints the
 platform's sentence saying whether the agent took the change now, at its next upgrade, or when it
 reconnects.
+
+## Agent tolerations
+
+```bash
+ankra cluster agent tolerations get                                             # stored list and what Ankra knows of it
+ankra cluster agent tolerations set --toleration purpose=db:NoSchedule          # key[=value]:Effect; repeat for more
+ankra cluster agent tolerations clear --yes                                     # back to what its Helm release lists
+```
+
+For an agent that has to run on a tainted node. The list is stored on the platform and added to the
+tolerations the agent's Helm release lists, in every install, upgrade and re-render; `set` replaces
+the stored list as a whole. A toleration lets the agent run on a node, it does not make it prefer
+one. Tolerating a NoExecute taint also means the agent is not evicted while the taint is there.
+Node-condition taints (`node.kubernetes.io/...`) and the ones the Cluster Autoscaler, Karpenter,
+Cilium and Ankra put on nodes they remove or prepare are refused. `clear` asks first: an agent left with no node that admits it stays Pending and the cluster shows
+as offline. Never hand-edit the Deployment or run `helm upgrade --set tolerations...`: the first is
+rendered away by the next upgrade, the second replaces the tolerations the install set.
 
 ## Hosted logs
 

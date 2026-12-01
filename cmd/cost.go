@@ -317,6 +317,8 @@ func costProviderLabel(provider string) string {
 		return "Scaleway"
 	case "ankracloud", "ankracloud_k8s":
 		return "Ankra Cloud"
+	case "transip":
+		return "TransIP"
 	case "digitalocean":
 		return "DigitalOcean"
 	case "":

@@ -1185,6 +1185,46 @@ func (m baseMock) UpdateCloudDNSAccess(ctx context.Context, zoneID string, polic
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetZoneWAF(ctx context.Context, zone string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateZoneWAF(ctx context.Context, zone string, policy client.WAFPolicy) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) InheritZoneWAF(ctx context.Context, zone string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetHostnameWAF(ctx context.Context, zone string, hostname string, policy client.WAFPolicy) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveHostnameWAF(ctx context.Context, zone string, hostname string) (*client.WAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListZoneWAFRules(ctx context.Context, zone string) (*client.WAFRules, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateZoneWAFRule(ctx context.Context, zone string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1458,6 +1498,10 @@ func (m baseMock) GetClusterStackDraft(ctx context.Context, clusterID string, dr
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) DiscardClusterStackDraft(ctx context.Context, clusterID string, draftID string, force bool) (*client.StackDraftDiscardResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) PromoteClusterStackDraft(ctx context.Context, clusterID string, document client.ClusterStackDocument) (*client.PatchStackResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1554,6 +1598,10 @@ func (m baseMock) GetCredentialRepositories(credentialID string) (*client.Creden
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetCredentialAnkraCloudAccount(credentialID string) (*client.CredentialAnkraCloudAccountRead, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListClusterCustomDNSZones(clusterID string) ([]client.CustomDNSZone, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1603,6 +1651,14 @@ func (m baseMock) GetSecurityFinding(string) (*client.SecurityFindingDetail, err
 }
 
 func (m baseMock) GetSecurityAdvisory(string) (*client.SecurityAdvisory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) FindSecurityImageFixCandidates(context.Context, client.SecurityImageFixCandidatesOptions) (*client.SecurityImageFixCandidates, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) FindSecurityImageDeclarations(context.Context, client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -1743,6 +1799,22 @@ func (m baseMock) GetSecurityAddonPosture(string, string) (*client.SecurityAddon
 }
 
 func (m baseMock) GetSecurityHistory(string, int) (*client.SecurityHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetOrganisationSecurityHistory(client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetSecurityFixPerformance(client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetSecuritySettings() (*client.SecuritySettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateSecuritySettings(client.SecuritySettingsUpdate) (*client.SecuritySettings, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -2121,6 +2193,15 @@ func (m baseMock) GetAgentResources(ctx context.Context, clusterID string) (*cli
 
 func (m baseMock) UpdateAgentResources(ctx context.Context, clusterID string,
 	update client.AgentResourcesUpdate) (*client.AgentResources, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAgentTolerations(ctx context.Context, clusterID string) (*client.AgentTolerations, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReplaceAgentTolerations(ctx context.Context, clusterID string,
+	tolerations []client.AgentToleration) (*client.AgentTolerations, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3248,6 +3329,14 @@ func (m baseMock) CreateAnkraCloudCredential(createRequest client.CreateAnkraClo
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListTransIPCredentials() ([]client.Credential, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateTransIPCredential(createRequest client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreateAwsCluster(request client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3764,6 +3853,10 @@ func (m baseMock) GetClusterDNSZone(clusterID string) (*client.ClusterDNSZoneRes
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetClusterProviderIncidents(clusterID string) (*client.ProviderIncidentsResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListAlertmanagerSilences(clusterID string, state string, location client.AlertmanagerLocation) (*client.AlertmanagerSilenceList, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3974,6 +4067,10 @@ func (m baseMock) GetPipelineRunTestEnvironments(ctx context.Context, selector c
 }
 
 func (m baseMock) GetPipelineTimeSavedSummary(ctx context.Context, selector client.PipelineSelector, window string) (*client.PipelineTimeSavedSummary, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPipelineOutcomeHistory(ctx context.Context, selector client.PipelineSelector, window string) (*client.PipelineOutcomeHistory, error) {
 	return nil, errors.New("not implemented")
 }
 
