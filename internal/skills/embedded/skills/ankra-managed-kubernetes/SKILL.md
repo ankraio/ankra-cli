@@ -1,6 +1,6 @@
 ---
 name: ankra-managed-kubernetes
-description: Provision, import, and operate provider-managed Kubernetes through Ankra - DigitalOcean DOKS, UpCloud UKS, Google GKE, OVHcloud MKS, Azure AKS, Amazon EKS, Scaleway Kapsule and Ankra Cloud Kubernetes - creating a cluster with its first node pool and GitOps wiring as a hub or spoke of the estate, discovering and adopting clusters that already exist, node pools and autoscaling, version upgrades, and deletion. Use when the user wants a managed Kubernetes cluster (the provider runs the control plane), mentions DOKS, UKS, GKE, AKS, EKS, OVH MKS, Kapsule or Ankra Cloud Kubernetes, or wants to import a managed cluster into Ankra.
+description: Provision, import, and operate provider-managed Kubernetes through Ankra - DigitalOcean DOKS, UpCloud UKS, Google GKE, OVHcloud MKS, Azure AKS, Amazon EKS, Scaleway Kapsule, Ankra Cloud Kubernetes and TransIP Kubernetes (closed beta) - creating a cluster with its first node pool and GitOps wiring as a hub or spoke of the estate, discovering and adopting clusters that already exist, node pools and autoscaling, version upgrades, and deletion. Use when the user wants a managed Kubernetes cluster (the provider runs the control plane), mentions DOKS, UKS, GKE, AKS, EKS, OVH MKS, Kapsule, Ankra Cloud Kubernetes or TransIP, or wants to import a managed cluster into Ankra.
 ---
 
 # Ankra managed Kubernetes
@@ -29,7 +29,9 @@ Providers, exactly as `--provider` spells them:
 
 `doks` (DigitalOcean) · `uks` (UpCloud) · `gke` (Google) · `ovh_mks` (OVHcloud) · `aks` (Azure) ·
 `eks` (AWS) · `kapsule` (Scaleway) · `ankracloud_k8s` (Ankra Cloud Kubernetes, closed beta enabled
-per organisation on request - see below)
+per organisation on request - see below) · `transip` (TransIP Kubernetes, closed beta behind the
+`transip_provider` feature flag; until it is on for your organisation the commands answer not
+found - see below)
 
 **Every `ankra cluster managed` subcommand takes `--provider`.**
 
@@ -44,9 +46,13 @@ ankra credentials azure create --name aks-prod --subscription-id <s> --tenant-id
 ankra credentials scaleway create --name scw-prod --project-id <p> --access-key <k>
 ankra credentials aws onboarding --scope provisioning     # eks: role via launch stack, then create-role
 ankra credentials ankracloud create --name cloud --token-stdin   # ankracloud_k8s (optional, see below)
+ankra credentials transip create --name transip-prod --login <control-panel-login> \
+  --private-key-file <path-to-private-key.pem>                     # transip (or --private-key-stdin)
 ```
 
-The Azure client secret and the Scaleway secret key are prompted for, never passed as flags. An
+The Azure client secret and the Scaleway secret key are prompted for, never passed as flags. The
+TransIP private key is read from `--private-key-file` or `--private-key-stdin`, never from a flag
+value, and is never printed. An
 AWS role must be onboarded with scope `provisioning` for EKS (`cost` cannot build clusters).
 GCP (service account key with `roles/container.admin`) is added from the portal's **Credentials**
 page. Scope each to the project or subscription Ankra manages - see `ankra-security`.
@@ -107,6 +113,48 @@ ankra cluster managed create --provider ankracloud_k8s --name try \
 Optional network flags: `--private-network-id`, `--network-cidr`, `--public-ipv4=false`. The hub
 and production take the production control plane; development may take the development one.
 
+### TransIP Kubernetes
+
+Closed beta, behind the `transip_provider` feature flag: until it is on for your organisation, the
+TransIP credential commands and every `--provider transip` command answer not found (exit 3).
+
+The credential is the control panel login and the private key of an API key pair made in the
+TransIP control panel (My Account, API; TransIP shows the private key once). Two things to settle
+before creating it:
+
+- **The key pair reaches the whole TransIP account**, domains and invoices included. TransIP
+  cannot limit it to Kubernetes, to one cluster or to reading. Make it in an account that holds
+  only what Ankra should manage, and never put the key in Git, a ticket or a command line.
+- **TransIP's IP allowlist.** A key pair that only accepts whitelisted IP addresses (TransIP's
+  default) must have the IPv4 addresses Ankra calls from on its list. Ankra calls TransIP over
+  IPv4 only. A refused create names the address Ankra called from.
+
+Creating the credential signs in to TransIP once, so a wrong login, key or allowlist is refused
+there, with TransIP's reason, and nothing is stored.
+
+```bash
+ankra cluster managed create --provider transip --name prod --credential-id <id> \
+  --location ams0 --node-pool-name workers --node-pool-size node-k4 --node-pool-count 3
+ankra cluster managed node-pool add <cluster_id> --provider transip \
+  --name burst --size node-p8 --count 2 --zone rtm0
+```
+
+- `--location` is the availability zone (`ams0` Amsterdam, `rtm0` Rotterdam). TransIP places node
+  pools, not clusters: `--zone` gives a pool its own one zone, and a pool without one takes
+  `--location` (on `node-pool add`, the zone the cluster's pools share).
+- Sizes are TransIP node products, `node-k*` (Standard) and `node-p*` (Performance). TransIP's
+  documentation gives 1 to 16 nodes per pool.
+- There is no CNI choice (TransIP runs the cluster network), no stop or start, and none of the AKS
+  disk or spot flags.
+- A pool is known by its description at TransIP, so a pool made in the TransIP control panel
+  shows up in Ankra under that name.
+- TransIP marks its Kubernetes API experimental, and its request limit belongs to the whole
+  account: your own TransIP tooling counts against the same window. A request that finds it used
+  up waits up to two minutes, then answers 429; retry after a minute.
+- `delete` cancels the cluster at TransIP. A cluster you imported needs `--force` for that. To
+  stop managing an imported cluster but keep it at TransIP, disconnect it instead; the CLI has no
+  command for that.
+
 ### Wire GitOps in the same command
 
 ```bash
@@ -132,6 +180,9 @@ ankra cluster digitalocean sizes   --credential-id <id> --region fra1 --availabl
 ankra cluster ovh regions          --credential-id <id>
 ankra cluster ankracloud zones|plans --credential-id <id>    # ankracloud_k8s locations and sizes
 ```
+
+TransIP's zones, releases and node sizes are in its control panel; the CLI has no command that
+reads them.
 
 Naming rules bite here: GKE cluster names must be lowercase; AKS node pool names are lowercase
 alphanumeric, max 12 characters. A rejected name is a provider error, not an Ankra one — fix it
@@ -231,6 +282,9 @@ cluster created: those are frequently left behind and keep billing.
   `create`, `node-pool add` and `node-pool update`.
 - **UKS has no Ankra-managed autoscaling.** Run UpCloud's Cluster Autoscaler yourself and mark
   the pool `--externally-managed` so nothing in Ankra overrides the count it reaches.
+- **A TransIP key pair is the whole account.** Read the private key from `--private-key-file` or
+  `--private-key-stdin`, make the key pair in an account that holds only what Ankra manages, and
+  put Ankra's IPv4 addresses on its allowlist.
 - **Wire GitOps at create time** rather than retrofitting it.
 - **Confirm before create, import, upgrade and delete** — each costs money or is destructive.
 - **Prefer autoscaling bounds** to a large fixed count when the workload varies.
