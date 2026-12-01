@@ -402,6 +402,7 @@ func TestDeprovisionManagedCluster_DeletesProviderClusterExplicitly(t *testing.T
 		{ManagedK8sProviderAnkraCloudK8s, http.MethodPost, "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderKapsule, http.MethodPost, "/api/v1/clusters/managed/kapsule/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderDoks, http.MethodDelete, "/api/v1/clusters/managed/doks/cluster-1"},
+		{ManagedK8sProviderTransIP, http.MethodDelete, "/api/v1/clusters/managed/transip/cluster-1"},
 	}
 	for _, testCase := range testCases {
 		t.Run(string(testCase.provider), func(t *testing.T) {
@@ -464,5 +465,154 @@ func TestUpgradeManagedK8sVersion_DecodesOperationID(t *testing.T) {
 	}
 	if !strings.Contains(string(rendered), `"operation_id":"`+operationID+`"`) {
 		t.Errorf("the JSON rendering lost the operation: %s", rendered)
+	}
+}
+
+func TestChangeManagedControlPlane_SendsTierAndConfirmation(t *testing.T) {
+	const operationID = "6a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	var receivedBody map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		wantPath := "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/control-plane"
+		if r.URL.Path != wantPath {
+			t.Errorf("path = %s, want %s", r.URL.Path, wantPath)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&receivedBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","tier":"development","operation_id":"` + operationID + `"}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.ChangeManagedControlPlane(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ChangeManagedControlPlaneRequest{
+		Tier:                         ManagedControlPlaneTierDevelopment,
+		ConfirmAvailabilityReduction: true,
+	})
+	if err != nil {
+		t.Fatalf("ChangeManagedControlPlane: %v", err)
+	}
+	if receivedBody["tier"] != "development" || receivedBody["confirm_availability_reduction"] != true {
+		t.Errorf("request body = %v, want tier development with confirm_availability_reduction true", receivedBody)
+	}
+	if result.OperationID != operationID || result.Tier != "development" {
+		t.Errorf("result = %+v, want tier development and operation %s", result, operationID)
+	}
+}
+
+func TestChangeManagedControlPlane_AlwaysSendsConfirmation(t *testing.T) {
+	var receivedBody map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&receivedBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		jsonResponse(t, w, http.StatusOK, ChangeManagedControlPlaneResponse{ClusterID: "cluster-1"})
+	}
+	testClient := newTestClient(t, handler)
+
+	if _, err := testClient.ChangeManagedControlPlane(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ChangeManagedControlPlaneRequest{
+		Tier: ManagedControlPlaneTierProduction,
+	}); err != nil {
+		t.Fatalf("ChangeManagedControlPlane: %v", err)
+	}
+	confirmation, present := receivedBody["confirm_availability_reduction"]
+	if !present || confirmation != false {
+		t.Errorf("request body = %v, want confirm_availability_reduction false sent explicitly", receivedBody)
+	}
+}
+
+func TestGetManagedClusterStatus_DecodesPlacement(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		wantPath := "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/status"
+		if r.URL.Path != wantPath {
+			t.Errorf("path = %s, want %s", r.URL.Path, wantPath)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":"1.33.2","endpoint":null,"cni":"cilium","node_pools":[{"name":"workers","size":"c2-m4","count":2}],"ownership":{},"placement":{"state":"pending_spread","reasons":["one host free"],"since":"2026-11-30T08:00:00Z","billing_note":"Billed as development until spread."}}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderAnkraCloudK8s, "cluster-1")
+	if err != nil {
+		t.Fatalf("GetManagedClusterStatus: %v", err)
+	}
+	if result.Placement == nil || result.Placement.State != "pending_spread" {
+		t.Fatalf("Placement = %+v, want state pending_spread", result.Placement)
+	}
+	if result.Placement.BillingNote == nil || *result.Placement.BillingNote != "Billed as development until spread." {
+		t.Errorf("BillingNote = %v", result.Placement.BillingNote)
+	}
+	if len(result.Placement.Reasons) != 1 || len(result.NodePools) != 1 {
+		t.Errorf("result = %+v, want one reason and one node pool", result)
+	}
+}
+
+func TestGetManagedClusterStatus_OlderPlatformHasNoPlacement(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":null,"endpoint":null,"cni":null,"node_pools":[]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderDoks, "cluster-1")
+	if err != nil {
+		t.Fatalf("GetManagedClusterStatus: %v", err)
+	}
+	if result.Placement != nil {
+		t.Errorf("Placement = %+v, want nil from a platform that sends none", result.Placement)
+	}
+	rendered, _ := json.Marshal(result)
+	if strings.Contains(string(rendered), "placement") {
+		t.Errorf("the JSON rendering invented a placement: %s", rendered)
+	}
+}
+
+func TestGetManagedOptions_SendsQueryAndDecodesEarlyAccess(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/clusters/managed/ankracloud_k8s/options" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.URL.Query().Has("credential_id") {
+			t.Errorf("credential_id sent although none was given: %s", r.URL.RawQuery)
+		}
+		if r.URL.Query().Get("region") != "se-sto1" {
+			t.Errorf("region = %q, want se-sto1", r.URL.Query().Get("region"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"locations":[{"slug":"se-sto1","name":"se-sto1"}],"version_options":[{"version":"1.33.2","is_default":true,"available_cnis":[]}],"sizes":[],"control_planes":[{"control_plane":"development","replicas":1,"high_availability":false,"fee_monthly":0,"is_default":false,"production_recommended":false,"description":"One replica"},{"control_plane":"production","replicas":3,"high_availability":true,"fee_monthly":29,"is_default":true,"production_recommended":true,"description":"Three replicas","early_access":true}],"pricing_unavailable":false,"incomplete":false,"incomplete_regions":[]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedOptions(ManagedK8sProviderAnkraCloudK8s, "", "se-sto1")
+	if err != nil {
+		t.Fatalf("GetManagedOptions: %v", err)
+	}
+	if len(result.ControlPlanes) != 2 {
+		t.Fatalf("ControlPlanes = %+v, want two tiers", result.ControlPlanes)
+	}
+	if result.ControlPlanes[0].EarlyAccess || !result.ControlPlanes[1].EarlyAccess {
+		t.Errorf("EarlyAccess = %v/%v, want false/true", result.ControlPlanes[0].EarlyAccess, result.ControlPlanes[1].EarlyAccess)
+	}
+	if !strings.Contains(string(result.RawJSON()), `"available_cnis"`) {
+		t.Errorf("the platform's whole answer was not kept for -o json: %s", result.RawJSON())
+	}
+}
+
+func TestCreateManagedCluster_DecodesWarnings(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","name":"demo","provenance":{},"warnings":[{"code":"credit_runway_short","message":"Your credit runs out in 3 days."}]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.CreateManagedCluster(ManagedK8sProviderAnkraCloudK8s, CreateManagedClusterRequest{Name: "demo"})
+	if err != nil {
+		t.Fatalf("CreateManagedCluster: %v", err)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != "credit_runway_short" {
+		t.Errorf("Warnings = %+v, want the credit_runway_short warning", result.Warnings)
 	}
 }

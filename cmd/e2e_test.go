@@ -3345,6 +3345,14 @@ func (m baseMock) CreateAnkraCloudCredential(createRequest client.CreateAnkraClo
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListTransIPCredentials() ([]client.Credential, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateTransIPCredential(createRequest client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreateAwsCluster(request client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3850,6 +3858,18 @@ func (m baseMock) DiscoverManagedClusters(provider client.ManagedK8sProvider, cr
 }
 
 func (m baseMock) ImportManagedCluster(provider client.ManagedK8sProvider, request client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ChangeManagedControlPlane(provider client.ManagedK8sProvider, clusterID string, request client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetManagedClusterStatus(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterStatusResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetManagedOptions(provider client.ManagedK8sProvider, credentialID, region string) (*client.ManagedOptionsResponse, error) {
 	return nil, errors.New("not implemented")
 }
 

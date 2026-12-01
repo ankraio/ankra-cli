@@ -436,6 +436,14 @@ func (m mockClientAdapter) ChangeHetznerControlPlaneInstanceType(a0 string, a1 s
 	}
 	return baseMock{}.ChangeHetznerControlPlaneInstanceType(a0, a1, a2)
 }
+func (m mockClientAdapter) ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error) {
+	if target, ok := m.target.(interface {
+		ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+	}); ok {
+		return target.ChangeManagedControlPlane(a0, a1, a2)
+	}
+	return baseMock{}.ChangeManagedControlPlane(a0, a1, a2)
+}
 func (m mockClientAdapter) ChangeMorpheusControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error) {
 	if target, ok := m.target.(interface {
 		ChangeMorpheusControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error)
@@ -1393,6 +1401,14 @@ func (m mockClientAdapter) CreateTicketSyncConnection(a0 context.Context, a1 cli
 		return target.CreateTicketSyncConnection(a0, a1)
 	}
 	return baseMock{}.CreateTicketSyncConnection(a0, a1)
+}
+func (m mockClientAdapter) CreateTransIPCredential(a0 client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error) {
+	if target, ok := m.target.(interface {
+		CreateTransIPCredential(a0 client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error)
+	}); ok {
+		return target.CreateTransIPCredential(a0)
+	}
+	return baseMock{}.CreateTransIPCredential(a0)
 }
 func (m mockClientAdapter) CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error) {
 	if target, ok := m.target.(interface {
@@ -3805,6 +3821,22 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 		return target.GetMCPServerHealth(a0, a1)
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
+}
+func (m mockClientAdapter) GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
+	}); ok {
+		return target.GetManagedClusterStatus(a0, a1)
+	}
+	return baseMock{}.GetManagedClusterStatus(a0, a1)
+}
+func (m mockClientAdapter) GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
+	}); ok {
+		return target.GetManagedOptions(a0, a1, a2)
+	}
+	return baseMock{}.GetManagedOptions(a0, a1, a2)
 }
 func (m mockClientAdapter) GetManifestAddon(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6941,6 +6973,14 @@ func (m mockClientAdapter) ListTickets(a0 client.TicketListFilter) (*client.Tick
 		return target.ListTickets(a0)
 	}
 	return baseMock{}.ListTickets(a0)
+}
+func (m mockClientAdapter) ListTransIPCredentials() ([]client.Credential, error) {
+	if target, ok := m.target.(interface {
+		ListTransIPCredentials() ([]client.Credential, error)
+	}); ok {
+		return target.ListTransIPCredentials()
+	}
+	return baseMock{}.ListTransIPCredentials()
 }
 func (m mockClientAdapter) ListUpcloudClusterNodes(a0 string) (*client.NodeListResult, error) {
 	if target, ok := m.target.(interface {
@@ -12099,6 +12139,18 @@ var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
 var _ interface {
+	ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	CreateManagedCluster(a0 client.ManagedK8sProvider, a1 client.CreateManagedClusterRequest) (*client.CreateManagedClusterResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
+	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
+} = (*managedTierMock)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -12811,6 +12863,12 @@ var _ interface {
 	StartProfileRuntimeQualification(a0 context.Context, a1 string) (*client.ProfileRuntimeQualification, error)
 } = (*qualificationMock)(nil)
 var _ interface {
+	EnrichExecutionDetailWithDrift(a0 *client.ExecutionDetail) error
+} = (*refusedExecutionDetailMock)(nil)
+var _ interface {
+	GetExecution(a0 string) (client.ExecutionDetail, error)
+} = (*refusedExecutionDetailMock)(nil)
+var _ interface {
 	CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
@@ -13461,6 +13519,27 @@ var _ interface {
 var _ interface {
 	ListAPITokens() ([]client.APIToken, error)
 } = (*tokensListMock)(nil)
+var _ interface {
+	CreateTransIPCredential(a0 client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error)
+} = (*transIPCredentialMock)(nil)
+var _ interface {
+	ListTransIPCredentials() ([]client.Credential, error)
+} = (*transIPCredentialMock)(nil)
+var _ interface {
+	DeprovisionManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
+	DiscoverManagedClusters(a0 client.ManagedK8sProvider, a1 string) (*client.DiscoverManagedClustersResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
+	ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
+	ScaleManagedNodePool(a0 client.ManagedK8sProvider, a1 string, a2 string, a3 int) (*client.ScaleManagedNodePoolResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
+	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
+} = (*transIPManagedMock)(nil)
 var _ interface {
 	ListServiceInstances(a0 context.Context, a1 client.ServiceInstanceListOptions) (*client.ServiceInstancePage, error)
 } = (*twinInstancesClient)(nil)

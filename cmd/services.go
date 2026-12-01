@@ -1066,6 +1066,8 @@ type APIClient interface {
 	DiagnoseAnkraCloudBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	ListAnkraCloudCredentials() ([]client.Credential, error)
 	CreateAnkraCloudCredential(createRequest client.CreateAnkraCloudCredentialRequest) (*client.CreateAnkraCloudCredentialResponse, error)
+	ListTransIPCredentials() ([]client.Credential, error)
+	CreateTransIPCredential(createRequest client.CreateTransIPCredentialRequest) (*client.CreateTransIPCredentialResponse, error)
 
 	CreateAwsCluster(request client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error)
 	PreflightAwsCluster(request client.CreateAwsClusterRequest) (*client.AwsPreflightResult, error)
@@ -1202,6 +1204,9 @@ type APIClient interface {
 	StartManagedCluster(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterLifecycleResponse, error)
 	DiscoverManagedClusters(provider client.ManagedK8sProvider, credentialID string) (*client.DiscoverManagedClustersResponse, error)
 	ImportManagedCluster(provider client.ManagedK8sProvider, request client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
+	ChangeManagedControlPlane(provider client.ManagedK8sProvider, clusterID string, request client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+	GetManagedClusterStatus(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterStatusResponse, error)
+	GetManagedOptions(provider client.ManagedK8sProvider, credentialID, region string) (*client.ManagedOptionsResponse, error)
 	EnableClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterProviderIncidents(clusterID string) (*client.ProviderIncidentsResponse, error)
