@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.93.0 - 2026-12-01
+
 ### Added
 
 - **`ankra org ci-settings set --run-admission fixed|shadow|capacity` chooses how queued pipeline runs are admitted.** `fixed` is the default and what happened before: a queued run starts whenever the organisation is under `--max-parallel-runs`. `capacity` keeps that number as a ceiling and also holds a queued run while the organisation's CI clusters have no step capacity left beside the runs already started, so started runs finish before new ones start. A push to a repository's default branch and a merge train car are never held by it, and nothing is held while the organisation has no run in flight. `shadow` starts runs as `fixed` does and counts what `capacity` would have decided, so you can try it first. `ankra org ci-settings get` prints the value on a `Run admission:` line with what it does, and `-o json` carries `ci_run_admission`. A run it holds reads `waiting_on_run_cap` with a sentence naming `ci_run_admission`. It needs a platform that has the setting; an older one refuses the flag passed alone, and with another flag stores that one and is reported as not storing the run admission, with a non-zero exit.
