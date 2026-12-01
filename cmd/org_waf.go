@@ -488,15 +488,28 @@ func wafHistoryStateWord(state *client.WAFHistoryState, absent string) string {
 	return strings.Join(parts, " ")
 }
 
+// wafHistoryAbsentWords are the sides an action may leave without a state, and the word for that: a rule that did
+// not exist before it was added, a hostname that had no policy of its own, a policy or rule that is gone. Any other
+// missing side is an entry too old to say, which reads "unknown" rather than a "none" that may not be true.
+var wafHistoryAbsentWords = map[string][2]string{
+	"zone_inherit":     {"", "inherited"},
+	"hostname_set":     {"none", ""},
+	"hostname_removed": {"", "inherited"},
+	"rule_added":       {"none", ""},
+	"rule_removed":     {"", "none"},
+}
+
 func wafHistoryChange(entry client.WAFHistoryEntry) string {
-	if entry.Before == nil && entry.After == nil {
+	if entry.Before == nil && entry.After == nil && entry.Action != "zone_inherit" && entry.Action != "hostname_removed" {
 		return "-"
 	}
-	absent := "none"
-	if entry.Action == "zone_inherit" || entry.Action == "hostname_removed" {
-		absent = "inherited"
+	words := wafHistoryAbsentWords[entry.Action]
+	for index, word := range words {
+		if word == "" {
+			words[index] = "unknown"
+		}
 	}
-	return wafHistoryStateWord(entry.Before, absent) + " -> " + wafHistoryStateWord(entry.After, absent)
+	return wafHistoryStateWord(entry.Before, words[0]) + " -> " + wafHistoryStateWord(entry.After, words[1])
 }
 
 func newWAFHistoryCommand() *cobra.Command {

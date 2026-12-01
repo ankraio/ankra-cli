@@ -229,3 +229,22 @@ func TestWAFHistoryNamesOnlyAnkraAsAnkra(t *testing.T) {
 		t.Errorf("a member with only an email reads %q", word)
 	}
 }
+
+func TestWAFHistorySaysUnknownWhereAnOldEntryDoesNotSay(t *testing.T) {
+	policy := &client.WAFHistoryState{Mode: "off", Sensitivity: "standard"}
+	for _, testCase := range []struct {
+		entry    client.WAFHistoryEntry
+		expected string
+	}{
+		{client.WAFHistoryEntry{Action: "zone_set", After: policy}, "unknown -> off/standard"},
+		{client.WAFHistoryEntry{Action: "hostname_set", After: policy}, "none -> off/standard"},
+		{client.WAFHistoryEntry{Action: "zone_inherit", Before: policy}, "off/standard -> inherited"},
+		{client.WAFHistoryEntry{Action: "hostname_removed"}, "unknown -> inherited"},
+		{client.WAFHistoryEntry{Action: "rule_removed"}, "-"},
+		{client.WAFHistoryEntry{Action: "rule_changed", After: &client.WAFHistoryState{Action: "allow"}}, "unknown -> allow"},
+	} {
+		if change := wafHistoryChange(testCase.entry); change != testCase.expected {
+			t.Errorf("%s: %q, want %q", testCase.entry.Action, change, testCase.expected)
+		}
+	}
+}
