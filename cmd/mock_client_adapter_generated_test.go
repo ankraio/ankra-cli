@@ -8668,6 +8668,14 @@ func (m mockClientAdapter) SetPipelineMergeTrainSettings(a0 context.Context, a1 
 	}
 	return baseMock{}.SetPipelineMergeTrainSettings(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
 		SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
@@ -12642,6 +12650,9 @@ var _ interface {
 var _ interface {
 	GetPipelineRunResourceSuggestions(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 int) (*client.PipelineResourceSuggestions, error)
 } = (*pipelineReadsMock)(nil)
+var _ interface {
+	SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+} = (*pipelineSetAutomaticRerunMock)(nil)
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*pipelineSetClusterMock)(nil)

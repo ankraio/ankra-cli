@@ -1014,6 +1014,7 @@
     "ankra pipeline repositories disconnect",
     "ankra pipeline repositories get",
     "ankra pipeline repositories list",
+    "ankra pipeline repositories set-automatic-rerun",
     "ankra pipeline repositories set-cluster",
     "ankra pipeline repositories set-mode",
     "ankra pipeline rerun",

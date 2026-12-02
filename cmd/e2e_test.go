@@ -4376,6 +4376,11 @@ func (m baseMock) SetPipelineRepositoryWorkspacesOnly(ctx context.Context, repos
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string,
+	isOn bool) (*client.PipelineRepository, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListEnvironments(ctx context.Context) (*client.EnvironmentList, error) {
 	return nil, errors.New("not implemented")
 }
