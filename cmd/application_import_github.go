@@ -270,8 +270,15 @@ func resolveGithubImportCredential(command *cobra.Command) (client.Credential, e
 // named: a repository source's one repository, or an account's recommended
 // repositories, as long as importing can still change their state.
 // isAllRecommended keeps to the recommended ones even for a repository source.
+//
+// The platform answers Source as it parsed the input: "owner" for an account
+// and "owner/name" for one repository (a source it could not parse is a
+// refusal, answered before this runs). So a repository source is an
+// owner/name Source whose one row is that repository.
 func defaultGithubImportSelections(preview *client.GithubImportResponse, isAllRecommended bool) []client.GithubImportSelection {
-	isRepositorySource := strings.Contains(strings.Trim(preview.Source, "/"), "/") && len(preview.Repositories) == 1
+	isRepositorySource := len(preview.Repositories) == 1 &&
+		strings.Count(preview.Source, "/") == 1 && !strings.Contains(preview.Source, ":") &&
+		strings.EqualFold(preview.Repositories[0].Repository, preview.Source)
 	selections := []client.GithubImportSelection{}
 	for _, candidate := range preview.Repositories {
 		if !githubImportSelectableStates[candidate.State] {
