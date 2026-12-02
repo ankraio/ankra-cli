@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra org audit-logs list`, `ankra org audit-logs export` and `ankra cluster audit-logs` accept `--outcome cancelled`.** The platform shows an action whose work was stopped before it finished, such as a Kubernetes upgrade someone cancelled, as `cancelled` and filters on it since 2026-12-02, but the CLI refused the value before sending the request. It now sends it, in any case, and still refuses anything else with exit 2.
+
 ## v0.94.0 - 2026-12-02
 
 ### Added
