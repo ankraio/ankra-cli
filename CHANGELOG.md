@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster state-snapshots list` lists every etcd state snapshot of a cluster Ankra provisions, newest first.** Each row shows the snapshot's id, when it was captured, what took it (a stop, the power schedule, the routine backup, a capture before a control-plane upgrade or the seed of an upgrade rehearsal), the Kubernetes version it holds and, for a capture before an upgrade, the version the upgrade goes to, its status, its size, where it is kept, and whether `start --restore-snapshot-id` accepts it. VERIFIED says whether the capture was read back from the vault: only the captures before an upgrade and the rehearsal seeds are today, the others read `not read back`. Under the table it says why a captured snapshot is not restorable, and when older snapshots were left out; `--limit` lists up to 200 (50 by default). A trigger or other value a newer platform adds is shown as it is. `-o json` and `-o yaml` print the platform's answer. A cluster Ankra did not provision exits 2, and a platform without the list exits 1 saying so.
+
 ## v0.94.0 - 2026-12-02
 
 ### Added
