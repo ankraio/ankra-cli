@@ -2309,6 +2309,10 @@ func (m baseMock) GetLatestStateSnapshot(string, string) (*client.LatestStateSna
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListStateSnapshots(context.Context, string, string, int) (*client.StateSnapshotList, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetStateSnapshotRetention(context.Context, string, int) (*client.StateSnapshotRetention, error) {
 	return nil, errors.New("not implemented")
 }
