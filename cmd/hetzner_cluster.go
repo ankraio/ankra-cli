@@ -30,6 +30,7 @@ var hetznerCreateCmd = &cobra.Command{
 		subnetRange, _ := cmd.Flags().GetString("subnet-range")
 		bastionServerType, _ := cmd.Flags().GetString("bastion-server-type")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpServerType, _ := cmd.Flags().GetString("control-plane-server-type")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -63,6 +64,7 @@ var hetznerCreateCmd = &cobra.Command{
 			SubnetRange:            subnetRange,
 			BastionServerType:      bastionServerType,
 			BastionAllowedIPs:      bastionAllowedIPs,
+			BastionSSHRestricted:   isBastionSSHRestricted,
 			ControlPlaneCount:      cpCount,
 			ControlPlaneServerType: cpServerType,
 			WorkerCount:            workerCount,
@@ -696,6 +698,7 @@ func init() {
 	hetznerCreateCmd.Flags().String("subnet-range", "10.0.1.0/24", "Subnet range")
 	hetznerCreateCmd.Flags().String("bastion-server-type", "", "Bastion server type (server default: the cheapest x86 type the location can provision with at least 2 vCPU and 4 GB; see 'ankra cluster hetzner server-types')")
 	hetznerCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	hetznerCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	hetznerCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	hetznerCreateCmd.Flags().String("control-plane-server-type", "", "Control plane server type (server default: the cheapest x86 type the location can provision with at least 4 vCPU and 8 GB)")
 	hetznerCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")

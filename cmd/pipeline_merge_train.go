@@ -344,10 +344,12 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainExcludedPathsSentence(settings, named.AutoAdmitExcludedPaths != nil),
 		pipelineTrainExcludedLabelsSentence(settings, named.AutoAdmitExcludedLabels != nil),
 		pipelineTrainMaxChangedFilesSentence(settings, named.AutoAdmitMaxChangedFiles != nil),
-		pipelineTrainMaxChangedLinesSentence(settings, named.AutoAdmitMaxChangedLines != nil),
+		pipelineTrainMaxChangedLinesSentence(settings,
+			named.AutoAdmitMaxChangedLines != nil && *named.AutoAdmitMaxChangedLines == nil),
 		pipelineTrainStaleGreenSentence(settings, named.AutoAdmitStaleGreen != nil),
 		pipelineTrainInfrastructureRecoverySentence(settings),
 		pipelineTrainTrustedHeadRunSentence(settings),
+		pipelineTrainTreeVerifiedCarsSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -462,11 +464,13 @@ func pipelineTrainMaxChangedFilesSentence(settings client.PipelineMergeTrainSett
 }
 
 // pipelineTrainMaxChangedLinesSentence says how many changed lines auto-admit
-// takes at most. It is empty with no bound unless a write named it, and then
-// only when the platform answers the exclusions at all.
-func pipelineTrainMaxChangedLinesSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+// takes at most. With no bound it is empty unless the write removed the bound,
+// and then only when the platform answers the exclusions at all: a bound the
+// write set that reads back null was not stored, which
+// pipelineTrainMaxChangedLinesNotStored reports instead.
+func pipelineTrainMaxChangedLinesSentence(settings client.PipelineMergeTrainSettings, isRemoved bool) string {
 	if settings.AutoAdmitMaxChangedLines == nil {
-		if !isNamed || !pipelineTrainHasExclusions(settings) {
+		if !isRemoved || !pipelineTrainHasExclusions(settings) {
 			return ""
 		}
 		return "Changed lines bound: none; auto-admit takes a pull request of any number of changed lines."
@@ -508,8 +512,9 @@ func pipelineTrainInfrastructureRecoverySentence(settings client.PipelineMergeTr
 			"waits at the front until someone re-runs it."
 	}
 	return "Infrastructure recovery: on; a passed car whose own required check timed out, was cancelled or never " +
-		"got a CI node is set aside (queued, waiting_for_head_check) while that check is re-run once, and goes back " +
-		"to its place when it passes."
+		"got a CI node is set aside (queued, waiting_for_head_check) while that check is re-run once, a car whose " +
+		"run gave no verdict is rebuilt (three times at once, then every 10 minutes for up to 12 hours) instead of " +
+		"failing, and no new car is built while the organisation's pipeline runs keep ending untested."
 }
 
 // pipelineTrainInfrastructureRecoveryFromFlag reads --infrastructure-recovery,
@@ -582,6 +587,50 @@ func pipelineTrainTrustedHeadRunNotStored(request client.SetPipelineMergeTrainSe
 		return nil
 	}
 	return errors.New("the platform did not store --trusted-head-run: it predates trusted head runs; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainTreeVerifiedCarsSentence says whether a car's run counts on a
+// pull request's own run only when that run tested exactly the car's tree. It
+// is empty for a platform that sent no value, which predates the setting.
+func pipelineTrainTreeVerifiedCarsSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.TreeVerifiedCars == nil {
+		return ""
+	}
+	if !*settings.TreeVerifiedCars {
+		return "Tree-verified cars: off; a car skips the stages its pipeline skips for verified pull requests when " +
+			"every pull request in it passed its own run at its head."
+	}
+	return "Tree-verified cars: on; a car skips those stages only when it carries one pull request whose own run " +
+		"tested exactly the car's tree; every batch, and a car whose base moved since, runs them in full."
+}
+
+// pipelineTrainTreeVerifiedCarsFromFlag reads --tree-verified-cars, nil when
+// it is not named.
+func pipelineTrainTreeVerifiedCarsFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("tree-verified-cars") == nil || !command.Flags().Changed("tree-verified-cars") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("tree-verified-cars")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--tree-verified-cars must be on or off, got %q", named))
+}
+
+// pipelineTrainTreeVerifiedCarsNotStored is pipelineTrainCriterionNotStored
+// for --tree-verified-cars.
+func pipelineTrainTreeVerifiedCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.TreeVerifiedCars == nil || settings.TreeVerifiedCars != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --tree-verified-cars: it predates tree-verified cars; " +
 		"the other settings shown were stored")
 }
 
@@ -872,8 +921,8 @@ values enter at ready too. An empty --auto-admit-protected-paths is refused.
 
 Exclusions are the pull requests auto-admit leaves to a person under every
 criterion. Auto-admit never adds a pull request that changes an excluded path,
-carries an excluded label, or changes more files or more lines than a bound;
-add it yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
+carries an excluded label, or changes more files or lines than a bound; add it
+yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
 as excluded_path, excluded_label or excluded_size, with the reason. A pull
 request whose list of changes could not be read in full is left out the same
 way while a path or the file bound is set, and one whose line count GitHub did
@@ -903,15 +952,27 @@ change the protected paths, change an exclusion or set stale green to admit:
 those need a human member, and the platform refuses the token with its reason.
 
 --infrastructure-recovery on|off decides whether the train recovers from
-infrastructure outcomes itself. Off by default. On, a car that passed but that
-GitHub will not merge because the pull request's own required check timed out,
-was cancelled or never got a CI node is set aside (queued, reason
-waiting_for_head_check) so the pull requests behind it go on merging. The train
-re-runs that check once and puts the pull request back at its place when the
-check passes. A check that failed on the change takes it out
-(head_check_failed). A car left with no run for 15 minutes is rebuilt
-(car_without_run), and a car whose runs keep ending before a CI node took them
-is rebuilt rather than taken out (run_unplaced).
+infrastructure outcomes itself. Off by default. On:
+
+  - A car that passed but that GitHub will not merge because the pull
+    request's own required check timed out, was cancelled or never got a CI
+    node is set aside (queued, reason waiting_for_head_check) so the pull
+    requests behind it go on merging. The train re-runs that check once and
+    puts the pull request back at its place when the check passes. A check
+    that failed on the change takes it out (head_check_failed).
+  - A car left with no run for 15 minutes is rebuilt (car_without_run).
+  - A car whose run gave no verdict, because it tested nothing or timed out
+    while the CI pool could not place its other steps, is never taken out as
+    failed and never splits its batch. It is rebuilt three times at once, then
+    every 10 minutes (run_unplaced, or run_infrastructure, with both times in
+    the detail), until such runs have gone on for 12 hours, when it leaves as
+    run_untested, which says nothing against the pull request.
+  - While at least 3 of the organisation's pipeline runs that concluded in the
+    last 15 minutes, and at least half of them, ended without testing their
+    change, the train builds no new car. The entry it would have built stays
+    queued and its check reads Waiting for the CI pool; cars already being
+    tested keep their runs and a passed first car still merges. It resumes by
+    itself once those runs are older than 15 minutes or outnumbered.
 
 --trusted-head-run on|off decides whether the first car may merge on its pull
 request's own run instead of a run of its own. Off by default. On, a car built
@@ -921,7 +982,17 @@ pipeline definition and authority and every other check on the head passed,
 merges on that run: the entry reads passed (head_run_reused) and its run is the
 pull request's. Only the first car can, never one behind another car. Switch
 it on only for a repository whose cars run nothing its pull request runs do
-not. A service account token may switch it off but not on.`
+not. A service account token may switch it off but not on.
+
+--tree-verified-cars on|off decides when a car counts on its pull request's own
+run. A pipeline can skip stages on a car whose pull requests already passed them
+(ankra.merge_train.members_verified). Off by default: that holds whenever every
+pull request in the car passed its own run at its head, whatever tree that run
+tested. On, it holds only for a car of one pull request whose own run checked
+out a commit with exactly the car's tree, under the authority a car run would
+get; every batch, and a car whose base branch moved since that run, runs those
+stages in full. The car's check says why. A service account token may switch
+it on but not off.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit on --auto-admit-criterion ready_shadow
@@ -936,7 +1007,8 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit-max-changed-lines-none
   ankra pipeline train enable --auto-admit-stale-green admit
   ankra pipeline train enable --infrastructure-recovery on
-  ankra pipeline train enable --trusted-head-run on`
+  ankra pipeline train enable --trusted-head-run on
+  ankra pipeline train enable --tree-verified-cars on`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1116,6 +1188,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if trustedHeadRunError != nil {
 				return trustedHeadRunError
 			}
+			treeVerifiedCars, treeVerifiedCarsError := pipelineTrainTreeVerifiedCarsFromFlag(command)
+			if treeVerifiedCarsError != nil {
+				return treeVerifiedCarsError
+			}
 			excludedPaths, excludedPathsError := pipelineTrainExclusionListFromFlags(command,
 				pipelineTrainExcludedPathsList)
 			if excludedPathsError != nil {
@@ -1148,7 +1224,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				AutoAdmitProtectedPaths: protectedPaths, InfrastructureRecovery: infrastructureRecovery,
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
-				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen}
+				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
+				TreeVerifiedCars: treeVerifiedCars}
 			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
 				maxCars, _ := command.Flags().GetInt("max-cars")
 				if maxCars < 1 || maxCars > 8 {
@@ -1177,7 +1254,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainTrustedHeadRunNotStored(request, settings),
 				pipelineTrainExclusionsNotStored(request, settings),
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
-				pipelineTrainStaleGreenNotStored(request, settings))
+				pipelineTrainStaleGreenNotStored(request, settings),
+				pipelineTrainTreeVerifiedCarsNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1250,11 +1328,15 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			"What auto-admit does with a pull request whose own run passed more than 24 hours ago: hold (it "+
 				"waits for a newer run) or admit (it enters and its car tests it); omitted keeps the current rule")
 		settingsCommand.Flags().String("infrastructure-recovery", "",
-			"Whether the train parks a passed car whose own check timed out or was cancelled and re-runs that "+
-				"check: on or off; omitted keeps the current value")
+			"Whether the train recovers from CI infrastructure outcomes itself (parks a passed car whose own "+
+				"check did not finish, rebuilds a car whose run gave no verdict, holds new cars while the CI pool "+
+				"loses runs): on or off; omitted keeps the current value")
 		settingsCommand.Flags().String("trusted-head-run", "",
 			"Whether the first car may merge on its pull request's own run when it is exactly that head: on or "+
 				"off; omitted keeps the current value")
+		settingsCommand.Flags().String("tree-verified-cars", "",
+			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
+				"tree: on or off; omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand
