@@ -293,7 +293,10 @@ func (c *Client) ListPagesDeployments(ctx context.Context, siteName string, limi
 
 // DeployPagesArchive deploys the site from one tar archive, gzipped or not,
 // in one request: the platform stores the files and puts the deployment live
-// under the alias (production when empty) before it answers.
+// under the alias (production when empty) before it answers. The platform
+// tells the two apart by the gzip magic bytes, not by Content-Type, which
+// only labels the body; the CLI's deploy always sends a gzipped tar, and a
+// plain one stays accepted here because the API accepts it.
 func (c *Client) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*PagesDeployment, error) {
 	query := neturl.Values{}
 	query.Set("source", pagesSource)

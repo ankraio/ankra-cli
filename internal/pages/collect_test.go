@@ -117,6 +117,16 @@ func TestCollectRefusesAZipEntryOutsideTheSite(t *testing.T) {
 	}
 }
 
+func TestCollectRefusesAZipEntryOverTheLimitNamingItsSize(t *testing.T) {
+	limits := DefaultLimits()
+	limits.FileBytes = 4
+	source := writeZip(t, "site.zip", map[string]string{"index.html": "x", "big.bin": "0123456789"})
+	_, collectError := Collect(source, limits)
+	if collectError == nil || !strings.Contains(collectError.Error(), `"big.bin" is 10 bytes`) {
+		t.Fatalf("collect error = %v, want the entry's own size named", collectError)
+	}
+}
+
 func TestCollectKeepsWellKnownAndLeavesOutNodeModules(t *testing.T) {
 	bundle := collectSite(t, writeSite(t, map[string]string{
 		"index.html":                  "x",

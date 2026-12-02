@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -299,7 +300,10 @@ func (collector *collector) zipArchive(source string) error {
 			}
 			return memoryFile{Reader: bytes.NewReader(content)}, nil
 		}
-		declaredSize := int64(min(zipFile.UncompressedSize64, uint64(collector.limits.FileBytes+1)))
+		// The size the zip declares is only a first check, refused with that
+		// size; add bounds the read itself, since a header can lie. A size
+		// past int64 is held at its maximum, which is still refused.
+		declaredSize := int64(min(zipFile.UncompressedSize64, uint64(math.MaxInt64)))
 		if addError := collector.add(strings.TrimPrefix(entry.sitePath, folder), open, declaredSize); addError != nil {
 			return addError
 		}
