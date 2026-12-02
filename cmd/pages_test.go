@@ -130,10 +130,16 @@ func TestPagesDeployRefusesWhatItCannotDeployBeforeSendingAnything(t *testing.T)
 		t.Fatal(writeError)
 	}
 	site := writePagesSite(t, "site", map[string]string{"index.html": "x"})
+	notAZip := filepath.Join(t.TempDir(), "site.zip")
+	if writeError := os.WriteFile(notAZip, []byte("not a zip"), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
 	cases := map[string][]string{
 		"a component that needs a build":   {"deploy", component},
 		"a site name that is no DNS label": {"deploy", site, "--site", "My_Site"},
 		"an alias that is no DNS label":    {"deploy", site, "--site", "docs", "--alias", "a--b"},
+		"a path that does not exist":       {"deploy", filepath.Join(site, "missing"), "--site", "docs"},
+		"a zip that is not one":            {"deploy", notAZip, "--site", "docs"},
 	}
 	for name, args := range cases {
 		fake := pagestest.New(t)

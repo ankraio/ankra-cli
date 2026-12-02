@@ -75,8 +75,8 @@ func TestCollectDeploysAnyOtherSingleFileUnderItsOwnName(t *testing.T) {
 func TestCollectRefusesAComponentThatNeedsABuild(t *testing.T) {
 	for _, name := range []string{"App.jsx", "App.TSX"} {
 		_, collectError := Collect(writeFile(t, name, "export default () => null"), Limits{})
-		var unsupported *UnsupportedSourceError
-		if !errors.As(collectError, &unsupported) || !strings.Contains(collectError.Error(), "build") {
+		var refusal *SourceRefusedError
+		if !errors.As(collectError, &refusal) || !strings.Contains(collectError.Error(), "build") {
 			t.Errorf("%s: collect error = %v, want the build refusal", name, collectError)
 		}
 	}
@@ -150,6 +150,28 @@ func TestCollectRefusesALinkToAFolder(t *testing.T) {
 	}
 	if _, collectError := Collect(root, Limits{}); collectError == nil || !strings.Contains(collectError.Error(), "link to a folder") {
 		t.Fatalf("collect error = %v, want the folder link refused", collectError)
+	}
+}
+
+func TestEveryInputRefusalIsASourceRefusal(t *testing.T) {
+	limits := DefaultLimits()
+	limits.FileBytes = 4
+	cases := map[string]struct {
+		source string
+		limits Limits
+	}{
+		"a path that does not exist":  {filepath.Join(t.TempDir(), "missing"), Limits{}},
+		"a zip that is not one":       {writeFile(t, "site.zip", "not a zip"), Limits{}},
+		"a path the platform refuses": {writeZip(t, "bad.zip", map[string]string{"_ankra/x": "x", "index.html": "y"}), Limits{}},
+		"a file over the limit":       {writeFile(t, "big.txt", "0123456789"), limits},
+		"an empty folder":             {t.TempDir(), Limits{}},
+	}
+	for name, testCase := range cases {
+		_, collectError := Collect(testCase.source, testCase.limits)
+		var refusal *SourceRefusedError
+		if !errors.As(collectError, &refusal) {
+			t.Errorf("%s: error = %#v, want a SourceRefusedError", name, collectError)
+		}
 	}
 }
 

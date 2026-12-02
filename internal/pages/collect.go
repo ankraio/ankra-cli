@@ -66,13 +66,20 @@ func (bundle *Bundle) Close() error {
 	return errors.Join(closeErrors...)
 }
 
-// UnsupportedSourceError refuses something Collect cannot deploy, such as a
-// .jsx or .tsx component that would need a build first.
-type UnsupportedSourceError struct {
+// SourceRefusedError is Collect refusing what it was given: a path that does
+// not exist, a .jsx or .tsx component that needs a build first, a file over
+// the limits, a path the platform would refuse. The fix is in what is
+// deployed, not in trying again; a file that could not be read is reported
+// as the read error instead.
+type SourceRefusedError struct {
 	Message string
 }
 
-func (unsupported *UnsupportedSourceError) Error() string { return unsupported.Message }
+func (refusal *SourceRefusedError) Error() string { return refusal.Message }
+
+func refuse(format string, arguments ...any) error {
+	return &SourceRefusedError{Message: fmt.Sprintf(format, arguments...)}
+}
 
 // Collect reads a directory, a single file or a .zip into the files of a
 // site and hashes each one. A directory deploys its files by their paths
@@ -85,7 +92,7 @@ func Collect(source string, limits Limits) (*Bundle, error) {
 	limits = limits.orDefault()
 	info, statError := os.Stat(source)
 	if errors.Is(statError, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%q does not exist", source)
+		return nil, refuse("%q does not exist", source)
 	}
 	if statError != nil {
 		return nil, fmt.Errorf("read %q: %w", source, statError)
@@ -96,13 +103,13 @@ func Collect(source string, limits Limits) (*Bundle, error) {
 	case info.IsDir():
 		collectError = collector.directory(source)
 	case extension == ".jsx" || extension == ".tsx":
-		return nil, &UnsupportedSourceError{Message: fmt.Sprintf(
+		return nil, refuse(
 			"%q is a %s component, and deploying one needs a build the CLI does not do yet: build it and deploy the output directory",
-			source, extension)}
+			source, extension)
 	case extension == ".zip":
 		collectError = collector.zipArchive(source)
 	case !info.Mode().IsRegular():
-		return nil, fmt.Errorf("%q is not a regular file or a directory", source)
+		return nil, refuse("%q is not a regular file or a directory", source)
 	default:
 		collectError = collector.singleFile(source, extension)
 	}
@@ -112,7 +119,7 @@ func Collect(source string, limits Limits) (*Bundle, error) {
 	}
 	if len(collector.bundle.Files) == 0 {
 		_ = collector.bundle.Close()
-		return nil, fmt.Errorf("%q holds no files to deploy", source)
+		return nil, refuse("%q holds no files to deploy", source)
 	}
 	sort.Slice(collector.bundle.Files, func(left, right int) bool {
 		return collector.bundle.Files[left].Path < collector.bundle.Files[right].Path
@@ -140,14 +147,14 @@ func isLeftOut(name string) bool {
 // add hashes one file and records it, checking the path and the limits.
 func (collector *collector) add(sitePath string, open func() (readSeekCloser, error), declaredSize int64) error {
 	if pathError := validatePath(sitePath); pathError != nil {
-		return fmt.Errorf("cannot deploy %s", pathError)
+		return refuse("cannot deploy %s", pathError)
 	}
 	if collector.seen[sitePath] {
-		return fmt.Errorf("cannot deploy the path %q twice", sitePath)
+		return refuse("cannot deploy the path %q twice", sitePath)
 	}
 	collector.seen[sitePath] = true
 	if len(collector.bundle.Files) >= collector.limits.FilesPerDeployment {
-		return fmt.Errorf("a site holds at most %d files; this one has more", collector.limits.FilesPerDeployment)
+		return refuse("a site holds at most %d files; this one has more", collector.limits.FilesPerDeployment)
 	}
 	if declaredSize > collector.limits.FileBytes {
 		return fileTooLarge(sitePath, declaredSize, collector.limits.FileBytes)
@@ -167,7 +174,7 @@ func (collector *collector) add(sitePath string, open func() (readSeekCloser, er
 	}
 	collector.bundle.TotalBytes += sizeBytes
 	if collector.bundle.TotalBytes > collector.limits.DeploymentBytes {
-		return fmt.Errorf("a deployment holds at most %d bytes; this site holds more", collector.limits.DeploymentBytes)
+		return refuse("a deployment holds at most %d bytes; this site holds more", collector.limits.DeploymentBytes)
 	}
 	collector.bundle.Files = append(collector.bundle.Files, File{Path: sitePath, SizeBytes: sizeBytes,
 		SHA256: hex.EncodeToString(hasher.Sum(nil)), open: open})
@@ -175,7 +182,7 @@ func (collector *collector) add(sitePath string, open func() (readSeekCloser, er
 }
 
 func fileTooLarge(sitePath string, sizeBytes int64, limit int64) error {
-	return fmt.Errorf("%q is %d bytes; one file of a site is at most %d bytes", sitePath, sizeBytes, limit)
+	return refuse("%q is %d bytes; one file of a site is at most %d bytes", sitePath, sizeBytes, limit)
 }
 
 func openFromDisk(filePath string) func() (readSeekCloser, error) {
@@ -241,10 +248,10 @@ func (collector *collector) directory(root string) error {
 			return fmt.Errorf("read %q: %w", sitePath, statError)
 		}
 		if info.IsDir() {
-			return fmt.Errorf("%q is a link to a folder, which deploy does not follow: copy the files in, or deploy that folder", sitePath)
+			return refuse("%q is a link to a folder, which deploy does not follow: copy the files in, or deploy that folder", sitePath)
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%q is not a regular file", sitePath)
+			return refuse("%q is not a regular file", sitePath)
 		}
 		return collector.add(sitePath, openFromDisk(filePath), info.Size())
 	})
@@ -256,7 +263,7 @@ func (collector *collector) directory(root string) error {
 func (collector *collector) zipArchive(source string) error {
 	reader, openError := zip.OpenReader(source)
 	if openError != nil {
-		return fmt.Errorf("%q is not a zip archive: %w", source, openError)
+		return refuse("%q is not a zip archive: %v", source, openError)
 	}
 	collector.bundle.closers = append(collector.bundle.closers, reader)
 	type zipEntry struct {
@@ -275,10 +282,10 @@ func (collector *collector) zipArchive(source string) error {
 			continue
 		}
 		if mode&fs.ModeSymlink != 0 {
-			return fmt.Errorf("the zip entry %q is a link: zip the files themselves", name)
+			return refuse("the zip entry %q is a link: zip the files themselves", name)
 		}
 		if !mode.IsRegular() {
-			return fmt.Errorf("the zip entry %q is not a regular file", name)
+			return refuse("the zip entry %q is not a regular file", name)
 		}
 		entries = append(entries, zipEntry{sitePath: name, file: file})
 	}

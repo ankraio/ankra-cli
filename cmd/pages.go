@@ -318,8 +318,8 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 
 	bundle, collectError := pages.Collect(source, pages.Limits{})
 	if collectError != nil {
-		var unsupported *pages.UnsupportedSourceError
-		if errors.As(collectError, &unsupported) {
+		var refusal *pages.SourceRefusedError
+		if errors.As(collectError, &refusal) {
 			return withExitCode(exitUsage, collectError)
 		}
 		return collectError
