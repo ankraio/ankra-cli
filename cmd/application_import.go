@@ -39,13 +39,16 @@ type applicationImportOutput struct {
 func newApplicationImportCommand() *cobra.Command {
 	importCommand := &cobra.Command{
 		Use:   "import",
-		Short: "Register an application from something that is not a repository yet",
-		Long: `Import an application from a source that has no Git repository of its own.
-Ankra converts what you give it, creates a GitHub repository for it, commits
-the result and registers the application, so the same setup pull request,
-build and deploy lane that follows every registration takes over.`,
+		Short: "Register applications from a design export or from GitHub repositories you do not own",
+		Long: `Import an application from a source the organisation's GitHub connection does
+not hold yet. claude-design converts a Claude Design export, creates a GitHub
+repository for it, commits the result and registers the application. github
+imports public GitHub repositories of another account, built from the
+connected account's fork. Either way the same setup pull request, build and
+deploy lane that follows every registration takes over.`,
 	}
 	importCommand.AddCommand(newApplicationImportClaudeDesignCommand())
+	importCommand.AddCommand(newApplicationImportGithubCommand())
 	return importCommand
 }
 

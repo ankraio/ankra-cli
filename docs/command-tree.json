@@ -155,6 +155,7 @@
     "ankra application files",
     "ankra application get",
     "ankra application import claude-design",
+    "ankra application import github",
     "ankra application installations",
     "ankra application jobs",
     "ankra application launch-plan",
