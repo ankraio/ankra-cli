@@ -779,6 +779,13 @@ type PipelineRepository struct {
 	// unknown, which every such repository was in practice an ordinary
 	// pipeline repository.
 	WorkspacesOnly *bool `json:"workspaces_only,omitempty"`
+	// AutomaticInfrastructureRerun reports whether Ankra re-runs, by itself,
+	// the failed steps of a push run of the default branch that ended without
+	// a verdict on the code (a step Ankra failed, one never placed on a CI
+	// node, a timeout on a starved CI pool), at most twice per commit (cluster
+	// ankra-borw5d.1). Off by default. Nil when the platform predates the
+	// setting: unknown, not off.
+	AutomaticInfrastructureRerun *bool `json:"automatic_infrastructure_rerun,omitempty"`
 }
 
 // PipelineRepositoryDefinitionOutcome is what a connect did with the
@@ -1560,6 +1567,24 @@ func (c *Client) SetPipelineRepositoryWorkspacesOnly(ctx context.Context, reposi
 	var result PipelineRepository
 	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
 	request := map[string]any{"workspaces_only": isWorkspacesOnly}
+	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
+		return nil, requestError
+	}
+	return &result, nil
+}
+
+// SetPipelineRepositoryAutomaticInfrastructureRerun turns a connected
+// repository's automatic infrastructure re-run on or off (PATCH
+// /org/pipelines/repositories/{repository_id} naming only
+// automatic_infrastructure_rerun), leaving its CI cluster override and mode
+// alone. Switching it changes no run already concluded. A platform that
+// predates the setting answers 422 for the missing cluster_id, because the
+// body names nothing it knows.
+func (c *Client) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string,
+	isOn bool) (*PipelineRepository, error) {
+	var result PipelineRepository
+	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
+	request := map[string]any{"automatic_infrastructure_rerun": isOn}
 	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
 		return nil, requestError
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline repositories set-automatic-rerun <repository-id> on|off` re-runs a default-branch push run that ended without a verdict on the code.** On, when a push run of the repository's default branch ends because Ankra failed a step, a step never got a CI node, or a step timed out on a starved CI pool, and no step failed on its own work, Ankra re-runs the failed steps by itself, at most twice per commit, and the run's check says a re-run follows, so a deploy that waits on that check keeps waiting instead of failing. A run that failed on its own work, a cancelled run, a pull request's run and a commit with a newer push are left alone. It is off by default. `ankra pipeline repositories get` prints it on an `Auto re-run:` line and `-o json` carries `automatic_infrastructure_rerun`. It needs a platform that has the setting; an older one refuses the change, and one that answers without storing it is reported with a non-zero exit.
+
 ## v0.94.0 - 2026-12-02
 
 ### Added
