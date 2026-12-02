@@ -1146,6 +1146,22 @@ func (m mockClientAdapter) CreateOvhSSHKeyCredential(a0 client.CreateSSHKeyCrede
 	}
 	return baseMock{}.CreateOvhSSHKeyCredential(a0)
 }
+func (m mockClientAdapter) CreatePagesDeployment(a0 context.Context, a1 string, a2 client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error) {
+	if target, ok := m.target.(interface {
+		CreatePagesDeployment(a0 context.Context, a1 string, a2 client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
+	}); ok {
+		return target.CreatePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.CreatePagesDeployment(a0, a1, a2)
+}
+func (m mockClientAdapter) CreatePagesSite(a0 context.Context, a1 string) (*client.PagesSite, error) {
+	if target, ok := m.target.(interface {
+		CreatePagesSite(a0 context.Context, a1 string) (*client.PagesSite, error)
+	}); ok {
+		return target.CreatePagesSite(a0, a1)
+	}
+	return baseMock{}.CreatePagesSite(a0, a1)
+}
 func (m mockClientAdapter) CreatePipelineRun(a0 context.Context, a1 client.PipelineSelector, a2 client.CreatePipelineRunRequest) (*client.CreatePipelineRunResult, error) {
 	if target, ok := m.target.(interface {
 		CreatePipelineRun(a0 context.Context, a1 client.PipelineSelector, a2 client.CreatePipelineRunRequest) (*client.CreatePipelineRunResult, error)
@@ -1816,6 +1832,14 @@ func (m mockClientAdapter) DeleteOvhNodeGroup(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.DeleteOvhNodeGroup(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) DeletePagesSite(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		DeletePagesSite(a0 context.Context, a1 string) error
+	}); ok {
+		return target.DeletePagesSite(a0, a1)
+	}
+	return baseMock{}.DeletePagesSite(a0, a1)
+}
 func (m mockClientAdapter) DeletePersonalAIKey(a0 string) error {
 	if target, ok := m.target.(interface{ DeletePersonalAIKey(a0 string) error }); ok {
 		return target.DeletePersonalAIKey(a0)
@@ -2021,6 +2045,14 @@ func (m mockClientAdapter) DeployClusterStackDraft(a0 context.Context, a1 string
 		return target.DeployClusterStackDraft(a0, a1, a2)
 	}
 	return baseMock{}.DeployClusterStackDraft(a0, a1, a2)
+}
+func (m mockClientAdapter) DeployPagesArchive(a0 context.Context, a1 string, a2 string, a3 []byte) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		DeployPagesArchive(a0 context.Context, a1 string, a2 string, a3 []byte) (*client.PagesDeployment, error)
+	}); ok {
+		return target.DeployPagesArchive(a0, a1, a2, a3)
+	}
+	return baseMock{}.DeployPagesArchive(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) DeprecateStackProfileVersion(a0 context.Context, a1 string, a2 int, a3 client.DeprecateStackProfileVersionRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -2461,6 +2493,14 @@ func (m mockClientAdapter) ExportStackProfileIac(a0 string, a1 int) (*client.Sta
 		return target.ExportStackProfileIac(a0, a1)
 	}
 	return baseMock{}.ExportStackProfileIac(a0, a1)
+}
+func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FinalizePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
 }
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
@@ -4093,6 +4133,14 @@ func (m mockClientAdapter) GetOvhWorkerCount(a0 string) (*client.WorkerCountResu
 		return target.GetOvhWorkerCount(a0)
 	}
 	return baseMock{}.GetOvhWorkerCount(a0)
+}
+func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error)
+	}); ok {
+		return target.GetPagesSite(a0, a1)
+	}
+	return baseMock{}.GetPagesSite(a0, a1)
 }
 func (m mockClientAdapter) GetPersonalAIKeysPolicy() (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -6293,6 +6341,22 @@ func (m mockClientAdapter) ListOvhSSHKeyCredentials() ([]client.OvhCredentialLis
 		return target.ListOvhSSHKeyCredentials()
 	}
 	return baseMock{}.ListOvhSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error)
+	}); ok {
+		return target.ListPagesDeployments(a0, a1, a2)
+	}
+	return baseMock{}.ListPagesDeployments(a0, a1, a2)
+}
+func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSiteList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesSites(a0 context.Context) (*client.PagesSiteList, error)
+	}); ok {
+		return target.ListPagesSites(a0)
+	}
+	return baseMock{}.ListPagesSites(a0)
 }
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
@@ -8651,6 +8715,14 @@ func (m mockClientAdapter) SetOvhGatewayModel(a0 context.Context, a1 string, a2 
 		return target.SetOvhGatewayModel(a0, a1, a2)
 	}
 	return baseMock{}.SetOvhGatewayModel(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		SetPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.SetPagesAlias(a0, a1, a2, a3)
+	}
+	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
