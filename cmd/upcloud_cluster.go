@@ -549,7 +549,7 @@ var upcloudNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Co
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
