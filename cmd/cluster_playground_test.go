@@ -787,3 +787,17 @@ func TestPlaygroundResizeDiskRefusesBadAsksBeforeCallingThePlatform(t *testing.T
 		})
 	}
 }
+
+func TestPlaygroundResizeDiskRefusesAnAnswerWithoutTheGrowth(t *testing.T) {
+	withPlaygroundMock(t, &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
+		ClusterID: playgroundTestClusterID, Plan: client.PlaygroundOrderedPlan{ID: "starter-1c-2g"},
+	}})
+	setPlaygroundResizeDisk(t, "160")
+	buffer := &strings.Builder{}
+	clusterPlaygroundResizeCmd.SetOut(buffer)
+	t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+	runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+	if !errors.Is(runError, errPlaygroundDiskGrowthUnconfirmed) || strings.Contains(buffer.String(), "started") {
+		t.Fatalf("an answer without the growth = %v, output %q; want it refused and nothing reported as started", runError, buffer.String())
+	}
+}

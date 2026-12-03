@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -121,8 +122,7 @@ var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 			if diskError != nil {
 				return fmt.Errorf("growing the playground's disk: %w", diskError)
 			}
-			printPlaygroundDiskGrowth(writer, result, clusterPlaygroundResizeDisk)
-			return nil
+			return printPlaygroundDiskGrowth(writer, result)
 		}
 		result, err := apiClient.ResizePlayground(clusterID, clusterPlaygroundResizeSize)
 		if err != nil {
@@ -140,23 +140,30 @@ var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 	},
 })
 
-// printPlaygroundDiskGrowth prints a started disk growth. A platform that
-// answered without the growth is reported with the size asked for.
-func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult, requestedGB int) {
+// errPlaygroundDiskGrowthUnconfirmed is a resize answer without the disk
+// growth: a platform that does not know --disk read the ask as something
+// else, so nothing says the disk grows.
+var errPlaygroundDiskGrowthUnconfirmed = errors.New("the platform did not confirm the disk growth; " +
+	"check `ankra cluster playground status` before trying again, and update the platform if it does not know --disk")
+
+// printPlaygroundDiskGrowth prints a started disk growth, and refuses an
+// answer that does not carry one.
+func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult) error {
+	if result == nil || result.Disk == nil {
+		return errPlaygroundDiskGrowthUnconfirmed
+	}
 	_, _ = fmt.Fprintf(writer, "Playground disk growth started: Ankra Cloud grows the disk, then restarts the server so the node sees the new size.\n")
 	_, _ = fmt.Fprintf(writer, "  Cluster ID: %s\n", result.ClusterID)
-	switch {
-	case result.Disk != nil && result.Disk.FromGB > 0:
+	if result.Disk.FromGB > 0 {
 		_, _ = fmt.Fprintf(writer, "  Disk:       %d GB to %d GB\n", result.Disk.FromGB, result.Disk.ToGB)
-	case result.Disk != nil:
+	} else {
 		_, _ = fmt.Fprintf(writer, "  Disk:       to %d GB\n", result.Disk.ToGB)
-	default:
-		_, _ = fmt.Fprintf(writer, "  Disk:       to %d GB\n", requestedGB)
 	}
-	if result.Disk != nil && result.Disk.OperationID != "" {
+	if result.Disk.OperationID != "" {
 		_, _ = fmt.Fprintf(writer, "  Operation:  %s (Ankra Cloud)\n", result.Disk.OperationID)
 	}
 	_, _ = fmt.Fprintf(writer, "  Billing:    Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account\n")
+	return nil
 }
 
 // readPlaygroundShape answers what the playground runs on, "" when the
