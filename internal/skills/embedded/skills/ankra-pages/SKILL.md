@@ -5,11 +5,29 @@ description: Publish a single HTML page or static folder to a shareable Ankra Pa
 
 # Share a page with Ankra Pages
 
-Use `ankra pages deploy`. The site belongs to an Ankra organisation, so check `ankra org current` and pass the intended organisation with `--org`. Use a new site name for a new publication. Deploying again to the same site and alias updates the URL that existing readers open.
+Use `pages_deploy` through Ankra MCP or `ankra pages deploy` in the CLI. The site belongs to an Ankra organisation, so use an MCP connection for the intended organisation. In the CLI, check `ankra org current` and pass `--org`. Use a new site name for a new publication. Deploying again to the same site and alias updates the URL that existing readers open.
 
 ## Choose who can open the link
 
 Put a plain text file named `_access` beside `index.html`. Use `organisation` for team material or an unspecified audience. Only use `public` when the user wants anyone to be able to open the link. Include the marker on every deployment. Private Pages use Ankra SSO and check membership of the organisation that owns the site, including requests for images and downloads.
+
+## Publish through Ankra MCP
+
+Call `pages_deploy` with inline files. This example publishes an organisation-only report. For a public newsletter, change the marker content to `public`. The MCP server uses the organisation of the authenticated connection.
+
+```json
+{
+  "site": "weekly-report",
+  "files": {
+    "index.html": {"content": "<!doctype html><html lang=\"en\"><title>Weekly report</title><h1>Weekly report</h1></html>"},
+    "_access": {"content": "organisation"}
+  }
+}
+```
+
+Include small binary assets as `{"content":"…","encoding":"base64"}` under their relative paths. For an existing site, publishing needs `mcp:write` and `applications.deploy`. Creating a site also needs `applications.write`. A write-scoped MCP client can execute the deploy directly. Read-only clients can use `pages_list` to look up sites they can read. The server offers these tools once the platform configures a Pages domain. Verify the returned `url` below before sharing it.
+
+## Publish from the CLI
 
 Stage only the files for this page. The following example publishes a self-contained HTML report to the team. For HTML with local dependencies, copy the referenced images, CSS and other assets into the same relative paths inside the staging directory.
 
