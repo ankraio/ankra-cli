@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Discover static hosting with `ankra pages --help`. The new `ankra-pages` skill shows how to publish a report or newsletter with a public or organisation-only URL and verify access.
+
 ## v0.98.0 - 2026-12-03
 
 ### Added
 
-- Discover static hosting with `ankra pages --help`. The new `ankra-pages` skill shows how to publish a report or newsletter with a public or organisation-only URL and verify access.
 - **`ankra pipeline train enable --side-lanes <n>` tests a failed car's pull requests alone while the rest of the merge train goes on.** With `n` from 1 to 8, a car run that fails on its own work no longer splits its batch: the train sets aside the pull requests the failure can be, rebuilds the others at once, and tests each suspect alone on the base branch head, up to `n` at once. One that passes alone goes back in the train; one that fails alone leaves as `run_failed`. `0`, the default, keeps the old behaviour, and a value outside 0 to 8 is refused before anything is sent. `enable` and `list` print the setting and `-o json` carries `side_lanes`. It needs a platform that has the setting; an older one is reported as not storing it, with a non-zero exit.
 
 ## v0.97.0 - 2026-12-03
