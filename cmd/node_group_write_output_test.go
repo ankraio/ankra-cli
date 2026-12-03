@@ -23,6 +23,12 @@ func (m *nodeGroupRecordedMock) GetClusterByID(clusterID string) (client.Cluster
 	return client.ClusterListItem{ID: clusterID, Name: "demo", Kind: "hetzner"}, nil
 }
 
+// GetHetznerNodeGroupAutoscaling answers the group as not autoscaling, so a
+// scale is sent without a bounds warning.
+func (m *nodeGroupRecordedMock) GetHetznerNodeGroupAutoscaling(_, groupName string) (*client.NodeGroupAutoscalingResult, error) {
+	return &client.NodeGroupAutoscalingResult{GroupName: groupName, Enabled: false, MinCount: 1, MaxCount: 100}, nil
+}
+
 func (m *nodeGroupRecordedMock) ScaleHetznerNodeGroup(_ context.Context, _, groupName string, count int, _ client.DrainOptions, _ bool) (*client.ScaleNodeGroupResult, bool, error) {
 	if m.submitted {
 		return nil, true, nil

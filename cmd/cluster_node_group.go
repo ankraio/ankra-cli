@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -557,8 +558,8 @@ Examples:
 		if kindError != nil {
 			return kindError
 		}
-		if boundsRefusal := refuseScaleOutsideAutoscalingBounds(nodeGroupCallsFor(kind), clusterID, args[0],
-			groupName, count); boundsRefusal != nil {
+		if boundsRefusal := refuseScaleOutsideAutoscalingBounds(cmd.ErrOrStderr(), nodeGroupCallsFor(kind), clusterID,
+			args[0], groupName, count); boundsRefusal != nil {
 			return boundsRefusal
 		}
 
@@ -597,15 +598,26 @@ Examples:
 // such a count to the bound and answered "nothing to change" with exit 0, so
 // a scale to 10 of a group with max 6 said nothing about the max
 // (ankra-ojcig.27.2); a newer platform refuses it too, but only a waited-for
-// write shows that refusal. A bounds read that fails, or a kind without
-// autoscaling, leaves the decision to the platform.
-func refuseScaleOutsideAutoscalingBounds(calls nodeGroupCalls, clusterID, clusterReference, groupName string,
-	count int) error {
+// write shows that refusal. A kind without autoscaling leaves the decision
+// to the platform. So does a bounds read that fails, with a warning on
+// errorOutput: the bounds are unknown, not inside the count, and an older
+// platform may still hold the count to one without saying so.
+func refuseScaleOutsideAutoscalingBounds(errorOutput io.Writer, calls nodeGroupCalls, clusterID, clusterReference,
+	groupName string, count int) error {
 	if calls.autoscalingGet == nil {
 		return nil
 	}
 	settings, readError := calls.autoscalingGet(clusterID, groupName)
-	if readError != nil || settings == nil || !settings.Enabled {
+	if readError == nil && settings == nil {
+		readError = errors.New("the platform answered no settings")
+	}
+	if readError != nil {
+		_, _ = fmt.Fprintf(errorOutput, "Warning: could not read the autoscaling bounds of node group '%s' (%v), "+
+			"so the scale is sent unchecked. If the result says nothing changed, check them with "+
+			"'ankra cluster node-group autoscaling get %s %s'.\n", groupName, readError, clusterReference, groupName)
+		return nil
+	}
+	if !settings.Enabled {
 		return nil
 	}
 	if count > settings.MaxCount {

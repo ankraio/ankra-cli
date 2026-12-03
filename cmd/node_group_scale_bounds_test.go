@@ -49,6 +49,7 @@ func TestNodeGroupScaleOutsideAutoscalingBounds(t *testing.T) {
 		settingsError error
 		count         string
 		wantSent      bool
+		wantWarning   bool
 		wantParts     []string
 	}{
 		{name: "above the max is refused", settings: enabled, count: "10", wantParts: []string{
@@ -63,18 +64,25 @@ func TestNodeGroupScaleOutsideAutoscalingBounds(t *testing.T) {
 		{name: "inside the bounds is sent", settings: enabled, count: "5", wantSent: true},
 		{name: "autoscaling off is sent", count: "10", wantSent: true,
 			settings: &client.NodeGroupAutoscalingResult{GroupName: "workers", Enabled: false, MinCount: 4, MaxCount: 6}},
-		{name: "an unreadable bounds read leaves it to the platform", count: "10", wantSent: true,
-			settingsError: errors.New("cluster is stopped")},
+		{name: "an unreadable bounds read leaves it to the platform, with a warning", count: "10", wantSent: true,
+			wantWarning: true, settingsError: errors.New("cluster is stopped")},
+		{name: "no settings answered leaves it to the platform, with a warning", count: "10", wantSent: true,
+			wantWarning: true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			mock := &scaleBoundsMock{cluster: client.ClusterListItem{ID: testClusterID, Name: "demo", Kind: "hetzner"},
 				settings: testCase.settings, settingsError: testCase.settingsError}
 			var runError error
+			var output string
 			captureStdout(t, func() {
-				_, runError = runConfirmCommand(t, mock, "", []*cobra.Command{clusterNodeGroupScaleCmd},
+				output, runError = runConfirmCommand(t, mock, "", []*cobra.Command{clusterNodeGroupScaleCmd},
 					"cluster", "node-group", "scale", testClusterID, "workers", testCase.count)
 			})
+			const warning = "Warning: could not read the autoscaling bounds of node group 'workers'"
+			if hasWarning := strings.Contains(output, warning); hasWarning != testCase.wantWarning {
+				t.Errorf("warning printed = %v, want %v; output %q", hasWarning, testCase.wantWarning, output)
+			}
 			if testCase.wantSent {
 				if runError != nil || len(mock.scaledCounts) != 1 {
 					t.Fatalf("expected the scale to be sent: error=%v sent=%v", runError, mock.scaledCounts)
