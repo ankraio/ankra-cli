@@ -271,10 +271,9 @@ keeps its stored value.`,
 			return resolveError
 		}
 		update := *current
-		// The accounts a read listed are never restated: the route keeps
-		// every account the write does not name.
-		update.AccountDiscounts = nil
-		update.EverythingElseClusterCount = nil
+		// UpdateCostSettings sends account_discounts only for these changes,
+		// never the accounts the read listed: the route keeps every account
+		// a write does not name.
 		update.AccountDiscountChanges = accountChanges
 		if currencyChanged {
 			currency, _ := cmd.Flags().GetString("currency")
@@ -1492,7 +1491,8 @@ const accountDiscountUsage = `--account-discount takes "<account>=<percent>", su
 // parseAccountDiscountFlags reads every --account-discount before anything
 // is read from the platform, so a malformed one is a usage error that
 // changes nothing. The account is what comes before the last "=", so an
-// account name may itself carry one.
+// account name may itself carry one; "none" after it clears the account's
+// discount, and nothing after it is refused.
 func parseAccountDiscountFlags(values []string) ([]requestedAccountDiscount, error) {
 	requested := make([]requestedAccountDiscount, 0, len(values))
 	for _, value := range values {
@@ -1506,7 +1506,13 @@ func parseAccountDiscountFlags(values []string) ([]requestedAccountDiscount, err
 			return nil, withExitCode(exitUsage, fmt.Errorf("%s; %q names no account", accountDiscountUsage, value))
 		}
 		entry := requestedAccountDiscount{account: account}
-		if percentText != "" && !strings.EqualFold(percentText, "none") {
+		// Clearing takes an explicit none: a percent left out by mistake
+		// must not silently put the account's clusters back at list price.
+		if percentText == "" {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"--account-discount for %q gives no percent; give one, such as %q, or %q to clear it", account, account+"=20", account+"=none"))
+		}
+		if !strings.EqualFold(percentText, "none") {
 			percent, parseError := strconv.ParseFloat(strings.TrimSuffix(percentText, "%"), 64)
 			if parseError != nil || !isDiscountPercent(percent) {
 				return nil, withExitCode(exitUsage, fmt.Errorf(

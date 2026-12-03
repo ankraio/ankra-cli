@@ -159,9 +159,9 @@ func TestCostSettingsSetStatesAndClearsAccountsByNameOrID(t *testing.T) {
 		t.Fatalf("cost settings set --account-discount failed: %v", executeError)
 	}
 	_, executeError = runCostSettingsAgainst(t, realClient, "cost", "settings", "set",
-		"--account-discount", "hetzner main=none", "--account-discount", "upcloud-prod=")
+		"--account-discount", "hetzner main=none", "--account-discount", "upcloud-prod=None")
 	if executeError != nil {
-		t.Fatalf("clearing with none and with nothing after = failed: %v", executeError)
+		t.Fatalf("clearing with none (any case) failed: %v", executeError)
 	}
 	writes := recorder.writes()
 	if len(writes) != 2 {
@@ -177,7 +177,7 @@ func TestCostSettingsSetStatesAndClearsAccountsByNameOrID(t *testing.T) {
 	}
 	cleared := sentAccountDiscounts(t, writes[1])
 	if len(cleared) != 2 || string(*cleared[0].DiscountPct) != "null" || string(*cleared[1].DiscountPct) != "null" {
-		t.Fatalf("none and an empty figure clear the account (null): %v", writes[1])
+		t.Fatalf("none clears the account (null): %v", writes[1])
 	}
 }
 
@@ -218,6 +218,8 @@ func TestCostSettingsSetRefusesAnAccountDiscountItCannotPlace(t *testing.T) {
 	}{
 		{"no equals sign", accountSettingsJSON, []string{"--account-discount", "hetzner main 20"}, exitUsage, `"<account>=<percent>"`},
 		{"no account", accountSettingsJSON, []string{"--account-discount", "=20"}, exitUsage, "names no account"},
+		{"no percent", accountSettingsJSON, []string{"--account-discount", "upcloud-prod="}, exitUsage,
+			`gives no percent; give one, such as "upcloud-prod=20", or "upcloud-prod=none" to clear it`},
 		{"over 100", accountSettingsJSON, []string{"--account-discount", "hetzner main=140"}, exitUsage, "between 0 and 100"},
 		{"negative", accountSettingsJSON, []string{"--account-discount", "hetzner main=-1"}, exitUsage, "between 0 and 100"},
 		{"not a number", accountSettingsJSON, []string{"--account-discount", "hetzner main=twenty"}, exitUsage, "between 0 and 100"},
