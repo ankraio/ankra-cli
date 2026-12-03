@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cost settings` shows and sets the discount of each cloud provider account.** A discount is negotiated per cloud account, and the platform prices each cluster with the discount of the account it is priced through. `ankra cost settings get` now lists every account with its discount and how many clusters it prices, then **Everything else**, the discount of clusters priced through no account. `ankra cost settings set --account-discount "hetzner main=20"` sets one account's discount by its name or id (repeat the flag for several; `"<account>=none"` clears it, so that account's clusters show list price), and the accounts you do not name keep theirs. `ankra cost cluster` says which account a cluster's discount was set for.
+
+### Changed
+
+- **`ankra cost settings set --discount` is the Everything else discount.** It used to apply to every cluster. Since the platform made the discount per provider account, it applies only to clusters priced through no provider account, such as one imported without its account; the help text and `settings get` now say so.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added

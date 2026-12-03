@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"ankra/internal/client"
 	"ankra/internal/hiddenunicode"
@@ -39,9 +41,11 @@ trend. The savings model reads the biggest priced clusters and proposes one
 lever per cluster (right-size idle capacity, reduce unallocated run rate, or
 an off-hours schedule for non-production) with the monthly saving each is
 worth. The ledger follows each approved cost change through to the saving
-measured seven days after it ran. The display currency and the effective
-discount apply to every figure. The network egress estimate setting is stored,
-not metered yet: no figure includes network egress today.
+measured seven days after it ran. The display currency applies to every
+figure, and a cluster's figures carry the discount of the cloud provider
+account it is priced through, or the Everything else discount when it is
+priced through none (see 'ankra cost settings'). The network egress estimate
+setting is stored, not metered yet: no figure includes network egress today.
 
 The fleet reads (summary, savings, ledger, trend, events, reconcile, budgets,
 and the clusters 'autopilot get' lists) cover the project you act in (see
@@ -182,7 +186,7 @@ var costClusterCmd = &cobra.Command{
 
 var costSettingsCmd = &cobra.Command{
 	Use:   "settings",
-	Short: "Pricing settings: display currency, effective discount, the network egress estimate and the analysed-cluster limit",
+	Short: "Pricing settings: display currency, the discount of each provider account, the network egress estimate and the analysed-cluster limit",
 }
 
 var costSettingsGetCmd = &cobra.Command{
@@ -209,6 +213,17 @@ var costSettingsSetCmd = &cobra.Command{
 other settings keep their current values. The route is organisation-admin
 only and every fleet and cluster figure re-prices on the next read.
 
+A discount is negotiated on a cloud provider account, so each account your
+clusters are priced through has its own, and a cluster's figures carry the
+discount of its account. --account-discount "<account>=<percent>" sets one
+account's discount, naming the account by its name or id as
+'ankra cost settings get' lists it; "<account>=none" clears it, so that
+account's clusters show list price. Repeat the flag to change several
+accounts; the accounts you do not name keep theirs. --discount is the
+Everything else discount: the one every cluster priced through no provider
+account carries, such as a cluster imported without its account or one whose
+account was removed.
+
 --include-egress is stored, not metered yet: no figure includes network egress
 today, whichever way it is set.
 
@@ -218,6 +233,9 @@ to the platform default of 8. Without the flag the limit is not sent, so it
 keeps its stored value.`,
 	Args: cobra.NoArgs,
 	Example: `  ankra cost settings set --currency eur
+  ankra cost settings set --account-discount "hetzner main=20"
+  ankra cost settings set --account-discount "hetzner main=20" --account-discount "upcloud-prod=7.25"
+  ankra cost settings set --account-discount "upcloud-prod=none"
   ankra cost settings set --discount 12.5
   ankra cost settings set --include-egress=false
   ankra cost settings set --analysed-cluster-limit 20
@@ -227,8 +245,13 @@ keeps its stored value.`,
 		discountChanged := cmd.Flags().Changed("discount")
 		egressChanged := cmd.Flags().Changed("include-egress")
 		limitChanged := cmd.Flags().Changed("analysed-cluster-limit")
-		if !currencyChanged && !discountChanged && !egressChanged && !limitChanged {
-			return withExitCode(exitUsage, errors.New("pass at least one of --currency, --discount, --include-egress or --analysed-cluster-limit"))
+		accountDiscountFlags, _ := cmd.Flags().GetStringArray("account-discount")
+		if !currencyChanged && !discountChanged && !egressChanged && !limitChanged && len(accountDiscountFlags) == 0 {
+			return withExitCode(exitUsage, errors.New("pass at least one of --currency, --account-discount, --discount, --include-egress or --analysed-cluster-limit"))
+		}
+		requestedAccountDiscounts, parseError := parseAccountDiscountFlags(accountDiscountFlags)
+		if parseError != nil {
+			return parseError
 		}
 		var limitChange *client.AnalysedClusterLimitChange
 		if limitChanged {
@@ -243,14 +266,23 @@ keeps its stored value.`,
 		if err != nil {
 			return fmt.Errorf("reading cost settings: %w", err)
 		}
+		accountChanges, resolveError := resolveAccountDiscounts(requestedAccountDiscounts, current.AccountDiscounts)
+		if resolveError != nil {
+			return resolveError
+		}
 		update := *current
+		// The accounts a read listed are never restated: the route keeps
+		// every account the write does not name.
+		update.AccountDiscounts = nil
+		update.EverythingElseClusterCount = nil
+		update.AccountDiscountChanges = accountChanges
 		if currencyChanged {
 			currency, _ := cmd.Flags().GetString("currency")
 			update.Currency = strings.ToLower(strings.TrimSpace(currency))
 		}
 		if discountChanged {
 			discount, _ := cmd.Flags().GetFloat64("discount")
-			if discount < 0 || discount > 100 {
+			if !isDiscountPercent(discount) {
 				return withExitCode(exitUsage, errors.New("--discount must be between 0 and 100 (percent)"))
 			}
 			update.EffectiveDiscountPct = discount
@@ -972,7 +1004,8 @@ func renderClusterCost(out io.Writer, clusterReference string, cost *client.Clus
 	_, _ = fmt.Fprintf(out, "  confidence %s · %s · %d volumes (%d unpriced)", summary.ConfidenceLevel, coverage,
 		summary.StorageVolumeCount, summary.UnpricedVolumeCount)
 	if summary.AppliedDiscountPct > 0 {
-		_, _ = fmt.Fprintf(out, " · %.1f%% discount applied", summary.AppliedDiscountPct)
+		_, _ = fmt.Fprintf(out, " · %s discount applied%s", formatDiscountPercent(summary.AppliedDiscountPct),
+			clusterDiscountSource(cost.DiscountAccount))
 	}
 	if summary.SnapshotAt != "" {
 		_, _ = fmt.Fprintf(out, " · snapshot %s", summary.SnapshotAt)
@@ -1352,7 +1385,7 @@ func renderCostSettings(out io.Writer, settings *client.CostSettings) {
 		egress = "on"
 	}
 	_, _ = fmt.Fprintf(out, "Display currency: %s\n", strings.ToUpper(settings.Currency))
-	_, _ = fmt.Fprintf(out, "Effective discount: %g%%\n", settings.EffectiveDiscountPct)
+	renderCostDiscounts(out, settings)
 	// Nothing meters network egress yet (ankra-bn86k4.8.21): the setting is
 	// stored and moves no figure, so the line says so whichever way it is set.
 	_, _ = fmt.Fprintf(out, "Network egress estimate: %s (stored, not metered yet: no figure includes network egress today)\n", egress)
@@ -1361,6 +1394,193 @@ func renderCostSettings(out io.Writer, settings *client.CostSettings) {
 	} else {
 		_, _ = fmt.Fprintf(out, "Analysed-cluster limit: %d (the savings model analyses the %d costliest priced clusters)\n",
 			*settings.AnalysedClusterLimit, *settings.AnalysedClusterLimit)
+	}
+}
+
+// renderCostDiscounts lists the discounts off list price: one row for each
+// cloud provider account clusters are priced through, named as
+// --account-discount takes it, then Everything else, the discount of every
+// cluster priced through no account. When the platform did not list the
+// accounts, every cluster carries the one figure, and the line says so.
+func renderCostDiscounts(out io.Writer, settings *client.CostSettings) {
+	if settings.AccountDiscounts == nil {
+		_, _ = fmt.Fprintf(out, "Discount off list price: %s on every cluster's figures\n",
+			formatDiscountPercent(settings.EffectiveDiscountPct))
+		return
+	}
+	_, _ = fmt.Fprintln(out, "Discounts off list price (a cluster carries the discount of the cloud provider account it is priced through):")
+	writer := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+	for _, account := range settings.AccountDiscounts {
+		discount := "none set: list price"
+		if account.DiscountPct != nil {
+			discount = formatDiscountPercent(*account.DiscountPct)
+		}
+		_, _ = fmt.Fprintf(writer, "  %s\t%s\t%s\n", costAccountLabel(account), discount, costClusterCount(account.ClusterCount))
+	}
+	everythingElse := "clusters priced through no provider account"
+	if count := settings.EverythingElseClusterCount; count != nil {
+		everythingElse = costClusterCount(*count) + " priced through no provider account"
+	}
+	_, _ = fmt.Fprintf(writer, "  %s\t%s\t%s\n", "Everything else", formatDiscountPercent(settings.EffectiveDiscountPct), everythingElse)
+	_ = writer.Flush()
+}
+
+// costAccountLabel names a provider account the way --account-discount
+// takes it: its name, then the provider. The Ankra Cloud account is listed
+// under the provider's own name, so it is named once.
+func costAccountLabel(account client.CostAccountDiscount) string {
+	provider := costProviderLabel(account.Provider)
+	name, _ := hiddenunicode.Line(account.CredentialName)
+	if name == "" {
+		name = account.CredentialID
+	}
+	if strings.EqualFold(name, provider) {
+		return provider
+	}
+	return fmt.Sprintf("%s (%s)", name, provider)
+}
+
+func costClusterCount(count int) string {
+	if count == 1 {
+		return "1 cluster"
+	}
+	return fmt.Sprintf("%d clusters", count)
+}
+
+// formatDiscountPercent prints a discount as the portal states it: 20%,
+// 7.25%, never 20.0%.
+func formatDiscountPercent(percent float64) string {
+	return strconv.FormatFloat(percent, 'f', -1, 64) + "%"
+}
+
+func isDiscountPercent(percent float64) bool {
+	return !math.IsNaN(percent) && percent >= 0 && percent <= 100
+}
+
+// clusterDiscountSource says which provider account a cluster's discount was
+// set for, as the portal's rate does. A reader confined to a project is told
+// the provider of an account outside its projects, never the account. No
+// account read says nothing: the cluster may carry Everything else, or have
+// no current bill, and the line does not guess which.
+func clusterDiscountSource(account *client.ClusterDiscountAccount) string {
+	if account == nil {
+		return ""
+	}
+	provider := costProviderLabel(account.Provider)
+	if account.CredentialOutsideProjects || account.CredentialName == nil {
+		return fmt.Sprintf(", set for a %s account", provider)
+	}
+	name, _ := hiddenunicode.Line(*account.CredentialName)
+	if name == "" || strings.EqualFold(name, provider) {
+		return fmt.Sprintf(", set for the %s account", provider)
+	}
+	return fmt.Sprintf(", set for the %s account %q", provider, name)
+}
+
+// requestedAccountDiscount is one --account-discount as given: the account
+// (a name or an id, resolved against the settings read) and the discount to
+// state, nil to clear it.
+type requestedAccountDiscount struct {
+	account     string
+	discountPct *float64
+}
+
+// accountDiscountUsage is how --account-discount is written, quoted in its
+// usage errors.
+const accountDiscountUsage = `--account-discount takes "<account>=<percent>", such as "hetzner main=20", or "<account>=none" to clear it`
+
+// parseAccountDiscountFlags reads every --account-discount before anything
+// is read from the platform, so a malformed one is a usage error that
+// changes nothing. The account is what comes before the last "=", so an
+// account name may itself carry one.
+func parseAccountDiscountFlags(values []string) ([]requestedAccountDiscount, error) {
+	requested := make([]requestedAccountDiscount, 0, len(values))
+	for _, value := range values {
+		separator := strings.LastIndex(value, "=")
+		if separator < 0 {
+			return nil, withExitCode(exitUsage, fmt.Errorf("%s; got %q", accountDiscountUsage, value))
+		}
+		account := strings.TrimSpace(value[:separator])
+		percentText := strings.TrimSpace(value[separator+1:])
+		if account == "" {
+			return nil, withExitCode(exitUsage, fmt.Errorf("%s; %q names no account", accountDiscountUsage, value))
+		}
+		entry := requestedAccountDiscount{account: account}
+		if percentText != "" && !strings.EqualFold(percentText, "none") {
+			percent, parseError := strconv.ParseFloat(strings.TrimSuffix(percentText, "%"), 64)
+			if parseError != nil || !isDiscountPercent(percent) {
+				return nil, withExitCode(exitUsage, fmt.Errorf(
+					"--account-discount for %q must be a percent between 0 and 100, or none to clear it; got %q", account, percentText))
+			}
+			entry.discountPct = &percent
+		}
+		requested = append(requested, entry)
+	}
+	return requested, nil
+}
+
+// resolveAccountDiscounts matches each --account-discount to one of the
+// provider accounts the settings read listed: by id, else by name (case
+// does not matter). A name two accounts share is refused with their ids, an
+// account the read did not list is not found, and naming one account twice
+// is refused, so nothing is written on a guess.
+func resolveAccountDiscounts(requested []requestedAccountDiscount, accounts []client.CostAccountDiscount) ([]client.AccountDiscountChange, error) {
+	if len(requested) == 0 {
+		return nil, nil
+	}
+	if accounts == nil {
+		return nil, errors.New("the platform did not list the provider accounts (they could not be read just now), so no account's discount was changed; try again shortly")
+	}
+	changes := make([]client.AccountDiscountChange, 0, len(requested))
+	named := map[string]string{}
+	for _, entry := range requested {
+		account, matchError := matchDiscountAccount(entry.account, accounts)
+		if matchError != nil {
+			return nil, matchError
+		}
+		if earlier, isNamed := named[account.CredentialID]; isNamed {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--account-discount names %s twice (%q and %q); give each account once",
+				costAccountLabel(account), earlier, entry.account))
+		}
+		named[account.CredentialID] = entry.account
+		changes = append(changes, client.AccountDiscountChange{CredentialID: account.CredentialID, DiscountPct: entry.discountPct})
+	}
+	return changes, nil
+}
+
+func matchDiscountAccount(reference string, accounts []client.CostAccountDiscount) (client.CostAccountDiscount, error) {
+	for _, account := range accounts {
+		if strings.EqualFold(account.CredentialID, reference) {
+			return account, nil
+		}
+	}
+	var matches []client.CostAccountDiscount
+	for _, account := range accounts {
+		if strings.EqualFold(strings.TrimSpace(account.CredentialName), reference) {
+			matches = append(matches, account)
+		}
+	}
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		if len(accounts) == 0 {
+			return client.CostAccountDiscount{}, withExitCode(exitNotFound, fmt.Errorf(
+				"no cloud provider account is named %q: your clusters are priced through no provider account, so --discount (Everything else) is the discount they carry", reference))
+		}
+		known := make([]string, 0, len(accounts))
+		for _, account := range accounts {
+			known = append(known, costAccountLabel(account))
+		}
+		return client.CostAccountDiscount{}, withExitCode(exitNotFound, fmt.Errorf(
+			"no cloud provider account is named %q; the accounts are: %s", reference, strings.Join(known, ", ")))
+	default:
+		ids := make([]string, 0, len(matches))
+		for _, account := range matches {
+			ids = append(ids, fmt.Sprintf("%s (%s)", account.CredentialID, costProviderLabel(account.Provider)))
+		}
+		return client.CostAccountDiscount{}, withExitCode(exitUsage, fmt.Errorf(
+			"%d provider accounts are named %q; name the one you mean by its id: %s", len(matches), reference, strings.Join(ids, ", ")))
 	}
 }
 
@@ -1396,7 +1616,8 @@ func cloudSavingsStaleHeading(thresholds client.CloudSavingsThresholds) string {
 
 func init() {
 	costSettingsSetCmd.Flags().String("currency", "", "Display currency: usd, eur, gbp, sek, nok, dkk, chf, pln, czk, jpy, cad, aud or inr")
-	costSettingsSetCmd.Flags().Float64("discount", 0, "Effective discount in percent (0-100), applied on top of list prices; 10 means 10%")
+	costSettingsSetCmd.Flags().StringArray("account-discount", nil, `One cloud provider account's discount, as "<account>=<percent>" (0-100) or "<account>=none" to clear it; the account is its name or id as 'ankra cost settings get' lists it. Repeatable`)
+	costSettingsSetCmd.Flags().Float64("discount", 0, "The Everything else discount in percent (0-100): the one every cluster priced through no cloud provider account carries; each account has its own (--account-discount)")
 	costSettingsSetCmd.Flags().Bool("include-egress", false, "Whether figures should include a network egress estimate once egress is metered (stored, not metered yet: no figure includes it today; --include-egress=false clears it)")
 	costSettingsSetCmd.Flags().String("analysed-cluster-limit", "", "How many of the costliest priced clusters the savings model analyses (1-50), or default for the platform's 8")
 	costSummaryCmd.Flags().String("by", "", "Show only one breakdown: provider, credential or project (default: the full rollup)")
