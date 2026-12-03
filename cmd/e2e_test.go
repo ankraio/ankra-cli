@@ -3929,6 +3929,18 @@ func (m baseMock) AcknowledgeAlertTrigger(alertID string, triggerID string, note
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListAlertFirings(alertID string, options client.ListAlertFiringsOptions) (*client.AlertFiringList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAlertDeliverySummary() (*client.AlertDeliverySummary, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListOrgNotifications(options client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error) {
 	return nil, errors.New("not implemented")
 }

@@ -2646,6 +2646,14 @@ func (m mockClientAdapter) GetAgentTolerations(a0 context.Context, a1 string) (*
 	}
 	return baseMock{}.GetAgentTolerations(a0, a1)
 }
+func (m mockClientAdapter) GetAlertDeliverySummary() (*client.AlertDeliverySummary, error) {
+	if target, ok := m.target.(interface {
+		GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+	}); ok {
+		return target.GetAlertDeliverySummary()
+	}
+	return baseMock{}.GetAlertDeliverySummary()
+}
 func (m mockClientAdapter) GetAlertDestination(a0 string) (*client.AlertDestination, error) {
 	if target, ok := m.target.(interface {
 		GetAlertDestination(a0 string) (*client.AlertDestination, error)
@@ -5294,6 +5302,14 @@ func (m mockClientAdapter) ListAlertDestinations(a0 client.ListAlertDestinations
 	}
 	return baseMock{}.ListAlertDestinations(a0)
 }
+func (m mockClientAdapter) ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error) {
+	if target, ok := m.target.(interface {
+		ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+	}); ok {
+		return target.ListAlertFirings(a0, a1)
+	}
+	return baseMock{}.ListAlertFirings(a0, a1)
+}
 func (m mockClientAdapter) ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error) {
 	if target, ok := m.target.(interface {
 		ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error)
@@ -6189,6 +6205,14 @@ func (m mockClientAdapter) ListObjectStorageBuckets() (*client.ObjectStorageBuck
 		return target.ListObjectStorageBuckets()
 	}
 	return baseMock{}.ListObjectStorageBuckets()
+}
+func (m mockClientAdapter) ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error) {
+	if target, ok := m.target.(interface {
+		ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
+	}); ok {
+		return target.ListOrgNotifications(a0)
+	}
+	return baseMock{}.ListOrgNotifications(a0)
 }
 func (m mockClientAdapter) ListOrgSSHKeyCredentials() ([]client.SSHKeyCredentialListItem, error) {
 	if target, ok := m.target.(interface {
@@ -11835,6 +11859,27 @@ var _ interface {
 var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*deleteTransportErrorMock)(nil)
+var _ interface {
+	GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	GetAlertDestination(a0 string) (*client.AlertDestination, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertDestinations(a0 client.ListAlertDestinationsOptions) (*client.AlertDestinationList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertRules(a0 client.ListAlertRulesOptions) (*client.AlertRuleList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListNotificationRoutes() (*client.NotificationRouteList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
+} = (*deliveryMock)(nil)
 var _ interface {
 	DeployApplication(a0 context.Context, a1 string, a2 client.DeployApplicationRequest) (json.RawMessage, error)
 } = (*deployDefaultTagMock)(nil)
