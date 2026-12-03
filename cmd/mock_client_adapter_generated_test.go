@@ -7150,6 +7150,14 @@ func (m mockClientAdapter) ListZoneWAFEvents(a0 context.Context, a1 string, a2 c
 	}
 	return baseMock{}.ListZoneWAFEvents(a0, a1, a2)
 }
+func (m mockClientAdapter) ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error) {
+	if target, ok := m.target.(interface {
+		ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
+	}); ok {
+		return target.ListZoneWAFHistory(a0, a1, a2)
+	}
+	return baseMock{}.ListZoneWAFHistory(a0, a1, a2)
+}
 func (m mockClientAdapter) ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error) {
 	if target, ok := m.target.(interface {
 		ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error)
@@ -13786,6 +13794,9 @@ var _ interface {
 } = (*wafCommandMock)(nil)
 var _ interface {
 	ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 } = (*wafCommandMock)(nil)
 var _ interface {
 	SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)

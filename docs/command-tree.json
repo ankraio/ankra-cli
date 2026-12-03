@@ -983,6 +983,7 @@
     "ankra org variables set",
     "ankra org waf events",
     "ankra org waf get",
+    "ankra org waf history",
     "ankra org waf hostname remove",
     "ankra org waf hostname set",
     "ankra org waf inherit",
