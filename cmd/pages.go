@@ -25,12 +25,9 @@ const pagesRequestTimeout = 60 * time.Second
 // counts the rest.
 const pagesSkippedShown = 5
 
-// The pages group is hidden until the Ankra Pages launch (ankra-pwj130.21),
-// which unhides it and writes its changelog entry.
 var pagesCmd = &cobra.Command{
-	Use:    "pages",
-	Short:  "Host static sites on Ankra Pages",
-	Hidden: true,
+	Use:   "pages",
+	Short: "Host static sites on Ankra Pages",
 	Long: `Deploy a folder, a single file or a zip as a static site at
 https://<site>.<pages domain>, and manage the sites of your organisation.
 
@@ -45,8 +42,12 @@ https://<alias>--<site>.<pages domain>. Deploy with --alias preview to try a
 change, then 'ankra pages promote docs --from preview' to put it live, and
 'ankra pages rollback docs' to go back.
 
-Anyone holding a site's address can open it, so deploy nothing you would not
-hand to that audience.`,
+Set the audience on a Pages edge with access controls by including a root
+_access file in the deployed folder. Use organisation for members of the owning
+organisation through Ankra SSO, or public for anyone with the URL. A private
+production site also restricts its previews. Without a marker the managed edge
+requires organisation sign-in. A self-hosted edge uses its configured default,
+which can be public.`,
 }
 
 var pagesDeployCmd = &cobra.Command{
