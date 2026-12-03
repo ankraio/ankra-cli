@@ -46,6 +46,11 @@ import (
 // run in full on every batch and on a car whose base moved since. nil is a
 // platform that predates it, which is "not reported", never "off".
 //
+// SideLanes is how many suspects of a failed car run the train tests alone at
+// once on the base branch head, beside the train (cluster ankra-8tks8v.2): 0
+// is no side lane, and a failed batch is split in two as before. nil is a
+// platform that predates it, which is "not reported", never "off".
+//
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels and AutoAdmitMaxChangedFiles
 // are the classes of pull request auto-admit never takes (cluster
 // ankra-ld8mcv.6): one that changes a matching path, carries one of the labels,
@@ -78,6 +83,7 @@ type PipelineMergeTrainSettings struct {
 	InfrastructureRecovery           *bool     `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun                   *bool     `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
 	TreeVerifiedCars                 *bool     `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
+	SideLanes                        *int      `json:"side_lanes,omitempty" yaml:"side_lanes,omitempty"`
 	AutoAdmitExcludedPaths           *[]string `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels          *[]string `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles         *int      `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
@@ -198,7 +204,7 @@ type PipelineMergeTrain struct {
 
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
-// InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars,
+// InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars, SideLanes,
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles,
 // AutoAdmitMaxChangedLines or AutoAdmitStaleGreen keeps the current value.
 //
@@ -225,6 +231,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	InfrastructureRecovery   *bool     `json:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun           *bool     `json:"trusted_head_run,omitempty"`
 	TreeVerifiedCars         *bool     `json:"tree_verified_cars,omitempty"`
+	SideLanes                *int      `json:"side_lanes,omitempty"`
 	AutoAdmitExcludedPaths   *[]string `json:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels  *[]string `json:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles **int     `json:"auto_admit_max_changed_files,omitempty"`
