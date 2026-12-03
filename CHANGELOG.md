@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra org ci-settings pool add <cluster> --priority <n>` fills one CI cluster first and sends runs to another only when it is full.** A run goes to the highest priority that has a member with a CI worker free, and among the members of that priority to the least loaded by weight, as before; a lower priority takes a run only when every member above it is full. Priorities run from 0 to 100, and a member you give none is at 0, so a pool that sets none places runs exactly as before. Weight could not say this, because an idle member's load is zero whatever its weight. `pool list` adds a Priority column, `ankra org ci-settings get` shows each member's priority, `-o json` and `-o yaml` carry `priority`, and the `pool` help now says a member's load counts the steps its pinned runs still have to run, not only the ones running. It needs a platform that has priorities: an older one stores the rest of the write and ignores the priority, which the command reports with a non-zero exit, and `list` shows `-` for it.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added

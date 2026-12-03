@@ -228,11 +228,14 @@ type OrganisationCICapacity struct {
 
 // OrganisationCICapacityMember is one CI pool member's slots and load.
 // CanRunSteps says its agent exists, runs pipeline steps and is checking in;
-// IsFull says every one of its workers is taken.
+// IsFull says every one of its workers is taken. Priority is the member's
+// tier, filled before every lower one; nil from a platform that predates
+// priorities.
 type OrganisationCICapacityMember struct {
 	ClusterID     string `json:"cluster_id" yaml:"cluster_id"`
 	ClusterName   string `json:"cluster_name" yaml:"cluster_name"`
 	Weight        int    `json:"weight" yaml:"weight"`
+	Priority      *int   `json:"priority,omitempty" yaml:"priority,omitempty"`
 	IsPrimary     bool   `json:"is_primary" yaml:"is_primary"`
 	IsListed      bool   `json:"is_listed" yaml:"is_listed"`
 	CIWorkerCount int    `json:"ci_worker_count" yaml:"ci_worker_count"`
