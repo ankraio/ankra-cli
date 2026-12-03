@@ -788,16 +788,24 @@ func TestPlaygroundResizeDiskRefusesBadAsksBeforeCallingThePlatform(t *testing.T
 	}
 }
 
-func TestPlaygroundResizeDiskRefusesAnAnswerWithoutTheGrowth(t *testing.T) {
-	withPlaygroundMock(t, &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
-		ClusterID: playgroundTestClusterID, Plan: client.PlaygroundOrderedPlan{ID: "starter-1c-2g"},
-	}})
-	setPlaygroundResizeDisk(t, "160")
-	buffer := &strings.Builder{}
-	clusterPlaygroundResizeCmd.SetOut(buffer)
-	t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
-	runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
-	if !errors.Is(runError, errPlaygroundDiskGrowthUnconfirmed) || strings.Contains(buffer.String(), "started") {
-		t.Fatalf("an answer without the growth = %v, output %q; want it refused and nothing reported as started", runError, buffer.String())
+func TestPlaygroundResizeDiskRefusesAnAnswerThatDoesNotConfirmTheGrowth(t *testing.T) {
+	for name, disk := range map[string]*client.PlaygroundDiskGrowth{
+		"no growth in the answer":    nil,
+		"a growth to another size":   {FromGB: 20, ToGB: 80, OperationID: "op-grow"},
+		"a growth to no size at all": {FromGB: 20, OperationID: "op-grow"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withPlaygroundMock(t, &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
+				ClusterID: playgroundTestClusterID, Plan: client.PlaygroundOrderedPlan{ID: "starter-1c-2g"}, Disk: disk,
+			}})
+			setPlaygroundResizeDisk(t, "160")
+			buffer := &strings.Builder{}
+			clusterPlaygroundResizeCmd.SetOut(buffer)
+			t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+			runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+			if !errors.Is(runError, errPlaygroundDiskGrowthUnconfirmed) || strings.Contains(buffer.String(), "started") {
+				t.Fatalf("answer = %v, output %q; want it refused and nothing reported as started", runError, buffer.String())
+			}
+		})
 	}
 }

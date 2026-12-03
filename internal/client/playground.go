@@ -226,8 +226,8 @@ type ResizePlaygroundResult struct {
 }
 
 // PlaygroundDiskGrowth is the disk growth a resize with a disk size
-// started: the size the disk had, the size asked for, and the Ankra Cloud
-// operation growing it.
+// started: the size the disk had (0 when the platform did not say), the
+// size asked for, and the Ankra Cloud operation growing it.
 type PlaygroundDiskGrowth struct {
 	FromGB      int    `json:"from_gb"`
 	ToGB        int    `json:"to_gb"`

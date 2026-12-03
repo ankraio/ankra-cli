@@ -122,7 +122,7 @@ var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 			if diskError != nil {
 				return fmt.Errorf("growing the playground's disk: %w", diskError)
 			}
-			return printPlaygroundDiskGrowth(writer, result)
+			return printPlaygroundDiskGrowth(writer, result, clusterPlaygroundResizeDisk)
 		}
 		result, err := apiClient.ResizePlayground(clusterID, clusterPlaygroundResizeSize)
 		if err != nil {
@@ -147,9 +147,9 @@ var errPlaygroundDiskGrowthUnconfirmed = errors.New("the platform did not confir
 	"check `ankra cluster playground status` before trying again, and update the platform if it does not know --disk")
 
 // printPlaygroundDiskGrowth prints a started disk growth, and refuses an
-// answer that does not carry one.
-func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult) error {
-	if result == nil || result.Disk == nil {
+// answer that does not carry one to the size asked for.
+func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult, requestedGB int) error {
+	if result == nil || result.Disk == nil || result.Disk.ToGB != requestedGB {
 		return errPlaygroundDiskGrowthUnconfirmed
 	}
 	_, _ = fmt.Fprintf(writer, "Playground disk growth started: Ankra Cloud grows the disk, then restarts the server so the node sees the new size.\n")
