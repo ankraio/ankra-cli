@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Discover static hosting with `ankra pages --help`. The new `ankra-pages` skill shows how to publish a report or newsletter with a public or organisation-only URL and verify access.
+
 ## v0.97.0 - 2026-12-03
 
 ### Added
