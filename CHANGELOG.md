@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cost settings` shows and sets the discount of each cloud provider account.** A discount is negotiated per cloud account, and the platform prices each cluster with the discount of the account it is priced through. `ankra cost settings get` now lists every account with its discount and how many clusters it prices, then **Everything else**, the discount of clusters priced through no account. `ankra cost settings set --account-discount "hetzner main=20"` sets one account's discount by its name or id (repeat the flag for several; `"<account>=none"` clears it, so that account's clusters show list price), and the accounts you do not name keep theirs. `ankra cost cluster` says which account a cluster's discount was set for.
+
+### Changed
+
+- **`ankra cost settings set --discount` is the Everything else discount.** It used to apply to every cluster. Since the platform made the discount per provider account, it applies only to clusters priced through no provider account, such as one imported without its account; the help text and `settings get` now say so.
+
 ### Fixed
 
 - **`ankra cluster node-group scale` refuses a count outside the group's autoscaling bounds instead of answering "nothing to change".** On a group with autoscaling enabled, a scale above its max or below its min used to be held to the bound by the platform and reported as `already has 6 node(s); nothing to change` with exit 0, without saying the autoscaling max was why. The command now reads the group's bounds first and exits 8, changing nothing, with the bound in the way and the `ankra cluster node-group autoscaling set <cluster> <group> --enabled --max <n>` (or `--min <n>`) command that moves it. When the bounds cannot be read, a warning on stderr says so and the scale is sent for the platform to decide; a newer platform refuses such a count too, and an answer that sets a count other than the one asked for now says so.
