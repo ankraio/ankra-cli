@@ -465,8 +465,10 @@ func alertFiringDeliveryCell(delivery client.AlertFiringDelivery, job *client.Al
 	if job != nil && job.ErrorMessage != nil && *job.ErrorMessage != "" {
 		return "failed: " + truncateCell(*job.ErrorMessage, 60) + code
 	}
-	if code != "" {
-		return "not recorded as sent" + code
+	if delivery.ResponseCode != nil {
+		// The receiver answered, so a try happened, but the platform kept no
+		// send time: say both rather than "sent" or "not recorded".
+		return fmt.Sprintf("answered HTTP %d, no send time recorded", *delivery.ResponseCode)
 	}
 	if job != nil && job.JobStatus != nil && *job.JobStatus != "" {
 		return "not recorded (job " + *job.JobStatus + ")"

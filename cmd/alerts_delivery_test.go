@@ -375,6 +375,29 @@ func TestPushRouteAudienceName(t *testing.T) {
 	}
 }
 
+func TestAlertFiringDeliveryCell(t *testing.T) {
+	code := 502
+	failed := "connection refused"
+	running := "running"
+	for _, testCase := range []struct {
+		name     string
+		delivery client.AlertFiringDelivery
+		job      *client.AlertFiringJob
+		want     string
+	}{
+		{name: "nothing recorded", want: "not recorded"},
+		{name: "job only", job: &client.AlertFiringJob{JobStatus: &running}, want: "not recorded (job running)"},
+		{name: "receiver answered without a send time", delivery: client.AlertFiringDelivery{ResponseCode: &code}, want: "answered HTTP 502, no send time recorded"},
+		{name: "job error", delivery: client.AlertFiringDelivery{ResponseCode: &code}, job: &client.AlertFiringJob{ErrorMessage: &failed}, want: "failed: connection refused (HTTP 502)"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := alertFiringDeliveryCell(testCase.delivery, testCase.job); got != testCase.want {
+				t.Errorf("alertFiringDeliveryCell = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
 func TestAlertsTriggersListRefusesAnUnknownStatus(t *testing.T) {
 	mock := &deliveryMock{}
 	_, _, runError := runDeliveryCommand(t, mock, "alerts", "triggers", "list", "a-1", "--status", "firing")
