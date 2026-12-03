@@ -128,7 +128,12 @@ func buildAlertDeliveryReport(summary *client.AlertDeliverySummary, warnings io.
 		alertRows[alert.AlertID] = len(report.Alerts)
 		report.Alerts = append(report.Alerts, alertDeliveryRow{ID: alert.AlertID, Listed: true, AlertDeliveryActivity: alert.AlertDeliveryActivity})
 	}
-	for page := 1; page <= alertDeliveryNamePages; page++ {
+	for page := 1; ; page++ {
+		if page > alertDeliveryNamePages {
+			_, _ = fmt.Fprintf(warnings, "Warning: alerts past the first %d are shown by id, and any the summary does not list are left out: the name lookup stops at %d pages\n",
+				alertDeliveryNamePages*100, alertDeliveryNamePages)
+			break
+		}
 		rules, rulesError := apiClient.ListAlertRules(client.ListAlertRulesOptions{Page: page, PageSize: 100})
 		if rulesError != nil {
 			_, _ = fmt.Fprintf(warnings, "Warning: some alerts are shown by id: listing them failed: %v\n", rulesError)
@@ -212,7 +217,12 @@ func parseAlertDeliveryTime(value string) (time.Time, bool) {
 // alertDestinationNames maps destination ids to names, best effort.
 func alertDestinationNames(warnings io.Writer) map[string]string {
 	names := map[string]string{}
-	for page := 1; page <= alertDeliveryNamePages; page++ {
+	for page := 1; ; page++ {
+		if page > alertDeliveryNamePages {
+			_, _ = fmt.Fprintf(warnings, "Warning: routes to destinations past the first %d name them by id: the name lookup stops at %d pages\n",
+				alertDeliveryNamePages*100, alertDeliveryNamePages)
+			return names
+		}
 		list, listError := apiClient.ListAlertDestinations(client.ListAlertDestinationsOptions{Page: page, PageSize: 100})
 		if listError != nil {
 			_, _ = fmt.Fprintf(warnings, "Warning: some routes name their destination by id: listing destinations failed: %v\n", listError)
@@ -225,7 +235,6 @@ func alertDestinationNames(warnings io.Writer) map[string]string {
 			return names
 		}
 	}
-	return names
 }
 
 // alertDeliveryRouteName describes a route, which has no name of its own,
@@ -365,12 +374,21 @@ func alertDeliveryLastSentCell(row alertDeliveryRow) string {
 }
 
 // alertDeliveryLastTryCell is how the latest delivery attempt ended: failed
-// with when, or ok.
+// with when, or ok. It is the platform's record of the last try, so it is
+// shown on an unknown row too: unknown says "nothing sent" cannot be
+// claimed, not that the recorded try did not happen. A try time that does
+// not parse says so instead of printing the raw value as a time.
 func alertDeliveryLastTryCell(row alertDeliveryRow) string {
 	if row.LastOutcome == nil || *row.LastOutcome == "" {
 		return "-"
 	}
-	if *row.LastOutcome == "failed" && row.LastDeliveryAt != nil {
+	if *row.LastOutcome == "failed" {
+		if row.LastDeliveryAt == nil {
+			return "failed"
+		}
+		if _, readable := parseAlertDeliveryTime(*row.LastDeliveryAt); !readable {
+			return "failed (time unreadable)"
+		}
 		return "failed " + formatTimeAgo(*row.LastDeliveryAt)
 	}
 	if *row.LastOutcome == "sent" {

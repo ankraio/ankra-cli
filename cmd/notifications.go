@@ -158,8 +158,8 @@ func orgNotificationSource(notification client.OrgNotification) string {
 
 func init() {
 	notificationsListCmd.Flags().StringSlice("kind", nil, "Only these kinds (repeat or comma separate)")
-	notificationsListCmd.Flags().StringSlice("severity", nil, "Only these severities: critical, warning, info")
-	notificationsListCmd.Flags().StringSlice("state", nil, "Only these states: open, acknowledged, auto_resolved, dismissed")
+	notificationsListCmd.Flags().StringSlice("severity", nil, "Only these severities (critical, warning, info; a value the platform does not know is refused with the valid ones)")
+	notificationsListCmd.Flags().StringSlice("state", nil, "Only these states (open, acknowledged, auto_resolved, dismissed; a value the platform does not know is refused with the valid ones)")
 	notificationsListCmd.Flags().Bool("unread", false, "Only notifications you have not read")
 	notificationsListCmd.Flags().String("since", "", "Only notifications last seen since: a span (24h, 7d), a date or an RFC 3339 time")
 	notificationsListCmd.Flags().String("search", "", "Only notifications whose title, body or cluster name matches")

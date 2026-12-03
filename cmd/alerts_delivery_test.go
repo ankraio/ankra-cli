@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,7 @@ type deliveryMock struct {
 	destinations        []client.AlertDestination
 	rules               []client.AlertRule
 	rulesError          error
+	rulesTotalPages     int
 	firings             *client.AlertFiringList
 	firingsAlertID      string
 	firingsOptions      *client.ListAlertFiringsOptions
@@ -85,6 +87,10 @@ func (m *deliveryMock) GetAlertDestination(destinationID string) (*client.AlertD
 func (m *deliveryMock) ListAlertRules(options client.ListAlertRulesOptions) (*client.AlertRuleList, error) {
 	if m.rulesError != nil {
 		return nil, m.rulesError
+	}
+	if m.rulesTotalPages > 0 {
+		rule := client.AlertRule{ID: "a-page-" + strconv.Itoa(options.Page), Name: "Rule on page " + strconv.Itoa(options.Page)}
+		return &client.AlertRuleList{Items: []client.AlertRule{rule}, Pagination: client.Pagination{Page: options.Page, PageSize: 100, TotalCount: m.rulesTotalPages, TotalPages: m.rulesTotalPages}}, nil
 	}
 	return &client.AlertRuleList{Items: m.rules, Pagination: client.Pagination{Page: 1, PageSize: 100, TotalCount: len(m.rules), TotalPages: 1}}, nil
 }
@@ -237,6 +243,44 @@ func TestAlertsDeliveryNamesByIDWhenAListingFails(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "r-sent") || !strings.Contains(stdout, "a-failing") {
 		t.Errorf("expected the rows by id, got:\n%s", stdout)
+	}
+}
+
+func TestAlertsDeliveryWarnsWhenTheNameLookupStopsShort(t *testing.T) {
+	mock := attributedDeliveryMock()
+	mock.rulesTotalPages = alertDeliveryNamePages + 5
+	stdout, stderr, runError := runDeliveryCommand(t, mock, "alerts", "delivery")
+	if runError != nil {
+		t.Fatalf("alerts delivery failed: %v", runError)
+	}
+	if !strings.Contains(stderr, "the name lookup stops at 20 pages") {
+		t.Errorf("expected a warning that the lookup was capped, got %q", stderr)
+	}
+	if !strings.Contains(stdout, "Rule on page 20") || strings.Contains(stdout, "Rule on page 21") {
+		t.Errorf("expected the lookup to read exactly %d pages, got:\n%s", alertDeliveryNamePages, stdout)
+	}
+}
+
+func TestAlertDeliveryLastTryCell(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		row  alertDeliveryRow
+		want string
+	}{
+		{name: "no try", row: alertDeliveryRow{}, want: "-"},
+		{name: "sent", row: alertDeliveryRow{AlertDeliveryActivity: deliveryActivity(nil, strPtrCmd("2026-11-30T10:00:00Z"), strPtrCmd("sent"), 1, 0, nil)}, want: "ok"},
+		{name: "failed without a time", row: alertDeliveryRow{AlertDeliveryActivity: deliveryActivity(nil, nil, strPtrCmd("failed"), 0, 1, nil)}, want: "failed"},
+		{name: "failed at an unreadable time", row: alertDeliveryRow{AlertDeliveryActivity: deliveryActivity(nil, strPtrCmd("not a time"), strPtrCmd("failed"), 0, 1, nil)}, want: "failed (time unreadable)"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := alertDeliveryLastTryCell(testCase.row); got != testCase.want {
+				t.Errorf("alertDeliveryLastTryCell = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+	failedRow := alertDeliveryRow{AlertDeliveryActivity: deliveryActivity(nil, strPtrCmd("2026-11-30T10:00:00Z"), strPtrCmd("failed"), 0, 1, nil)}
+	if got := alertDeliveryLastTryCell(failedRow); !strings.HasPrefix(got, "failed ") || strings.Contains(got, "2026-11-30") {
+		t.Errorf("a readable failed try reads as a relative time, got %q", got)
 	}
 }
 
