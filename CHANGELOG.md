@@ -10,6 +10,12 @@
 
 - **`ankra cost settings set --discount` is the Everything else discount.** It used to apply to every cluster. Since the platform made the discount per provider account, it applies only to clusters priced through no provider account, such as one imported without its account; the help text and `settings get` now say so.
 
+## v0.96.0 - 2026-12-03
+
+### Added
+
+- **`ankra org ci-settings set --pull-request-ageing-minutes <0-1440>` and `--run-budget-from-first-dispatch` write the two pipeline settings that could only be changed through the API.** A push to a default branch and a merge train car go first in run admission, the step claim and the agent's job priority; with ageing set, any other run that has waited that many minutes since it was queued goes first with them, the oldest ahead. 0, the default, never ages a run, and ageing only reorders: under `--run-admission capacity` an aged run still waits for room. `--run-budget-from-first-dispatch` counts a run's overall time budget from its first dispatched step instead of its creation, so time spent queued spends none of it; a run nothing ever started still ends 24 hours after it was created, and `=false` counts from creation again. A value outside 0 to 1440 exits 2 before anything is sent. `ankra org ci-settings get` shows both on `Pull request ageing:` and `Run budget counts from:` lines under the run admission, and `-o json` and `-o yaml` carry `ci_pull_request_ageing_minutes` and `ci_run_budget_from_first_dispatch`, which were left out until now. A platform that predates them prints no line, and one that answers a write without storing them is reported with a non-zero exit.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added
