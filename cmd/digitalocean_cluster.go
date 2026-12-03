@@ -489,7 +489,7 @@ var digitaloceanNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cob
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
