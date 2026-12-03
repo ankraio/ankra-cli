@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra application deploy --set-up-database` installs the PostgreSQL support an application's database needs, and the deploy asks for it when it is missing.** When an application deploys a CloudNativePG database to a cluster that has no CloudNativePG operator, the platform now refuses the deploy before anything is written, instead of accepting it and failing it a moment later. With `--set-up-database`, Ankra first installs the operator on the cluster as the `cloudnative-pg` stack (a pinned chart in `cnpg-system`) and then deploys. Without the flag, at a terminal the command asks whether to install it and deploy; anywhere else it exits 1 naming the flag and installs nothing. It needs a platform that answers this refusal; an older one accepts the deploy and fails it as before.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added
