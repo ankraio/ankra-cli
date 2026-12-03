@@ -45,7 +45,9 @@ change, then 'ankra pages promote docs --from preview' to put it live, and
 Set the audience on a Pages edge with access controls by including a root
 _access file in the deployed folder. Use organisation for members of the owning
 organisation through Ankra SSO, or public for anyone with the URL. A private
-production site also restricts its previews.`,
+production site also restricts its previews. Without a marker the managed edge
+requires organisation sign-in. A self-hosted edge uses its configured default,
+which can be public.`,
 }
 
 var pagesDeployCmd = &cobra.Command{

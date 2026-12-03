@@ -35,7 +35,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -H 'Accept: text/html' "$url"
 - **Public** — expect 200 and check that the returned page is the one you published.
 - **Organisation** — expect a 303 redirect to Ankra sign-in. A signed-out direct asset request with `Accept: */*` should receive 401. A member can open the page after signing in. On an unfamiliar or self-hosted installation, check this with a harmless sample before uploading internal material.
 
-Give the user the verified URL and its audience. A missing address, a failed sign-in gate, or a placeholder page means the link is unverified.
+Give the user the verified URL and its audience. A missing address, curl error (HTTP 000), unexpected redirect, or placeholder page means the link is unverified.
 
 ## Preview and update
 
