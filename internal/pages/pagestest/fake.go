@@ -1,0 +1,598 @@
+// Package pagestest is an in-memory fake of the Ankra Pages API
+// (cluster go/internal/pagesitesapi, openapi.json /api/v1/org/pages/...) and
+// of the object store its presigned uploads point at, for tests that drive
+// the real client against it. It answers the platform's shapes and codes,
+// and records every request and every protocol mistake a client makes (a
+// bearer token sent to the storage host, an upload whose bytes do not hash to
+// its name).
+package pagestest
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"ankra/internal/client"
+)
+
+// Token is the bearer token the fake accepts.
+const Token = "pages-test-token"
+
+// Domain is the Pages domain site URLs are built under.
+const Domain = "pages.example"
+
+const sitesPrefix = "/api/v1/org/pages/sites"
+
+// Server is the fake. Its methods are safe to call while a client runs.
+type Server struct {
+	URL    string
+	server *httptest.Server
+	// mutex guards every field below.
+	mutex         sync.Mutex
+	sites         map[string]*fakeSite
+	blobs         map[string]int64
+	deployments   []*fakeDeployment
+	lostUploads   map[string]int
+	takenByOthers map[string]bool
+	requests      []string
+	uploads       []string
+	violations    []string
+	sequence      int
+}
+
+type fakeSite struct {
+	id      string
+	name    string
+	aliases map[string]string
+	created time.Time
+}
+
+type fakeDeployment struct {
+	id       string
+	siteName string
+	alias    string
+	status   string
+	source   string
+	files    []client.PagesManifestFile
+	missing  map[string]int64
+	created  time.Time
+}
+
+// New starts a fake, closed when the test ends.
+func New(t testing.TB) *Server {
+	t.Helper()
+	fake := &Server{sites: map[string]*fakeSite{}, blobs: map[string]int64{}, lostUploads: map[string]int{},
+		takenByOthers: map[string]bool{}}
+	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
+	fake.URL = fake.server.URL
+	t.Cleanup(fake.server.Close)
+	return fake
+}
+
+// AddSite creates a site of the test's organisation.
+func (fake *Server) AddSite(name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.addSiteLocked(name)
+}
+
+// TakeName makes a site name held by another organisation.
+func (fake *Server) TakeName(name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.takenByOthers[name] = true
+}
+
+// HoldBlob makes the organisation already hold content.
+func (fake *Server) HoldBlob(content []byte) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.blobs[Hash(content)] = int64(len(content))
+}
+
+// LoseUploads makes the store acknowledge the next times uploads of the
+// content without keeping them, so a finalize finds them missing.
+func (fake *Server) LoseUploads(content []byte, times int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lostUploads[Hash(content)] = times
+}
+
+// AddDeployment records a deployment of the site made for the alias, newer
+// than every one before it, and answers its id. A ready deployment does not
+// move the alias; PointAlias does.
+func (fake *Server) AddDeployment(siteName string, alias string, status string) string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.insertDeploymentLocked(siteName, alias, status, "cli", nil).id
+}
+
+// PointAlias points an alias of the site at a deployment.
+func (fake *Server) PointAlias(siteName string, alias string, deploymentID string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sites[siteName].aliases[alias] = deploymentID
+}
+
+// AliasTarget answers the deployment an alias of the site serves.
+func (fake *Server) AliasTarget(siteName string, alias string) string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	site, exists := fake.sites[siteName]
+	if !exists {
+		return ""
+	}
+	return site.aliases[alias]
+}
+
+// HasSite reports whether the organisation has the site.
+func (fake *Server) HasSite(name string) bool {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	_, exists := fake.sites[name]
+	return exists
+}
+
+// DeployedFiles answers a deployment's files, path to sha256.
+func (fake *Server) DeployedFiles(deploymentID string) map[string]string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	files := map[string]string{}
+	for _, deployment := range fake.deployments {
+		if deployment.id == deploymentID {
+			for _, file := range deployment.files {
+				files[file.Path] = file.SHA256
+			}
+		}
+	}
+	return files
+}
+
+// Requests answers every request so far as "METHOD path?query", storage ones
+// as "PUT /storage/<sha256>".
+func (fake *Server) Requests() []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string(nil), fake.requests...)
+}
+
+// Uploads answers the hashes the store received, in order.
+func (fake *Server) Uploads() []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string(nil), fake.uploads...)
+}
+
+// Violations answers the protocol mistakes the client made.
+func (fake *Server) Violations() []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string(nil), fake.violations...)
+}
+
+// Hash is the sha256 the platform names content by.
+func Hash(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// DeploymentID is the fake's id for its nth deployment: a made-up id.
+func DeploymentID(sequence int) string {
+	return fmt.Sprintf("0b7c4d%02x-5f6a-4b8c-9d0e-1f2a3b4c5d%02x", sequence%256, sequence%256)
+}
+
+func (fake *Server) addSiteLocked(name string) *fakeSite {
+	fake.sequence++
+	site := &fakeSite{id: fmt.Sprintf("0b7c4dff-5f6a-4b8c-9d0e-1f2a3b4c5d%02x", fake.sequence%256), name: name,
+		aliases: map[string]string{}, created: fake.clockLocked()}
+	fake.sites[name] = site
+	return site
+}
+
+func (fake *Server) clockLocked() time.Time {
+	fake.sequence++
+	return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).Add(time.Duration(fake.sequence) * time.Minute)
+}
+
+func (fake *Server) insertDeploymentLocked(siteName string, alias string, status string, source string,
+	files []client.PagesManifestFile) *fakeDeployment {
+	deployment := &fakeDeployment{id: DeploymentID(len(fake.deployments) + 1), siteName: siteName, alias: alias,
+		status: status, source: source, files: files, created: fake.clockLocked()}
+	fake.deployments = append(fake.deployments, deployment)
+	return deployment
+}
+
+func (fake *Server) findDeploymentLocked(siteName string, deploymentID string) *fakeDeployment {
+	for _, deployment := range fake.deployments {
+		if deployment.id == deploymentID && deployment.siteName == siteName {
+			return deployment
+		}
+	}
+	return nil
+}
+
+func siteURL(siteName string, alias string) string {
+	if alias == client.PagesDefaultAlias {
+		return "https://" + siteName + "." + Domain
+	}
+	return "https://" + alias + "--" + siteName + "." + Domain
+}
+
+func (fake *Server) siteView(site *fakeSite) map[string]any {
+	return map[string]any{"id": site.id, "name": site.name, "url": siteURL(site.name, client.PagesDefaultAlias),
+		"is_taken_down": false, "created_at": site.created, "updated_at": site.created}
+}
+
+func (fake *Server) deploymentView(deployment *fakeDeployment, alias string) map[string]any {
+	var totalBytes int64
+	for _, file := range deployment.files {
+		totalBytes += file.SizeBytes
+	}
+	siteID := ""
+	if site, exists := fake.sites[deployment.siteName]; exists {
+		siteID = site.id
+	}
+	view := map[string]any{"id": deployment.id, "site_id": siteID,
+		"status": deployment.status, "alias": deployment.alias, "source": deployment.source,
+		"file_count": len(deployment.files), "total_bytes": totalBytes, "url": "", "created_at": deployment.created,
+		"ready_at": nil, "upload_expires_at": nil}
+	if deployment.status == client.PagesDeploymentReady {
+		view["url"] = siteURL(deployment.siteName, alias)
+		view["ready_at"] = deployment.created
+	} else {
+		view["upload_expires_at"] = deployment.created.Add(time.Hour)
+	}
+	return view
+}
+
+func writeJSON(writer http.ResponseWriter, statusCode int, value any) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(statusCode)
+	_ = json.NewEncoder(writer).Encode(value)
+}
+
+// writeProblem answers the platform's problem document: the code in detail,
+// reason and code, the sentence in title and message.
+func writeProblem(writer http.ResponseWriter, statusCode int, code string, message string, missing []string) {
+	document := map[string]any{"type": "about:blank", "title": message, "status": statusCode, "detail": code,
+		"reason": code, "code": code, "message": message}
+	if missing != nil {
+		document["missing_sha256"] = missing
+	}
+	writer.Header().Set("Content-Type", "application/problem+json")
+	writer.WriteHeader(statusCode)
+	_ = json.NewEncoder(writer).Encode(document)
+}
+
+func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
+	if strings.HasPrefix(request.URL.Path, "/storage/") {
+		fake.storeUpload(writer, request)
+		return
+	}
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	record := request.Method + " " + request.URL.Path
+	if request.URL.RawQuery != "" {
+		record += "?" + request.URL.RawQuery
+	}
+	fake.requests = append(fake.requests, record)
+	if request.Header.Get("Authorization") != "Bearer "+Token {
+		writeJSON(writer, http.StatusUnauthorized, map[string]string{"detail": "Not authenticated"})
+		return
+	}
+	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
+		http.NotFound(writer, request)
+		return
+	}
+	rest := strings.Trim(strings.TrimPrefix(request.URL.Path, sitesPrefix), "/")
+	var segments []string
+	if rest != "" {
+		segments = strings.Split(rest, "/")
+	}
+	switch {
+	case len(segments) == 0 && request.Method == http.MethodGet:
+		fake.listSites(writer)
+	case len(segments) == 0 && request.Method == http.MethodPost:
+		fake.createSite(writer, request)
+	case len(segments) == 1 && request.Method == http.MethodGet:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.getSite(writer, site) })
+	case len(segments) == 1 && request.Method == http.MethodDelete:
+		fake.withSite(writer, segments[0], func(site *fakeSite) {
+			delete(fake.sites, site.name)
+			writer.WriteHeader(http.StatusNoContent)
+		})
+	case len(segments) == 2 && segments[1] == "deploy" && request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.deployArchive(writer, request, site) })
+	case len(segments) == 2 && segments[1] == "deployments" && request.Method == http.MethodGet:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.listDeployments(writer, request, site) })
+	case len(segments) == 2 && segments[1] == "deployments" && request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.createDeployment(writer, request, site) })
+	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 3 && segments[1] == "aliases" && request.Method == http.MethodPut:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.setAlias(writer, request, site, segments[2]) })
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+func (fake *Server) withSite(writer http.ResponseWriter, name string, handle func(site *fakeSite)) {
+	site, exists := fake.sites[name]
+	if !exists {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeSiteNotFound, "Site not found.", nil)
+		return
+	}
+	handle(site)
+}
+
+func (fake *Server) listSites(writer http.ResponseWriter) {
+	names := make([]string, 0, len(fake.sites))
+	for name := range fake.sites {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	items := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		items = append(items, fake.siteView(fake.sites[name]))
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+}
+
+func (fake *Server) createSite(writer http.ResponseWriter, request *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	if _, exists := fake.sites[body.Name]; exists || fake.takenByOthers[body.Name] {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeSiteNameTaken,
+			"That site name is taken. Choose another one.", nil)
+		return
+	}
+	writeJSON(writer, http.StatusCreated, fake.siteView(fake.addSiteLocked(body.Name)))
+}
+
+func (fake *Server) getSite(writer http.ResponseWriter, site *fakeSite) {
+	view := fake.siteView(site)
+	names := make([]string, 0, len(site.aliases))
+	for name := range site.aliases {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	aliases := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		aliases = append(aliases, map[string]any{"name": name, "deployment_id": site.aliases[name],
+			"url": siteURL(site.name, name), "updated_at": site.created})
+	}
+	view["aliases"] = aliases
+	writeJSON(writer, http.StatusOK, view)
+}
+
+func (fake *Server) listDeployments(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	limit := 20
+	if raw := request.URL.Query().Get("limit"); raw != "" {
+		parsed, parseError := strconv.Atoi(raw)
+		if parseError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "limit must be a whole number.", nil)
+			return
+		}
+		if parsed >= 1 && parsed <= 100 {
+			limit = parsed
+		}
+	}
+	items := make([]map[string]any, 0)
+	for index := len(fake.deployments) - 1; index >= 0 && len(items) < limit; index-- {
+		if deployment := fake.deployments[index]; deployment.siteName == site.name {
+			items = append(items, fake.deploymentView(deployment, deployment.alias))
+		}
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+}
+
+func aliasOf(request *http.Request, declared string) string {
+	if declared != "" {
+		return declared
+	}
+	if fromQuery := request.URL.Query().Get("alias"); fromQuery != "" {
+		return fromQuery
+	}
+	return client.PagesDefaultAlias
+}
+
+func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	body, readError := io.ReadAll(http.MaxBytesReader(writer, request.Body, 16<<20))
+	if readError != nil {
+		writeProblem(writer, http.StatusRequestEntityTooLarge, client.PagesCodeArchiveTooLarge,
+			"A one-request deploy is at most 16777216 bytes. Deploy a larger site with a manifest.", nil)
+		return
+	}
+	var reader io.Reader = bytes.NewReader(body)
+	if len(body) >= 2 && body[0] == 0x1f && body[1] == 0x8b {
+		gzipReader, gzipError := gzip.NewReader(reader)
+		if gzipError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeArchiveInvalid, "The archive is not a valid gzip stream.", nil)
+			return
+		}
+		reader = gzipReader
+	}
+	tarReader := tar.NewReader(reader)
+	var files []client.PagesManifestFile
+	for {
+		header, nextError := tarReader.Next()
+		if nextError == io.EOF {
+			break
+		}
+		if nextError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeArchiveInvalid, "The archive is not a valid tar archive.", nil)
+			return
+		}
+		content, contentError := io.ReadAll(tarReader)
+		if contentError != nil || header.Typeflag != tar.TypeReg {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeArchiveInvalid, "The archive holds an entry that is not a file.", nil)
+			return
+		}
+		hash := Hash(content)
+		fake.blobs[hash] = int64(len(content))
+		files = append(files, client.PagesManifestFile{Path: strings.TrimPrefix(header.Name, "./"), SHA256: hash,
+			SizeBytes: int64(len(content))})
+	}
+	alias := aliasOf(request, "")
+	deployment := fake.insertDeploymentLocked(site.name, alias, client.PagesDeploymentReady,
+		request.URL.Query().Get("source"), files)
+	site.aliases[alias] = deployment.id
+	writeJSON(writer, http.StatusCreated, fake.deploymentView(deployment, alias))
+}
+
+func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	var body struct {
+		Files  []client.PagesManifestFile `json:"files"`
+		Alias  string                     `json:"alias"`
+		Source string                     `json:"source"`
+	}
+	if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	if len(body.Files) == 0 {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeManifestInvalid, "A deployment needs at least one file.", nil)
+		return
+	}
+	missing := map[string]int64{}
+	for _, file := range body.Files {
+		if _, isHeld := fake.blobs[file.SHA256]; !isHeld && file.SizeBytes > 0 {
+			missing[file.SHA256] = file.SizeBytes
+		}
+	}
+	alias := aliasOf(request, body.Alias)
+	status := client.PagesDeploymentReady
+	if len(missing) > 0 {
+		status = client.PagesDeploymentUploading
+	}
+	deployment := fake.insertDeploymentLocked(site.name, alias, status, body.Source, body.Files)
+	deployment.missing = missing
+	uploads := make([]map[string]any, 0, len(missing))
+	for _, hash := range sortedKeys(missing) {
+		uploads = append(uploads, map[string]any{"sha256": hash, "size_bytes": missing[hash], "method": "PUT",
+			"url": fake.URL + "/storage/" + hash + "?signature=made-up"})
+	}
+	if len(missing) == 0 {
+		site.aliases[alias] = deployment.id
+	}
+	writeJSON(writer, http.StatusCreated, map[string]any{"deployment": fake.deploymentView(deployment, alias),
+		"uploads": uploads})
+}
+
+func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploymentID string) {
+	deployment := fake.findDeploymentLocked(site.name, deploymentID)
+	if deployment == nil {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeDeploymentNotFound, "Deployment not found.", nil)
+		return
+	}
+	if deployment.status == client.PagesDeploymentReady {
+		writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
+		return
+	}
+	stillMissing := make([]string, 0)
+	for _, hash := range sortedKeys(deployment.missing) {
+		if _, isHeld := fake.blobs[hash]; !isHeld {
+			stillMissing = append(stillMissing, hash)
+		}
+	}
+	if len(stillMissing) > 0 {
+		message := fmt.Sprintf("%d files have not been uploaded yet, or were uploaded with a different size.", len(stillMissing))
+		if len(stillMissing) == 1 {
+			message = "1 file has not been uploaded yet, or was uploaded with a different size."
+		}
+		writeProblem(writer, http.StatusConflict, client.PagesCodeUploadsMissing, message, stillMissing)
+		return
+	}
+	deployment.status = client.PagesDeploymentReady
+	site.aliases[deployment.alias] = deployment.id
+	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
+}
+
+func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, site *fakeSite, alias string) {
+	var body struct {
+		DeploymentID string `json:"deployment_id"`
+	}
+	if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	deployment := fake.findDeploymentLocked(site.name, body.DeploymentID)
+	if deployment == nil {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeDeploymentNotFound, "Deployment not found.", nil)
+		return
+	}
+	if deployment.status != client.PagesDeploymentReady {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeDeploymentNotReady,
+			"Only a ready deployment can be put behind an alias.", nil)
+		return
+	}
+	site.aliases[alias] = deployment.id
+	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, alias))
+}
+
+// storeUpload is the object store: it takes a PUT of the bytes a presigned
+// URL names, refuses bytes that do not hash to that name, and records a
+// bearer token or an Ankra header sent to it as a violation.
+func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Request) {
+	hash := strings.TrimPrefix(request.URL.Path, "/storage/")
+	body, readError := io.ReadAll(request.Body)
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.requests = append(fake.requests, request.Method+" /storage/"+hash)
+	if request.Header.Get("Authorization") != "" {
+		fake.violations = append(fake.violations, "the upload of "+hash+" carried an Authorization header")
+	}
+	for name := range request.Header {
+		if strings.HasPrefix(strings.ToLower(name), "x-ankra-") {
+			fake.violations = append(fake.violations, "the upload of "+hash+" carried "+name)
+		}
+	}
+	if request.Method != http.MethodPut || readError != nil {
+		writer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if request.ContentLength != int64(len(body)) {
+		fake.violations = append(fake.violations, "the upload of "+hash+" was not sent with its exact length")
+	}
+	if Hash(body) != hash {
+		writer.WriteHeader(http.StatusBadRequest)
+		fake.violations = append(fake.violations, "the upload of "+hash+" carried other bytes")
+		return
+	}
+	fake.uploads = append(fake.uploads, hash)
+	if fake.lostUploads[hash] > 0 {
+		fake.lostUploads[hash]--
+		writer.WriteHeader(http.StatusOK)
+		return
+	}
+	fake.blobs[hash] = int64(len(body))
+	writer.WriteHeader(http.StatusOK)
+}
+
+func sortedKeys(values map[string]int64) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}

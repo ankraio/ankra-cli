@@ -1253,6 +1253,42 @@ func (m baseMock) UnpublishCanvasPublication(ctx context.Context, publicationID 
 	return errors.New("not implemented")
 }
 
+func (m baseMock) ListPagesSites(ctx context.Context) (*client.PagesSiteList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeletePagesSite(ctx context.Context, siteName string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }
