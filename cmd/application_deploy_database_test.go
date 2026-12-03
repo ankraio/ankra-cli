@@ -18,16 +18,21 @@ const databaseSetupRefusal = "The CloudNativePG operator is not installed on thi
 	"CLI) and Ankra first installs the operator on this cluster as the cloudnative-pg stack."
 
 func TestTheDatabaseConsentRefusalIsRecognisedOnlyAsItself(t *testing.T) {
+	withCode := func(statusCode int, code string) error {
+		refusal := client.NewUnexpectedResponseError(statusCode, databaseSetupRefusal)
+		refusal.ErrorCode = code
+		return refusal
+	}
 	cases := []struct {
 		name   string
 		answer error
 		want   bool
 	}{
-		{"the consent refusal", client.NewUnexpectedResponseError(http.StatusConflict, databaseSetupRefusal), true},
-		{"the same text on another status", client.NewUnexpectedResponseError(http.StatusUnprocessableEntity,
-			databaseSetupRefusal), false},
-		{"another conflict", client.NewUnexpectedResponseError(http.StatusConflict,
-			"This cluster is busy with another change. Nothing was deployed; try again shortly."), false},
+		{"the consent refusal", withCode(http.StatusConflict, client.DeployDatabaseSetupRequiredErrorCode), true},
+		{"the code on another status", withCode(http.StatusUnprocessableEntity,
+			client.DeployDatabaseSetupRequiredErrorCode), false},
+		{"the sentence without the code", withCode(http.StatusConflict, ""), false},
+		{"another conflict code", withCode(http.StatusConflict, "environment_name_taken"), false},
 		{"not an API answer", errors.New(databaseSetupRefusal), false},
 	}
 	for _, testCase := range cases {

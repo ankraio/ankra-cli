@@ -5,32 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"ankra/internal/client"
 )
 
-// deployDatabaseSetupRequiredMarker is the sentence the platform's deploy
-// refusal carries when the application deploys a CloudNativePG database, the
-// cluster has no operator for it, and the deploy did not consent to set it up
-// (error_code database_setup_required, cluster#7255). Deploying again with
-// prepare_database installs the operator first.
-const deployDatabaseSetupRequiredMarker = "Nothing was deployed. Deploy again with Set up the database"
-
 // deployDatabaseIsTerminal reports whether the deploy may ask the person at the
 // terminal; tests replace it.
 var deployDatabaseIsTerminal = onboardIsTerminal
 
 // isDeployDatabaseSetupRequired reports the platform's refusal that asks for
-// consent to set the application's database operator up.
+// consent to set the application's database operator up: a 409 carrying
+// error_code database_setup_required (cluster#7255). It keys on the code, not
+// the sentence, so a reworded refusal still asks.
 func isDeployDatabaseSetupRequired(deployError error) bool {
 	var unexpected *client.UnexpectedResponseError
 	return errors.As(deployError, &unexpected) &&
 		unexpected.StatusCode == http.StatusConflict &&
-		strings.Contains(unexpected.Error(), postgresOperatorRefusalTitle) &&
-		strings.Contains(unexpected.Error(), deployDatabaseSetupRequiredMarker)
+		unexpected.ErrorCode == client.DeployDatabaseSetupRequiredErrorCode
 }
 
 // deployAfterDatabaseConsent answers the consent refusal. At a terminal it

@@ -275,7 +275,9 @@ develop for development. It needs --environment.
 --set-up-database lets Ankra install PostgreSQL support (the CloudNativePG
 operator, as the cloudnative-pg stack in the cnpg-system namespace) on the
 cluster first when the application deploys a database and the cluster has no
-operator for it. Without the flag the platform refuses such a deploy and
+operator for it. The flag installs nothing on a deploy that has no such
+database, or on a cluster that already runs the operator or has it requested.
+Without the flag the platform refuses such a deploy and
 installs nothing; at a terminal the command then asks whether to install it
 and deploy, and anywhere else it exits naming the flag.`,
 		Example: `  ankra application deploy <app-id> --cluster <cluster>
