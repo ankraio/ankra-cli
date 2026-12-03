@@ -303,3 +303,34 @@ func TestCostClusterSaysWhichAccountItsDiscountWasSetFor(t *testing.T) {
 		}
 	}
 }
+
+// A name carrying hidden characters is shown without them (costAccountLabel),
+// so the name a person copies from the listing must resolve; and an account
+// that only looks like another once they are stripped is refused with both
+// ids rather than picked.
+func TestCostSettingsSetMatchesTheNameTheListingShows(t *testing.T) {
+	hiddenRead := strings.Replace(accountSettingsJSON, `"credential_name":"upcloud-prod"`, `"credential_name":"upcloud\u200b-prod"`, 1)
+	recorder, realClient := newAccountSettingsServer(t, hiddenRead)
+	output, executeError := runCostSettingsAgainst(t, realClient, "cost", "settings", "get")
+	if executeError != nil || !strings.Contains(output, "  upcloud-prod (UpCloud)") {
+		t.Fatalf("the listing shows the name without its hidden character (%v):\n%s", executeError, output)
+	}
+	if _, executeError = runCostSettingsAgainst(t, realClient, "cost", "settings", "set", "--account-discount", "upcloud-prod=9"); executeError != nil {
+		t.Fatalf("the name the listing shows must resolve: %v", executeError)
+	}
+	if sent := sentAccountDiscounts(t, recorder.writes()[0]); len(sent) != 1 || sent[0].CredentialID != upcloudAccountID {
+		t.Fatalf("the shown name resolves to its account: %v", recorder.writes()[0])
+	}
+
+	lookalikeRead := strings.Replace(accountSettingsJSON, `],"everything_else_cluster_count"`,
+		`,{"credential_id":"`+twinAccountID+`","credential_name":"hetzner\u200b main","provider":"hetzner","cluster_count":1,`+
+			`"discount_pct":null,"applied_discount_pct":0,"source":"list_price"}],"everything_else_cluster_count"`, 1)
+	lookalikeRecorder, lookalikeClient := newAccountSettingsServer(t, lookalikeRead)
+	_, executeError = runCostSettingsAgainst(t, lookalikeClient, "cost", "settings", "set", "--account-discount", "hetzner main=10")
+	if executeError == nil || exitCodeFor(executeError) != exitUsage || !strings.Contains(executeError.Error(), twinAccountID) {
+		t.Fatalf("a lookalike name is refused with both ids, got %v", executeError)
+	}
+	if len(lookalikeRecorder.writes()) != 0 {
+		t.Fatalf("nothing is written for a name two accounts read as: %v", lookalikeRecorder.writes())
+	}
+}

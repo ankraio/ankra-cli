@@ -1554,6 +1554,21 @@ func resolveAccountDiscounts(requested []requestedAccountDiscount, accounts []cl
 	return changes, nil
 }
 
+// discountAccountNamed reports whether reference names account: its stored
+// name, or the name 'cost settings get' shows (hidden characters stripped,
+// costAccountLabel), so a name copied from the CLI's own listing always
+// resolves. Case does not matter. Two accounts that read alike once hidden
+// characters are stripped both match, and the caller refuses the name with
+// their ids rather than pick one.
+func discountAccountNamed(account client.CostAccountDiscount, reference string) bool {
+	if strings.EqualFold(strings.TrimSpace(account.CredentialName), reference) {
+		return true
+	}
+	shown, _ := hiddenunicode.Line(account.CredentialName)
+	typed, _ := hiddenunicode.Line(reference)
+	return shown != "" && strings.EqualFold(shown, typed)
+}
+
 func matchDiscountAccount(reference string, accounts []client.CostAccountDiscount) (client.CostAccountDiscount, error) {
 	for _, account := range accounts {
 		if strings.EqualFold(account.CredentialID, reference) {
@@ -1562,7 +1577,7 @@ func matchDiscountAccount(reference string, accounts []client.CostAccountDiscoun
 	}
 	var matches []client.CostAccountDiscount
 	for _, account := range accounts {
-		if strings.EqualFold(strings.TrimSpace(account.CredentialName), reference) {
+		if discountAccountNamed(account, reference) {
 			matches = append(matches, account)
 		}
 	}
