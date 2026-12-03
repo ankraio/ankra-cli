@@ -535,6 +535,10 @@ var clusterNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Co
 
 A scale-down picks the nodes to remove. ` + guardedDrainHelp + `
 
+On a group with autoscaling enabled, <count> must be inside its autoscaling
+min and max: a count outside them changes nothing and exits 8, naming the
+bound and the 'ankra cluster node-group autoscaling set' command that moves it.
+
 Examples:
   ankra cluster node-group scale <cluster_id> workers 2
   ankra cluster node-group scale <cluster_id> workers 2 --force-drain`,
@@ -552,6 +556,10 @@ Examples:
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
+		}
+		if boundsRefusal := refuseScaleOutsideAutoscalingBounds(nodeGroupCallsFor(kind), clusterID, args[0],
+			groupName, count); boundsRefusal != nil {
+			return boundsRefusal
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -582,6 +590,42 @@ Examples:
 		return nil
 	},
 })
+
+// refuseScaleOutsideAutoscalingBounds refuses, before anything is sent, a
+// scale of an autoscaling node group to a count outside its autoscaling
+// bounds, naming the bound and the command that moves it. The platform held
+// such a count to the bound and answered "nothing to change" with exit 0, so
+// a scale to 10 of a group with max 6 said nothing about the max
+// (ankra-ojcig.27.2); a newer platform refuses it too, but only a waited-for
+// write shows that refusal. A bounds read that fails, or a kind without
+// autoscaling, leaves the decision to the platform.
+func refuseScaleOutsideAutoscalingBounds(calls nodeGroupCalls, clusterID, clusterReference, groupName string,
+	count int) error {
+	if calls.autoscalingGet == nil {
+		return nil
+	}
+	settings, readError := calls.autoscalingGet(clusterID, groupName)
+	if readError != nil || settings == nil || !settings.Enabled {
+		return nil
+	}
+	if count > settings.MaxCount {
+		return withExitCode(exitBlocked, fmt.Errorf(
+			"node group '%s' autoscales between %d and %d node(s), so it cannot be scaled to %d: its autoscaling max is %d. "+
+				"Raise the max first with 'ankra cluster node-group autoscaling set %s %s --enabled --max %d', "+
+				"or turn autoscaling off with --enabled=false. Nothing was changed",
+			groupName, settings.MinCount, settings.MaxCount, count, settings.MaxCount,
+			clusterReference, groupName, count))
+	}
+	if count < settings.MinCount {
+		return withExitCode(exitBlocked, fmt.Errorf(
+			"node group '%s' autoscales between %d and %d node(s), so it cannot be scaled to %d: its autoscaling min is %d. "+
+				"Lower the min first with 'ankra cluster node-group autoscaling set %s %s --enabled --min %d', "+
+				"or turn autoscaling off with --enabled=false. Nothing was changed",
+			groupName, settings.MinCount, settings.MaxCount, count, settings.MinCount,
+			clusterReference, groupName, count))
+	}
+	return nil
+}
 
 var clusterNodeGroupUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "upgrade <cluster_id|name> <group_name> <instance_type>",
@@ -716,7 +760,8 @@ var clusterNodeGroupAutoscalingCmd = &cobra.Command{
 
 When autoscaling is enabled, the Ankra-managed Cluster Autoscaler keeps the
 group's node count within [min, max] based on pod demand. Manual scaling
-stays allowed but is clamped into the same bounds.`,
+stays allowed inside the same bounds; 'node-group scale' to a count outside
+them is refused with exit 8 and names the bound to change.`,
 }
 
 var clusterNodeGroupAutoscalingGetCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{

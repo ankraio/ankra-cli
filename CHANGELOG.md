@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra cluster node-group scale` refuses a count outside the group's autoscaling bounds instead of answering "nothing to change".** On a group with autoscaling enabled, a scale above its max or below its min used to be held to the bound by the platform and reported as `already has 6 node(s); nothing to change` with exit 0, without saying the autoscaling max was why. The command now reads the group's bounds first and exits 8, changing nothing, with the bound in the way and the `ankra cluster node-group autoscaling set <cluster> <group> --enabled --max <n>` (or `--min <n>`) command that moves it. When the bounds cannot be read, the scale is sent and the platform decides, as before; a newer platform refuses such a count too.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added
