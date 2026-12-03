@@ -2721,6 +2721,10 @@ func (m baseMock) ResizePlayground(string, string) (*client.ResizePlaygroundResu
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ResizePlaygroundDisk(string, int) (*client.ResizePlaygroundResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListLimitRequests() (*client.LimitRequestList, error) {
 	return nil, errors.New("not implemented")
 }

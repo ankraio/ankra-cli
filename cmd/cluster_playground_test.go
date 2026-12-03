@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ type playgroundMock struct {
 	resizeRequested     string
 	resizeResult        *client.ResizePlaygroundResult
 	resizeError         error
+	diskRequested       string
 }
 
 func (m *playgroundMock) ListClusters(page int, pageSize int) (*client.ClusterListResponse, error) {
@@ -57,6 +59,11 @@ func (m *playgroundMock) ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, e
 
 func (m *playgroundMock) ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error) {
 	m.resizeRequested = clusterID + ":" + planID
+	return m.resizeResult, m.resizeError
+}
+
+func (m *playgroundMock) ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error) {
+	m.diskRequested = clusterID + ":" + strconv.Itoa(diskGB)
 	return m.resizeResult, m.resizeError
 }
 
@@ -712,6 +719,70 @@ func TestFormatPlaygroundDeadline(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			if got := formatPlaygroundDeadline(testCase.timestamp, now); got != testCase.want {
 				t.Errorf("formatPlaygroundDeadline(%q) = %q, want %q", testCase.timestamp, got, testCase.want)
+			}
+		})
+	}
+}
+
+// setPlaygroundResizeDisk sets --disk as the command line would, and
+// clears it after the test so the next one reads no disk.
+func setPlaygroundResizeDisk(t *testing.T, value string) {
+	t.Helper()
+	if setError := clusterPlaygroundResizeCmd.Flags().Set("disk", value); setError != nil {
+		t.Fatalf("set --disk: %v", setError)
+	}
+	t.Cleanup(func() {
+		clusterPlaygroundResizeDisk = 0
+		clusterPlaygroundResizeCmd.Flags().Lookup("disk").Changed = false
+	})
+}
+
+func TestPlaygroundResizeDiskGrowsTheDiskAndSaysTheServerRestarts(t *testing.T) {
+	mock := &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
+		ClusterID: playgroundTestClusterID, RestartsServer: true,
+		Plan: client.PlaygroundOrderedPlan{ID: "starter-8c-16g", DisplayName: "starter-8c-16g", Vcpus: 8, MemoryGB: 16},
+		Disk: &client.PlaygroundDiskGrowth{FromGB: 20, ToGB: 160, OperationID: "op-grow"},
+	}}
+	withPlaygroundMock(t, mock)
+	setPlaygroundResizeDisk(t, "160")
+	buffer := &strings.Builder{}
+	clusterPlaygroundResizeCmd.SetOut(buffer)
+	t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+	if runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID}); runError != nil {
+		t.Fatalf("grow disk failed: %v", runError)
+	}
+	if mock.diskRequested != playgroundTestClusterID+":160" || mock.resizeRequested != "" {
+		t.Fatalf("disk call = %q, plan call = %q; want only the disk growth to 160 GB", mock.diskRequested, mock.resizeRequested)
+	}
+	for _, expected := range []string{"disk growth started", "restarts the server", "20 GB to 160 GB", "op-grow", "beyond what the plan includes"} {
+		if !strings.Contains(buffer.String(), expected) {
+			t.Errorf("expected %q in output, got: %s", expected, buffer.String())
+		}
+	}
+}
+
+func TestPlaygroundResizeDiskRefusesBadAsksBeforeCallingThePlatform(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		disk     string
+		size     string
+		expected string
+	}{
+		"both a size and a disk": {disk: "160", size: "starter-8c-16g", expected: "not both"},
+		"a disk of no size":      {disk: "0", expected: "whole number of GB"},
+		"a negative disk":        {disk: "-20", expected: "whole number of GB"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &playgroundMock{}
+			withPlaygroundMock(t, mock)
+			setPlaygroundResizeDisk(t, testCase.disk)
+			clusterPlaygroundResizeSize = testCase.size
+			t.Cleanup(func() { clusterPlaygroundResizeSize = "" })
+			runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+			if runError == nil || !strings.Contains(runError.Error(), testCase.expected) || exitCodeFor(runError) != exitUsage {
+				t.Fatalf("resize = %v (exit %d), want a usage error saying %q", runError, exitCodeFor(runError), testCase.expected)
+			}
+			if mock.diskRequested != "" || mock.resizeRequested != "" {
+				t.Fatalf("a refused ask reached the platform: disk %q, plan %q", mock.diskRequested, mock.resizeRequested)
 			}
 		})
 	}

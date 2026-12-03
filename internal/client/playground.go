@@ -214,10 +214,28 @@ func ExistingPlaygroundID(err error) string {
 	return ""
 }
 
-// ResizePlaygroundResult is the resize POST body.
+// ResizePlaygroundResult is the resize POST body. Message, RestartsServer
+// and Disk are what an Ankra Cloud playground's resize answers; an older
+// platform leaves them out.
 type ResizePlaygroundResult struct {
-	ClusterID string                `json:"cluster_id"`
-	Plan      PlaygroundOrderedPlan `json:"plan"`
+	ClusterID      string                `json:"cluster_id"`
+	Plan           PlaygroundOrderedPlan `json:"plan"`
+	RestartsServer bool                  `json:"restarts_server,omitempty"`
+	Message        string                `json:"message,omitempty"`
+	Disk           *PlaygroundDiskGrowth `json:"disk,omitempty"`
+}
+
+// PlaygroundDiskGrowth is the disk growth a resize with a disk size
+// started: the size the disk had, the size asked for, and the Ankra Cloud
+// operation growing it.
+type PlaygroundDiskGrowth struct {
+	FromGB      int    `json:"from_gb"`
+	ToGB        int    `json:"to_gb"`
+	OperationID string `json:"operation_id"`
+}
+
+type resizePlaygroundDiskRequest struct {
+	DiskGB int `json:"disk_gb"`
 }
 
 // ResizePlayground moves a playground's server to another Ankra Cloud plan in
@@ -230,6 +248,21 @@ func (c *Client) ResizePlayground(clusterID string, planID string) (*ResizePlayg
 		c.BaseURL, neturl.PathEscape(clusterID))
 	var result ResizePlaygroundResult
 	if err := c.postCSRFJSON(url, createPlaygroundRequest{Plan: planID}, &result, "resize playground"); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ResizePlaygroundDisk grows an Ankra Cloud playground's disk to diskGB
+// without changing its plan. Ankra Cloud grows the disk while the
+// playground runs, then restarts its server so the node sees the new size,
+// and bills the disk beyond what the plan includes. The disk only grows, and
+// a trial keeps its disk.
+func (c *Client) ResizePlaygroundDisk(clusterID string, diskGB int) (*ResizePlaygroundResult, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/playground/%s/resize",
+		c.BaseURL, neturl.PathEscape(clusterID))
+	var result ResizePlaygroundResult
+	if err := c.postCSRFJSON(url, resizePlaygroundDiskRequest{DiskGB: diskGB}, &result, "grow playground disk"); err != nil {
 		return nil, err
 	}
 	return &result, nil

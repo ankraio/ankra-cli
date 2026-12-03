@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster playground resize <playground> --disk <GB>` grows an Ankra Cloud playground's disk without changing its plan.** A node that runs short of storage, with pods evicted under disk pressure, gets room without moving to a larger plan: Ankra Cloud grows the disk while the playground runs, then restarts its server so the node sees the new size, and nothing on the playground answers for that restart, usually a minute. The disk only grows, a free trial keeps its disk, and Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account. `--size` and `--disk` are one or the other (exit 2 for both, or for a disk of 0 GB or less). A resize to a larger plan with `--size` now grows the disk to the new plan's disk too. It needs a platform and an Ankra Cloud that have the disk growth; an older one refuses it and changes nothing.
+
 ## v0.95.0 - 2026-12-03
 
 ### Added

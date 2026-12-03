@@ -7798,6 +7798,14 @@ func (m mockClientAdapter) ResizePlayground(a0 string, a1 string) (*client.Resiz
 	}
 	return baseMock{}.ResizePlayground(a0, a1)
 }
+func (m mockClientAdapter) ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error) {
+	if target, ok := m.target.(interface {
+		ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error)
+	}); ok {
+		return target.ResizePlaygroundDisk(a0, a1)
+	}
+	return baseMock{}.ResizePlaygroundDisk(a0, a1)
+}
 func (m mockClientAdapter) ResolveAllClusterGitopsConflicts(a0 context.Context, a1 string, a2 string) (*client.GitopsConflictResolution, error) {
 	if target, ok := m.target.(interface {
 		ResolveAllClusterGitopsConflicts(a0 context.Context, a1 string, a2 string) (*client.GitopsConflictResolution, error)
@@ -12841,6 +12849,9 @@ var _ interface {
 } = (*playgroundMock)(nil)
 var _ interface {
 	ResizePlayground(a0 string, a1 string) (*client.ResizePlaygroundResult, error)
+} = (*playgroundMock)(nil)
+var _ interface {
+	ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error)
 } = (*playgroundMock)(nil)
 var _ interface {
 	SubmitLimitRequest(a0 string, a1 int64, a2 string) (*client.LimitRequest, error)

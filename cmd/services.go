@@ -882,6 +882,7 @@ type APIClient interface {
 	CreatePlayground(planID string) (*client.CreatePlaygroundResult, error)
 	ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, error)
 	ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error)
+	ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error)
 	ListLimitRequests() (*client.LimitRequestList, error)
 	SubmitLimitRequest(limitKind string, requestedValue int64, justification string) (*client.LimitRequest, error)
 	GetPlaygroundStatus(clusterID string) (*client.PlaygroundStatus, error)
