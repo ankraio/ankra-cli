@@ -215,7 +215,8 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	if train.Settings.Enabled {
 		state = "on"
 	}
-	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once.\n", state, train.Settings.MaxCars)
+	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once%s.\n", state, train.Settings.MaxCars,
+		pipelineTrainAutoSuffix(train.Settings.MaxCars, train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
 	printPipelineTrainAutoAdmit(output, train.Settings, nil)
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
@@ -642,41 +643,97 @@ func pipelineTrainSideLanesSentence(settings client.PipelineMergeTrainSettings) 
 	if settings.SideLanes == nil {
 		return ""
 	}
-	if *settings.SideLanes <= 0 {
+	isAuto := settings.SideLanesAuto != nil && *settings.SideLanesAuto
+	if *settings.SideLanes <= 0 && !isAuto {
 		return "Side lanes: off; a car whose run failed on its own work leaves the train, and a failed batch is " +
 			"split in two and tested again half by half."
 	}
-	return fmt.Sprintf("Side lanes: %d; the pull requests a failed car run can be are set aside and tested alone "+
+	return fmt.Sprintf("Side lanes: %d%s; the pull requests a failed car run can be are set aside and tested alone "+
 		"on the base branch head, up to %d at once, while the others are rebuilt and the train goes on.",
-		*settings.SideLanes, *settings.SideLanes)
+		*settings.SideLanes, pipelineTrainAutoSuffix(*settings.SideLanes, settings.SideLanesAuto, settings.SideLanesReason),
+		*settings.SideLanes)
 }
 
-// pipelineTrainSideLanesFromFlag reads --side-lanes, nil when it is not named.
-func pipelineTrainSideLanesFromFlag(command *cobra.Command) (*int, error) {
-	if command.Flags().Lookup("side-lanes") == nil || !command.Flags().Changed("side-lanes") {
+// pipelineTrainAutoSuffix is " (auto: <reason>)" for a setting the train picks
+// itself, " (auto)" when the platform gave no reason, and empty for a number.
+// The platform's reason opens with the number, "8: 2 of the last 30 …", which
+// the sentence already says, so that opening is left out.
+func pipelineTrainAutoSuffix(number int, isAuto *bool, reason *string) string {
+	if isAuto == nil || !*isAuto {
+		return ""
+	}
+	if reason == nil {
+		return " (auto)"
+	}
+	explanation := strings.TrimSpace(*reason)
+	explanation = strings.TrimSpace(strings.TrimPrefix(explanation, fmt.Sprintf("%d:", number)))
+	explanation = strings.TrimSuffix(explanation, ".")
+	if explanation == "" {
+		return " (auto)"
+	}
+	return fmt.Sprintf(" (auto: %s)", explanation)
+}
+
+// pipelineTrainCountFromFlag reads --max-cars or --side-lanes: auto, or a
+// number from minimum to maximum. It is nil when the flag is not named, so a
+// setting in auto stays in auto unless the user names a number.
+func pipelineTrainCountFromFlag(command *cobra.Command, flagName string, minimum int,
+	maximum int) (*client.PipelineMergeTrainCount, error) {
+	if command.Flags().Lookup(flagName) == nil || !command.Flags().Changed(flagName) {
 		return nil, nil
 	}
-	sideLanes, _ := command.Flags().GetInt("side-lanes")
-	if sideLanes < 0 || sideLanes > pipelineTrainMaxSideLanes {
-		return nil, withExitCode(exitUsage, fmt.Errorf("--side-lanes must be between 0 and %d, got %d",
-			pipelineTrainMaxSideLanes, sideLanes))
+	value, _ := command.Flags().GetString(flagName)
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == client.PipelineMergeTrainAuto {
+		return client.PipelineMergeTrainAutoCount(), nil
 	}
-	return &sideLanes, nil
+	number, parseError := strconv.Atoi(value)
+	if parseError != nil || number < minimum || number > maximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be between %d and %d or auto, got %q",
+			flagName, minimum, maximum, value))
+	}
+	return client.PipelineMergeTrainNumber(number), nil
 }
 
 // pipelineTrainSideLanesNotStored is pipelineTrainCriterionNotStored for
 // --side-lanes.
 func pipelineTrainSideLanesNotStored(request client.SetPipelineMergeTrainSettingsRequest,
 	settings *client.PipelineMergeTrainSettings) error {
-	if request.SideLanes == nil || settings.SideLanes != nil {
+	if request.SideLanes == nil {
 		return nil
 	}
-	return errors.New("the platform did not store --side-lanes: it predates side lanes; " +
-		"the other settings shown were stored")
+	if settings.SideLanes == nil {
+		return errors.New("the platform did not store --side-lanes: it predates side lanes; " +
+			"the other settings shown were stored")
+	}
+	return pipelineTrainAutoNotStored("side-lanes", request.SideLanes, settings.SideLanesAuto)
 }
 
-// pipelineTrainMaxSideLanes is the most side lanes the platform accepts.
-const pipelineTrainMaxSideLanes = 8
+// pipelineTrainMaxCarsNotStored says when --max-cars auto was not stored.
+func pipelineTrainMaxCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	return pipelineTrainAutoNotStored("max-cars", request.MaxCars, settings.MaxCarsAuto)
+}
+
+// pipelineTrainAutoNotStored reports a write of auto that did not read back
+// as auto: a platform that predates auto sends no auto flag at all.
+func pipelineTrainAutoNotStored(flagName string, requested *client.PipelineMergeTrainCount, isAuto *bool) error {
+	if requested == nil || !requested.IsAuto || (isAuto != nil && *isAuto) {
+		return nil
+	}
+	if isAuto == nil {
+		return fmt.Errorf("the platform did not store --%s auto: it predates auto; "+
+			"the other settings shown were stored", flagName)
+	}
+	return fmt.Errorf("the platform did not store --%s auto; the other settings shown were stored", flagName)
+}
+
+// The platform's bounds on max_cars and side_lanes.
+const (
+	pipelineTrainMinCars      = 1
+	pipelineTrainMaxCars      = 8
+	pipelineTrainMaxSideLanes = 8
+)
 
 // pipelineTrainReadyCarSentence qualifies a write that named ready: the sentence
 // a read prints says what enters, and this one what that costs, which a person
@@ -930,6 +987,13 @@ func pipelineTrainProtectedPathsNotStored(request client.SetPipelineMergeTrainSe
 const pipelineTrainEnableLong = `Switch the merge train on and set how it runs. A flag you leave out keeps its
 current value.
 
+--max-cars <n>|auto sets how many pull requests are tested at once, each
+stacked on the ones ahead of it, from 1 to 8. auto has the train pick it on
+every pass as the batch size that merges the most per car run, from the share
+of the last 30 pull requests to leave the train that failed on their own work;
+with fewer than 10 of them it keeps the number last set. A number takes it out
+of auto. enable and list print the number in use with "(auto: <reason>)".
+
 --auto-admit off|shadow|on decides whether the train adds pull requests by
 itself. shadow only records which ones it would add.
 
@@ -1051,9 +1115,13 @@ train behind its cars (suspect_cleared); one that fails alone leaves as
 run_failed. When every suspect of a failed run had already passed alone, the
 last of them leaves as run_failed, failing only together with the others. A run
 that gave no verdict sets nobody aside. Setting it back to 0 puts every suspect
-back in the train (side_lane_closed).`
+back in the train (side_lane_closed). --side-lanes auto has the train pick it on
+every pass: one lane for each suspect set aside, bounded by the organisation's
+free pipeline run slots less one kept for the train's own car, from 1 to 8. A
+number takes it out of auto.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
+  ankra pipeline train enable --max-cars auto --side-lanes auto
   ankra pipeline train enable --auto-admit on --auto-admit-criterion ready_shadow
   ankra pipeline train enable --auto-admit-criterion ready
   ankra pipeline train enable --auto-admit-protected-paths 'alembic/**,deploy/**'
@@ -1252,7 +1320,13 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if treeVerifiedCarsError != nil {
 				return treeVerifiedCarsError
 			}
-			sideLanes, sideLanesError := pipelineTrainSideLanesFromFlag(command)
+			maxCars, maxCarsError := pipelineTrainCountFromFlag(command, "max-cars", pipelineTrainMinCars,
+				pipelineTrainMaxCars)
+			if maxCarsError != nil {
+				return maxCarsError
+			}
+			sideLanes, sideLanesError := pipelineTrainCountFromFlag(command, "side-lanes", 0,
+				pipelineTrainMaxSideLanes)
 			if sideLanesError != nil {
 				return sideLanesError
 			}
@@ -1289,14 +1363,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
-				TreeVerifiedCars: treeVerifiedCars, SideLanes: sideLanes}
-			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
-				maxCars, _ := command.Flags().GetInt("max-cars")
-				if maxCars < 1 || maxCars > 8 {
-					return withExitCode(exitUsage, fmt.Errorf("--max-cars must be between 1 and 8"))
-				}
-				request.MaxCars = &maxCars
-			}
+				TreeVerifiedCars: treeVerifiedCars, MaxCars: maxCars, SideLanes: sideLanes}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -1320,7 +1387,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings),
 				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
-				pipelineTrainSideLanesNotStored(request, settings))
+				pipelineTrainSideLanesNotStored(request, settings),
+				pipelineTrainMaxCarsNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1329,8 +1397,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				return unstoredError
 			}
 			if settings.Enabled {
-				_, _ = fmt.Fprintf(command.OutOrStdout(), "The merge train is on, testing %d car(s) at once.\n",
-					settings.MaxCars)
+				_, _ = fmt.Fprintf(command.OutOrStdout(), "The merge train is on, testing %d car(s) at once%s.\n",
+					settings.MaxCars, pipelineTrainAutoSuffix(settings.MaxCars, settings.MaxCarsAuto, settings.MaxCarsReason))
 				printPipelineTrainAutoAdmit(command.OutOrStdout(), *settings, &request)
 				if criterion != nil && *criterion == client.PipelineMergeTrainCriterionReady &&
 					settings.AutoAdmitCriterion == client.PipelineMergeTrainCriterionReady {
@@ -1345,8 +1413,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 	}
 	registerPipelineSelectorFlags(settingsCommand)
 	if isEnabled {
-		settingsCommand.Flags().Int("max-cars", 1,
-			"How many pull requests are tested at once (1-8), each stacked on the ones ahead of it")
+		settingsCommand.Flags().String("max-cars", "",
+			"How many pull requests are tested at once, each stacked on the ones ahead of it: 1-8, or auto for "+
+				"the train to pick it on every pass from how often recent pull requests failed; omitted keeps "+
+				"the current value")
 		settingsCommand.Flags().String("auto-admit", "",
 			"Whether the train puts pull requests in by itself: off, shadow (only records what it "+
 				"would admit) or on; omitted keeps the current mode")
@@ -1402,9 +1472,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("tree-verified-cars", "",
 			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
 				"tree: on or off; omitted keeps the current value")
-		settingsCommand.Flags().Int("side-lanes", 0,
+		settingsCommand.Flags().String("side-lanes", "",
 			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
-				"train goes on (0-8, 0 for no side lane); omitted keeps the current value")
+				"train goes on: 0-8 (0 for no side lane), or auto for the train to pick it on every pass from the "+
+				"suspects and free run slots; omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand

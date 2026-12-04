@@ -144,7 +144,11 @@ func renderOrganisationCICapacity(cmd *cobra.Command, capacity *client.Organisat
 // renderOrganisationCIPoolCapacity prints one line per CI pool member: how
 // many of its slots are in use, and why it takes no runs when it cannot.
 func renderOrganisationCIPoolCapacity(out io.Writer, members []client.OrganisationCICapacityMember) {
-	_, _ = fmt.Fprintf(out, "  CI pool:                 %d clusters, runs go to the least loaded\n", len(members))
+	placement := "runs go to the least loaded"
+	if hasTieredCapacityMembers(members) {
+		placement = "runs go to the least loaded of the highest priority with a free worker"
+	}
+	_, _ = fmt.Fprintf(out, "  CI pool:                 %d clusters, %s\n", len(members), placement)
 	for _, member := range members {
 		state := ""
 		switch {
@@ -157,9 +161,29 @@ func renderOrganisationCIPoolCapacity(out io.Writer, members []client.Organisati
 		if member.IsPrimary {
 			role = ", primary"
 		}
-		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s\n", member.ClusterName,
-			member.StepsInFlight, member.CIWorkerCount, member.Weight, role, state)
+		priority := ""
+		if member.Priority != nil {
+			priority = fmt.Sprintf(", priority %d", *member.Priority)
+		}
+		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s%s\n", member.ClusterName,
+			member.StepsInFlight, member.CIWorkerCount, member.Weight, priority, role, state)
 	}
+}
+
+// hasTieredCapacityMembers says the members differ in priority, so the pool
+// fills the highest priority first rather than choosing among them all.
+func hasTieredCapacityMembers(members []client.OrganisationCICapacityMember) bool {
+	var first *int
+	for _, member := range members {
+		if member.Priority == nil {
+			continue
+		}
+		if first != nil && *first != *member.Priority {
+			return true
+		}
+		first = member.Priority
+	}
+	return false
 }
 
 // scaleUpBlockersUnreadable is said for a cluster with waiting steps whose

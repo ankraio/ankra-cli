@@ -313,11 +313,14 @@ ankra cluster node-group add <cluster_id> --name edge --instance-type cpx22 --co
 ```
 
 A location in another network zone (`ash`, `hil`, `sin` on an `eu-central` cluster) is refused.
-**It does not give the group its own way out.** Ankra creates Hetzner nodes without a public
-address, so every node's internet traffic leaves through the bastion in the cluster's location, and
-the load balancer lives there too. When that location loses its connectivity, a group in another
-location keeps running but is cut off with it. That includes an ingress or tunnel connector placed
-there: it still reaches the internet through the cluster's location. A Hetzner volume is created in
+**It gives the group its own way out.** Ankra creates each node of such a group with a public
+IPv4 of its own, behind a firewall that admits nothing inbound but ping, so its internet traffic
+leaves from its own location instead of through the bastion in the cluster's location. When the
+cluster's location loses its connectivity, the group keeps its own, and so does an outbound tunnel
+connector placed there. An ingress controller in the group is not: the node's address admits nothing
+inbound but ICMP, so its traffic still arrives through the load balancer in the cluster's location. Hetzner bills the address with the server. Nodes created before the platform
+did this keep going out through the cluster's location until they are replaced, and the load
+balancer stays in the cluster's location. A Hetzner volume is created in
 the location of the pod that first uses it and cannot attach in another one.
 Without `--zone` a group goes to the cluster's location. `ankra cluster node-group list` shows each
 group's location as `zones=`. To spread a Deployment across locations, use a topology spread
