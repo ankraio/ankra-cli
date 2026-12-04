@@ -1381,7 +1381,7 @@ func (m baseMock) GetOrganisationCIPool(ctx context.Context) (*client.Organisati
 }
 
 func (m baseMock) SetOrganisationCIPoolMember(ctx context.Context, clusterID string,
-	weight *int) (*client.OrganisationCIPool, error) {
+	weight *int, priority *int) (*client.OrganisationCIPool, error) {
 	return nil, errors.New("not implemented")
 }
 

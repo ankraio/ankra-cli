@@ -8717,13 +8717,13 @@ func (m mockClientAdapter) SetOSPatchPolicy(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.SetOSPatchPolicy(a0, a1, a2, a3)
 }
-func (m mockClientAdapter) SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error) {
+func (m mockClientAdapter) SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
-		SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error)
+		SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error)
 	}); ok {
-		return target.SetOrganisationCIPoolMember(a0, a1, a2)
+		return target.SetOrganisationCIPoolMember(a0, a1, a2, a3)
 	}
-	return baseMock{}.SetOrganisationCIPoolMember(a0, a1, a2)
+	return baseMock{}.SetOrganisationCIPoolMember(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) SetOrganisationDomain(a0 context.Context, a1 string) (*client.OrganisationDomain, error) {
 	if target, ok := m.target.(interface {
@@ -12553,7 +12553,7 @@ var _ interface {
 	RemoveOrganisationCIPoolMember(a0 context.Context, a1 string) (*client.OrganisationCIPool, error)
 } = (*orgCIPoolMock)(nil)
 var _ interface {
-	SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error)
+	SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error)
 } = (*orgCIPoolMock)(nil)
 var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
