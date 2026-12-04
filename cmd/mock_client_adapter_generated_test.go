@@ -7150,6 +7150,14 @@ func (m mockClientAdapter) ListZoneWAFEvents(a0 context.Context, a1 string, a2 c
 	}
 	return baseMock{}.ListZoneWAFEvents(a0, a1, a2)
 }
+func (m mockClientAdapter) ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error) {
+	if target, ok := m.target.(interface {
+		ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
+	}); ok {
+		return target.ListZoneWAFHistory(a0, a1, a2)
+	}
+	return baseMock{}.ListZoneWAFHistory(a0, a1, a2)
+}
 func (m mockClientAdapter) ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error) {
 	if target, ok := m.target.(interface {
 		ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error)
@@ -12445,6 +12453,9 @@ var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*nodeGroupRecordedMock)(nil)
 var _ interface {
+	GetHetznerNodeGroupAutoscaling(a0 string, a1 string) (*client.NodeGroupAutoscalingResult, error)
+} = (*nodeGroupRecordedMock)(nil)
+var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*nodeGroupRecordedMock)(nil)
 var _ interface {
@@ -13145,6 +13156,15 @@ var _ interface {
 	ListRuns(a0 client.ListRunsOptions) (*client.RunListResult, error)
 } = (*runsFilterMock)(nil)
 var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*scaleBoundsMock)(nil)
+var _ interface {
+	GetHetznerNodeGroupAutoscaling(a0 string, a1 string) (*client.NodeGroupAutoscalingResult, error)
+} = (*scaleBoundsMock)(nil)
+var _ interface {
+	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
+} = (*scaleBoundsMock)(nil)
+var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)
 var _ interface {
@@ -13785,6 +13805,9 @@ var _ interface {
 } = (*wafCommandMock)(nil)
 var _ interface {
 	ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 } = (*wafCommandMock)(nil)
 var _ interface {
 	SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)
