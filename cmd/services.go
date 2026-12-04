@@ -281,6 +281,7 @@ type APIClient interface {
 	UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error)
 	DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error
 	ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error)
+	ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 	ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error)
 	CreateOrganisationDnsRecord(ctx context.Context, name, recordType, content string, ttl *int) (*client.DnsRecord, error)
 	UpdateOrganisationDnsRecord(ctx context.Context, recordID, content string, ttl *int) (*client.DnsRecord, error)
@@ -290,6 +291,16 @@ type APIClient interface {
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
+
+	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
+	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
+	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
+	DeletePagesSite(ctx context.Context, siteName string) error
+	ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error)
+	DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error)
+	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
+	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
+	SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -785,6 +796,7 @@ type APIClient interface {
 	ConvergeHetznerExternalCloudProvider(ctx context.Context, clusterID string) (*client.HetznerExternalCloudProviderConvergence, error)
 	GetStateSnapshotRetention(ctx context.Context, clusterID string) (*client.StateSnapshotRetention, error)
 	GetLatestStateSnapshot(kind, clusterID string) (*client.LatestStateSnapshotResponse, error)
+	ListStateSnapshots(ctx context.Context, kind, clusterID string, limit int) (*client.StateSnapshotList, error)
 	SetStateSnapshotRetention(ctx context.Context, clusterID string, retentionDays int) (*client.StateSnapshotRetention, error)
 
 	GetOrganisationProvenancePolicy(ctx context.Context) (*client.OrganisationProvenancePolicy, error)
@@ -827,7 +839,8 @@ type APIClient interface {
 	// DiagnoseClusterNode is provider-generic: provider is the route segment.
 	DiagnoseClusterNode(ctx context.Context, provider, clusterID, nodeID string) (*client.NodeDiagnoseResult, error)
 	UpdateHetznerBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
-	UpdateHetznerBastionAllowedIPs(ctx context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetHetznerBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateHetznerBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetHetznerBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseHetznerBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	GetHetznerClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error)
@@ -870,6 +883,7 @@ type APIClient interface {
 	CreatePlayground(planID string) (*client.CreatePlaygroundResult, error)
 	ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, error)
 	ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error)
+	ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error)
 	ListLimitRequests() (*client.LimitRequestList, error)
 	SubmitLimitRequest(limitKind string, requestedValue int64, justification string) (*client.LimitRequest, error)
 	GetPlaygroundStatus(clusterID string) (*client.PlaygroundStatus, error)
@@ -893,7 +907,8 @@ type APIClient interface {
 	OvhNodeConsoleLog(ctx context.Context, clusterID, nodeID string) (*client.NodeConsoleLogResult, error)
 	GetNodeKubeletConfig(clusterID, nodeName string) (*client.NodeKubeletConfig, error)
 	UpdateOvhBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
-	UpdateOvhBastionAllowedIPs(ctx context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetOvhBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateOvhBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetOvhBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseOvhBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 
@@ -928,7 +943,8 @@ type APIClient interface {
 	RestartUpcloudClusterNode(clusterID, nodeID string) (*client.RestartNodeResult, error)
 	UpcloudNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	UpdateUpcloudBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
-	UpdateUpcloudBastionAllowedIPs(ctx context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetUpcloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateUpcloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetUpcloudBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseUpcloudBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	GetUpcloudClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error)
@@ -967,7 +983,8 @@ type APIClient interface {
 	RestartDigitaloceanClusterNode(clusterID, nodeID string) (*client.RestartNodeResult, error)
 	DigitaloceanNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	UpdateDigitaloceanBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
-	UpdateDigitaloceanBastionAllowedIPs(ctx context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetDigitaloceanBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateDigitaloceanBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetDigitaloceanBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseDigitaloceanBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	GetDigitaloceanClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error)
@@ -1215,6 +1232,9 @@ type APIClient interface {
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
+	ListAlertFirings(alertID string, options client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+	GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+	ListOrgNotifications(options client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
 	GetEtcdMembers(ctx context.Context, provider string, clusterID string, nodeID string) (*client.NodeMaintenanceResult, error)
 	RemoveEtcdMember(ctx context.Context, provider string, clusterID string, nodeID string, memberID string) (*client.NodeMaintenanceResult, error)
 	GetOSPatchStatus(provider string, clusterID string) (map[string]any, error)
@@ -1306,6 +1326,7 @@ type APIClient interface {
 	DisconnectPipelineRepository(ctx context.Context, repositoryID string) error
 	SetPipelineRepositoryCluster(ctx context.Context, repositoryID string, clusterID string) (*client.PipelineRepository, error)
 	SetPipelineRepositoryWorkspacesOnly(ctx context.Context, repositoryID string, isWorkspacesOnly bool) (*client.PipelineRepository, error)
+	SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
 
 	UpWorkspace(ctx context.Context, request client.WorkspaceUpRequest) (*client.Workspace, bool, error)
 	ListWorkspaces(ctx context.Context, options client.ListWorkspacesOptions) (*client.WorkspaceList, error)

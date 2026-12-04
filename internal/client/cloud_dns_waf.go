@@ -107,6 +107,59 @@ type WAFEventQuery struct {
 	Limit    int
 }
 
+// WAFHistoryRule names the rule a history entry concerns and summarises it.
+type WAFHistoryRule struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+}
+
+// WAFHistoryState is a zone's or hostname's policy (mode and sensitivity), or a rule, before or after a change; the
+// keys that do not apply to the entry are absent.
+type WAFHistoryState struct {
+	Mode        string   `json:"mode,omitempty"`
+	Sensitivity string   `json:"sensitivity,omitempty"`
+	Action      string   `json:"action,omitempty"`
+	Hostname    *string  `json:"hostname,omitempty"`
+	Description string   `json:"description,omitempty"`
+	PathPrefix  *string  `json:"path_prefix,omitempty"`
+	Methods     []string `json:"methods,omitempty"`
+	Sources     []string `json:"sources,omitempty"`
+	RuleIDs     []int    `json:"rule_ids,omitempty"`
+	Enabled     *bool    `json:"enabled,omitempty"`
+}
+
+// WAFHistoryActor is who made a change: a platform member (platform_user), an Ankra Cloud user (cloud_user), or Ankra.
+type WAFHistoryActor struct {
+	Kind  string  `json:"kind"`
+	Name  *string `json:"name"`
+	Email *string `json:"email"`
+}
+
+// WAFHistoryEntry is one change to a zone's edge WAF: its policy, a hostname's own policy, or a rule.
+type WAFHistoryEntry struct {
+	ID         string           `json:"id"`
+	OccurredAt time.Time        `json:"occurred_at"`
+	Action     string           `json:"action"`
+	Hostname   *string          `json:"hostname"`
+	Rule       *WAFHistoryRule  `json:"rule"`
+	Before     *WAFHistoryState `json:"before"`
+	After      *WAFHistoryState `json:"after"`
+	Actor      WAFHistoryActor  `json:"actor"`
+	Detail     string           `json:"detail"`
+}
+
+// WAFHistoryPage is a page of changes, newest first, and the cursor of the next, nil after the last.
+type WAFHistoryPage struct {
+	Entries    []WAFHistoryEntry `json:"entries"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// WAFHistoryQuery pages the change history.
+type WAFHistoryQuery struct {
+	Cursor string
+	Limit  int
+}
+
 // ErrWAFNotFound reports a zone the organisation does not host, or a hostname policy or rule the zone does not hold.
 var ErrWAFNotFound = errors.New("not found")
 
@@ -309,4 +362,30 @@ func (c *Client) ListZoneWAFEvents(ctx context.Context, zone string, query WAFEv
 		return nil, errMissingWAFDocument("events")
 	}
 	return &WAFEventPage{Events: *envelope.Events, NextCursor: envelope.NextCursor}, nil
+}
+
+// ListZoneWAFHistory reads who changed the edge WAF of a zone and when, newest first.
+func (c *Client) ListZoneWAFHistory(ctx context.Context, zone string, query WAFHistoryQuery) (*WAFHistoryPage, error) {
+	values := url.Values{}
+	if query.Cursor != "" {
+		values.Set("cursor", query.Cursor)
+	}
+	if query.Limit > 0 {
+		values.Set("limit", strconv.Itoa(query.Limit))
+	}
+	path := c.wafPath(zone, "/history")
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var envelope struct {
+		Entries    *[]WAFHistoryEntry `json:"entries"`
+		NextCursor *string            `json:"next_cursor"`
+	}
+	if requestError := c.wafRequest(ctx, http.MethodGet, path, nil, &envelope); requestError != nil {
+		return nil, requestError
+	}
+	if envelope.Entries == nil {
+		return nil, errMissingWAFDocument("entries")
+	}
+	return &WAFHistoryPage{Entries: *envelope.Entries, NextCursor: envelope.NextCursor}, nil
 }

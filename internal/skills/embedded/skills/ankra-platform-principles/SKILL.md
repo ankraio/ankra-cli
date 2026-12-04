@@ -64,6 +64,7 @@ Route to the golden-path owner first, then to its detail skill.
 | Backup vaults, restore points, protecting or cloning a stack with its data | `ankra-backups` | |
 | Alerting and notification routing | `ankra-alerts-webhooks` | |
 | Something is broken right now | `ankra-troubleshooting` | `ankra-ai-agents` |
+| Publish a single HTML page, report or static site, public or organisation-only | `ankra-pages` | `ankra-security` |
 | Permissions, tokens, RBAC, cluster access, hardening, CVEs, KEV and EPSS | `ankra-security` | `ankra-sops-secrets` |
 | AI models, MCP tools, agent runs, the AI board | `ankra-ai-agents` | `ankra-ai-gateway` |
 | Ask/Agent mode per Slack, Teams or SCM binding; AI review of PRs; fix PRs for failed runs | `ankra-ai-gateway` | `ankra-cicd` |
