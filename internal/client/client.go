@@ -31,6 +31,10 @@ type Client struct {
 	HTTP          *http.Client
 	StreamingHTTP *http.Client
 
+	// pagesHTTP is the lane the Ankra Pages routes ride (pages.go); nil on a
+	// Client not built by New, which then uses HTTP.
+	pagesHTTP *http.Client
+
 	// orgOverride, when non-empty, is sent as the orgOverrideHeader on every
 	// request so commands run against a non-selected organisation.
 	orgOverride string
@@ -163,6 +167,7 @@ func New(token, baseURL string) *Client {
 	c.StreamingHTTP = &http.Client{
 		Transport: sharedTransport,
 	}
+	c.pagesHTTP = c.newPagesHTTPClient()
 	return c
 }
 

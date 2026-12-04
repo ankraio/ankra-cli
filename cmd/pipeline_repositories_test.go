@@ -635,3 +635,144 @@ func TestPipelineRepositoriesSetModeFailsWhenTheModeWasNotApplied(t *testing.T) 
 		t.Errorf("error = %v, want the unapplied mode reported", executeError)
 	}
 }
+
+// pipelineSetAutomaticRerunMock records the automatic re-run change and the
+// repository read.
+type pipelineSetAutomaticRerunMock struct {
+	called       bool
+	repositoryID string
+	isOn         bool
+	answered     *bool
+	isUnreported bool
+	err          error
+}
+
+func (m *pipelineSetAutomaticRerunMock) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context,
+	repositoryID string, isOn bool) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.isOn = true, repositoryID, isOn
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &isOn
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "acme", Name: "cluster",
+		AutomaticInfrastructureRerun: answered}, nil
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunSendsEachValue(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	for _, testCase := range []struct {
+		value          string
+		want           bool
+		wantLine       string
+		isSentenceWant bool
+	}{
+		{value: "on", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+		{value: "off", want: false, wantLine: "Auto re-run:    off"},
+		{value: "ON", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+	} {
+		mockClient := &pipelineSetAutomaticRerunMock{}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-automatic-rerun %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.isOn != testCase.want {
+			t.Errorf("set-automatic-rerun %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("set-automatic-rerun %s output = %q, want %q", testCase.value, output, testCase.wantLine)
+		}
+		if strings.Contains(output, pipelineAutomaticRerunOnSentence) != testCase.isSentenceWant {
+			t.Errorf("set-automatic-rerun %s output = %q, sentence wanted %v", testCase.value, output,
+				testCase.isSentenceWant)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticInfrastructureRerunAliasWorks(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-infrastructure-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+	if executeError != nil || !mockClient.called || !mockClient.isOn {
+		t.Errorf("alias: error = %v mock = %+v", executeError, mockClient)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "sometimes")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun", "acme/cluster", "on")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunFailsWhenNotStored(t *testing.T) {
+	for _, mockClient := range []*pipelineSetAutomaticRerunMock{
+		{answered: new(bool)},
+		{isUnreported: true},
+	} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the automatic re-run") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunPassesThePlatformError(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunStructuredOutputCarriesTheField(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["automatic_infrastructure_rerun"] != true {
+		t.Errorf("automatic_infrastructure_rerun = %v, want true", decoded["automatic_infrastructure_rerun"])
+	}
+}
+
+func TestPipelineRepositoriesGetShowsTheAutomaticRerun(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	isOn := true
+	for _, testCase := range []struct {
+		value    *bool
+		wantLine string
+	}{
+		{value: &isOn, wantLine: "Auto re-run:    on"},
+		{value: new(bool), wantLine: "Auto re-run:    off"},
+		{value: nil, wantLine: "Auto re-run:    -"},
+	} {
+		mockClient := &pipelineLaneMock{getRepositoryResult: &client.PipelineRepository{
+			ID: repositoryID, Provider: "github", Owner: "acme", Name: "cluster", DefaultBranch: "main",
+			AutomaticInfrastructureRerun: testCase.value,
+		}}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "get", repositoryID)
+		if executeError != nil {
+			t.Fatalf("get error = %v", executeError)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("output = %q, want %q", output, testCase.wantLine)
+		}
+	}
+}

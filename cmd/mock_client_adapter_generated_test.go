@@ -1154,6 +1154,22 @@ func (m mockClientAdapter) CreateOvhSSHKeyCredential(a0 client.CreateSSHKeyCrede
 	}
 	return baseMock{}.CreateOvhSSHKeyCredential(a0)
 }
+func (m mockClientAdapter) CreatePagesDeployment(a0 context.Context, a1 string, a2 client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error) {
+	if target, ok := m.target.(interface {
+		CreatePagesDeployment(a0 context.Context, a1 string, a2 client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
+	}); ok {
+		return target.CreatePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.CreatePagesDeployment(a0, a1, a2)
+}
+func (m mockClientAdapter) CreatePagesSite(a0 context.Context, a1 string) (*client.PagesSite, error) {
+	if target, ok := m.target.(interface {
+		CreatePagesSite(a0 context.Context, a1 string) (*client.PagesSite, error)
+	}); ok {
+		return target.CreatePagesSite(a0, a1)
+	}
+	return baseMock{}.CreatePagesSite(a0, a1)
+}
 func (m mockClientAdapter) CreatePipelineRun(a0 context.Context, a1 client.PipelineSelector, a2 client.CreatePipelineRunRequest) (*client.CreatePipelineRunResult, error) {
 	if target, ok := m.target.(interface {
 		CreatePipelineRun(a0 context.Context, a1 client.PipelineSelector, a2 client.CreatePipelineRunRequest) (*client.CreatePipelineRunResult, error)
@@ -1824,6 +1840,14 @@ func (m mockClientAdapter) DeleteOvhNodeGroup(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.DeleteOvhNodeGroup(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) DeletePagesSite(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		DeletePagesSite(a0 context.Context, a1 string) error
+	}); ok {
+		return target.DeletePagesSite(a0, a1)
+	}
+	return baseMock{}.DeletePagesSite(a0, a1)
+}
 func (m mockClientAdapter) DeletePersonalAIKey(a0 string) error {
 	if target, ok := m.target.(interface{ DeletePersonalAIKey(a0 string) error }); ok {
 		return target.DeletePersonalAIKey(a0)
@@ -2029,6 +2053,14 @@ func (m mockClientAdapter) DeployClusterStackDraft(a0 context.Context, a1 string
 		return target.DeployClusterStackDraft(a0, a1, a2)
 	}
 	return baseMock{}.DeployClusterStackDraft(a0, a1, a2)
+}
+func (m mockClientAdapter) DeployPagesArchive(a0 context.Context, a1 string, a2 string, a3 []byte) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		DeployPagesArchive(a0 context.Context, a1 string, a2 string, a3 []byte) (*client.PagesDeployment, error)
+	}); ok {
+		return target.DeployPagesArchive(a0, a1, a2, a3)
+	}
+	return baseMock{}.DeployPagesArchive(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) DeprecateStackProfileVersion(a0 context.Context, a1 string, a2 int, a3 client.DeprecateStackProfileVersionRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -2478,6 +2510,14 @@ func (m mockClientAdapter) ExportStackProfileIac(a0 string, a1 int) (*client.Sta
 	}
 	return baseMock{}.ExportStackProfileIac(a0, a1)
 }
+func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FinalizePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
 		FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error)
@@ -2661,6 +2701,14 @@ func (m mockClientAdapter) GetAgentTolerations(a0 context.Context, a1 string) (*
 		return target.GetAgentTolerations(a0, a1)
 	}
 	return baseMock{}.GetAgentTolerations(a0, a1)
+}
+func (m mockClientAdapter) GetAlertDeliverySummary() (*client.AlertDeliverySummary, error) {
+	if target, ok := m.target.(interface {
+		GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+	}); ok {
+		return target.GetAlertDeliverySummary()
+	}
+	return baseMock{}.GetAlertDeliverySummary()
 }
 func (m mockClientAdapter) GetAlertDestination(a0 string) (*client.AlertDestination, error) {
 	if target, ok := m.target.(interface {
@@ -3574,6 +3622,14 @@ func (m mockClientAdapter) GetDeprovisionVolumes(a0 string, a1 string) (*client.
 	}
 	return baseMock{}.GetDeprovisionVolumes(a0, a1)
 }
+func (m mockClientAdapter) GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetDigitaloceanBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetDigitaloceanBastionAllowedIPs(a0, a1)
+}
 func (m mockClientAdapter) GetDigitaloceanBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetDigitaloceanBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -3725,6 +3781,14 @@ func (m mockClientAdapter) GetHelmReleaseHistory(a0 string, a1 string, a2 string
 		return target.GetHelmReleaseHistory(a0, a1, a2, a3)
 	}
 	return baseMock{}.GetHelmReleaseHistory(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetHetznerBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetHetznerBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetHetznerBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -4030,6 +4094,14 @@ func (m mockClientAdapter) GetOvhAccessInfo(a0 string) (*client.ClusterAccessInf
 	}
 	return baseMock{}.GetOvhAccessInfo(a0)
 }
+func (m mockClientAdapter) GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetOvhBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetOvhBastionAllowedIPs(a0, a1)
+}
 func (m mockClientAdapter) GetOvhBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetOvhBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -4085,6 +4157,14 @@ func (m mockClientAdapter) GetOvhWorkerCount(a0 string) (*client.WorkerCountResu
 		return target.GetOvhWorkerCount(a0)
 	}
 	return baseMock{}.GetOvhWorkerCount(a0)
+}
+func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error)
+	}); ok {
+		return target.GetPagesSite(a0, a1)
+	}
+	return baseMock{}.GetPagesSite(a0, a1)
 }
 func (m mockClientAdapter) GetPersonalAIKeysPolicy() (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -4894,6 +4974,14 @@ func (m mockClientAdapter) GetTicketSyncConnection(a0 context.Context, a1 string
 	}
 	return baseMock{}.GetTicketSyncConnection(a0, a1)
 }
+func (m mockClientAdapter) GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetUpcloudBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetUpcloudBastionAllowedIPs(a0, a1)
+}
 func (m mockClientAdapter) GetUpcloudBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetUpcloudBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -5301,6 +5389,14 @@ func (m mockClientAdapter) ListAlertDestinations(a0 client.ListAlertDestinations
 		return target.ListAlertDestinations(a0)
 	}
 	return baseMock{}.ListAlertDestinations(a0)
+}
+func (m mockClientAdapter) ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error) {
+	if target, ok := m.target.(interface {
+		ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+	}); ok {
+		return target.ListAlertFirings(a0, a1)
+	}
+	return baseMock{}.ListAlertFirings(a0, a1)
 }
 func (m mockClientAdapter) ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error) {
 	if target, ok := m.target.(interface {
@@ -6198,6 +6294,14 @@ func (m mockClientAdapter) ListObjectStorageBuckets() (*client.ObjectStorageBuck
 	}
 	return baseMock{}.ListObjectStorageBuckets()
 }
+func (m mockClientAdapter) ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error) {
+	if target, ok := m.target.(interface {
+		ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
+	}); ok {
+		return target.ListOrgNotifications(a0)
+	}
+	return baseMock{}.ListOrgNotifications(a0)
+}
 func (m mockClientAdapter) ListOrgSSHKeyCredentials() ([]client.SSHKeyCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListOrgSSHKeyCredentials() ([]client.SSHKeyCredentialListItem, error)
@@ -6301,6 +6405,22 @@ func (m mockClientAdapter) ListOvhSSHKeyCredentials() ([]client.OvhCredentialLis
 		return target.ListOvhSSHKeyCredentials()
 	}
 	return baseMock{}.ListOvhSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error)
+	}); ok {
+		return target.ListPagesDeployments(a0, a1, a2)
+	}
+	return baseMock{}.ListPagesDeployments(a0, a1, a2)
+}
+func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSiteList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesSites(a0 context.Context) (*client.PagesSiteList, error)
+	}); ok {
+		return target.ListPagesSites(a0)
+	}
+	return baseMock{}.ListPagesSites(a0)
 }
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
@@ -6918,6 +7038,14 @@ func (m mockClientAdapter) ListStackSecurityWorkloads(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.ListStackSecurityWorkloads(a0, a1)
 }
+func (m mockClientAdapter) ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error) {
+	if target, ok := m.target.(interface {
+		ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error)
+	}); ok {
+		return target.ListStateSnapshots(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListStateSnapshots(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ListSupportTickets(a0 context.Context, a1 client.ListSupportTicketsOptions) (*client.SupportTicketListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListSupportTickets(a0 context.Context, a1 client.ListSupportTicketsOptions) (*client.SupportTicketListResponse, error)
@@ -7069,6 +7197,14 @@ func (m mockClientAdapter) ListZoneWAFEvents(a0 context.Context, a1 string, a2 c
 		return target.ListZoneWAFEvents(a0, a1, a2)
 	}
 	return baseMock{}.ListZoneWAFEvents(a0, a1, a2)
+}
+func (m mockClientAdapter) ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error) {
+	if target, ok := m.target.(interface {
+		ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
+	}); ok {
+		return target.ListZoneWAFHistory(a0, a1, a2)
+	}
+	return baseMock{}.ListZoneWAFHistory(a0, a1, a2)
 }
 func (m mockClientAdapter) ListZoneWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error) {
 	if target, ok := m.target.(interface {
@@ -7717,6 +7853,14 @@ func (m mockClientAdapter) ResizePlayground(a0 string, a1 string) (*client.Resiz
 		return target.ResizePlayground(a0, a1)
 	}
 	return baseMock{}.ResizePlayground(a0, a1)
+}
+func (m mockClientAdapter) ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error) {
+	if target, ok := m.target.(interface {
+		ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error)
+	}); ok {
+		return target.ResizePlaygroundDisk(a0, a1)
+	}
+	return baseMock{}.ResizePlaygroundDisk(a0, a1)
 }
 func (m mockClientAdapter) ResolveAllClusterGitopsConflicts(a0 context.Context, a1 string, a2 string) (*client.GitopsConflictResolution, error) {
 	if target, ok := m.target.(interface {
@@ -8621,13 +8765,13 @@ func (m mockClientAdapter) SetOSPatchPolicy(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.SetOSPatchPolicy(a0, a1, a2, a3)
 }
-func (m mockClientAdapter) SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error) {
+func (m mockClientAdapter) SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
-		SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error)
+		SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error)
 	}); ok {
-		return target.SetOrganisationCIPoolMember(a0, a1, a2)
+		return target.SetOrganisationCIPoolMember(a0, a1, a2, a3)
 	}
-	return baseMock{}.SetOrganisationCIPoolMember(a0, a1, a2)
+	return baseMock{}.SetOrganisationCIPoolMember(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) SetOrganisationDomain(a0 context.Context, a1 string) (*client.OrganisationDomain, error) {
 	if target, ok := m.target.(interface {
@@ -8660,6 +8804,14 @@ func (m mockClientAdapter) SetOvhGatewayModel(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.SetOvhGatewayModel(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		SetPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.SetPagesAlias(a0, a1, a2, a3)
+	}
+	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
 		SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error)
@@ -8675,6 +8827,14 @@ func (m mockClientAdapter) SetPipelineMergeTrainSettings(a0 context.Context, a1 
 		return target.SetPipelineMergeTrainSettings(a0, a1, a2)
 	}
 	return baseMock{}.SetPipelineMergeTrainSettings(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
@@ -9586,9 +9746,9 @@ func (m mockClientAdapter) UpdateCostSettings(a0 client.CostSettings) (*client.C
 	}
 	return baseMock{}.UpdateCostSettings(a0)
 }
-func (m mockClientAdapter) UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateDigitaloceanBastionAllowedIPs(a0, a1, a2)
 	}
@@ -9666,9 +9826,9 @@ func (m mockClientAdapter) UpdateHelmRegistryCredential(a0 string, a1 client.Upd
 	}
 	return baseMock{}.UpdateHelmRegistryCredential(a0, a1)
 }
-func (m mockClientAdapter) UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateHetznerBastionAllowedIPs(a0, a1, a2)
 	}
@@ -9834,9 +9994,9 @@ func (m mockClientAdapter) UpdateOrganisationVariable(a0 context.Context, a1 str
 	}
 	return baseMock{}.UpdateOrganisationVariable(a0, a1, a2, a3, a4)
 }
-func (m mockClientAdapter) UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateOvhBastionAllowedIPs(a0, a1, a2)
 	}
@@ -10090,9 +10250,9 @@ func (m mockClientAdapter) UpdateTicketSyncConnection(a0 context.Context, a1 str
 	}
 	return baseMock{}.UpdateTicketSyncConnection(a0, a1, a2)
 }
-func (m mockClientAdapter) UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error) {
+func (m mockClientAdapter) UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {
-		UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+		UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	}); ok {
 		return target.UpdateUpcloudBastionAllowedIPs(a0, a1, a2)
 	}
@@ -11157,10 +11317,16 @@ var _ interface {
 	VerifyBackupVault(a0 string) (*client.BackupVault, error)
 } = (*backupVaultsMock)(nil)
 var _ interface {
-	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetHetznerBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
-	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	DiagnoseHetznerBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -11528,7 +11694,7 @@ var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*clusterFlagCommandMock)(nil)
 var _ interface {
-	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 []string) (*client.UpdateBastionAllowedIPsResult, error)
+	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*clusterFlagCommandMock)(nil)
 var _ interface {
 	UpdateHetznerClusterSSHKeys(a0 string, a1 []string) (*client.UpdateClusterSSHKeysResult, error)
@@ -11837,6 +12003,27 @@ var _ interface {
 var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*deleteTransportErrorMock)(nil)
+var _ interface {
+	GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	GetAlertDestination(a0 string) (*client.AlertDestination, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertDestinations(a0 client.ListAlertDestinationsOptions) (*client.AlertDestinationList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertFirings(a0 string, a1 client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListAlertRules(a0 client.ListAlertRulesOptions) (*client.AlertRuleList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListNotificationRoutes() (*client.NotificationRouteList, error)
+} = (*deliveryMock)(nil)
+var _ interface {
+	ListOrgNotifications(a0 client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
+} = (*deliveryMock)(nil)
 var _ interface {
 	DeployApplication(a0 context.Context, a1 string, a2 client.DeployApplicationRequest) (json.RawMessage, error)
 } = (*deployDefaultTagMock)(nil)
@@ -12322,6 +12509,9 @@ var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*nodeGroupRecordedMock)(nil)
 var _ interface {
+	GetHetznerNodeGroupAutoscaling(a0 string, a1 string) (*client.NodeGroupAutoscalingResult, error)
+} = (*nodeGroupRecordedMock)(nil)
+var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*nodeGroupRecordedMock)(nil)
 var _ interface {
@@ -12419,7 +12609,7 @@ var _ interface {
 	RemoveOrganisationCIPoolMember(a0 context.Context, a1 string) (*client.OrganisationCIPool, error)
 } = (*orgCIPoolMock)(nil)
 var _ interface {
-	SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int) (*client.OrganisationCIPool, error)
+	SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error)
 } = (*orgCIPoolMock)(nil)
 var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
@@ -12653,6 +12843,9 @@ var _ interface {
 	GetPipelineRunResourceSuggestions(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 int) (*client.PipelineResourceSuggestions, error)
 } = (*pipelineReadsMock)(nil)
 var _ interface {
+	SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+} = (*pipelineSetAutomaticRerunMock)(nil)
+var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*pipelineSetClusterMock)(nil)
 var _ interface {
@@ -12723,6 +12916,9 @@ var _ interface {
 } = (*playgroundMock)(nil)
 var _ interface {
 	ResizePlayground(a0 string, a1 string) (*client.ResizePlaygroundResult, error)
+} = (*playgroundMock)(nil)
+var _ interface {
+	ResizePlaygroundDisk(a0 string, a1 int) (*client.ResizePlaygroundResult, error)
 } = (*playgroundMock)(nil)
 var _ interface {
 	SubmitLimitRequest(a0 string, a1 int64, a2 string) (*client.LimitRequest, error)
@@ -13015,6 +13211,15 @@ var _ interface {
 var _ interface {
 	ListRuns(a0 client.ListRunsOptions) (*client.RunListResult, error)
 } = (*runsFilterMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*scaleBoundsMock)(nil)
+var _ interface {
+	GetHetznerNodeGroupAutoscaling(a0 string, a1 string) (*client.NodeGroupAutoscalingResult, error)
+} = (*scaleBoundsMock)(nil)
+var _ interface {
+	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
+} = (*scaleBoundsMock)(nil)
 var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)
@@ -13656,6 +13861,9 @@ var _ interface {
 } = (*wafCommandMock)(nil)
 var _ interface {
 	ListZoneWAFEvents(a0 context.Context, a1 string, a2 client.WAFEventQuery) (*client.WAFEventPage, error)
+} = (*wafCommandMock)(nil)
+var _ interface {
+	ListZoneWAFHistory(a0 context.Context, a1 string, a2 client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 } = (*wafCommandMock)(nil)
 var _ interface {
 	SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)

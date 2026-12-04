@@ -72,6 +72,20 @@ type OrganisationCISettings struct {
 	// and a queued run also waits for free CI step capacity). It is absent
 	// from a platform that predates it rather than reading as empty.
 	RunAdmission string `json:"ci_run_admission,omitempty" yaml:"ci_run_admission,omitempty"`
+	// PullRequestAgeingMinutes is how long a run that is not default-branch
+	// work (a push to a repository's default branch, a merge train car) waits,
+	// counted from when it was queued, before run admission, the step claim
+	// and the agent's job priority serve it with default-branch work. Zero,
+	// Ankra's default, never ages a run; the most is 1440. It is absent from a
+	// platform that predates it rather than reading as zero.
+	PullRequestAgeingMinutes *int `json:"ci_pull_request_ageing_minutes,omitempty" yaml:"ci_pull_request_ageing_minutes,omitempty"`
+	// RunBudgetFromFirstDispatch is whether a run's overall time budget, after
+	// which a step still pending is concluded step_stranded, counts from the
+	// run's first dispatched step rather than its creation, so time spent
+	// queued spends none of it; a run nothing ever started still ends 24 hours
+	// after it was created. False, Ankra's default, counts from creation. It
+	// is absent from a platform that predates it rather than reading as false.
+	RunBudgetFromFirstDispatch *bool `json:"ci_run_budget_from_first_dispatch,omitempty" yaml:"ci_run_budget_from_first_dispatch,omitempty"`
 	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
 	// a run whose largest step no node of the pipeline cluster can hold moves
 	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
@@ -136,6 +150,14 @@ const (
 	// also holds a queued run while the organisation's CI clusters have no
 	// step capacity left beside the runs already started.
 	CIRunAdmissionCapacity = "capacity"
+)
+
+// The pull request ageing bounds, mirroring enginekit/cisettings: zero is
+// off, and a day is the longest a run can usefully be asked to wait before it
+// is served with default-branch work.
+const (
+	CIPullRequestAgeingMinutesMin = 0
+	CIPullRequestAgeingMinutesMax = 1440
 )
 
 // The CI playground idle time, mirroring enginekit/cisettings: how many
@@ -228,11 +250,14 @@ type OrganisationCICapacity struct {
 
 // OrganisationCICapacityMember is one CI pool member's slots and load.
 // CanRunSteps says its agent exists, runs pipeline steps and is checking in;
-// IsFull says every one of its workers is taken.
+// IsFull says every one of its workers is taken. Priority is the member's
+// tier, filled before every lower one; nil from a platform that predates
+// priorities.
 type OrganisationCICapacityMember struct {
 	ClusterID     string `json:"cluster_id" yaml:"cluster_id"`
 	ClusterName   string `json:"cluster_name" yaml:"cluster_name"`
 	Weight        int    `json:"weight" yaml:"weight"`
+	Priority      *int   `json:"priority,omitempty" yaml:"priority,omitempty"`
 	IsPrimary     bool   `json:"is_primary" yaml:"is_primary"`
 	IsListed      bool   `json:"is_listed" yaml:"is_listed"`
 	CIWorkerCount int    `json:"ci_worker_count" yaml:"ci_worker_count"`
