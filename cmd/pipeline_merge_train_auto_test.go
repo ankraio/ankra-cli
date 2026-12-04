@@ -31,9 +31,9 @@ func TestPipelineTrainEnableSendsAutoForMaxCarsAndSideLanes(t *testing.T) {
 		t.Fatalf("--side-lanes auto sends auto, got %+v", mock.settingsRequest.SideLanes)
 	}
 	for _, want := range []string{
-		"testing 8 car(s) at once (auto: 8: 2 of the last 30 pull requests to leave the train failed on " +
+		"testing 8 car(s) at once (auto: 2 of the last 30 pull requests to leave the train failed on " +
 			"their own work).",
-		"Side lanes: 2 (auto: 2: 3 suspects set aside, 3 of 16 run slots free with one kept for the train's car);",
+		"Side lanes: 2 (auto: 3 suspects set aside, 3 of 16 run slots free with one kept for the train's car);",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output lacks %q:\n%s", want, output)
@@ -116,8 +116,8 @@ func TestPipelineTrainListShowsTheEffectiveValueAndItsReason(t *testing.T) {
 		t.Fatalf("list: %v", runError)
 	}
 	for _, want := range []string{
-		"Merge train: on, 8 car(s) tested at once (auto: 8: 2 of the last 30 pull requests",
-		"Side lanes: 2 (auto: 2: 3 suspects set aside",
+		"Merge train: on, 8 car(s) tested at once (auto: 2 of the last 30 pull requests",
+		"Side lanes: 2 (auto: 3 suspects set aside",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("list lacks %q:\n%s", want, output)
@@ -150,13 +150,21 @@ func TestPipelineTrainListShowsTheEffectiveValueAndItsReason(t *testing.T) {
 func TestPipelineTrainAutoSuffixWithoutAReason(t *testing.T) {
 	isAuto := true
 	blank := "  "
-	if suffix := pipelineTrainAutoSuffix(&isAuto, nil); suffix != " (auto)" {
+	onlyTheNumber := "3:"
+	otherNumber := "5: a reason about another number."
+	if suffix := pipelineTrainAutoSuffix(3, &isAuto, nil); suffix != " (auto)" {
 		t.Fatalf("auto without a reason = %q", suffix)
 	}
-	if suffix := pipelineTrainAutoSuffix(&isAuto, &blank); suffix != " (auto)" {
+	if suffix := pipelineTrainAutoSuffix(3, &isAuto, &blank); suffix != " (auto)" {
 		t.Fatalf("auto with a blank reason = %q", suffix)
 	}
-	if suffix := pipelineTrainAutoSuffix(nil, nil); suffix != "" {
+	if suffix := pipelineTrainAutoSuffix(3, &isAuto, &onlyTheNumber); suffix != " (auto)" {
+		t.Fatalf("auto with a reason that is only the number = %q", suffix)
+	}
+	if suffix := pipelineTrainAutoSuffix(3, &isAuto, &otherNumber); suffix != " (auto: 5: a reason about another number)" {
+		t.Fatalf("a reason that opens with another number keeps it, got %q", suffix)
+	}
+	if suffix := pipelineTrainAutoSuffix(3, nil, nil); suffix != "" {
 		t.Fatalf("a platform without auto = %q", suffix)
 	}
 }

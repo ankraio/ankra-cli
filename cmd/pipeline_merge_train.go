@@ -216,7 +216,7 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 		state = "on"
 	}
 	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once%s.\n", state, train.Settings.MaxCars,
-		pipelineTrainAutoSuffix(train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
+		pipelineTrainAutoSuffix(train.Settings.MaxCars, train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
 	printPipelineTrainAutoAdmit(output, train.Settings, nil)
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
@@ -650,20 +650,28 @@ func pipelineTrainSideLanesSentence(settings client.PipelineMergeTrainSettings) 
 	}
 	return fmt.Sprintf("Side lanes: %d%s; the pull requests a failed car run can be are set aside and tested alone "+
 		"on the base branch head, up to %d at once, while the others are rebuilt and the train goes on.",
-		*settings.SideLanes, pipelineTrainAutoSuffix(settings.SideLanesAuto, settings.SideLanesReason),
+		*settings.SideLanes, pipelineTrainAutoSuffix(*settings.SideLanes, settings.SideLanesAuto, settings.SideLanesReason),
 		*settings.SideLanes)
 }
 
 // pipelineTrainAutoSuffix is " (auto: <reason>)" for a setting the train picks
 // itself, " (auto)" when the platform gave no reason, and empty for a number.
-func pipelineTrainAutoSuffix(isAuto *bool, reason *string) string {
+// The platform's reason opens with the number, "8: 2 of the last 30 …", which
+// the sentence already says, so that opening is left out.
+func pipelineTrainAutoSuffix(number int, isAuto *bool, reason *string) string {
 	if isAuto == nil || !*isAuto {
 		return ""
 	}
-	if reason == nil || strings.TrimSpace(*reason) == "" {
+	if reason == nil {
 		return " (auto)"
 	}
-	return fmt.Sprintf(" (auto: %s)", strings.TrimSuffix(strings.TrimSpace(*reason), "."))
+	explanation := strings.TrimSpace(*reason)
+	explanation = strings.TrimSpace(strings.TrimPrefix(explanation, fmt.Sprintf("%d:", number)))
+	explanation = strings.TrimSuffix(explanation, ".")
+	if explanation == "" {
+		return " (auto)"
+	}
+	return fmt.Sprintf(" (auto: %s)", explanation)
 }
 
 // pipelineTrainCountFromFlag reads --max-cars or --side-lanes: auto, or a
@@ -1390,7 +1398,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			}
 			if settings.Enabled {
 				_, _ = fmt.Fprintf(command.OutOrStdout(), "The merge train is on, testing %d car(s) at once%s.\n",
-					settings.MaxCars, pipelineTrainAutoSuffix(settings.MaxCarsAuto, settings.MaxCarsReason))
+					settings.MaxCars, pipelineTrainAutoSuffix(settings.MaxCars, settings.MaxCarsAuto, settings.MaxCarsReason))
 				printPipelineTrainAutoAdmit(command.OutOrStdout(), *settings, &request)
 				if criterion != nil && *criterion == client.PipelineMergeTrainCriterionReady &&
 					settings.AutoAdmitCriterion == client.PipelineMergeTrainCriterionReady {
