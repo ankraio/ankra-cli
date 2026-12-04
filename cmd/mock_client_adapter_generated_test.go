@@ -12985,6 +12985,27 @@ var _ interface {
 var _ interface{ ProjectOverride() string } = (*projectScopeMock)(nil)
 var _ interface{ SetProjectOverride(a0 string) } = (*projectScopeMock)(nil)
 var _ interface {
+	CreateProjectWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	DeleteProjectWAFRule(a0 context.Context, a1 string, a2 string) error
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	GetProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	InheritProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	ListProjectWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	SetProjectWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.ProjectWAFSettings, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
+	UpdateProjectWAFRule(a0 context.Context, a1 string, a2 string, a3 client.WAFRuleInput) (*client.WAFRule, error)
+} = (*projectWAFCommandMock)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*projectsMock)(nil)
 var _ interface {
