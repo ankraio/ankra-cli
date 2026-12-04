@@ -2453,7 +2453,7 @@ func (m baseMock) GetUpgradeRehearsalReport(clusterID, rehearsalID string) (*cli
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) GetUpgradeRehearsalReportMarkdown(clusterID, rehearsalID string) (string, error) {
+func (m baseMock) GetUpgradeRehearsalReportMarkdown(ctx context.Context, clusterID, rehearsalID string) (string, error) {
 	return "", errors.New("not implemented")
 }
 

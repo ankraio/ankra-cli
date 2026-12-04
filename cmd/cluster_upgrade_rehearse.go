@@ -217,7 +217,7 @@ Examples:
 			return resolveError
 		}
 		if format == outputDefault {
-			page, reportError := apiClient.GetUpgradeRehearsalReportMarkdown(clusterID, args[1])
+			page, reportError := apiClient.GetUpgradeRehearsalReportMarkdown(cmd.Context(), clusterID, args[1])
 			if reportError != nil {
 				return upgradeRehearsalError("reading the upgrade rehearsal report", reportError, exitError)
 			}
@@ -294,7 +294,9 @@ Examples:
 // report a rehearsal has not written yet exits 9: nothing failed. Any other
 // 409 is the platform refusing the request with its reason, and exits
 // conflictCode: 8 for an estimate or a start (nothing was started), 1 for a
-// cancel of a rehearsal that already ended.
+// cancel of a rehearsal that already ended. Anything else, such as a 503 from
+// a platform whose rehearsals are not available, exits 1 (exitError) with
+// the platform's words.
 func upgradeRehearsalError(operation string, apiError error, conflictCode int) error {
 	var denied *client.PermissionDeniedError
 	if errors.As(apiError, &denied) {
@@ -316,7 +318,7 @@ func upgradeRehearsalError(operation string, apiError error, conflictCode int) e
 	case unexpected.StatusCode == http.StatusConflict:
 		return withExitCode(conflictCode, fmt.Errorf("%s: %w", operation, apiError))
 	}
-	return fmt.Errorf("%s: %w", operation, apiError)
+	return withExitCode(exitError, fmt.Errorf("%s: %w", operation, apiError))
 }
 
 // upgradeRehearsalCost renders a cost in cents, saying so when it is unknown

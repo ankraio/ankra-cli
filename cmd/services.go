@@ -824,7 +824,7 @@ type APIClient interface {
 	GetUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error)
 	CancelUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error)
 	GetUpgradeRehearsalReport(clusterID, rehearsalID string) (*client.UpgradeRehearsalReportResponse, error)
-	GetUpgradeRehearsalReportMarkdown(clusterID, rehearsalID string) (string, error)
+	GetUpgradeRehearsalReportMarkdown(ctx context.Context, clusterID, rehearsalID string) (string, error)
 	UpgradeHetznerK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error)
 	ListHetznerNodeGroups(clusterID string) (*client.NodeGroupListResult, error)
 	AddHetznerNodeGroup(ctx context.Context, clusterID string, req client.AddNodeGroupRequest, wait bool) (*client.AddNodeGroupResult, bool, error)

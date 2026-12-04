@@ -5070,13 +5070,13 @@ func (m mockClientAdapter) GetUpgradeRehearsalReport(a0 string, a1 string) (*cli
 	}
 	return baseMock{}.GetUpgradeRehearsalReport(a0, a1)
 }
-func (m mockClientAdapter) GetUpgradeRehearsalReportMarkdown(a0 string, a1 string) (string, error) {
+func (m mockClientAdapter) GetUpgradeRehearsalReportMarkdown(a0 context.Context, a1 string, a2 string) (string, error) {
 	if target, ok := m.target.(interface {
-		GetUpgradeRehearsalReportMarkdown(a0 string, a1 string) (string, error)
+		GetUpgradeRehearsalReportMarkdown(a0 context.Context, a1 string, a2 string) (string, error)
 	}); ok {
-		return target.GetUpgradeRehearsalReportMarkdown(a0, a1)
+		return target.GetUpgradeRehearsalReportMarkdown(a0, a1, a2)
 	}
-	return baseMock{}.GetUpgradeRehearsalReportMarkdown(a0, a1)
+	return baseMock{}.GetUpgradeRehearsalReportMarkdown(a0, a1, a2)
 }
 func (m mockClientAdapter) GetWallet() (*client.Wallet, error) {
 	if target, ok := m.target.(interface {

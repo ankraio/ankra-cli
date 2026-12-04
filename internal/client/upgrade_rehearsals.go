@@ -170,26 +170,12 @@ func (c *Client) GetUpgradeRehearsalReport(clusterID, rehearsalID string) (*Upgr
 }
 
 // GetUpgradeRehearsalReportMarkdown reads a rehearsal's report as the
-// markdown page the platform renders from it.
-func (c *Client) GetUpgradeRehearsalReportMarkdown(clusterID, rehearsalID string) (string, error) {
-	endpoint := c.upgradeRehearsalsURL(clusterID, rehearsalID, "report") + "?format=markdown"
-	request, requestError := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
-	if requestError != nil {
-		return "", fmt.Errorf("create request: %w", requestError)
-	}
-	request.Header.Set("Authorization", "Bearer "+c.Token)
-	request.Header.Set("Accept", "text/markdown")
-	response, doError := c.HTTP.Do(request)
-	if doError != nil {
-		return "", fmt.Errorf("request failed: %w", doError)
-	}
-	defer closeBody(response)
-	body, readError := readResponseBody(response)
+// markdown page the platform renders from it, bound to ctx.
+func (c *Client) GetUpgradeRehearsalReportMarkdown(ctx context.Context, clusterID, rehearsalID string) (string, error) {
+	body, readError := c.getAccepting(ctx,
+		c.upgradeRehearsalsURL(clusterID, rehearsalID, "report")+"?format=markdown", "text/markdown")
 	if readError != nil {
-		return "", fmt.Errorf("read response: %w", readError)
-	}
-	if responseError := errorFromResponse(response.StatusCode, body); responseError != nil {
-		return "", responseError
+		return "", readError
 	}
 	return string(body), nil
 }
