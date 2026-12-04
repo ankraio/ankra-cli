@@ -8,6 +8,10 @@
 
 - **`ankra org ci-settings pool add <cluster> --priority <n>` fills one CI cluster first and sends runs to another only when it is full.** A run goes to the highest priority that has a member with a CI worker free, and among the members of that priority to the least loaded by weight, as before; a lower priority takes a run only when every member above it is full. Priorities run from 0 to 100, and a member you give none is at 0, so a pool that sets none places runs exactly as before. Weight could not say this, because an idle member's load is zero whatever its weight. `pool list` adds a Priority column, `ankra org ci-settings get` shows each member's priority, `-o json` and `-o yaml` carry `priority`, and the `pool` help now says a member's load counts the steps its pinned runs still have to run, not only the ones running. It needs a platform that has priorities: an older one stores the rest of the write and ignores the priority, which the command reports with a non-zero exit, and `list` shows `-` for it.
 
+### Fixed
+
+- **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
+
 ## v0.99.0 - 2026-12-04
 
 ### Added
