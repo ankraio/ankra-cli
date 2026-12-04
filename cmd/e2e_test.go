@@ -587,6 +587,14 @@ func (m baseMock) ImportClaudeDesignApplication(context.Context, client.ImportCl
 	return nil, nil
 }
 
+func (m baseMock) PreviewGithubImport(context.Context, string, string) (*client.GithubImportResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ImportGithubApplications(context.Context, client.ImportGithubRequest) (*client.GithubImportResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

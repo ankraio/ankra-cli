@@ -433,6 +433,8 @@ type APIClient interface {
 
 	CreateApplication(requestContext context.Context, applicationRequest client.CreateApplicationRequest) (*client.CreateApplicationResponse, error)
 	ImportClaudeDesignApplication(requestContext context.Context, importRequest client.ImportClaudeDesignRequest) (*client.ImportClaudeDesignResponse, error)
+	PreviewGithubImport(requestContext context.Context, credentialName string, sourceURL string) (*client.GithubImportResponse, error)
+	ImportGithubApplications(requestContext context.Context, importRequest client.ImportGithubRequest) (*client.GithubImportResponse, error)
 	ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error)
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
