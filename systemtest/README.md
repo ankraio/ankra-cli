@@ -231,8 +231,11 @@ or registered for the run with `ankra credentials aws create-role` from
   to come online. A plain delete of the imported cluster has to be refused,
   because only `--force` may delete a cluster Ankra did not create.
 - **After the delete** the TransIP account must hold nothing of the run. What
-  is still there after `TRANSIP_LEAK_TIMEOUT` fails the run and is removed. An
-  account that cannot be read, or is read in part, is `UNASSERTED`.
+  is still there after `TRANSIP_LEAK_TIMEOUT` fails the run and is removed. A
+  cluster without a name that is not in Ankra fails the run too: a create that
+  was cut short can leave one. The lane does not remove it, because it may be
+  somebody else's. An account that cannot be read, or is read in part, is
+  `UNASSERTED`.
 
 Only clusters whose name starts with `<NAME_PREFIX>-transip-` are ever
 removed, so the account can hold others. Two runs with the same `NAME_PREFIX`

@@ -218,6 +218,23 @@ func TestTransIPClusterLeftAfterTheDeleteFailsAndIsRemoved(t *testing.T) {
 	}
 }
 
+// TestTransIPUnnamedClusterFailsTheRunAndIsKept: a create that was cut short
+// leaves a cluster without a name, which TransIP lists under its own id. The
+// run names it and does not touch it: it may be somebody else's. One that is
+// in Ankra is not a leak.
+func TestTransIPUnnamedClusterFailsTheRunAndIsKept(t *testing.T) {
+	run := runLaneOn(t, fakeTransIPAnkra, map[string]string{
+		"ankra":   "id-shop shop imported k8shop\n",
+		"account": "k8shop k8shop\nk8half k8half\nk8named k8half\n",
+	}, transIPEnvironment, `transip_assert_nothing_left managed/transip
+`)
+	run.wantResult(t, "clusters without a name that are not in Ankra: k8half;", "FAIL")
+	run.wantNoResult(t, "PASS", "UNASSERTED")
+	if got, want := run.stateFile(t, "account"), "k8shop k8shop\nk8half k8half\nk8named k8half\n"; got != want {
+		t.Errorf("the TransIP account holds %q, want it untouched: %q", got, want)
+	}
+}
+
 // TestTransIPFailedImportLeavesNothingBehind: the cluster was disconnected and
 // its import failed, so Ankra no longer knows it and the ordinary delete has
 // nothing to delete.

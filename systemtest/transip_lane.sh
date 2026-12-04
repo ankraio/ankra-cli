@@ -80,6 +80,16 @@ transip_account_leftovers() {
   done <<<"$clusters"
 }
 
+# The clusters of the TransIP account that have no name and are not in Ankra,
+# one TransIP id per line. Ankra names a cluster once TransIP unlocks it, so a
+# create that was cut short can leave one, and nothing tells it from a cluster
+# somebody ordered by hand. Same verdict on an unreadable account.
+transip_account_unnamed() {
+  local clusters
+  clusters="$(transip_account_clusters)" || return 1
+  printf '%s\n' "$clusters" | awk -F '\t' '$1 != "" && $2 == $1 && $3 == "free" { print $1 }'
+}
+
 # The clusters Ankra lists under this lane's name, one "<id> <name>" line
 # each, tab separated. Returns 1 when the list could not be read.
 transip_ankra_clusters() {
@@ -240,18 +250,19 @@ transip_import_step() {
 # The TransIP account holds nothing of this lane once its cluster is deleted.
 # TransIP may list a cluster for a while after the delete, so the account is
 # read until it is clean or TRANSIP_LEAK_TIMEOUT has passed; what is still
-# there then is removed and fails the run.
+# there then is removed and fails the run. A cluster without a name fails it
+# too and is left for a person, since it may not be the lane's.
 transip_assert_nothing_left() {
-  local label="$1" deadline leftovers readable=0
+  local label="$1" deadline leftovers unnamed readable=0
   deadline=$(( $(date +%s) + TRANSIP_LEAK_TIMEOUT ))
   while :; do
-    if leftovers="$(transip_account_leftovers)"; then
+    if leftovers="$(transip_account_leftovers)" && unnamed="$(transip_account_unnamed)"; then
       readable=1
-      if [ -z "$leftovers" ]; then
+      if [ -z "$leftovers$unnamed" ]; then
         pass "$label nothing left in the TransIP account"
         return
       fi
-      log "  still in the TransIP account: $(printf '%s' "$leftovers" | tr "$TAB$NL" ' ,')"
+      log "  still in the TransIP account: $(printf '%s\n%s' "$leftovers" "$unnamed" | tr "$TAB$NL" ' ,')"
     else
       readable=0
       log "  the TransIP account could not be read"
@@ -263,6 +274,10 @@ transip_assert_nothing_left() {
     unasserted "$label nothing left in the TransIP account: it could not be read"
     return
   fi
+  if [ -n "$unnamed" ]; then
+    fail "$label the TransIP account has clusters without a name that are not in Ankra: $(printf '%s' "$unnamed" | tr "$NL" ','); a create that was cut short may have left them, so delete them in the TransIP control panel unless somebody ordered them"
+  fi
+  [ -n "$leftovers" ] || return 0
   fail "$label left in the TransIP account after the delete: $(printf '%s' "$leftovers" | tr "$TAB$NL" ' ,')"
   transip_sweep "$label" || true
 }
