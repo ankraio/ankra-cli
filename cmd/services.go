@@ -282,6 +282,13 @@ type APIClient interface {
 	DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error
 	ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error)
 	ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
+	GetProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error)
+	SetProjectWAF(ctx context.Context, project string, policy client.WAFPolicy) (*client.ProjectWAFSettings, error)
+	InheritProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error)
+	ListProjectWAFRules(ctx context.Context, project string) (*client.WAFRules, error)
+	CreateProjectWAFRule(ctx context.Context, project string, input client.WAFRuleInput) (*client.WAFRule, error)
+	UpdateProjectWAFRule(ctx context.Context, project string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error)
+	DeleteProjectWAFRule(ctx context.Context, project string, ruleID string) error
 	ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error)
 	CreateOrganisationDnsRecord(ctx context.Context, name, recordType, content string, ttl *int) (*client.DnsRecord, error)
 	UpdateOrganisationDnsRecord(ctx context.Context, recordID, content string, ttl *int) (*client.DnsRecord, error)

@@ -1202,6 +1202,14 @@ func (m mockClientAdapter) CreateProject(a0 client.CreateProjectRequest) (*clien
 	}
 	return baseMock{}.CreateProject(a0)
 }
+func (m mockClientAdapter) CreateProjectWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error) {
+	if target, ok := m.target.(interface {
+		CreateProjectWAFRule(a0 context.Context, a1 string, a2 client.WAFRuleInput) (*client.WAFRule, error)
+	}); ok {
+		return target.CreateProjectWAFRule(a0, a1, a2)
+	}
+	return baseMock{}.CreateProjectWAFRule(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error) {
 	if target, ok := m.target.(interface {
 		CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
@@ -1869,6 +1877,14 @@ func (m mockClientAdapter) DeleteProject(a0 string) (*client.DeleteProjectRespon
 		return target.DeleteProject(a0)
 	}
 	return baseMock{}.DeleteProject(a0)
+}
+func (m mockClientAdapter) DeleteProjectWAFRule(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		DeleteProjectWAFRule(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.DeleteProjectWAFRule(a0, a1, a2)
+	}
+	return baseMock{}.DeleteProjectWAFRule(a0, a1, a2)
 }
 func (m mockClientAdapter) DeleteProxmoxNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -4382,6 +4398,14 @@ func (m mockClientAdapter) GetProjectShowback(a0 int) (*client.ProjectShowback, 
 	}
 	return baseMock{}.GetProjectShowback(a0)
 }
+func (m mockClientAdapter) GetProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error) {
+	if target, ok := m.target.(interface {
+		GetProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error)
+	}); ok {
+		return target.GetProjectWAF(a0, a1)
+	}
+	return baseMock{}.GetProjectWAF(a0, a1)
+}
 func (m mockClientAdapter) GetProxmoxBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetProxmoxBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -5165,6 +5189,14 @@ func (m mockClientAdapter) ImportStackProfileAsDraft(a0 client.ImportStackProfil
 		return target.ImportStackProfileAsDraft(a0)
 	}
 	return baseMock{}.ImportStackProfileAsDraft(a0)
+}
+func (m mockClientAdapter) InheritProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error) {
+	if target, ok := m.target.(interface {
+		InheritProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error)
+	}); ok {
+		return target.InheritProjectWAF(a0, a1)
+	}
+	return baseMock{}.InheritProjectWAF(a0, a1)
 }
 func (m mockClientAdapter) InheritZoneWAF(a0 context.Context, a1 string) (*client.WAFSettings, error) {
 	if target, ok := m.target.(interface {
@@ -6501,6 +6533,14 @@ func (m mockClientAdapter) ListProjectMembers(a0 string) ([]client.ProjectMember
 		return target.ListProjectMembers(a0)
 	}
 	return baseMock{}.ListProjectMembers(a0)
+}
+func (m mockClientAdapter) ListProjectWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error) {
+	if target, ok := m.target.(interface {
+		ListProjectWAFRules(a0 context.Context, a1 string) (*client.WAFRules, error)
+	}); ok {
+		return target.ListProjectWAFRules(a0, a1)
+	}
+	return baseMock{}.ListProjectWAFRules(a0, a1)
 }
 func (m mockClientAdapter) ListProjects() ([]client.ProjectSummary, error) {
 	if target, ok := m.target.(interface {
@@ -8819,6 +8859,14 @@ func (m mockClientAdapter) SetProjectOverride(a0 string) {
 	}
 	baseMock{}.SetProjectOverride(a0)
 }
+func (m mockClientAdapter) SetProjectWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.ProjectWAFSettings, error) {
+	if target, ok := m.target.(interface {
+		SetProjectWAF(a0 context.Context, a1 string, a2 client.WAFPolicy) (*client.ProjectWAFSettings, error)
+	}); ok {
+		return target.SetProjectWAF(a0, a1, a2)
+	}
+	return baseMock{}.SetProjectWAF(a0, a1, a2)
+}
 func (m mockClientAdapter) SetSecurityComplianceFrameworkEnabled(a0 string, a1 bool) (*client.SecurityComplianceFramework, error) {
 	if target, ok := m.target.(interface {
 		SetSecurityComplianceFrameworkEnabled(a0 string, a1 bool) (*client.SecurityComplianceFramework, error)
@@ -10025,6 +10073,14 @@ func (m mockClientAdapter) UpdateProject(a0 string, a1 client.UpdateProjectReque
 		return target.UpdateProject(a0, a1)
 	}
 	return baseMock{}.UpdateProject(a0, a1)
+}
+func (m mockClientAdapter) UpdateProjectWAFRule(a0 context.Context, a1 string, a2 string, a3 client.WAFRuleInput) (*client.WAFRule, error) {
+	if target, ok := m.target.(interface {
+		UpdateProjectWAFRule(a0 context.Context, a1 string, a2 string, a3 client.WAFRuleInput) (*client.WAFRule, error)
+	}); ok {
+		return target.UpdateProjectWAFRule(a0, a1, a2, a3)
+	}
+	return baseMock{}.UpdateProjectWAFRule(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UpdateProxmoxBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
