@@ -36,29 +36,27 @@ days_ago() {
 	date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v "-${1}d" +%Y-%m-%dT%H:%M:%SZ
 }
 
-# run_listing CONCLUSION CREATED: the runs listing with one run, with the
-# nested objects GitHub puts after the run's own fields.
+# run_listing CONCLUSION CREATED: the runs listing with one run. The nested
+# objects come first and hold the same keys, so a reader that takes the first
+# match instead of the run's own field fails.
 run_listing() {
 	cat <<LISTING
 {
   "total_count": 41,
   "workflow_runs": [
     {
+      "repository": {
+        "html_url": "https://github.test/repository",
+        "conclusion": "nested",
+        "created_at": "2020-01-01T00:00:00Z"
+      },
       "id": 1,
       "name": "Lifecycle system test",
       "event": "schedule",
       "status": "completed",
       "conclusion": "$1",
       "html_url": "https://github.test/run/1",
-      "created_at": "$2",
-      "actor": {
-        "login": "someone",
-        "html_url": "https://github.test/someone"
-      },
-      "repository": {
-        "html_url": "https://github.test/repository",
-        "created_at": "2020-01-01T00:00:00Z"
-      }
+      "created_at": "$2"
     }
   ]
 }
@@ -119,6 +117,9 @@ expect "a longer limit" 0 "ended in success" SYSTEMTEST_WATCH_MAXIMUM_DAYS=7
 
 printf '{\n  "total_count": 0,\n  "workflow_runs": []\n}\n' | new_case 200
 expect "no run at all" 1 "lists no finished scheduled run"
+
+printf '<html>maintenance</html>' | new_case 200
+expect "an answer that is not JSON" 1 "is not the JSON GitHub documents: <html>maintenance</html>"
 
 printf '{"message": "API rate limit exceeded"}' | new_case 403
 expect "a refused read" 1 "HTTP 403: {\"message\": \"API rate limit exceeded\"}"

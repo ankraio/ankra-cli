@@ -59,14 +59,19 @@ if [ "$http_status" != "200" ]; then
 	fail "reading the system test's runs answered HTTP $http_status: $(head -c 300 "$response" 2>/dev/null | tr '\n' ' ')"
 fi
 
-# One run was asked for. Its own fields come before those of the objects nested
-# in it, so the first match is the run's.
-field() {
-	grep -o "\"$1\": *\"[^\"]*\"" "$response" | head -n 1 | cut -d'"' -f4
-}
-conclusion=$(field conclusion)
-created=$(field created_at)
-url=$(field html_url)
+# The listing's one run as "conclusion created_at html_url", nothing when the
+# listing is empty. Perl, because the image has no jq.
+# shellcheck disable=SC2016 # the Perl program holds literal $
+if ! last_run=$(perl -MJSON::PP -0777 -ne '
+	my $run = decode_json($_)->{workflow_runs}[0] or exit 0;
+	print join " ", map { $_ // "" } @$run{qw(conclusion created_at html_url)};
+' "$response"); then
+	fail "the system test's run list is not the JSON GitHub documents: $(head -c 300 "$response" | tr '\n' ' ')"
+fi
+conclusion=${last_run%% *}
+rest=${last_run#* }
+created=${rest%% *}
+url=${rest#* }
 if [ -z "$conclusion" ] || [ -z "$created" ]; then
 	fail "GitHub lists no finished scheduled run of the system test on $repository's master."
 fi
