@@ -110,6 +110,12 @@ var managedCreateCmd = &cobra.Command{
 
 		fmt.Printf("Managed %s cluster '%s' created successfully!\n", provider, result.Name)
 		fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
+		if len(result.Warnings) > 0 {
+			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
+			for _, warning := range result.Warnings {
+				fmt.Printf("    - %s\n", warning.Message)
+			}
+		}
 		fmt.Printf("\nView it in the UI:\n  %s\n", portalClusterURLByID(result.ClusterID))
 		return nil
 	},

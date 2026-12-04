@@ -71,8 +71,8 @@ func (m *clusterFlagCommandMock) LeaveClusterMesh(meshID string, clusterID strin
 	return nil
 }
 
-func (m *clusterFlagCommandMock) UpdateHetznerBastionAllowedIPs(_ context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error) {
-	m.record("allowed-ips " + clusterID + " " + strings.Join(allowedIPs, ","))
+func (m *clusterFlagCommandMock) UpdateHetznerBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	m.record("allowed-ips " + clusterID + " " + strings.Join(request.BastionAllowedIPs, ","))
 	return &client.UpdateBastionAllowedIPsResult{}, nil
 }
 

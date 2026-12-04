@@ -368,6 +368,7 @@ func apiClientLanes(c *Client) map[string][]*http.Client {
 			NewStaffSessionClient(c.BaseURL, "staff-session").HTTP,
 		},
 		"request_path_guard.go:NewGuardedHTTPClient": {NewGuardedHTTPClient(time.Minute)},
+		"pages.go:newPagesHTTPClient":                {c.pagesHTTP},
 	}
 }
 
@@ -578,9 +579,11 @@ var httpClientConstructions = map[string]string{
 	"workspace_runs.go:workspaceStreamHTTP":           "api",
 	"staff_cluster_recovery.go:NewStaffSessionClient": "api",
 	"request_path_guard.go:NewGuardedHTTPClient":      "api",
-	terminalLane:                                    "api",
-	"workspace_runs.go:presignedHTTP":               "presigned vault URLs on the storage host",
-	"backup_vault_imports.go:UploadPresignedObject": "presigned vault URLs on the storage host",
+	"pages.go:newPagesHTTPClient":                     "api",
+	terminalLane:                                      "api",
+	"workspace_runs.go:presignedHTTP":                 "presigned vault URLs on the storage host",
+	"backup_vault_imports.go:UploadPresignedObject":   "presigned vault URLs on the storage host",
+	"pages.go:NewPagesUploader":                       "presigned Ankra Pages upload URLs on the storage host",
 }
 
 // httpClientParameters is every function in this package that sends with an

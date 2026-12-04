@@ -66,6 +66,26 @@ type OrganisationCISettings struct {
 	AlwaysRunStages        []string `json:"ci_always_run_stages,omitempty" yaml:"ci_always_run_stages,omitempty"`
 	FullRunOnDefaultBranch *bool    `json:"ci_full_run_on_default_branch,omitempty" yaml:"ci_full_run_on_default_branch,omitempty"`
 	SkipMarkers            string   `json:"ci_skip_markers,omitempty" yaml:"ci_skip_markers,omitempty"`
+	// RunAdmission is how a queued run is admitted: fixed (whenever the
+	// organisation is under MaxParallelRuns), shadow (as fixed, counting what
+	// capacity would have decided) or capacity (MaxParallelRuns is a ceiling
+	// and a queued run also waits for free CI step capacity). It is absent
+	// from a platform that predates it rather than reading as empty.
+	RunAdmission string `json:"ci_run_admission,omitempty" yaml:"ci_run_admission,omitempty"`
+	// PullRequestAgeingMinutes is how long a run that is not default-branch
+	// work (a push to a repository's default branch, a merge train car) waits,
+	// counted from when it was queued, before run admission, the step claim
+	// and the agent's job priority serve it with default-branch work. Zero,
+	// Ankra's default, never ages a run; the most is 1440. It is absent from a
+	// platform that predates it rather than reading as zero.
+	PullRequestAgeingMinutes *int `json:"ci_pull_request_ageing_minutes,omitempty" yaml:"ci_pull_request_ageing_minutes,omitempty"`
+	// RunBudgetFromFirstDispatch is whether a run's overall time budget, after
+	// which a step still pending is concluded step_stranded, counts from the
+	// run's first dispatched step rather than its creation, so time spent
+	// queued spends none of it; a run nothing ever started still ends 24 hours
+	// after it was created. False, Ankra's default, counts from creation. It
+	// is absent from a platform that predates it rather than reading as false.
+	RunBudgetFromFirstDispatch *bool `json:"ci_run_budget_from_first_dispatch,omitempty" yaml:"ci_run_budget_from_first_dispatch,omitempty"`
 	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
 	// a run whose largest step no node of the pipeline cluster can hold moves
 	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
@@ -113,6 +133,31 @@ const (
 	CISkipMarkersExceptDefaultBranch = "except_default_branch"
 	// CISkipMarkersNever ignores every marker.
 	CISkipMarkersNever = "never"
+)
+
+// The run-admission vocabulary, mirroring enginekit/cisettings: how the
+// platform decides that a queued pipeline run may start. A push to a
+// repository's default branch and a merge train car are never held for
+// capacity.
+const (
+	// CIRunAdmissionFixed starts a queued run whenever the organisation is
+	// under its maximum parallel runs. It is Ankra's default.
+	CIRunAdmissionFixed = "fixed"
+	// CIRunAdmissionShadow admits as fixed and counts what capacity would
+	// have decided, holding nothing.
+	CIRunAdmissionShadow = "shadow"
+	// CIRunAdmissionCapacity keeps maximum parallel runs as a ceiling and
+	// also holds a queued run while the organisation's CI clusters have no
+	// step capacity left beside the runs already started.
+	CIRunAdmissionCapacity = "capacity"
+)
+
+// The pull request ageing bounds, mirroring enginekit/cisettings: zero is
+// off, and a day is the longest a run can usefully be asked to wait before it
+// is served with default-branch work.
+const (
+	CIPullRequestAgeingMinutesMin = 0
+	CIPullRequestAgeingMinutesMax = 1440
 )
 
 // The CI playground idle time, mirroring enginekit/cisettings: how many

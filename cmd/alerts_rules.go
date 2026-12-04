@@ -276,12 +276,57 @@ func newAlertsRulesSetEnabledCommand(enabled bool) *cobra.Command {
 func newAlertsTriggersCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "triggers",
-		Short: "Acknowledge or snooze one firing of an alert",
-		Long: `Act on one firing (trigger) of an alert definition. Both need alerts.write.
+		Short: "List an alert's firings, or acknowledge or snooze one",
+		Long: `List the firings (triggers) of an alert definition with the delivery each
+recorded, or act on one firing. Acknowledge and snooze need alerts.write.
 
+  ankra alerts triggers list <alert-id> --status triggered
   ankra alerts triggers acknowledge <alert-id> <trigger-id> --notes "looking"
   ankra alerts triggers snooze <alert-id> <trigger-id> --minutes 120`,
 	}
+
+	list := &cobra.Command{
+		Use:   "list <alert-id>",
+		Short: "List an alert's firings and the delivery each recorded",
+		Long: `List an alert's firings, newest first, with the destination each one's
+notification went to and whether it was sent.
+
+Status is the firing's state (triggered, pending, acknowledged, resolved), not
+the delivery's. Delivery reads "sent" with when and the receiver's HTTP answer,
+"failed" with the platform's error, or "not recorded" when the firing records
+no send: that is not the same as a failed delivery. The Trigger column is the
+id acknowledge and snooze take. A notification route's deliveries for the
+alert are counted by 'ankra alerts delivery'.
+
+  ankra alerts triggers list <alert-id>
+  ankra alerts triggers list <alert-id> --status triggered -o json`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			status, _ := cmd.Flags().GetString("status")
+			status = strings.TrimSpace(status)
+			switch status {
+			case "", "triggered", "resolved", "acknowledged":
+			default:
+				return withExitCode(exitUsage, fmt.Errorf("--status must be triggered, resolved or acknowledged, got %q", status))
+			}
+			page, _ := cmd.Flags().GetInt("page")
+			pageSize, _ := cmd.Flags().GetInt("page-size")
+			firings, listError := apiClient.ListAlertFirings(args[0], client.ListAlertFiringsOptions{
+				Page: page, PageSize: pageSize, Status: status,
+			})
+			if listError != nil {
+				return fmt.Errorf("listing the alert's firings: %w", listError)
+			}
+			if rendered, renderError := renderStructured(cmd, firings); rendered || renderError != nil {
+				return renderError
+			}
+			printAlertFirings(cmd.OutOrStdout(), firings, status)
+			return nil
+		},
+	}
+	list.Flags().String("status", "", "Only firings in this state: triggered, resolved or acknowledged")
+	list.Flags().Int("page", 1, "Page number")
+	list.Flags().Int("page-size", 20, "Firings per page (at most 100)")
 
 	acknowledge := &cobra.Command{
 		Use:   "acknowledge <alert-id> <trigger-id>",
@@ -327,9 +372,108 @@ func newAlertsTriggersCommand() *cobra.Command {
 	snooze.Flags().String("notes", "", "Notes recorded on the trigger")
 	_ = snooze.MarkFlagRequired("minutes")
 
-	registerStructuredOutputFlags(acknowledge, snooze)
-	command.AddCommand(acknowledge, snooze)
+	registerStructuredOutputFlags(list, acknowledge, snooze)
+	command.AddCommand(list, acknowledge, snooze)
 	return command
+}
+
+// printAlertFirings renders one page of an alert's firings: a row per
+// firing, with one line per delivery it recorded.
+func printAlertFirings(out io.Writer, firings *client.AlertFiringList, status string) {
+	if len(firings.Items) == 0 {
+		if status != "" {
+			_, _ = fmt.Fprintf(out, "No %s firings recorded for this alert.\n", status)
+		} else {
+			_, _ = fmt.Fprintln(out, "No firings recorded for this alert.")
+		}
+		return
+	}
+	writer := table.NewWriter()
+	writer.SetOutputMirror(out)
+	writer.SetStyle(table.StyleRounded)
+	writer.AppendHeader(table.Row{"Trigger", "Status", "Fired", "Resolved", "Cluster", "Destination", "Delivery"})
+	for _, firing := range firings.Items {
+		destinations := make([]string, 0, len(firing.Notifications))
+		deliveries := make([]string, 0, len(firing.Notifications))
+		for _, delivery := range firing.Notifications {
+			destinations = append(destinations, optionalText(delivery.WebhookName))
+			deliveries = append(deliveries, alertFiringDeliveryCell(delivery, firing.JobInfo))
+		}
+		if len(deliveries) == 0 {
+			destinations, deliveries = []string{"-"}, []string{"not recorded"}
+		}
+		firingStatus := firing.Status
+		if firing.ReopenedFrom != nil {
+			firingStatus += " (reopened)"
+		}
+		resolved := "-"
+		if firing.ResolvedAt != nil && *firing.ResolvedAt != "" {
+			resolved = formatTimeAgo(*firing.ResolvedAt)
+			if firing.ResolvedBy != nil && *firing.ResolvedBy != "" {
+				resolved += " by " + *firing.ResolvedBy
+			}
+		}
+		writer.AppendRow(table.Row{
+			optionalText(firing.TriggerID),
+			firingStatus,
+			formatTimeAgo(firing.TriggeredAt),
+			resolved,
+			optionalText(firing.ClusterName),
+			strings.Join(destinations, "\n"),
+			strings.Join(deliveries, "\n"),
+		})
+	}
+	writer.Render()
+	if !anyFiringRecordsADelivery(firings.Items) {
+		_, _ = fmt.Fprintln(out, "\nNo firing on this page records a delivery of its own. A firing a notification route")
+		_, _ = fmt.Fprintln(out, "delivered is counted per alert by 'ankra alerts delivery', not here.")
+	}
+	stats := firings.Stats
+	_, _ = fmt.Fprintf(out, "\nPage %d of %d (total %d). All firings: %d triggered, %d acknowledged, %d resolved.\n",
+		firings.Pagination.Page, firings.Pagination.TotalPages, firings.Pagination.TotalCount,
+		stats.TriggeredCount, stats.AcknowledgedCount, stats.ResolvedCount)
+}
+
+// anyFiringRecordsADelivery reports whether any firing names a destination
+// or a send of its own.
+func anyFiringRecordsADelivery(firings []client.AlertFiring) bool {
+	for _, firing := range firings {
+		for _, delivery := range firing.Notifications {
+			if (delivery.WebhookName != nil && *delivery.WebhookName != "") ||
+				(delivery.SentAt != nil && *delivery.SentAt != "") || delivery.ResponseCode != nil {
+				return true
+			}
+		}
+		if firing.JobInfo != nil && firing.JobInfo.ErrorMessage != nil && *firing.JobInfo.ErrorMessage != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// alertFiringDeliveryCell says how one firing's notification was delivered:
+// sent (when, and the receiver's answer), failed with the platform's error,
+// or not recorded. A firing with no send recorded is not called failed.
+func alertFiringDeliveryCell(delivery client.AlertFiringDelivery, job *client.AlertFiringJob) string {
+	code := ""
+	if delivery.ResponseCode != nil {
+		code = fmt.Sprintf(" (HTTP %d)", *delivery.ResponseCode)
+	}
+	if delivery.SentAt != nil && *delivery.SentAt != "" {
+		return "sent " + formatTimeAgo(*delivery.SentAt) + code
+	}
+	if job != nil && job.ErrorMessage != nil && *job.ErrorMessage != "" {
+		return "failed: " + truncateCell(*job.ErrorMessage, 60) + code
+	}
+	if delivery.ResponseCode != nil {
+		// The receiver answered, so a try happened, but the platform kept no
+		// send time: say both rather than "sent" or "not recorded".
+		return fmt.Sprintf("answered HTTP %d, no send time recorded", *delivery.ResponseCode)
+	}
+	if job != nil && job.JobStatus != nil && *job.JobStatus != "" {
+		return "not recorded (job " + *job.JobStatus + ")"
+	}
+	return "not recorded"
 }
 
 // readAlertRuleDocument reads the -f file (or stdin for -) as a YAML or JSON

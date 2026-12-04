@@ -1,0 +1,487 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	neturl "net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Ankra Pages (ankra-pwj130): static sites an organisation deploys and Ankra
+// serves at <site>.<pages domain>. A deployment is immutable; an alias
+// (production, or a preview name) points the site at one ready deployment,
+// so rolling back or promoting is moving an alias.
+
+// PagesSite is one site as the platform answers it.
+type PagesSite struct {
+	ID   string `json:"id" yaml:"id"`
+	Name string `json:"name" yaml:"name"`
+	// URL is the production address; empty while the platform has no Pages
+	// domain configured.
+	URL             string `json:"url" yaml:"url"`
+	IsTakenDown     bool   `json:"is_taken_down" yaml:"is_taken_down"`
+	TakenDownReason string `json:"taken_down_reason,omitempty" yaml:"taken_down_reason,omitempty"`
+	CreatedAt       string `json:"created_at" yaml:"created_at"`
+	UpdatedAt       string `json:"updated_at" yaml:"updated_at"`
+}
+
+// PagesSiteList is the organisation's sites, oldest first.
+type PagesSiteList struct {
+	RawDocument `json:"-" yaml:"-"`
+	Items       []PagesSite `json:"items" yaml:"items"`
+}
+
+// PagesAlias is one alias of a site and the deployment it serves.
+type PagesAlias struct {
+	Name         string `json:"name" yaml:"name"`
+	DeploymentID string `json:"deployment_id" yaml:"deployment_id"`
+	URL          string `json:"url" yaml:"url"`
+	UpdatedAt    string `json:"updated_at" yaml:"updated_at"`
+}
+
+// PagesSiteDetail is a site with its aliases.
+type PagesSiteDetail struct {
+	RawDocument `json:"-" yaml:"-"`
+	PagesSite   `yaml:",inline"`
+	Aliases     []PagesAlias `json:"aliases" yaml:"aliases"`
+}
+
+// Alias answers the site's alias of that name and whether it has one.
+func (detail PagesSiteDetail) Alias(name string) (PagesAlias, bool) {
+	for _, alias := range detail.Aliases {
+		if alias.Name == name {
+			return alias, true
+		}
+	}
+	return PagesAlias{}, false
+}
+
+// Deployment statuses. A deployment still uploading when its upload window
+// closes answers expired: it can no longer be finalized.
+const (
+	PagesDeploymentUploading = "uploading"
+	PagesDeploymentReady     = "ready"
+	PagesDeploymentExpired   = "expired"
+)
+
+// PagesDefaultAlias is the alias a deployment goes live under when none is
+// named: the site's own address.
+const PagesDefaultAlias = "production"
+
+// PagesDeployment is one immutable deployment of a site.
+type PagesDeployment struct {
+	RawDocument `json:"-" yaml:"-"`
+	ID          string `json:"id" yaml:"id"`
+	SiteID      string `json:"site_id" yaml:"site_id"`
+	Status      string `json:"status" yaml:"status"`
+	// Alias is the alias the deployment went live under, or goes live under
+	// once it is finalized. Moving an alias later does not change it.
+	Alias      string `json:"alias" yaml:"alias"`
+	Source     string `json:"source" yaml:"source"`
+	FileCount  int    `json:"file_count" yaml:"file_count"`
+	TotalBytes int64  `json:"total_bytes" yaml:"total_bytes"`
+	// URL is the alias's address once the deployment is ready; empty before,
+	// and while the platform has no Pages domain configured.
+	URL             string `json:"url" yaml:"url"`
+	CreatedAt       string `json:"created_at" yaml:"created_at"`
+	ReadyAt         string `json:"ready_at,omitempty" yaml:"ready_at,omitempty"`
+	UploadExpiresAt string `json:"upload_expires_at,omitempty" yaml:"upload_expires_at,omitempty"`
+	ErrorMessage    string `json:"error_message,omitempty" yaml:"error_message,omitempty"`
+}
+
+// PagesDeploymentList is a site's newest deployments, newest first.
+type PagesDeploymentList struct {
+	RawDocument `json:"-" yaml:"-"`
+	Items       []PagesDeployment `json:"items" yaml:"items"`
+}
+
+// PagesManifestFile is one file a manifest deploy declares.
+type PagesManifestFile struct {
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// PagesDeploymentRequest is a manifest deploy: every file of the site with
+// its hash and size. The platform answers an upload for each file the
+// organisation does not hold yet.
+type PagesDeploymentRequest struct {
+	Files  []PagesManifestFile `json:"files"`
+	Alias  string              `json:"alias,omitempty"`
+	Source string              `json:"source,omitempty"`
+}
+
+// PagesUpload is one file the platform still waits for: send exactly
+// SizeBytes bytes with Method to URL before the upload window closes. The URL
+// is the whole credential. Headers, when the platform sends any, are signed
+// into the URL and must go with the upload.
+type PagesUpload struct {
+	SHA256    string            `json:"sha256" yaml:"sha256"`
+	SizeBytes int64             `json:"size_bytes" yaml:"size_bytes"`
+	Method    string            `json:"method" yaml:"method"`
+	URL       string            `json:"url" yaml:"url"`
+	Headers   map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
+}
+
+// PagesCreatedDeployment is a manifest deploy just recorded. Uploads is empty
+// when the organisation already held every file, in which case the
+// deployment is ready and live.
+type PagesCreatedDeployment struct {
+	Deployment PagesDeployment `json:"deployment" yaml:"deployment"`
+	Uploads    []PagesUpload   `json:"uploads" yaml:"uploads"`
+}
+
+// The platform's Pages error codes, the stable reason a caller branches on.
+const (
+	PagesCodeSiteNotFound           = "pages_site_not_found"
+	PagesCodeSiteNameInvalid        = "pages_site_name_invalid"
+	PagesCodeSiteNameTaken          = "pages_site_name_taken"
+	PagesCodeSiteLimitReached       = "pages_site_limit_reached"
+	PagesCodeSiteTakenDown          = "pages_site_taken_down"
+	PagesCodeAliasNameInvalid       = "pages_alias_name_invalid"
+	PagesCodeManifestInvalid        = "pages_manifest_invalid"
+	PagesCodeArchiveInvalid         = "pages_archive_invalid"
+	PagesCodeArchiveTooLarge        = "pages_archive_too_large"
+	PagesCodeDeploymentNotFound     = "pages_deployment_not_found"
+	PagesCodeDeploymentNotUploading = "pages_deployment_not_uploading"
+	PagesCodeDeploymentNotReady     = "pages_deployment_not_ready"
+	PagesCodeUploadsMissing         = "pages_uploads_missing"
+	PagesCodeStorageUnavailable     = "pages_storage_unavailable"
+	PagesCodeStorageLimitReached    = "pages_storage_limit_reached"
+	PagesCodeOpenUploadsLimit       = "pages_open_uploads_limit"
+	PagesCodeInvalidRequest         = "pages_invalid_request"
+	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
+	// Pages code: the platform answering has no Pages routes at all.
+	PagesCodeNotAvailable = "pages_not_available"
+)
+
+// PagesError is a refusal from the Pages routes with the platform's code and
+// sentence.
+type PagesError struct {
+	StatusCode int
+	Code       string
+	Message    string
+	// MissingSHA256 lists, on PagesCodeUploadsMissing, the hashes the
+	// platform still waits for.
+	MissingSHA256 []string
+}
+
+func (pagesError *PagesError) Error() string {
+	switch {
+	case pagesError.Message != "":
+		return pagesError.Message
+	case pagesError.Code != "":
+		return pagesError.Code
+	}
+	return fmt.Sprintf("Ankra Pages request failed with status %d", pagesError.StatusCode)
+}
+
+// IsPagesError reports whether err is a Pages refusal with the code.
+func IsPagesError(err error, code string) bool {
+	pagesError, isPagesError := AsPagesError(err)
+	return isPagesError && pagesError.Code == code
+}
+
+// AsPagesError unwraps a Pages refusal from err.
+func AsPagesError(err error) (*PagesError, bool) {
+	var pagesError *PagesError
+	if errors.As(err, &pagesError) {
+		return pagesError, true
+	}
+	return nil, false
+}
+
+const pagesSitesPath = "/api/v1/org/pages/sites"
+
+// pagesSource is the deployment source the platform records for the CLI.
+const pagesSource = "cli"
+
+// pagesRequestTimeout bounds one Pages request. A one-request deploy stores
+// every file before it answers and a finalize checks every upload, so the
+// Pages lane has no response-header deadline; this is the bound instead.
+const pagesRequestTimeout = 5 * time.Minute
+
+// newPagesHTTPClient is the lane every Pages API request rides: the shared
+// client's chain (path check, scope headers, token-expiry warning, retries of
+// idempotent reads) over a transport of its own with no response-header
+// deadline, kept for the client's lifetime so a deploy's requests share one
+// connection.
+func (c *Client) newPagesHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: pagesRequestTimeout,
+		Transport: &scopeOverrideTransport{
+			base: &tokenExpiryTransport{
+				base:    &retryTransport{base: &http.Transport{}},
+				warning: c.tokenExpiryWarning,
+			},
+			orgID:               &c.orgOverride,
+			projectID:           &c.projectOverride,
+			baseURL:             &c.BaseURL,
+			projectScopeWarning: c.projectScopeWarning,
+		},
+	}
+}
+
+// pagesHTTPClient answers the Pages lane, or the shared client for a Client
+// not built by New.
+func (c *Client) pagesHTTPClient() *http.Client {
+	if c.pagesHTTP != nil {
+		return c.pagesHTTP
+	}
+	return c.HTTP
+}
+
+func (c *Client) pagesSiteURL(siteName string) string {
+	return c.BaseURL + pagesSitesPath + "/" + neturl.PathEscape(siteName)
+}
+
+// ListPagesSites answers the organisation's sites.
+func (c *Client) ListPagesSites(ctx context.Context) (*PagesSiteList, error) {
+	var out PagesSiteList
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.BaseURL+pagesSitesPath, nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// CreatePagesSite creates a site. A name another live site holds, in any
+// organisation, is PagesCodeSiteNameTaken.
+func (c *Client) CreatePagesSite(ctx context.Context, name string) (*PagesSite, error) {
+	var out PagesSite
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, c.BaseURL+pagesSitesPath,
+		map[string]string{"name": name}, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// GetPagesSite answers the site with its aliases.
+func (c *Client) GetPagesSite(ctx context.Context, siteName string) (*PagesSiteDetail, error) {
+	var out PagesSiteDetail
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.pagesSiteURL(siteName), nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// DeletePagesSite deletes the site: its name is released and it stops being
+// served.
+func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
+	return c.doPagesJSON(ctx, http.MethodDelete, c.pagesSiteURL(siteName), nil, nil)
+}
+
+// ListPagesDeployments answers the site's newest deployments, newest first.
+// A limit of 0 is the platform's default page size.
+func (c *Client) ListPagesDeployments(ctx context.Context, siteName string, limit int) (*PagesDeploymentList, error) {
+	target := c.pagesSiteURL(siteName) + "/deployments"
+	if limit > 0 {
+		target += "?limit=" + strconv.Itoa(limit)
+	}
+	var out PagesDeploymentList
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, target, nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// DeployPagesArchive deploys the site from one tar archive, gzipped or not,
+// in one request: the platform stores the files and puts the deployment live
+// under the alias (production when empty) before it answers. The platform
+// tells the two apart by the gzip magic bytes, not by Content-Type, which
+// only labels the body; the CLI's deploy always sends a gzipped tar, and a
+// plain one stays accepted here because the API accepts it.
+func (c *Client) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*PagesDeployment, error) {
+	query := neturl.Values{}
+	query.Set("source", pagesSource)
+	if alias != "" {
+		query.Set("alias", alias)
+	}
+	target := c.pagesSiteURL(siteName) + "/deploy?" + query.Encode()
+	contentType := "application/x-tar"
+	if len(archive) >= 2 && archive[0] == 0x1f && archive[1] == 0x8b {
+		contentType = "application/gzip"
+	}
+	body, requestError := c.doPagesRequest(ctx, http.MethodPost, target, archive, contentType)
+	if requestError != nil {
+		return nil, unknownOutcome(requestError, "deploy site "+siteName,
+			"ankra pages deployments "+siteName, "make a second, identical deployment")
+	}
+	var out PagesDeployment
+	if decodeError := decodeKeepingRawDocument(body, &out); decodeError != nil {
+		return nil, fmt.Errorf("parse response: %w", decodeError)
+	}
+	return &out, nil
+}
+
+// CreatePagesDeployment records a manifest deploy and answers the uploads
+// the platform still waits for. The CLI always records itself as the
+// source.
+func (c *Client) CreatePagesDeployment(ctx context.Context, siteName string, request PagesDeploymentRequest) (*PagesCreatedDeployment, error) {
+	if request.Source == "" {
+		request.Source = pagesSource
+	}
+	var out PagesCreatedDeployment
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, c.pagesSiteURL(siteName)+"/deployments", request,
+		&out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// FinalizePagesDeployment checks the deployment's uploads arrived and puts it
+// live. Uploads still missing answer a PagesError with PagesCodeUploadsMissing
+// and their hashes; finalizing a deployment that is already ready answers it
+// as it is.
+func (c *Client) FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*PagesDeployment, error) {
+	var out PagesDeployment
+	target := c.pagesSiteURL(siteName) + "/deployments/" + neturl.PathEscape(deploymentID) + "/finalize"
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, target, nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// SetPagesAlias points an alias of the site at one of its ready deployments:
+// a rollback, or a preview promoted to production.
+func (c *Client) SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*PagesDeployment, error) {
+	var out PagesDeployment
+	target := c.pagesSiteURL(siteName) + "/aliases/" + neturl.PathEscape(alias)
+	if requestError := c.doPagesJSON(ctx, http.MethodPut, target, map[string]string{"deployment_id": deploymentID},
+		&out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// doPagesJSON sends an optional JSON body and decodes an optional answer.
+func (c *Client) doPagesJSON(ctx context.Context, method string, target string, requestBody any, out any) error {
+	var payload []byte
+	if requestBody != nil {
+		var marshalError error
+		payload, marshalError = json.Marshal(requestBody)
+		if marshalError != nil {
+			return fmt.Errorf("marshal request: %w", marshalError)
+		}
+	}
+	body, requestError := c.doPagesRequest(ctx, method, target, payload, "application/json")
+	if requestError != nil {
+		return requestError
+	}
+	if out == nil {
+		return nil
+	}
+	if decodeError := decodeKeepingRawDocument(body, out); decodeError != nil {
+		return fmt.Errorf("parse response: %w", decodeError)
+	}
+	return nil
+}
+
+// doPagesRequest sends one request on the Pages lane and maps a refusal to
+// ErrUnauthorized, a PermissionDeniedError or a PagesError.
+func (c *Client) doPagesRequest(ctx context.Context, method string, target string, payload []byte,
+	contentType string) ([]byte, error) {
+	var bodyReader io.Reader
+	if payload != nil {
+		bodyReader = bytes.NewReader(payload)
+	}
+	request, requestError := http.NewRequestWithContext(ctx, method, target, bodyReader)
+	if requestError != nil {
+		return nil, fmt.Errorf("create request: %w", requestError)
+	}
+	if payload != nil {
+		request.Header.Set("Content-Type", contentType)
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+
+	response, sendError := c.pagesHTTPClient().Do(request)
+	if sendError != nil {
+		return nil, fmt.Errorf("request failed: %w", sendError)
+	}
+	defer closeBody(response)
+	responseBody, readError := readResponseBody(response)
+	if readError != nil {
+		return nil, fmt.Errorf("read response: %w", readError)
+	}
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return responseBody, nil
+	}
+	return nil, pagesErrorFromResponse(response.StatusCode, responseBody)
+}
+
+// pagesErrorFromResponse classifies a non-2xx answer. A 404 without a Pages
+// code is a platform with no Pages routes, not a missing site.
+func pagesErrorFromResponse(statusCode int, body []byte) error {
+	code, message := canvasErrorFromBody(body)
+	isPagesCode := strings.HasPrefix(code, "pages_")
+	switch {
+	case statusCode == http.StatusUnauthorized:
+		return ErrUnauthorized
+	case statusCode == http.StatusForbidden && !isPagesCode:
+		if code == "permission_denied" || (code == "" && message == "") {
+			return &PermissionDeniedError{}
+		}
+		if message == "" {
+			message = code
+		}
+		return &PermissionDeniedError{Detail: message}
+	case statusCode == http.StatusNotFound && !isPagesCode:
+		return &PagesError{StatusCode: statusCode, Code: PagesCodeNotAvailable,
+			Message: "Ankra Pages is not available on this Ankra platform."}
+	case isPagesCode:
+		var missing struct {
+			MissingSHA256 []string `json:"missing_sha256"`
+		}
+		_ = json.Unmarshal(body, &missing)
+		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: missing.MissingSHA256}
+	}
+	return newUnexpectedResponseError("Ankra Pages request failed", statusCode, truncateForError(body, 500))
+}
+
+// pagesUploadTimeout bounds one presigned upload; a file is at most 25 MiB.
+const pagesUploadTimeout = 5 * time.Minute
+
+// PagesUploader sends deployment files straight to the object store through
+// the presigned URLs a manifest deploy answers. One uploader's HTTP client is
+// shared by every upload of a deploy, so parallel uploads reuse connections.
+type PagesUploader struct {
+	httpClient *http.Client
+}
+
+// NewPagesUploader builds an uploader for concurrent uploads. The URLs are
+// the whole credential, so it never sends the bearer token or an Ankra
+// header: it is a plain transport, not the API client's.
+func NewPagesUploader(concurrency int) *PagesUploader {
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	return &PagesUploader{httpClient: &http.Client{
+		Timeout: pagesUploadTimeout,
+		Transport: &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConnsPerHost: concurrency,
+			TLSHandshakeTimeout: 10 * time.Second,
+			IdleConnTimeout:     90 * time.Second,
+		},
+	}}
+}
+
+// UploadPagesFile sends body as the upload describes it, with its exact
+// length. A transport failure or a 5xx is retried from the start of the
+// body; a refusal is final.
+func (uploader *PagesUploader) UploadPagesFile(ctx context.Context, upload PagesUpload, body io.ReadSeeker) error {
+	method := upload.Method
+	if method == "" {
+		method = http.MethodPut
+	}
+	_, putError := putPresigned(ctx, uploader.httpClient, method, upload.URL, body, upload.SizeBytes, upload.Headers)
+	return putError
+}
