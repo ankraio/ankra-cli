@@ -364,6 +364,14 @@ func (m mockClientAdapter) CancelSecurityRemediation(a0 context.Context, a1 stri
 	}
 	return baseMock{}.CancelSecurityRemediation(a0, a1)
 }
+func (m mockClientAdapter) CancelUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error) {
+	if target, ok := m.target.(interface {
+		CancelUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error)
+	}); ok {
+		return target.CancelUpgradeRehearsal(a0, a1)
+	}
+	return baseMock{}.CancelUpgradeRehearsal(a0, a1)
+}
 func (m mockClientAdapter) CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error {
 	if target, ok := m.target.(interface {
 		CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error
@@ -2453,6 +2461,14 @@ func (m mockClientAdapter) EstimateClusterCost(a0 context.Context, a1 string, a2
 		return target.EstimateClusterCost(a0, a1, a2)
 	}
 	return baseMock{}.EstimateClusterCost(a0, a1, a2)
+}
+func (m mockClientAdapter) EstimateUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalEstimateResponse, error) {
+	if target, ok := m.target.(interface {
+		EstimateUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalEstimateResponse, error)
+	}); ok {
+		return target.EstimateUpgradeRehearsal(a0, a1)
+	}
+	return baseMock{}.EstimateUpgradeRehearsal(a0, a1)
 }
 func (m mockClientAdapter) ExecuteDecision(a0 string, a1 client.DecisionExecuteOptions) (*client.DecisionProposal, error) {
 	if target, ok := m.target.(interface {
@@ -5046,6 +5062,30 @@ func (m mockClientAdapter) GetUpgradePreflight(a0 string, a1 string, a2 string) 
 	}
 	return baseMock{}.GetUpgradePreflight(a0, a1, a2)
 }
+func (m mockClientAdapter) GetUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error) {
+	if target, ok := m.target.(interface {
+		GetUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error)
+	}); ok {
+		return target.GetUpgradeRehearsal(a0, a1)
+	}
+	return baseMock{}.GetUpgradeRehearsal(a0, a1)
+}
+func (m mockClientAdapter) GetUpgradeRehearsalReport(a0 string, a1 string) (*client.UpgradeRehearsalReportResponse, error) {
+	if target, ok := m.target.(interface {
+		GetUpgradeRehearsalReport(a0 string, a1 string) (*client.UpgradeRehearsalReportResponse, error)
+	}); ok {
+		return target.GetUpgradeRehearsalReport(a0, a1)
+	}
+	return baseMock{}.GetUpgradeRehearsalReport(a0, a1)
+}
+func (m mockClientAdapter) GetUpgradeRehearsalReportMarkdown(a0 context.Context, a1 string, a2 string) (string, error) {
+	if target, ok := m.target.(interface {
+		GetUpgradeRehearsalReportMarkdown(a0 context.Context, a1 string, a2 string) (string, error)
+	}); ok {
+		return target.GetUpgradeRehearsalReportMarkdown(a0, a1, a2)
+	}
+	return baseMock{}.GetUpgradeRehearsalReportMarkdown(a0, a1, a2)
+}
 func (m mockClientAdapter) GetWallet() (*client.Wallet, error) {
 	if target, ok := m.target.(interface {
 		GetWallet() (*client.Wallet, error)
@@ -7142,6 +7182,14 @@ func (m mockClientAdapter) ListUpcloudZones(a0 context.Context, a1 string) ([]cl
 	}
 	return baseMock{}.ListUpcloudZones(a0, a1)
 }
+func (m mockClientAdapter) ListUpgradeRehearsals(a0 string) (*client.UpgradeRehearsalListResponse, error) {
+	if target, ok := m.target.(interface {
+		ListUpgradeRehearsals(a0 string) (*client.UpgradeRehearsalListResponse, error)
+	}); ok {
+		return target.ListUpgradeRehearsals(a0)
+	}
+	return baseMock{}.ListUpgradeRehearsals(a0)
+}
 func (m mockClientAdapter) ListWorkspaces(a0 context.Context, a1 client.ListWorkspacesOptions) (*client.WorkspaceList, error) {
 	if target, ok := m.target.(interface {
 		ListWorkspaces(a0 context.Context, a1 client.ListWorkspacesOptions) (*client.WorkspaceList, error)
@@ -9049,6 +9097,14 @@ func (m mockClientAdapter) StartUpcloudCluster(a0 string, a1 client.StartCluster
 		return target.StartUpcloudCluster(a0, a1)
 	}
 	return baseMock{}.StartUpcloudCluster(a0, a1)
+}
+func (m mockClientAdapter) StartUpgradeRehearsal(a0 string, a1 string, a2 string) (*client.UpgradeRehearsalStartResponse, error) {
+	if target, ok := m.target.(interface {
+		StartUpgradeRehearsal(a0 string, a1 string, a2 string) (*client.UpgradeRehearsalStartResponse, error)
+	}); ok {
+		return target.StartUpgradeRehearsal(a0, a1, a2)
+	}
+	return baseMock{}.StartUpgradeRehearsal(a0, a1, a2)
 }
 func (m mockClientAdapter) StartWorkspaceRun(a0 context.Context, a1 string, a2 client.WorkspaceRunRequest) (*client.WorkspaceRunStarted, error) {
 	if target, ok := m.target.(interface {
