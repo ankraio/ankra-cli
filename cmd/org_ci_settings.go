@@ -260,6 +260,8 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --auto-playground=false
   ankra org ci-settings set --playground-idle-minutes 30
   ankra org ci-settings set --run-admission capacity
+  ankra org ci-settings set --pull-request-ageing-minutes 120
+  ankra org ci-settings set --run-budget-from-first-dispatch
 
 --always-run-stage, --full-run-on-default-branch and --skip-markers are the
 safety net around path filters. An always-run stage (and every stage it
@@ -277,6 +279,20 @@ started, so started runs finish before new ones start. A push to a
 repository's default branch and a merge train car are never held by it.
 shadow starts runs as fixed does and counts what capacity would have decided,
 so you can see how often it would hold a run before you turn it on.
+
+--pull-request-ageing-minutes decides how long any other run waits behind
+default-branch work. A push to a repository's default branch and a merge
+train car go first in run admission, in the step claim and in the agent's job
+priority; a run that has waited this many minutes since it was queued goes
+first with them, the oldest ahead. 0 (Ankra's default) never ages a run; the
+most is 1440. It only reorders: under capacity an aged run still waits for
+room like any other.
+
+--run-budget-from-first-dispatch starts the clock of a run's overall time
+budget, after which a step still pending is concluded step_stranded, at the
+run's first dispatched step instead of at its creation, so time spent queued
+spends none of it. A run nothing ever started still ends 24 hours after it
+was created. It is off by default; =false counts from creation again.
 
 --allowed-image-prefix and --egress-allowed-cidr replace their whole list
 rather than adding to it, because a list you can only grow is one you cannot
@@ -317,7 +333,8 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 					"--egress-allowed-cidr, --artifact-retention-days, --cache-retention-days, "+
 					"--run-retention-days, --image-gate, --ignore-unfixed, --always-run-stage, "+
 					"--full-run-on-default-branch, --skip-markers, --auto-playground, "+
-					"--playground-idle-minutes or --run-admission"))
+					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes "+
+					"or --run-budget-from-first-dispatch"))
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
@@ -327,11 +344,10 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 		if requestError != nil {
 			return fmt.Errorf("set organisation CI settings: %w", requestError)
 		}
-		// A platform that predates run admission ignores the member when
-		// another setting is named, stores the rest and answers without
-		// ci_run_admission. Exiting 0 would say a rule is in force that the
-		// platform never stored.
-		unstoredError := organisationCIRunAdmissionNotStored(changes, settings)
+		// A platform that predates a setting ignores its member when another
+		// setting is named, stores the rest and answers without it. Exiting 0
+		// would say a rule is in force that the platform never stored.
+		unstoredError := organisationCISettingsNotStored(changes, settings)
 		if rendered, renderError := renderStructured(cmd, settings); rendered || renderError != nil {
 			return errors.Join(renderError, unstoredError)
 		}
@@ -340,17 +356,33 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 	},
 }
 
-// organisationCIRunAdmissionNotStored is the error for a write that named a
-// run admission the platform's answer does not carry: the platform predates
-// the setting, so whatever else the write named is stored and the run
-// admission is not.
-func organisationCIRunAdmissionNotStored(changes map[string]any, settings *client.OrganisationCISettings) error {
-	runAdmission, isNamed := changes["ci_run_admission"]
-	if !isNamed || settings.RunAdmission != "" {
-		return nil
+// organisationCISettingsNotStored is the error for a write that named a
+// setting the platform's answer does not carry: the platform predates that
+// setting, so whatever else the write named is stored and it is not. Only the
+// settings newer than the endpoint itself can be missing from an answer.
+func organisationCISettingsNotStored(changes map[string]any, settings *client.OrganisationCISettings) error {
+	checks := []struct {
+		field     string
+		flagName  string
+		setting   string
+		isCarried bool
+	}{
+		{"ci_run_admission", "run-admission", "run admission", settings.RunAdmission != ""},
+		{"ci_pull_request_ageing_minutes", "pull-request-ageing-minutes", "pull request ageing",
+			settings.PullRequestAgeingMinutes != nil},
+		{"ci_run_budget_from_first_dispatch", "run-budget-from-first-dispatch", "run budget",
+			settings.RunBudgetFromFirstDispatch != nil},
 	}
-	return fmt.Errorf("the platform did not store --run-admission %v: it predates the run admission "+
-		"setting; the other settings shown were stored", runAdmission)
+	var unstored []error
+	for _, check := range checks {
+		value, isNamed := changes[check.field]
+		if !isNamed || check.isCarried {
+			continue
+		}
+		unstored = append(unstored, fmt.Errorf("the platform did not store --%s %v: it predates the %s "+
+			"setting; the other settings shown were stored", check.flagName, value, check.setting))
+	}
+	return errors.Join(unstored...)
 }
 
 // organisationCISettingsChanges turns the flags the caller actually passed
@@ -492,6 +524,25 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 		}
 	}
 
+	if cmd.Flags().Changed("pull-request-ageing-minutes") {
+		ageingMinutes, _ := cmd.Flags().GetInt("pull-request-ageing-minutes")
+		// Checked here as well as on the platform, as for
+		// --playground-idle-minutes. Zero is a real value (ageing off), so it
+		// is sent, not dropped.
+		if ageingMinutes < client.CIPullRequestAgeingMinutesMin || ageingMinutes > client.CIPullRequestAgeingMinutesMax {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"--pull-request-ageing-minutes must be between %d (off) and %d",
+				client.CIPullRequestAgeingMinutesMin, client.CIPullRequestAgeingMinutesMax))
+		}
+		changes["ci_pull_request_ageing_minutes"] = ageingMinutes
+	}
+
+	if cmd.Flags().Changed("run-budget-from-first-dispatch") {
+		// Presence from Changed, as for --ignore-unfixed: =false is a write.
+		runBudgetFromFirstDispatch, _ := cmd.Flags().GetBool("run-budget-from-first-dispatch")
+		changes["ci_run_budget_from_first_dispatch"] = runBudgetFromFirstDispatch
+	}
+
 	if cmd.Flags().Changed("auto-playground") {
 		// Presence from Changed, as for --ignore-unfixed: =false is a write.
 		autoPlayground, _ := cmd.Flags().GetBool("auto-playground")
@@ -569,6 +620,16 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 	if settings.RunAdmission != "" {
 		_, _ = fmt.Fprintf(out, "Run admission:           %s\n", runAdmissionLabel(settings.RunAdmission))
 	}
+	// Both absent from a platform that predates them, which then prints no
+	// line rather than an "off" it never said.
+	if settings.PullRequestAgeingMinutes != nil {
+		_, _ = fmt.Fprintf(out, "Pull request ageing:     %s\n",
+			pullRequestAgeingLabel(*settings.PullRequestAgeingMinutes))
+	}
+	if settings.RunBudgetFromFirstDispatch != nil {
+		_, _ = fmt.Fprintf(out, "Run budget counts from:  %s\n",
+			runBudgetStartLabel(*settings.RunBudgetFromFirstDispatch))
+	}
 	if len(settings.AllowedImagePrefixes) == 0 {
 		_, _ = fmt.Fprintln(out, "Allowed image prefixes:  (any)")
 	} else {
@@ -626,6 +687,24 @@ func runAdmissionLabel(runAdmission string) string {
 	default:
 		return runAdmission
 	}
+}
+
+// pullRequestAgeingLabel says what the ageing threshold does to a run that is
+// not default-branch work.
+func pullRequestAgeingLabel(minutes int) string {
+	if minutes == 0 {
+		return "off (default-branch pushes and merge train cars always go first)"
+	}
+	return fmt.Sprintf("%d minutes (a run queued this long goes first with default-branch work)", minutes)
+}
+
+// runBudgetStartLabel says when a run's overall time budget starts counting,
+// and so whether time spent queued spends it.
+func runBudgetStartLabel(isFromFirstDispatch bool) string {
+	if isFromFirstDispatch {
+		return "first dispatched step (time queued before it spends none of the budget)"
+	}
+	return "run creation (time queued spends the budget)"
 }
 
 // renderPlatformBuildsNote says what platform_builders cannot promise on its
@@ -700,6 +779,13 @@ func init() {
 		"When a queued run starts: fixed (default; whenever the organisation is under max parallel runs), "+
 			"shadow (as fixed; what capacity would decide is counted) or capacity (max parallel runs is a "+
 			"ceiling; a queued run also waits for free CI step capacity)")
+	// Ankra's defaults again (off for both), sent only when the flag is passed.
+	orgCISettingsSetCmd.Flags().Int("pull-request-ageing-minutes", 0,
+		"Minutes a run that is not default-branch work waits, counted from when it was queued, before it goes "+
+			"first with default-branch pushes and merge train cars (0-1440; 0 never ages a run)")
+	orgCISettingsSetCmd.Flags().Bool("run-budget-from-first-dispatch", false,
+		"Count a run's overall time budget from its first dispatched step instead of its creation, so time "+
+			"queued spends none of it; =false counts from creation")
 	// The defaults shown are Ankra's own, as for --ignore-unfixed; neither is
 	// sent unless the flag is passed.
 	orgCISettingsSetCmd.Flags().Bool("auto-playground", true,

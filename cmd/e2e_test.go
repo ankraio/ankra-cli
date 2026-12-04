@@ -1225,6 +1225,10 @@ func (m baseMock) ListZoneWAFEvents(ctx context.Context, zone string, query clie
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2718,6 +2722,10 @@ func (m baseMock) ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, error) {
 }
 
 func (m baseMock) ResizePlayground(string, string) (*client.ResizePlaygroundResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ResizePlaygroundDisk(string, int) (*client.ResizePlaygroundResult, error) {
 	return nil, errors.New("not implemented")
 }
 

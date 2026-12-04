@@ -183,14 +183,23 @@ func (client *Client) applicationResourceRequest(
 		if message == "" {
 			message = "application request failed"
 		}
-		return nil, newUnexpectedResponseError(
+		unexpected := newUnexpectedResponseError(
 			message,
 			response.StatusCode,
 			redactedBodyForError(responseBody, 500),
 		)
+		if decoded, isAPIError := DecodeAPIErrorBody(responseBody); isAPIError {
+			unexpected.ErrorCode = decoded.ErrorCode
+		}
+		return nil, unexpected
 	}
 	return json.RawMessage(responseBody), nil
 }
+
+// DeployDatabaseSetupRequiredErrorCode is the error_code of the platform's
+// deploy refusal that asks for consent to set the application's database
+// operator up (prepare_database).
+const DeployDatabaseSetupRequiredErrorCode = "database_setup_required"
 
 func applicationPath(applicationID string, suffix string) string {
 	return applicationsAPIPath + "/" + applicationID + suffix

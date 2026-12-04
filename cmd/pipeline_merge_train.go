@@ -350,6 +350,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainInfrastructureRecoverySentence(settings),
 		pipelineTrainTrustedHeadRunSentence(settings),
 		pipelineTrainTreeVerifiedCarsSentence(settings),
+		pipelineTrainSideLanesSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -633,6 +634,49 @@ func pipelineTrainTreeVerifiedCarsNotStored(request client.SetPipelineMergeTrain
 	return errors.New("the platform did not store --tree-verified-cars: it predates tree-verified cars; " +
 		"the other settings shown were stored")
 }
+
+// pipelineTrainSideLanesSentence says how many suspects of a failed car run
+// the train tests alone at once. It is empty for a platform that sent no
+// value, which predates the setting.
+func pipelineTrainSideLanesSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.SideLanes == nil {
+		return ""
+	}
+	if *settings.SideLanes <= 0 {
+		return "Side lanes: off; a car whose run failed on its own work leaves the train, and a failed batch is " +
+			"split in two and tested again half by half."
+	}
+	return fmt.Sprintf("Side lanes: %d; the pull requests a failed car run can be are set aside and tested alone "+
+		"on the base branch head, up to %d at once, while the others are rebuilt and the train goes on.",
+		*settings.SideLanes, *settings.SideLanes)
+}
+
+// pipelineTrainSideLanesFromFlag reads --side-lanes, nil when it is not named.
+func pipelineTrainSideLanesFromFlag(command *cobra.Command) (*int, error) {
+	if command.Flags().Lookup("side-lanes") == nil || !command.Flags().Changed("side-lanes") {
+		return nil, nil
+	}
+	sideLanes, _ := command.Flags().GetInt("side-lanes")
+	if sideLanes < 0 || sideLanes > pipelineTrainMaxSideLanes {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--side-lanes must be between 0 and %d, got %d",
+			pipelineTrainMaxSideLanes, sideLanes))
+	}
+	return &sideLanes, nil
+}
+
+// pipelineTrainSideLanesNotStored is pipelineTrainCriterionNotStored for
+// --side-lanes.
+func pipelineTrainSideLanesNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.SideLanes == nil || settings.SideLanes != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --side-lanes: it predates side lanes; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainMaxSideLanes is the most side lanes the platform accepts.
+const pipelineTrainMaxSideLanes = 8
 
 // pipelineTrainReadyCarSentence qualifies a write that named ready: the sentence
 // a read prints says what enters, and this one what that costs, which a person
@@ -992,7 +1036,22 @@ tested. On, it holds only for a car of one pull request whose own run checked
 out a commit with exactly the car's tree, under the authority a car run would
 get; every batch, and a car whose base branch moved since that run, runs those
 stages in full. The car's check says why. A service account token may switch
-it on but not off.`
+it on but not off.
+
+--side-lanes <n> sets how many suspects of a failed car run the train tests
+alone at once, beside the train, from 0 to 8. 0, the default, is no side lane:
+a car whose run failed on its own work leaves the train, and a failed batch is
+split in two and tested again half by half. Above 0, the train names the pull
+requests the failure can be (those whose changed files match the paths of a
+stage that failed; every pull request in the batch when a failed stage has no
+paths or its paths cannot be read), sets them aside (suspect_set_aside) and
+rebuilds the others at once as one batch, and tests each suspect alone on the
+base branch head, up to n at once. A suspect that passes alone goes back in the
+train behind its cars (suspect_cleared); one that fails alone leaves as
+run_failed. When every suspect of a failed run had already passed alone, the
+last of them leaves as run_failed, failing only together with the others. A run
+that gave no verdict sets nobody aside. Setting it back to 0 puts every suspect
+back in the train (side_lane_closed).`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit on --auto-admit-criterion ready_shadow
@@ -1008,7 +1067,8 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit-stale-green admit
   ankra pipeline train enable --infrastructure-recovery on
   ankra pipeline train enable --trusted-head-run on
-  ankra pipeline train enable --tree-verified-cars on`
+  ankra pipeline train enable --tree-verified-cars on
+  ankra pipeline train enable --side-lanes 3`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1192,6 +1252,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if treeVerifiedCarsError != nil {
 				return treeVerifiedCarsError
 			}
+			sideLanes, sideLanesError := pipelineTrainSideLanesFromFlag(command)
+			if sideLanesError != nil {
+				return sideLanesError
+			}
 			excludedPaths, excludedPathsError := pipelineTrainExclusionListFromFlags(command,
 				pipelineTrainExcludedPathsList)
 			if excludedPathsError != nil {
@@ -1225,7 +1289,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
-				TreeVerifiedCars: treeVerifiedCars}
+				TreeVerifiedCars: treeVerifiedCars, SideLanes: sideLanes}
 			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
 				maxCars, _ := command.Flags().GetInt("max-cars")
 				if maxCars < 1 || maxCars > 8 {
@@ -1255,7 +1319,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainExclusionsNotStored(request, settings),
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings),
-				pipelineTrainTreeVerifiedCarsNotStored(request, settings))
+				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
+				pipelineTrainSideLanesNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1337,6 +1402,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("tree-verified-cars", "",
 			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
 				"tree: on or off; omitted keeps the current value")
+		settingsCommand.Flags().Int("side-lanes", 0,
+			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
+				"train goes on (0-8, 0 for no side lane); omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand

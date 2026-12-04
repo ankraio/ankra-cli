@@ -264,13 +264,11 @@ func TestPagesListsSitesAndDeployments(t *testing.T) {
 	}
 }
 
-func TestPagesStaysOutOfTheCommandInventory(t *testing.T) {
-	if !pagesCmd.Hidden {
-		t.Fatal("the pages group is visible before the Ankra Pages launch (ankra-pwj130.21)")
-	}
+func TestPagesDeployIsDiscoverable(t *testing.T) {
 	for _, path := range runnableCommandPaths(rootCmd) {
-		if strings.HasPrefix(path, "ankra pages") {
-			t.Errorf("%s is in docs/command-tree.json while the group is hidden", path)
+		if path == "ankra pages deploy" {
+			return
 		}
 	}
+	t.Fatal("pages deploy should be discoverable")
 }

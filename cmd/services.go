@@ -281,6 +281,7 @@ type APIClient interface {
 	UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error)
 	DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error
 	ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error)
+	ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 	ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error)
 	CreateOrganisationDnsRecord(ctx context.Context, name, recordType, content string, ttl *int) (*client.DnsRecord, error)
 	UpdateOrganisationDnsRecord(ctx context.Context, recordID, content string, ttl *int) (*client.DnsRecord, error)
@@ -882,6 +883,7 @@ type APIClient interface {
 	CreatePlayground(planID string) (*client.CreatePlaygroundResult, error)
 	ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, error)
 	ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error)
+	ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error)
 	ListLimitRequests() (*client.LimitRequestList, error)
 	SubmitLimitRequest(limitKind string, requestedValue int64, justification string) (*client.LimitRequest, error)
 	GetPlaygroundStatus(clusterID string) (*client.PlaygroundStatus, error)
