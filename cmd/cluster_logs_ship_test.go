@@ -290,7 +290,7 @@ func TestClusterLogsShipStatusSaysWhyTheOrganisationIsPaused(t *testing.T) {
 		}},
 		{client.HostedLogsPausedMonthlyLimitReached, []string{
 			"your organisation's hosted logs reached the monthly limit set for paid logs",
-			"an owner can raise the limit: 'ankra org hosted-logs set --limit <euros>'",
+			"someone with billing.manage can raise the limit: 'ankra org hosted-logs set --limit <euros>'",
 		}},
 		{client.HostedLogsPausedNoCredit, []string{
 			"your organisation has no prepaid credit to pay for hosted logs above the free 5 GB",

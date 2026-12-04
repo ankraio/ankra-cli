@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"ankra/internal/client"
 )
@@ -178,6 +179,12 @@ func (recorder *hostedLogsBillingServer) writes() []hostedLogsBillingRequest {
 // structured output can be checked for being clean.
 func runOrgHostedLogs(t *testing.T, input string, arguments ...string) (string, string, error) {
 	t.Helper()
+	return runOrgHostedLogsReading(t, strings.NewReader(input), arguments...)
+}
+
+// runOrgHostedLogsReading is runOrgHostedLogs with stdin read from input.
+func runOrgHostedLogsReading(t *testing.T, input io.Reader, arguments ...string) (string, string, error) {
+	t.Helper()
 	command := newOrgHostedLogsCommand()
 	// The root command silences these for every command; this tree has no
 	// root above it.
@@ -185,7 +192,7 @@ func runOrgHostedLogs(t *testing.T, input string, arguments ...string) (string, 
 	stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
 	command.SetOut(stdout)
 	command.SetErr(stderr)
-	command.SetIn(strings.NewReader(input))
+	command.SetIn(input)
 	command.SetArgs(arguments)
 	runError := command.Execute()
 	return stdout.String(), stderr.String(), runError
@@ -226,8 +233,8 @@ func TestOrgHostedLogsShowBeforePricingSaysNothingIsCharged(t *testing.T) {
 		"Last changed:   never",
 		"Hosted logs are included until 31 December 2026, so nothing is charged until 1 January 2027.",
 		"From 1 January 2027: 5 GB of log text a month free per organisation, then EUR 0.25 per GB, kept 7 days.",
-		"At the free 5 GB, sending pauses for the rest of the month unless an owner turns on paid logs with a monthly limit.",
-		"Owners are told at 80% and 100% of the free 5 GB, and of the monthly limit while paid logs are on.",
+		"At the free 5 GB, sending pauses for the rest of the month unless someone with billing.manage turns on paid logs with a monthly limit.",
+		"A notice goes out at 80% and 100% of the free 5 GB, and of the monthly limit while paid logs are on.",
 		"Turn on paid logs with 'ankra org hosted-logs set --paid --limit <euros>'.",
 	})
 	if strings.Contains(stdout, "paused until") || strings.Contains(stdout, "EUR 0.00") {
@@ -256,7 +263,7 @@ func TestOrgHostedLogsShowPausedAtTheFreeAmount(t *testing.T) {
 		"Monthly limit:  none set",
 		"Turning on:     not possible now: " + hostedLogsBillingTestBlocker,
 		"Price: 5 GB of log text a month free per organisation, then EUR 0.25 per GB, kept 7 days.",
-		"To keep sending this month, an owner can turn on paid logs: 'ankra org hosted-logs set --paid --limit <euros>'.",
+		"To keep sending this month, someone with billing.manage can turn on paid logs: 'ankra org hosted-logs set --paid --limit <euros>'.",
 	})
 	if strings.Contains(stdout, "included until") {
 		t.Fatalf("a priced month still read as included:\n%s", stdout)
@@ -277,10 +284,10 @@ func TestOrgHostedLogsShowPaidLogsAtTheLimit(t *testing.T) {
 		"Sending:        paused until 1 February 2027: this month reached the monthly limit of EUR 20.00",
 		"Amount so far:  EUR 20.00",
 		"Paid logs:      on, up to EUR 20.00 a month",
-		"To keep sending this month, an owner can raise the limit: 'ankra org hosted-logs set --limit <euros>'.",
+		"To keep sending this month, someone with billing.manage can raise the limit: 'ankra org hosted-logs set --limit <euros>'.",
 	})
 	if strings.Contains(stdout, "Turning on:") || strings.Contains(stdout, "Turn on paid logs with") ||
-		strings.Contains(stdout, "unless an owner turns on paid logs") {
+		strings.Contains(stdout, "unless someone with billing.manage turns on paid logs") {
 		t.Fatalf("paid logs that are on were offered as something to turn on:\n%s", stdout)
 	}
 }
@@ -348,7 +355,7 @@ func TestOrgHostedLogsSetPaidWithYesExplainsTheChargeAndTurnsItOn(t *testing.T) 
 	assertContainsAll(t, stderr, []string{
 		"Paid hosted logs: logs above the free 5 GB a month cost EUR 0.25 per GB, up to EUR 20.00 a month.",
 		"EUR 20.00 pays for up to 80 GB of log text above the free 5 GB. At EUR 20.00, sending pauses for the rest of the month.",
-		"Owners are told at 80% and 100% of the limit.",
+		"A notice goes out at 80% and 100% of the limit.",
 		"Hosted logs are included until 31 December 2026. Nothing is charged before 1 January 2027. From then, " + hostedLogsChargeRule,
 	})
 	if strings.Contains(stderr, "[y/N]") {
@@ -607,6 +614,11 @@ func TestOrgHostedLogsRefusals(t *testing.T) {
 		{name: "a read without billing.read", arguments: []string{"show"},
 			readStatus: http.StatusForbidden, readBody: `{"detail":"permission_denied","permission":"billing.read"}`,
 			wantExit: exitForbidden, wantMessage: "reading paid hosted logs needs the billing.read permission", wantReads: 1},
+		{name: "a 403 that says why in its own words is relayed, not rewritten as a permission", arguments: []string{"show"},
+			readStatus: http.StatusForbidden, readBody: `{"detail":"This API token is pinned to one project; billing is organisation-wide."}`,
+			wantExit:  exitForbidden,
+			wantExact: "reading paid hosted logs was refused: This API token is pinned to one project; billing is organisation-wide.",
+			wantReads: 1},
 		{name: "a write's refusal status on a read says what was being done", arguments: []string{"show"},
 			readStatus: http.StatusPaymentRequired, readBody: `{"detail":"Payment required"}`,
 			wantExit: exitError, wantMessage: "reading paid hosted logs: ", wantReads: 1},
@@ -716,7 +728,8 @@ func TestOrgHostedLogsIsRegisteredWithItsFlags(t *testing.T) {
 	}
 	assertContainsAll(t, help.String(), []string{
 		"included until 31 December 2026", "5 GB of log text a month free", "EUR 0.25 per GB", "kept 7 days",
-		"Owners\nare told at 80% and 100%", "Built-in metrics are included in every plan", "billing.manage",
+		"A notice goes out at 80% and 100% of the free 5 GB", "by email to the organisation's billing\ncontact",
+		"Built-in metrics are included in every plan", "billing.manage",
 	})
 }
 
@@ -766,4 +779,227 @@ func TestOrgHostedLogsShowUnknownReadiness(t *testing.T) {
 		t.Fatalf("show failed: %v", runError)
 	}
 	assertContainsAll(t, stdout, []string{"Turning on:     not known: " + hostedLogsBillingTestUnchecked})
+}
+
+// slowAnswer is an answer typed at a terminal after a pause: a person reading
+// the explanation before they type.
+type slowAnswer struct {
+	pause  time.Duration
+	answer io.Reader
+	once   sync.Once
+}
+
+func (reader *slowAnswer) Read(buffer []byte) (int, error) {
+	reader.once.Do(func() { time.Sleep(reader.pause) })
+	return reader.answer.Read(buffer)
+}
+
+// The question sits between the read and the write, and a person may read
+// what they agree to for longer than one request's deadline. The write gets
+// a deadline of its own, made after the answer: with one deadline for the
+// whole command, the PUT below fails with "context deadline exceeded" and
+// nothing is stored (the clusters lane's [high] on fda42be34e).
+func TestOrgHostedLogsSetQuestionCanOutlastTheRequestTimeout(t *testing.T) {
+	previous := hostedLogsRequestTimeout
+	hostedLogsRequestTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { hostedLogsRequestTimeout = previous })
+	recorder := newHostedLogsBillingServer(t, hostedLogsNovember2026())
+	answerPromptInteractively(t)
+
+	pause := 3 * hostedLogsRequestTimeout
+	started := time.Now()
+	stdout, stderr, runError := runOrgHostedLogsReading(t, &slowAnswer{pause: pause, answer: strings.NewReader("y\n")},
+		"set", "--paid", "--limit", "20")
+	if runError != nil {
+		t.Fatalf("a set confirmed %s after the read failed: %v\n%s", pause, runError, stderr)
+	}
+	if waited := time.Since(started); waited < pause {
+		t.Fatalf("the answer came after %s; the test must hold the question open for %s, past the %s deadline",
+			waited, pause, hostedLogsRequestTimeout)
+	}
+	writes := recorder.writes()
+	if len(writes) != 1 {
+		t.Fatalf("expected one PUT after the slow answer, got %+v", recorder.seen())
+	}
+	assertBodyIs(t, writes[0], map[string]any{"paid_enabled": true, "monthly_limit_cents": float64(2000)})
+	assertContainsAll(t, stderr, []string{"Turn on paid hosted logs, up to EUR 20.00 a month? [y/N]"})
+	assertContainsAll(t, stdout, []string{"Paid hosted logs are on, up to EUR 20.00 a month."})
+}
+
+// hostedLogsJanuary2027PaidAtFifty is a priced month with paid logs on at
+// EUR 50.00 that comes to amountCents so far, still sending.
+func hostedLogsJanuary2027PaidAtFifty(amountCents int64) client.HostedLogsBilling {
+	view := hostedLogsJanuary2027AtTheLimit()
+	limit := int64(5000)
+	billable := amountCents * view.BytesPerGB / view.CentsPerGB
+	view.MonthlyLimitCents = &limit
+	view.Month = client.HostedLogsMonth{MonthStart: "2027-01-01", Priced: true, Bytes: view.FreeBytesPerMonth + billable,
+		FreeBytes: view.FreeBytesPerMonth, BillableBytes: billable, AmountCents: amountCents, State: client.HostedLogsStateShipping}
+	return view
+}
+
+// Lowering the limit while paid logs are on pauses sending at the new limit,
+// but the platform still charges the month up to the highest limit in effect
+// while paid logs were on in it (hostedlogsbilling Yes.Fold and ChargeCents
+// on cluster#6912). The explanation says so before the question, instead of
+// "up to EUR 10.00 a month" alone (the clusters lane's [medium], second
+// half).
+func TestOrgHostedLogsSetLoweringTheLimitMidMonthSaysTheMonthKeepsItsCap(t *testing.T) {
+	const keepsItsCap = "Lowering the limit pauses sending sooner, but it does not lower what this month can be charged: " +
+		"this month stays capped at the highest limit in effect while paid logs were on in it, EUR 50.00 now or more " +
+		"if it was higher earlier this month. EUR 10.00 caps the months after it."
+
+	t.Run("a month already above the new limit pauses at once and keeps its charge", func(t *testing.T) {
+		recorder := newHostedLogsBillingServer(t, hostedLogsJanuary2027PaidAtFifty(3000))
+
+		_, stderr, runError := runOrgHostedLogs(t, "", "set", "--limit", "10", "--yes")
+		if runError != nil {
+			t.Fatalf("set --limit 10 --yes failed: %v", runError)
+		}
+		assertContainsAll(t, stderr, []string{
+			"Monthly limit: EUR 50.00 -> EUR 10.00.",
+			keepsItsCap,
+			"This month already comes to EUR 30.00, so sending pauses at once; that stays charged.",
+		})
+		writes := recorder.writes()
+		if len(writes) != 1 {
+			t.Fatalf("expected one PUT, got %+v", recorder.seen())
+		}
+		assertBodyIs(t, writes[0], map[string]any{"paid_enabled": true, "monthly_limit_cents": float64(1000)})
+	})
+
+	t.Run("a month below the new limit", func(t *testing.T) {
+		newHostedLogsBillingServer(t, hostedLogsJanuary2027PaidAtFifty(500))
+
+		_, stderr, runError := runOrgHostedLogs(t, "", "set", "--limit", "10", "--yes")
+		if runError != nil {
+			t.Fatalf("set --limit 10 --yes failed: %v", runError)
+		}
+		assertContainsAll(t, stderr, []string{keepsItsCap, "This month comes to EUR 5.00 so far."})
+		if strings.Contains(stderr, "pauses at once") {
+			t.Fatalf("a month below the new limit read as pausing at once:\n%s", stderr)
+		}
+	})
+
+	t.Run("raising the limit raises the cap, so nothing more is said", func(t *testing.T) {
+		newHostedLogsBillingServer(t, hostedLogsJanuary2027PaidAtFifty(3000))
+
+		_, stderr, runError := runOrgHostedLogs(t, "", "set", "--limit", "80", "--yes")
+		if runError != nil {
+			t.Fatalf("set --limit 80 --yes failed: %v", runError)
+		}
+		if strings.Contains(stderr, "stays capped") || strings.Contains(stderr, "comes to") {
+			t.Fatalf("raising the limit said the month keeps a cap:\n%s", stderr)
+		}
+	})
+
+	t.Run("a month that is not priced is never charged", func(t *testing.T) {
+		view := hostedLogsNovember2026()
+		limit := int64(5000)
+		view.PaidEnabled, view.MonthlyLimitCents = true, &limit
+		newHostedLogsBillingServer(t, view)
+
+		_, stderr, runError := runOrgHostedLogs(t, "", "set", "--limit", "10", "--yes")
+		if runError != nil {
+			t.Fatalf("set --limit 10 --yes failed: %v", runError)
+		}
+		if strings.Contains(stderr, "stays capped") {
+			t.Fatalf("an unpriced month was said to keep a cap:\n%s", stderr)
+		}
+	})
+}
+
+// Paid logs that were on earlier in the month and turned off left the month
+// a yes at the limit then in effect. Turning them back on with a lower limit
+// does not lower that, and the explanation says so.
+func TestOrgHostedLogsSetPaidAgainMidMonthSaysTheEarlierCapStays(t *testing.T) {
+	view := hostedLogsJanuary2027PausedFree()
+	view.PaidReadiness, view.PaidBlocker = client.HostedLogsPaidReady, nil
+	view.Month.Bytes, view.Month.BillableBytes, view.Month.AmountCents = 11_000_000_000, 6_000_000_000, 150
+	recorder := newHostedLogsBillingServer(t, view)
+
+	_, stderr, runError := runOrgHostedLogs(t, "", "set", "--paid", "--limit", "1", "--yes")
+	if runError != nil {
+		t.Fatalf("set --paid --limit 1 --yes failed: %v", runError)
+	}
+	assertContainsAll(t, stderr, []string{
+		"Paid logs were on earlier this month, so this month stays capped at the highest limit in effect while they were on, " +
+			"even if that is above EUR 1.00.",
+		"This month already comes to EUR 1.50, so sending pauses at once; that stays charged.",
+	})
+	if writes := recorder.writes(); len(writes) != 1 {
+		t.Fatalf("expected one PUT, got %+v", recorder.seen())
+	}
+}
+
+// --paid on its own turns paid logs on at the stored limit, and that limit
+// is sent with it: the explanation named it, and a limit someone else
+// stored while the question was open is not the one agreed to.
+func TestOrgHostedLogsSetPaidAloneSendsTheLimitItExplained(t *testing.T) {
+	view := hostedLogsNovember2026()
+	limit := int64(2000)
+	view.MonthlyLimitCents = &limit
+	recorder := newHostedLogsBillingServer(t, view)
+
+	_, stderr, runError := runOrgHostedLogs(t, "", "set", "--paid", "--yes")
+	if runError != nil {
+		t.Fatalf("set --paid --yes failed: %v", runError)
+	}
+	assertContainsAll(t, stderr, []string{"up to EUR 20.00 a month"})
+	writes := recorder.writes()
+	if len(writes) != 1 {
+		t.Fatalf("expected one PUT, got %+v", recorder.seen())
+	}
+	assertBodyIs(t, writes[0], map[string]any{"paid_enabled": true, "monthly_limit_cents": float64(2000)})
+}
+
+// A stored yes the platform does not act on (paid logs on, yet the priced
+// month paused at the free amount, as for an organisation moved to a plan
+// that cannot pay for them) must not read "Paid logs: on" beside "paid logs
+// are off".
+func TestOrgHostedLogsShowPaidLogsThatAreNotInEffect(t *testing.T) {
+	view := hostedLogsJanuary2027PausedFree()
+	limit := int64(2000)
+	view.PaidEnabled, view.MonthlyLimitCents = true, &limit
+	newHostedLogsBillingServer(t, view)
+
+	stdout, _, runError := runOrgHostedLogs(t, "", "show")
+	if runError != nil {
+		t.Fatalf("show failed: %v", runError)
+	}
+	assertContainsAll(t, stdout, []string{
+		"Sending:        paused until 1 February 2027: the free 5 GB of this month is used and paid logs are not in effect",
+		"Paid logs:      on (monthly limit EUR 20.00), but not in effect: " + hostedLogsBillingTestBlocker,
+		"Paid logs take effect, and sending resumes this month, once the organisation's billing can pay for them.",
+		"Amount so far:  nothing: paid logs are not in effect, so nothing is charged",
+	})
+	for _, contradiction := range []string{"paid logs are off", "on, up to EUR 20.00 a month", "can turn on paid logs"} {
+		if strings.Contains(stdout, contradiction) {
+			t.Fatalf("show says %q for paid logs that are on but not in effect:\n%s", contradiction, stdout)
+		}
+	}
+}
+
+// -o json prints the platform's answer itself, members the CLI does not
+// declare included, rather than the CLI's struct encoded again.
+func TestOrgHostedLogsShowJSONKeepsMembersTheCLIDoesNotDeclare(t *testing.T) {
+	recorder := newHostedLogsBillingServer(t, hostedLogsNovember2026())
+	body, _ := json.Marshal(recorder.view)
+	var document map[string]any
+	_ = json.Unmarshal(body, &document)
+	document["a_member_from_a_newer_platform"] = "kept"
+	raw, _ := json.Marshal(document)
+	recorder.readStatus, recorder.readBody = http.StatusOK, string(raw)
+
+	stdout, _, runError := runOrgHostedLogs(t, "", "show", "-o", "json")
+	if runError != nil {
+		t.Fatalf("show -o json failed: %v", runError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(stdout), &decoded); decodeError != nil {
+		t.Fatalf("structured output is not JSON: %v\n%s", decodeError, stdout)
+	}
+	if decoded["a_member_from_a_newer_platform"] != "kept" {
+		t.Fatalf("-o json dropped a member the platform sent:\n%s", stdout)
+	}
 }

@@ -82,7 +82,7 @@ no rate and charges nothing for it: managed services during the pilot, and
 hosted logs until 31 December 2026. 'included in every plan' is built-in
 metrics, which are never charged. From 1 January 2027 hosted logs are
 priced: 5 GB of log text a month free per organisation, then EUR 0.25 per
-GB, kept 7 days, and nothing is charged unless an owner turned on paid logs
+GB, kept 7 days, and nothing is charged unless paid logs are on
 ('ankra org hosted-logs'). Their bytes line carries the amount, the lines
 line reads 'priced by bytes', and a cluster's share reads 'priced on the
 organisation total' because the free 5 GB is the organisation's. A priced
@@ -467,7 +467,7 @@ func printUsageReport(out io.Writer, report *client.UsageReport, applicationName
 	}
 	if seenBases[usageBasisHostedLogsRate] || seenBases[usageBasisPricedByBytes] {
 		_, _ = fmt.Fprintln(out, "Hosted logs: 5 GB of log text a month free per organisation, then EUR 0.25 per GB. "+
-			"Nothing is charged unless an owner turned on paid logs, and never more than the monthly limit; "+
+			"Nothing is charged unless paid logs are on, and never more than the monthly limit; "+
 			"the lines line has no amount of its own ('ankra org hosted-logs show').")
 	}
 	if report.GroupBy == "application" {

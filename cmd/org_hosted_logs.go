@@ -46,12 +46,13 @@ each organisation gets 5 GB of log text a month free, across all its
 clusters, then EUR 0.25 per GB, kept 7 days. The month is the calendar
 month in UTC.
 
-At the free 5 GB, sending pauses for the rest of the month unless an owner
-turns on paid logs with a monthly limit. With paid logs on, sending goes on
-past the free 5 GB until the month's charge reaches the limit, and pauses
-there. Nothing is charged for hosted logs unless paid logs are on. Owners
-are told at 80% and 100% of the free 5 GB, and of the limit while paid logs
-are on. Built-in metrics are included in every plan.
+At the free 5 GB, sending pauses for the rest of the month unless someone
+with billing.manage turns on paid logs with a monthly limit. With paid logs
+on, sending goes on past the free 5 GB until the month's charge reaches the
+limit, and pauses there. Nothing is charged for hosted logs unless paid logs
+are on. A notice goes out at 80% and 100% of the free 5 GB, and of the limit
+while paid logs are on, in Ankra and by email to the organisation's billing
+contact. Built-in metrics are included in every plan.
 
   ankra org hosted-logs show   this month's log text, whether sending is paused, and the setting
   ankra org hosted-logs set    turn paid logs on with a monthly limit, or off
@@ -137,9 +138,6 @@ func runOrgHostedLogsShow(command *cobra.Command, _ []string) error {
 	if getError != nil {
 		return hostedLogsBillingError(getError, false)
 	}
-	if view == nil {
-		return errors.New("reading paid hosted logs: the platform answered nothing")
-	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, view)
 	}
@@ -167,14 +165,14 @@ func runOrgHostedLogsSet(command *cobra.Command, _ []string) error {
 		requestedLimit = &cents
 	}
 
-	ctx, cancel := hostedLogsContext(command)
-	defer cancel()
-	current, getError := apiClient.GetHostedLogsBilling(ctx)
+	// The read and the write each get their own deadline, made just before
+	// the request: the confirmation question sits between them, and a person
+	// may take longer than one request's deadline to read what they agree to.
+	readContext, cancelRead := hostedLogsContext(command)
+	current, getError := apiClient.GetHostedLogsBilling(readContext)
+	cancelRead()
 	if getError != nil {
 		return hostedLogsBillingError(getError, false)
-	}
-	if current == nil {
-		return errors.New("reading paid hosted logs: the platform answered nothing")
 	}
 
 	paidEnabled := current.PaidEnabled
@@ -213,14 +211,21 @@ func runOrgHostedLogsSet(command *cobra.Command, _ []string) error {
 		}
 	}
 
-	view, setError := apiClient.UpdateHostedLogsBilling(ctx, client.HostedLogsBillingUpdate{
-		PaidEnabled: paidEnabled, MonthlyLimitCents: requestedLimit,
+	// With paid logs on, the limit sent is the one the explanation named,
+	// --limit or the stored one: a limit someone else stored while the
+	// question was open is not the one this person agreed to. Turning paid
+	// logs off without --limit leaves the limit out, which keeps it.
+	sentLimit := requestedLimit
+	if paidEnabled {
+		sentLimit = limitAfter
+	}
+	writeContext, cancelWrite := hostedLogsContext(command)
+	defer cancelWrite()
+	view, setError := apiClient.UpdateHostedLogsBilling(writeContext, client.HostedLogsBillingUpdate{
+		PaidEnabled: paidEnabled, MonthlyLimitCents: sentLimit,
 	})
 	if setError != nil {
 		return hostedLogsBillingError(setError, true)
-	}
-	if view == nil {
-		return errors.New("changing paid hosted logs: the platform answered nothing")
 	}
 	// The route answers the setting it stored. One that disagrees with the
 	// request did not take effect, so it is reported and exits non-zero.
@@ -229,9 +234,9 @@ func runOrgHostedLogsSet(command *cobra.Command, _ []string) error {
 	case view.PaidEnabled != paidEnabled:
 		disagreement = withExitCode(exitError, fmt.Errorf("the platform stored paid hosted logs as %s, not %s as requested; "+
 			"run 'ankra org hosted-logs show' to check it", hostedLogsOnOff(view.PaidEnabled), hostedLogsOnOff(paidEnabled)))
-	case requestedLimit != nil && !sameCents(view.MonthlyLimitCents, requestedLimit):
+	case sentLimit != nil && !sameCents(view.MonthlyLimitCents, sentLimit):
 		disagreement = withExitCode(exitError, fmt.Errorf("the platform stored a monthly limit of %s, not %s as requested; "+
-			"run 'ankra org hosted-logs show' to check it", hostedLogsLimitLabel(view.MonthlyLimitCents), hostedLogsEuros(*requestedLimit)))
+			"run 'ankra org hosted-logs show' to check it", hostedLogsLimitLabel(view.MonthlyLimitCents), hostedLogsEuros(*sentLimit)))
 	}
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, view); encodeError != nil {
@@ -297,7 +302,8 @@ func hostedLogsChangeLines(current *client.HostedLogsBilling, paidEnabled bool, 
 		if current.PaidEnabled && !sameCents(current.MonthlyLimitCents, limitAfter) {
 			lines = append(lines, fmt.Sprintf("Monthly limit: %s -> %s.", hostedLogsLimitLabel(current.MonthlyLimitCents), limit))
 		}
-		lines = append(lines, "Owners are told at 80% and 100% of the limit.")
+		lines = append(lines, hostedLogsMonthCapLines(current, *limitAfter)...)
+		lines = append(lines, "A notice goes out at 80% and 100% of the limit.")
 		note := strings.TrimSpace(current.ChargeNote)
 		switch {
 		case !current.Month.Priced && note != "":
@@ -329,6 +335,42 @@ func hostedLogsChangeLines(current *client.HostedLogsBilling, paidEnabled bool, 
 	return lines
 }
 
+// hostedLogsMonthCapLines says what a change cannot undo in a priced month.
+// The platform charges a month up to the highest monthly limit in effect
+// while paid logs were on in it, and pauses sending at the limit in effect
+// now. So lowering the limit while paid logs are on pauses sending sooner
+// but leaves this month's cap where it was, and a month in which paid logs
+// were on before (it already comes to something) keeps that earlier cap too.
+// The platform does not answer the highest limit itself, so the lines name
+// the one the reader can see. Nothing for a month that is not priced: it is
+// never charged.
+func hostedLogsMonthCapLines(current *client.HostedLogsBilling, limitAfter int64) []string {
+	month := current.Month
+	if !month.Priced {
+		return nil
+	}
+	limit := hostedLogsEuros(limitAfter)
+	var lines []string
+	switch {
+	case current.PaidEnabled && current.MonthlyLimitCents != nil && limitAfter < *current.MonthlyLimitCents:
+		lines = append(lines, fmt.Sprintf("Lowering the limit pauses sending sooner, but it does not lower what this month can be charged: "+
+			"this month stays capped at the highest limit in effect while paid logs were on in it, %s now or more if it was higher "+
+			"earlier this month. %s caps the months after it.", hostedLogsEuros(*current.MonthlyLimitCents), limit))
+	case !current.PaidEnabled && month.AmountCents > 0:
+		lines = append(lines, fmt.Sprintf("Paid logs were on earlier this month, so this month stays capped at the highest limit "+
+			"in effect while they were on, even if that is above %s.", limit))
+	default:
+		return nil
+	}
+	if month.AmountCents >= limitAfter {
+		lines = append(lines, fmt.Sprintf("This month already comes to %s, so sending pauses at once; that stays charged.",
+			hostedLogsEuros(month.AmountCents)))
+	} else if month.AmountCents > 0 {
+		lines = append(lines, fmt.Sprintf("This month comes to %s so far.", hostedLogsEuros(month.AmountCents)))
+	}
+	return lines
+}
+
 // printHostedLogsBilling renders the setting and the month for a person.
 func printHostedLogsBilling(out io.Writer, view *client.HostedLogsBilling) {
 	month := view.Month
@@ -341,6 +383,9 @@ func printHostedLogsBilling(out io.Writer, view *client.HostedLogsBilling) {
 	row("Sending", hostedLogsSendingLabel(view))
 	row("Amount so far", hostedLogsAmountLabel(view))
 	switch {
+	case hostedLogsPaidNotInEffect(view):
+		row("Paid logs", fmt.Sprintf("on (monthly limit %s), but not in effect: %s",
+			hostedLogsLimitLabel(view.MonthlyLimitCents), hostedLogsNotInEffectReason(view)))
 	case view.PaidEnabled && view.MonthlyLimitCents != nil:
 		row("Paid logs", fmt.Sprintf("on, up to %s a month", hostedLogsEuros(*view.MonthlyLimitCents)))
 	case view.PaidEnabled:
@@ -366,13 +411,15 @@ func printHostedLogsBilling(out io.Writer, view *client.HostedLogsBilling) {
 		_, _ = fmt.Fprintf(out, "From %s: %s\n", hostedLogsDateLabel(view.PricedFrom), price)
 	}
 	if !view.PaidEnabled {
-		_, _ = fmt.Fprintf(out, "At the free %s, sending pauses for the rest of the month unless an owner turns on paid logs with a monthly limit.\n", free)
+		_, _ = fmt.Fprintf(out, "At the free %s, sending pauses for the rest of the month unless someone with billing.manage turns on paid logs with a monthly limit.\n", free)
 	}
-	_, _ = fmt.Fprintf(out, "Owners are told at 80%% and 100%% of the free %s, and of the monthly limit while paid logs are on.\n", free)
+	_, _ = fmt.Fprintf(out, "A notice goes out at 80%% and 100%% of the free %s, and of the monthly limit while paid logs are on.\n", free)
 	if note := strings.TrimSpace(view.ChargeNote); note != "" && month.Priced && !view.PaidEnabled {
 		_, _ = fmt.Fprintln(out, note)
 	}
-	if remedy := hostedLogsPauseRemedy(month.PausedReason); remedy != "" {
+	if hostedLogsPaidNotInEffect(view) {
+		_, _ = fmt.Fprintln(out, "Paid logs take effect, and sending resumes this month, once the organisation's billing can pay for them.")
+	} else if remedy := hostedLogsPauseRemedy(month.PausedReason); remedy != "" {
 		_, _ = fmt.Fprintln(out, remedy)
 	} else if !view.PaidEnabled {
 		_, _ = fmt.Fprintln(out, "Turn on paid logs with 'ankra org hosted-logs set --paid --limit <euros>'.")
@@ -401,8 +448,12 @@ func hostedLogsSendingLabel(view *client.HostedLogsBilling) string {
 	until := hostedLogsDateLabel(hostedLogsNextMonth(month.MonthStart))
 	switch {
 	case month.State == client.HostedLogsStatePausedFree || hostedLogsReasonIs(month.PausedReason, client.HostedLogsPausedFreeAllowanceUsed):
-		return fmt.Sprintf("paused until %s: the free %s of this month is used and paid logs are off",
-			until, hostedLogsGB(view.FreeBytesPerMonth, view.BytesPerGB))
+		paid := "paid logs are off"
+		if view.PaidEnabled {
+			paid = "paid logs are not in effect"
+		}
+		return fmt.Sprintf("paused until %s: the free %s of this month is used and %s",
+			until, hostedLogsGB(view.FreeBytesPerMonth, view.BytesPerGB), paid)
 	case month.State == client.HostedLogsStatePausedLimit || hostedLogsReasonIs(month.PausedReason, client.HostedLogsPausedMonthlyLimitReached):
 		return fmt.Sprintf("paused until %s: this month reached the monthly limit of %s", until, hostedLogsLimitLabel(view.MonthlyLimitCents))
 	case month.State == client.HostedLogsStatePausedCredit || hostedLogsReasonIs(month.PausedReason, client.HostedLogsPausedNoCredit):
@@ -439,14 +490,36 @@ func hostedLogsPauseRemedy(reason *string) string {
 	}
 	switch *reason {
 	case client.HostedLogsPausedFreeAllowanceUsed:
-		return "To keep sending this month, an owner can turn on paid logs: 'ankra org hosted-logs set --paid --limit <euros>'."
+		return "To keep sending this month, someone with billing.manage can turn on paid logs: 'ankra org hosted-logs set --paid --limit <euros>'."
 	case client.HostedLogsPausedMonthlyLimitReached:
-		return "To keep sending this month, an owner can raise the limit: 'ankra org hosted-logs set --limit <euros>'."
+		return "To keep sending this month, someone with billing.manage can raise the limit: 'ankra org hosted-logs set --limit <euros>'."
 	case client.HostedLogsPausedNoCredit:
 		return "Sending resumes once the prepaid credit is topped up on the Plan and billing page; 'ankra org billing wallet' shows the balance."
 	default:
 		return "Sending resumes when the month ends; 'ankra org hosted-logs show' says more."
 	}
+}
+
+// hostedLogsPaidNotInEffect is a stored yes the platform does not act on:
+// paid logs are on, yet the priced month paused at the free amount, which
+// the platform does only for an organisation whose billing cannot pay for
+// paid logs (a free plan, AWS Marketplace, an inactive subscription). It
+// treats them as off there, so show must not read "on" beside "paused at
+// the free 5 GB" without saying why.
+func hostedLogsPaidNotInEffect(view *client.HostedLogsBilling) bool {
+	month := view.Month
+	return view.PaidEnabled && month.Priced &&
+		(month.State == client.HostedLogsStatePausedFree || hostedLogsReasonIs(month.PausedReason, client.HostedLogsPausedFreeAllowanceUsed))
+}
+
+// hostedLogsNotInEffectReason is the platform's blocker for paid logs, or a
+// plain reason when it sent none.
+func hostedLogsNotInEffectReason(view *client.HostedLogsBilling) string {
+	if view.PaidBlocker != nil && strings.TrimSpace(*view.PaidBlocker) != "" {
+		return strings.TrimSpace(*view.PaidBlocker)
+	}
+	return "the organisation's billing cannot pay for them, so the month pauses at the free " +
+		hostedLogsGB(view.FreeBytesPerMonth, view.BytesPerGB)
 }
 
 func hostedLogsReasonIs(reason *string, want string) bool {
@@ -460,6 +533,8 @@ func hostedLogsAmountLabel(view *client.HostedLogsBilling) string {
 		return fmt.Sprintf("nothing: hosted logs are included until %s", hostedLogsIncludedUntilLabel(view.PricedFrom))
 	case view.Month.AmountCents == 0 && !view.PaidEnabled:
 		return "nothing: paid logs are off, so nothing is charged"
+	case view.Month.AmountCents == 0 && hostedLogsPaidNotInEffect(view):
+		return "nothing: paid logs are not in effect, so nothing is charged"
 	case view.Month.AmountCents == 0 && view.Month.BillableBytes == 0:
 		return fmt.Sprintf("nothing yet: this month is within the free %s", hostedLogsGB(view.FreeBytesPerMonth, view.BytesPerGB))
 	}
@@ -611,8 +686,9 @@ func sameCents(left *int64, right *int64) bool {
 }
 
 // hostedLogsBillingError maps a refusal from the paid hosted logs routes onto
-// what the user can act on. A 403 is a missing billing.read (reading) or
-// billing.manage (writing) and exits 7. The platform's refusals of a write
+// what the user can act on. A 403 exits 7: the RBAC refusal names the
+// permission the platform named (billing.read reading, billing.manage
+// writing), and a 403 with a sentence of its own is printed as it is. The platform's refusals of a write
 // (and only of a write: the GET answers none of them, and anything it does
 // answer is reported with what was being done) are printed as it wrote them,
 // because each names its remedy: 402 (billing
@@ -627,10 +703,27 @@ func hostedLogsBillingError(apiError error, writing bool) error {
 	var denied *client.PermissionDeniedError
 	var unexpected *client.UnexpectedResponseError
 	hasStatus := errors.As(apiError, &unexpected)
-	if errors.As(apiError, &denied) || (hasStatus && unexpected.StatusCode == http.StatusForbidden) {
-		permission := "billing.read"
-		if writing {
-			permission = "billing.manage"
+	isDenied := errors.As(apiError, &denied)
+	if isDenied || (hasStatus && unexpected.StatusCode == http.StatusForbidden) {
+		// A 403 that says why in its own words (a token pinned to something
+		// else, a scope it lacks) is relayed as it is: naming a permission
+		// the caller may already hold would send them to the wrong remedy.
+		// Only the RBAC refusal, or a 403 that says nothing, names one.
+		detail := ""
+		permission := ""
+		if isDenied {
+			detail, permission = denied.Detail, denied.Permission
+		} else {
+			detail = unexpected.Detail
+		}
+		if detail = strings.TrimSpace(detail); detail != "" {
+			return withExitCode(exitForbidden, fmt.Errorf("%s was refused: %s", operation, detail))
+		}
+		if permission == "" {
+			permission = "billing.read"
+			if writing {
+				permission = "billing.manage"
+			}
 		}
 		return withExitCode(exitForbidden, fmt.Errorf("%s needs the %s permission; ask an organisation owner for a role that has it",
 			operation, permission))

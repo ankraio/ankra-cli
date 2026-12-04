@@ -25,8 +25,12 @@ import (
 	"ankra/internal/client"
 )
 
-// hostedLogsRequestTimeout bounds one read or write of the switch.
-const hostedLogsRequestTimeout = 30 * time.Second
+// hostedLogsRequestTimeout bounds one request to the hosted logs routes (the
+// cluster switch, and the organisation's paid hosted logs setting). It bounds
+// a request, never a command: a confirmation question sits between a read and
+// a write, and each request makes its own deadline just before it is sent. A
+// variable so the tests can hold a question open past it.
+var hostedLogsRequestTimeout = 30 * time.Second
 
 // hostedLogsEnableExplanation is what `enable` prints before it asks: what
 // is sent, where it goes, how long it is kept, who can read it, and how to
@@ -138,7 +142,10 @@ stored and nothing ships until it does.`
 }
 
 // hostedLogsContext bounds one request by the command's own context, so an
-// interrupted command stops the request instead of waiting it out.
+// interrupted command stops the request instead of waiting it out. Make it
+// right before the request and cancel it once the answer is read: a context
+// made before a confirmation question would spend its deadline on the person
+// reading the question.
 func hostedLogsContext(command *cobra.Command) (context.Context, context.CancelFunc) {
 	parent := command.Context()
 	if parent == nil {

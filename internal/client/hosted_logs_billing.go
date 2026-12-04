@@ -57,7 +57,12 @@ const (
 // byte sent in a month above the free amount counts, including bytes sent
 // before paid logs were turned on, up to the monthly limit, and nothing
 // before PricedFrom.
+//
+// It keeps the response body it was decoded from (RawDocument), so -o json
+// and -o yaml print the platform's answer, members this struct does not
+// declare included.
 type HostedLogsBilling struct {
+	RawDocument       `json:"-" yaml:"-"`
 	PaidEnabled       bool            `json:"paid_enabled" yaml:"paid_enabled"`
 	MonthlyLimitCents *int64          `json:"monthly_limit_cents" yaml:"monthly_limit_cents"`
 	UpdatedAt         *string         `json:"updated_at" yaml:"updated_at"`

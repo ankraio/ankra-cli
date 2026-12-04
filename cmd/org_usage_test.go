@@ -661,7 +661,7 @@ func TestOrgUsageRendersTheHostedLogsAndMetricsBases(t *testing.T) {
 	for _, legend := range []string{
 		"included in every plan: built-in metrics are included in every plan and never charged.",
 		"Hosted logs: 5 GB of log text a month free per organisation, then EUR 0.25 per GB.",
-		"Nothing is charged unless an owner turned on paid logs, and never more than the monthly limit",
+		"Nothing is charged unless paid logs are on, and never more than the monthly limit",
 	} {
 		if !strings.Contains(output, legend) {
 			t.Errorf("output should explain %q:\n%s", legend, output)
