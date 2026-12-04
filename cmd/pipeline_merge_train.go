@@ -351,6 +351,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainTrustedHeadRunSentence(settings),
 		pipelineTrainTreeVerifiedCarsSentence(settings),
 		pipelineTrainSideLanesSentence(settings),
+		pipelineTrainParallelCarsSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -677,6 +678,91 @@ func pipelineTrainSideLanesNotStored(request client.SetPipelineMergeTrainSetting
 
 // pipelineTrainMaxSideLanes is the most side lanes the platform accepts.
 const pipelineTrainMaxSideLanes = 8
+
+// pipelineTrainMaxParallelCars is the most batches a fixed --parallel-cars
+// sets, and pipelineTrainMaxParallelCarsCeiling the highest
+// --parallel-cars-ceiling, the most batches auto may choose.
+const (
+	pipelineTrainMaxParallelCars        = 4
+	pipelineTrainMaxParallelCarsCeiling = 8
+)
+
+// pipelineTrainParallelCarsSentence says how many batches the train tests at
+// once, and in auto the ceiling and the number it last chose with its
+// reason. It is empty for a platform that sent no value, which predates the
+// setting.
+func pipelineTrainParallelCarsSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.ParallelCarsAuto != nil && *settings.ParallelCarsAuto {
+		ceiling := "the platform's ceiling"
+		if settings.ParallelCarsCeiling != nil {
+			ceiling = fmt.Sprintf("%d", *settings.ParallelCarsCeiling)
+		}
+		if settings.ParallelCarsDecision == nil {
+			return fmt.Sprintf("Parallel cars: auto, up to %s batches at once as free CI allows; "+
+				"not decided yet.", ceiling)
+		}
+		return fmt.Sprintf("Parallel cars: auto, up to %s batches at once as free CI allows; now %d (%s).",
+			ceiling, settings.ParallelCarsDecision.ParallelCars, settings.ParallelCarsDecision.Reason)
+	}
+	if settings.ParallelCars == nil {
+		return ""
+	}
+	if *settings.ParallelCars <= 1 {
+		return "Parallel cars: 1; one batch is tested at a time."
+	}
+	return fmt.Sprintf("Parallel cars: %d; up to %d batches are tested at once, each built on the one ahead.",
+		*settings.ParallelCars, *settings.ParallelCars)
+}
+
+// pipelineTrainParallelCarsFromFlags reads --parallel-cars (a number from 1
+// to pipelineTrainMaxParallelCars, or auto) and --parallel-cars-ceiling, each
+// nil when it is not named.
+func pipelineTrainParallelCarsFromFlags(command *cobra.Command) (any, *int, error) {
+	var parallelCars any
+	if command.Flags().Lookup("parallel-cars") != nil && command.Flags().Changed("parallel-cars") {
+		value, _ := command.Flags().GetString("parallel-cars")
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value == client.PipelineMergeTrainParallelCarsAuto {
+			parallelCars = value
+		} else {
+			number, parseError := strconv.Atoi(value)
+			if parseError != nil || number < 1 || number > pipelineTrainMaxParallelCars {
+				return nil, nil, withExitCode(exitUsage, fmt.Errorf(
+					"--parallel-cars must be a number from 1 to %d or auto, got %q",
+					pipelineTrainMaxParallelCars, value))
+			}
+			parallelCars = number
+		}
+	}
+	if command.Flags().Lookup("parallel-cars-ceiling") == nil || !command.Flags().Changed("parallel-cars-ceiling") {
+		return parallelCars, nil, nil
+	}
+	ceiling, _ := command.Flags().GetInt("parallel-cars-ceiling")
+	if ceiling < 1 || ceiling > pipelineTrainMaxParallelCarsCeiling {
+		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--parallel-cars-ceiling must be between 1 and %d, got %d",
+			pipelineTrainMaxParallelCarsCeiling, ceiling))
+	}
+	return parallelCars, &ceiling, nil
+}
+
+// pipelineTrainParallelCarsNotStored is pipelineTrainCriterionNotStored for
+// --parallel-cars and --parallel-cars-ceiling: a platform that predates
+// parallel cars reports no parallel_cars, and one that predates auto no
+// parallel_cars_auto.
+func pipelineTrainParallelCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.ParallelCars != nil && settings.ParallelCars == nil {
+		return errors.New("the platform did not store --parallel-cars: it predates parallel cars; " +
+			"the other settings shown were stored")
+	}
+	isAutoNamed := request.ParallelCars == client.PipelineMergeTrainParallelCarsAuto ||
+		request.ParallelCarsCeiling != nil
+	if isAutoNamed && settings.ParallelCarsAuto == nil {
+		return errors.New("the platform did not store --parallel-cars auto or --parallel-cars-ceiling: it " +
+			"predates parallel cars in auto; the other settings shown were stored")
+	}
+	return nil
+}
 
 // pipelineTrainReadyCarSentence qualifies a write that named ready: the sentence
 // a read prints says what enters, and this one what that costs, which a person
@@ -1051,7 +1137,19 @@ train behind its cars (suspect_cleared); one that fails alone leaves as
 run_failed. When every suspect of a failed run had already passed alone, the
 last of them leaves as run_failed, failing only together with the others. A run
 that gave no verdict sets nobody aside. Setting it back to 0 puts every suspect
-back in the train (side_lane_closed).`
+back in the train (side_lane_closed).
+
+--parallel-cars <n> tests n batches of --max-cars pull requests at once, from 1
+to 4: each batch is built on the last car of the batch ahead of it and its run
+starts at once, and batches still merge in order. --parallel-cars auto lets the
+train choose n itself on every pass: the batches already holding a car, plus as
+many more as the CI pool's free step slots hold at the repository's measured
+peak steps per car run, beside a tenth of the pool kept for pull request runs,
+up to --parallel-cars-ceiling (1 to 8, 4 by default). It adds no batch while a
+step waits on a CI slot, while the CI pool is losing runs or while the pool
+cannot be read, and it never cuts a batch already testing, so a full pool only
+stops new batches. 'ankra pipeline train list' shows the number it chose and
+why; a number for --parallel-cars takes the train out of auto.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --auto-admit on --auto-admit-criterion ready_shadow
@@ -1068,7 +1166,9 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --infrastructure-recovery on
   ankra pipeline train enable --trusted-head-run on
   ankra pipeline train enable --tree-verified-cars on
-  ankra pipeline train enable --side-lanes 3`
+  ankra pipeline train enable --side-lanes 3
+  ankra pipeline train enable --parallel-cars 2
+  ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1256,6 +1356,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if sideLanesError != nil {
 				return sideLanesError
 			}
+			parallelCars, parallelCarsCeiling, parallelCarsError := pipelineTrainParallelCarsFromFlags(command)
+			if parallelCarsError != nil {
+				return parallelCarsError
+			}
 			excludedPaths, excludedPathsError := pipelineTrainExclusionListFromFlags(command,
 				pipelineTrainExcludedPathsList)
 			if excludedPathsError != nil {
@@ -1289,7 +1393,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
-				TreeVerifiedCars: treeVerifiedCars, SideLanes: sideLanes}
+				TreeVerifiedCars: treeVerifiedCars, SideLanes: sideLanes, ParallelCars: parallelCars,
+				ParallelCarsCeiling: parallelCarsCeiling}
 			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
 				maxCars, _ := command.Flags().GetInt("max-cars")
 				if maxCars < 1 || maxCars > 8 {
@@ -1320,7 +1425,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings),
 				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
-				pipelineTrainSideLanesNotStored(request, settings))
+				pipelineTrainSideLanesNotStored(request, settings),
+				pipelineTrainParallelCarsNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1405,6 +1511,11 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().Int("side-lanes", 0,
 			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
 				"train goes on (0-8, 0 for no side lane); omitted keeps the current value")
+		settingsCommand.Flags().String("parallel-cars", "",
+			"How many batches of --max-cars pull requests are tested at once, each built on the one ahead (1-4), "+
+				"or auto to let the train choose from free CI capacity; omitted keeps the current value")
+		settingsCommand.Flags().Int("parallel-cars-ceiling", 0,
+			"The most batches --parallel-cars auto may choose (1-8); omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand
