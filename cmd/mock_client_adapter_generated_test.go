@@ -666,6 +666,14 @@ func (m mockClientAdapter) ConnectCloudflareCredential(a0 context.Context, a1 st
 	}
 	return baseMock{}.ConnectCloudflareCredential(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ConnectPagesGitSource(a0 context.Context, a1 string, a2 client.PagesGitSourceRequest) (*client.PagesGitSource, error) {
+	if target, ok := m.target.(interface {
+		ConnectPagesGitSource(a0 context.Context, a1 string, a2 client.PagesGitSourceRequest) (*client.PagesGitSource, error)
+	}); ok {
+		return target.ConnectPagesGitSource(a0, a1, a2)
+	}
+	return baseMock{}.ConnectPagesGitSource(a0, a1, a2)
+}
 func (m mockClientAdapter) ConnectPipelineRepository(a0 context.Context, a1 client.ConnectPipelineRepositoryRequest) (*client.ConnectPipelineRepositoryResult, error) {
 	if target, ok := m.target.(interface {
 		ConnectPipelineRepository(a0 context.Context, a1 client.ConnectPipelineRepositoryRequest) (*client.ConnectPipelineRepositoryResult, error)
@@ -2293,6 +2301,14 @@ func (m mockClientAdapter) DisconnectManifest(a0 context.Context, a1 string, a2 
 		return target.DisconnectManifest(a0, a1, a2, a3)
 	}
 	return baseMock{}.DisconnectManifest(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) DisconnectPagesGitSource(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		DisconnectPagesGitSource(a0 context.Context, a1 string) error
+	}); ok {
+		return target.DisconnectPagesGitSource(a0, a1)
+	}
+	return baseMock{}.DisconnectPagesGitSource(a0, a1)
 }
 func (m mockClientAdapter) DisconnectPipelineRepository(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -4141,6 +4157,14 @@ func (m mockClientAdapter) GetOvhWorkerCount(a0 string) (*client.WorkerCountResu
 		return target.GetOvhWorkerCount(a0)
 	}
 	return baseMock{}.GetOvhWorkerCount(a0)
+}
+func (m mockClientAdapter) GetPagesGitSource(a0 context.Context, a1 string) (*client.PagesGitSource, error) {
+	if target, ok := m.target.(interface {
+		GetPagesGitSource(a0 context.Context, a1 string) (*client.PagesGitSource, error)
+	}); ok {
+		return target.GetPagesGitSource(a0, a1)
+	}
+	return baseMock{}.GetPagesGitSource(a0, a1)
 }
 func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error) {
 	if target, ok := m.target.(interface {

@@ -51,6 +51,9 @@ type Server struct {
 	uploads       []string
 	violations    []string
 	sequence      int
+	gitSources    map[string]client.PagesGitSource
+	unreadable    map[string]bool
+	gitBodies     []map[string]any
 }
 
 type fakeSite struct {
@@ -75,7 +78,7 @@ type fakeDeployment struct {
 func New(t testing.TB) *Server {
 	t.Helper()
 	fake := &Server{sites: map[string]*fakeSite{}, blobs: map[string]int64{}, lostUploads: map[string]int{},
-		takenByOthers: map[string]bool{}}
+		takenByOthers: map[string]bool{}, gitSources: map[string]client.PagesGitSource{}, unreadable: map[string]bool{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	fake.URL = fake.server.URL
 	t.Cleanup(fake.server.Close)
@@ -136,6 +139,42 @@ func (fake *Server) AliasTarget(siteName string, alias string) string {
 		return ""
 	}
 	return site.aliases[alias]
+}
+
+// ConnectGit makes the site deploy from the source, as if a member had
+// connected it.
+func (fake *Server) ConnectGit(siteName string, source client.PagesGitSource) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source.SiteName = siteName
+	source.Provider = client.PagesGitProviderGitHub
+	source.CreatedAt = fake.clockLocked().Format(time.RFC3339)
+	source.UpdatedAt = source.CreatedAt
+	fake.gitSources[siteName] = source
+}
+
+// GitSource answers the repository the site deploys from, and whether it has
+// one.
+func (fake *Server) GitSource(siteName string) (client.PagesGitSource, bool) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source, connected := fake.gitSources[siteName]
+	return source, connected
+}
+
+// GitBodies answers every connect request body, decoded as sent, so a test
+// can tell a field left out from one sent empty.
+func (fake *Server) GitBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.gitBodies...)
+}
+
+// RefuseRepository makes the repository one Ankra's GitHub App cannot read.
+func (fake *Server) RefuseRepository(owner string, name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.unreadable[strings.ToLower(owner+"/"+name)] = true
 }
 
 // HasSite reports whether the organisation has the site.
@@ -323,11 +362,90 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
 		request.Method == http.MethodPost:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 2 && segments[1] == "git":
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
 	case len(segments) == 3 && segments[1] == "aliases" && request.Method == http.MethodPut:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.setAlias(writer, request, site, segments[2]) })
 	default:
 		http.NotFound(writer, request)
 	}
+}
+
+// serveGit answers the site's git source routes as the platform does: GET
+// and DELETE on a site with no source are pages_git_not_connected, and PUT
+// stores the request whole, a left-out previews as on.
+func (fake *Server) serveGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	source, connected := fake.gitSources[site.name]
+	switch request.Method {
+	case http.MethodGet:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		writeJSON(writer, http.StatusOK, source)
+	case http.MethodDelete:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		delete(fake.gitSources, site.name)
+		writer.WriteHeader(http.StatusNoContent)
+	case http.MethodPut:
+		fake.connectGit(writer, request, site)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+func (fake *Server) connectGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	raw, readError := io.ReadAll(request.Body)
+	if readError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body could not be read.", nil)
+		return
+	}
+	var body map[string]any
+	var parsed client.PagesGitSourceRequest
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &parsed) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body is not JSON.", nil)
+		return
+	}
+	fake.gitBodies = append(fake.gitBodies, body)
+	switch {
+	case parsed.Provider != "" && parsed.Provider != client.PagesGitProviderGitHub:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitProviderUnsupported,
+			"A site can deploy from a GitHub repository only.", nil)
+		return
+	case parsed.RepositoryOwner == "" || parsed.RepositoryName == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryInvalid,
+			"Name the repository by its owner and name.", nil)
+		return
+	case parsed.ProductionBranch == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitBranchInvalid,
+			`Name the production branch, like "main".`, nil)
+		return
+	case fake.unreadable[strings.ToLower(parsed.RepositoryOwner+"/"+parsed.RepositoryName)]:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryNotReadable,
+			fmt.Sprintf("Ankra cannot read the GitHub repository %s/%s. Install the Ankra GitHub App on it, then connect it again.",
+				parsed.RepositoryOwner, parsed.RepositoryName), nil)
+		return
+	}
+	previews := true
+	if parsed.Previews != nil {
+		previews = *parsed.Previews
+	}
+	now := fake.clockLocked().Format(time.RFC3339)
+	created := now
+	if existing, connected := fake.gitSources[site.name]; connected {
+		created = existing.CreatedAt
+	}
+	source := client.PagesGitSource{SiteName: site.name, Provider: client.PagesGitProviderGitHub,
+		RepositoryOwner: parsed.RepositoryOwner, RepositoryName: parsed.RepositoryName,
+		ProductionBranch: parsed.ProductionBranch, RootDirectory: strings.Trim(parsed.RootDirectory, "/"),
+		Previews: previews, CreatedAt: created, UpdatedAt: now}
+	fake.gitSources[site.name] = source
+	writeJSON(writer, http.StatusOK, source)
 }
 
 func (fake *Server) withSite(writer http.ResponseWriter, name string, handle func(site *fakeSite)) {

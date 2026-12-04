@@ -424,6 +424,13 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: your organisation's Pages storage is full; delete a site it no longer needs with 'ankra pages delete <site>'", action)
 	case client.PagesCodeOpenUploadsLimit:
 		return fmt.Errorf("%s: your organisation has as many deploys uploading at once as it may; wait for one to finish, or up to an hour for an abandoned one to expire", action)
+	case client.PagesCodeGitNotConnected:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %q deploys from no repository; connect one with 'ankra pages git connect %s --repository <owner>/<name>'", action, siteName, siteName))
+	case client.PagesCodeGitProviderUnsupported, client.PagesCodeGitRepositoryInvalid, client.PagesCodeGitBranchInvalid,
+		client.PagesCodeGitRootDirectoryInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeGitConnectorNotPermitted:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
 	}
 	if message == "" {
 		return fmt.Errorf("%s: %w", action, err)
