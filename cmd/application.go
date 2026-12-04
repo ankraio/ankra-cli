@@ -350,9 +350,11 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 		return applicationAddPlan{}, selectionError
 	}
 	// Repository coverage is a GitHub App installation concept: no other
-	// provider answers the route credentialReachesRepository reads, and a
-	// Bitbucket Cloud credential that cannot read the repository fails the
-	// platform's create run naming the credential.
+	// provider answers the route credentialReachesRepository reads. A
+	// Bitbucket Cloud credential that cannot see the repository is refused by
+	// the platform's create run instead, which today reports Bitbucket's 404
+	// on the application's setup without naming the credential
+	// (ankra-gzosku.1).
 	if repositoryHost.provider == repositoryProviderGitHub {
 		if reachabilityError := credentialReachesRepository(
 			command, selectedCredential, repository.Owner, repository.Name); reachabilityError != nil {
