@@ -14,7 +14,7 @@ func TestPipelineTrainEnableSendsSideLanesOnlyWhenGiven(t *testing.T) {
 		t.Fatalf("enable: %v", runError)
 	}
 	if mock.settingsRequest.SideLanes != nil {
-		t.Fatalf("an enable without --side-lanes keeps the current value, got %d", *mock.settingsRequest.SideLanes)
+		t.Fatalf("an enable without --side-lanes keeps the current value, got %s", *mock.settingsRequest.SideLanes)
 	}
 	sideLanes := 3
 	mock.settingsAnswer = &client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 2, SideLanes: &sideLanes}
@@ -23,7 +23,7 @@ func TestPipelineTrainEnableSendsSideLanesOnlyWhenGiven(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("enable --side-lanes 3: %v", runError)
 	}
-	if mock.settingsRequest.SideLanes == nil || *mock.settingsRequest.SideLanes != 3 {
+	if mock.settingsRequest.SideLanes == nil || *mock.settingsRequest.SideLanes != *client.PipelineMergeTrainNumber(3) {
 		t.Fatalf("settings request = %+v", mock.settingsRequest)
 	}
 	if !strings.Contains(output, "Side lanes: 3") || !strings.Contains(output, "up to 3 at once") {
@@ -33,7 +33,8 @@ func TestPipelineTrainEnableSendsSideLanesOnlyWhenGiven(t *testing.T) {
 	mock.settingsAnswer = &client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 2, SideLanes: &noSideLanes}
 	output, runError = runPipelineTrainCommand(t, mock, "enable", "--side-lanes", "0",
 		"--repository", testPipelineRepositoryID)
-	if runError != nil || mock.settingsRequest.SideLanes == nil || *mock.settingsRequest.SideLanes != 0 {
+	if runError != nil || mock.settingsRequest.SideLanes == nil ||
+		*mock.settingsRequest.SideLanes != *client.PipelineMergeTrainNumber(0) {
 		t.Fatalf("enable --side-lanes 0 sends 0, got %v / %+v", runError, mock.settingsRequest)
 	}
 	if !strings.Contains(output, "Side lanes: off") {
@@ -46,8 +47,7 @@ func TestPipelineTrainEnableSendsSideLanesOnlyWhenGiven(t *testing.T) {
 }
 
 func TestPipelineTrainEnableSendsSideLanesInTheRequestBody(t *testing.T) {
-	sideLanes := 3
-	request := client.SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: &sideLanes}
+	request := client.SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: client.PipelineMergeTrainNumber(3)}
 	body, marshalError := json.Marshal(request)
 	if marshalError != nil {
 		t.Fatalf("marshal: %v", marshalError)
@@ -62,9 +62,8 @@ func TestPipelineTrainEnableSendsSideLanesInTheRequestBody(t *testing.T) {
 	if strings.Contains(string(body), "side_lanes") {
 		t.Fatalf("a request that names no side lanes sends none: %s", body)
 	}
-	noSideLanes := 0
 	body, marshalError = json.Marshal(client.SetPipelineMergeTrainSettingsRequest{Enabled: true,
-		SideLanes: &noSideLanes})
+		SideLanes: client.PipelineMergeTrainNumber(0)})
 	if marshalError != nil {
 		t.Fatalf("marshal: %v", marshalError)
 	}
@@ -74,7 +73,7 @@ func TestPipelineTrainEnableSendsSideLanesInTheRequestBody(t *testing.T) {
 }
 
 func TestPipelineTrainEnableRefusesSideLanesOutOfRange(t *testing.T) {
-	for _, refused := range []string{"-1", "9"} {
+	for _, refused := range []string{"-1", "9", "many"} {
 		mock := &pipelineTrainMock{}
 		_, runError := runPipelineTrainCommand(t, mock, "enable", "--side-lanes", refused,
 			"--repository", testPipelineRepositoryID)
