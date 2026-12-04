@@ -263,6 +263,8 @@ ankra cluster managed start <cluster_id> --provider aks    # AKS only
 
 ankra cluster managed delete <cluster_id> --provider aks --yes
 ankra cluster managed delete <cluster_id> --provider aks --force   # cluster in a non-idle state
+
+ankra cluster managed disconnect <cluster_id> --provider aks --yes # leaves Ankra, keeps running at the provider
 ```
 
 Stop/start currently works on **AKS only**; every other provider bills a running control plane
@@ -271,6 +273,9 @@ until the cluster is deleted.
 `delete` destroys the cluster at the provider — control plane, node pools and workloads. Confirm
 with `ankra cluster info` first, and afterwards check the provider for LoadBalancers and volumes the
 cluster created: those are frequently left behind and keep billing.
+
+`disconnect` removes the cluster from Ankra and leaves it running at the provider, which keeps
+charging for it. An imported cluster is disconnected, not deleted: deleting it needs `--force`.
 
 ## Rules
 

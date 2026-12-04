@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster managed disconnect <cluster> --provider <provider>` takes a managed Kubernetes cluster out of Ankra and keeps it running at the provider.** It works for a cluster Ankra created and for one you imported, and you can import the cluster again later with `ankra cluster managed import`. The provider keeps charging for the cluster. Until now the CLI could only delete a managed cluster, so keeping it meant the portal. The command asks first; `--yes` skips the question.
+
 ## v0.99.0 - 2026-12-04
 
 ### Added
