@@ -316,8 +316,9 @@ A location in another network zone (`ash`, `hil`, `sin` on an `eu-central` clust
 **It gives the group its own way out.** Ankra creates each node of such a group with a public
 IPv4 of its own, behind a firewall that admits nothing inbound but ping, so its internet traffic
 leaves from its own location instead of through the bastion in the cluster's location. When the
-cluster's location loses its connectivity, the group keeps its own, and so does an ingress or tunnel
-connector placed there. Hetzner bills the address with the server. Nodes created before the platform
+cluster's location loses its connectivity, the group keeps its own, and so does an outbound tunnel
+connector placed there. An ingress controller in the group is not: the node's address admits nothing
+inbound but ICMP, so its traffic still arrives through the load balancer in the cluster's location. Hetzner bills the address with the server. Nodes created before the platform
 did this keep going out through the cluster's location until they are replaced, and the load
 balancer stays in the cluster's location. A Hetzner volume is created in
 the location of the pod that first uses it and cannot attach in another one.
