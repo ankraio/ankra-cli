@@ -68,7 +68,8 @@ agent runs pipeline workers (`ankra cluster agent ci set --workers 2 --cluster <
 Git credential reaches the repository. A playground cluster has no StorageClass and cannot host CI
 steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
 (`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
-move once started. An `unknown command` is an old binary — `ankra upgrade`, never an absent feature.
+move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
+command` is an old binary — `ankra upgrade`, never an absent feature.
 
 ## 2. A bare repository: connect it
 
