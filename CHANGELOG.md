@@ -7,6 +7,10 @@
 - **`ankra cluster playground resize <playground> --disk <GB>` grows an Ankra Cloud playground's disk without changing its plan.** A node that runs short of storage, with pods evicted under disk pressure, gets room without moving to a larger plan: Ankra Cloud grows the disk while the playground runs, then restarts its server so the node sees the new size, and nothing on the playground answers for that restart, usually a minute. The disk only grows, a free trial keeps its disk, and Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account. `--size` and `--disk` are one or the other (exit 2 for both, or for a disk of 0 GB or less). A resize to a larger plan with `--size` now grows the disk to the new plan's disk too. It needs a platform and an Ankra Cloud that have the disk growth; an older one refuses it and changes nothing.
 - Discover static hosting with `ankra pages --help`. The new `ankra-pages` skill shows how to publish a report or newsletter with a public or organisation-only URL and verify access.
 
+### Changed
+
+- **`ankra cluster node-group add --zone` on Hetzner: the help and the `ankra-cloud-clusters` skill now say a group in another location has its own way out.** Since the platform of 4 December 2026, each node of such a group gets a public IPv4 of its own, closed to everything inbound but ICMP, so its internet traffic leaves from its own location instead of through the cluster's. v0.93.0 said these nodes have no public address, which was true of the platform before. The load balancer stays in the cluster's location, so an ingress in the group is still reached through it; nodes created earlier keep going out through the cluster's location until they are replaced.
+
 ## v0.98.0 - 2026-12-03
 
 ### Added
