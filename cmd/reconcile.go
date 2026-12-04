@@ -367,7 +367,7 @@ const (
 // It is NOT the only such list, and the other one still has a hole. This list
 // covers the nine SELF-HOSTED kinds, which are exactly the kinds
 // DeprovisionImportedCluster refuses (cluster providers/lifecycle.go). The
-// eight MANAGED kinds - kapsule, doks, uks, gke, ovh_mks, aks, eks, ankracloud_k8s - are
+// nine MANAGED kinds - kapsule, doks, uks, gke, ovh_mks, aks, eks, ankracloud_k8s, transip - are
 // refused only by the imported DELETE route, not by deprovision, so they
 // still reach the generic lane and get a 200. Adding them here would be
 // wrong: they need managed-delete routing this dispatch does not have. See

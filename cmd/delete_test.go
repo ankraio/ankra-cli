@@ -134,6 +134,7 @@ func TestDeleteClusterRefusesEveryKindWithItsOwnRemoval(t *testing.T) {
 		"eks":            "ankra cluster managed delete " + testClusterID + " --provider eks",
 		"kapsule":        "ankra cluster managed delete " + testClusterID + " --provider kapsule",
 		"ankracloud_k8s": "ankra cluster managed delete " + testClusterID + " --provider ankracloud_k8s",
+		"transip":        "ankra cluster managed delete " + testClusterID + " --provider transip",
 		"playground":     "ankra cluster playground destroy " + testClusterID,
 	} {
 		mock := &deleteGuardMock{cluster: client.ClusterListItem{ID: testClusterID, Name: "games", Kind: kind}}

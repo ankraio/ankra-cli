@@ -13,14 +13,19 @@ type CreateDigitaloceanClusterRequest struct {
 	Name               string  `json:"name"`
 	Description        *string `json:"description,omitempty"`
 	CredentialID       string  `json:"credential_id"`
-	SSHKeyCredentialID string  `json:"ssh_key_credential_id"`
+	SSHKeyCredentialID string  `json:"ssh_key_credential_id,omitempty"`
 	Region             string  `json:"region"`
 	NetworkIPRange     string  `json:"network_ip_range,omitempty"`
 	BastionSize        string  `json:"bastion_size,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
-	// keeps the bastion open, as on every platform before the field existed.
+	// keeps the bastion open, as on every platform before the field existed,
+	// unless BastionSSHRestricted is true: that restricts the port to the
+	// platform's own egress and the private networks with no address of the
+	// caller's own. False stays off the wire, and a platform that predates
+	// the member ignores it.
 	BastionAllowedIPs     []string `json:"bastion_allowed_ips,omitempty"`
+	BastionSSHRestricted  bool     `json:"bastion_ssh_restricted,omitempty"`
 	ControlPlaneCount     int      `json:"control_plane_count"`
 	ControlPlaneSize      string   `json:"control_plane_size,omitempty"`
 	WorkerCount           int      `json:"worker_count"`

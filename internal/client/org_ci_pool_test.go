@@ -207,3 +207,49 @@ func TestSetPipelineRepositoryWorkspacesOnlySendsOnlyTheMode(t *testing.T) {
 		}
 	}
 }
+
+// Changing the automatic infrastructure re-run names only
+// automatic_infrastructure_rerun, so the CI cluster override and the mode are
+// left alone.
+func TestSetPipelineRepositoryAutomaticInfrastructureRerunSendsOnlyTheSetting(t *testing.T) {
+	for _, isOn := range []bool{true, false} {
+		var seenMethod, seenPath string
+		var seenBody map[string]any
+		testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+			seenMethod, seenPath = request.Method, request.URL.Path
+			_ = json.NewDecoder(request.Body).Decode(&seenBody)
+			_, _ = writer.Write([]byte(`{"id":"repo-1","automatic_infrastructure_rerun":` +
+				map[bool]string{true: "true", false: "false"}[isOn] + `}`))
+		})
+		repository, setError := testClient.SetPipelineRepositoryAutomaticInfrastructureRerun(context.Background(),
+			"repo-1", isOn)
+		if setError != nil {
+			t.Fatalf("set error = %v", setError)
+		}
+		if seenMethod != http.MethodPatch || seenPath != "/api/v1/org/pipelines/repositories/repo-1" {
+			t.Errorf("request = %s %s", seenMethod, seenPath)
+		}
+		if len(seenBody) != 1 || seenBody["automatic_infrastructure_rerun"] != isOn {
+			t.Errorf("body = %v, want only automatic_infrastructure_rerun=%v", seenBody, isOn)
+		}
+		if repository.AutomaticInfrastructureRerun == nil || *repository.AutomaticInfrastructureRerun != isOn {
+			t.Errorf("decoded automatic_infrastructure_rerun = %v", repository.AutomaticInfrastructureRerun)
+		}
+	}
+}
+
+// A platform that predates the setting answers without the member, which
+// decodes as nil (unknown), not as off.
+func TestPipelineRepositoryWithoutAutomaticRerunDecodesAsUnknown(t *testing.T) {
+	var repository PipelineRepository
+	if decodeError := json.Unmarshal([]byte(`{"id":"repo-1"}`), &repository); decodeError != nil {
+		t.Fatalf("decode error = %v", decodeError)
+	}
+	if repository.AutomaticInfrastructureRerun != nil {
+		t.Errorf("automatic_infrastructure_rerun = %v, want nil", *repository.AutomaticInfrastructureRerun)
+	}
+	encoded, _ := json.Marshal(repository)
+	if strings.Contains(string(encoded), "automatic_infrastructure_rerun") {
+		t.Errorf("an older platform's repository must not grow the member: %s", encoded)
+	}
+}

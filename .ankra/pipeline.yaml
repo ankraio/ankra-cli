@@ -14,13 +14,14 @@
 # Test JSON/coverage are retained as Ankra artifacts. Release, docs-sync and
 # lifecycle workflows have separate purposes and remain in place.
 #
-# Keep the existing20Gi/large-node policy for this delivery. The single test
-# adapter removes the dominant promoted-wrapper growth; cold command tests and
-# full lint now pass in a4Gi main container. Any future native-CI right-sizing
-# needs its own measurements and protected-authority review.
+# Lint asks for 6Gi and test for 5Gi: `ankra pipeline resource-suggestions`
+# over the latest 20 successful attempts (2026-11-29) measured peaks of 3.6Gi
+# and 2.9Gi and advised 5376Mi and 4Gi (p95 plus 25%). The 20Gi they asked
+# for before left both unplaceable for 15 minutes on a busy CI pool. Large
+# nodes stay the placement.
 #
 # Each stage gets its own workspace, restored from its dependencies through
-# Ankra's artifact vault, so a small checkout cannot pin a later 20Gi stage
+# Ankra's artifact vault, so a small checkout cannot pin a later large stage
 # to a node with too little room. Lint and test still run one after the other;
 # checks (4Gi) runs beside lint. Each stage reports separately; test retains
 # its lint dependency. Memory requirements and large-node restrictions remain.
@@ -102,7 +103,7 @@ stages:
     runs_on: *ci_large
     resources:
       cpu: "8"
-      memory: "20Gi"
+      memory: "6Gi"
     # A cold lint of ankra/cmd took 5-12 minutes on a 4 CPU runner.
     timeout: "40m"
     cache:
@@ -117,7 +118,7 @@ stages:
     env:
       GOCACHE: "/workspace/.ankra-go/lint/build"
       GOLANGCI_LINT_CACHE: "/workspace/.ankra-go/lint/golangci-lint"
-      MINIMUM_MEMORY_GIB: "16"
+      MINIMUM_MEMORY_GIB: "5"
     run: |
       set -eu
       # resources is a protected section: a run whose authority does not
@@ -203,7 +204,7 @@ stages:
   - name: "test"
     kind: "run"
     image: *golang_image
-    # After lint, not beside it: the two 20Gi steps do not fit one node.
+    # After lint, not beside it: test reads lint's ordering, not its output.
     needs:
       - "checkout"
       - "lint"
@@ -215,7 +216,7 @@ stages:
     runs_on: *ci_large
     resources:
       cpu: "8"
-      memory: "20Gi"
+      memory: "5Gi"
     timeout: "40m"
     cache:
       - key: "test-build-v1"
@@ -225,7 +226,7 @@ stages:
     env:
       GOCACHE: "/workspace/.ankra-go/test/build"
       GOTOOLCHAIN: "local"
-      MINIMUM_MEMORY_GIB: "16"
+      MINIMUM_MEMORY_GIB: "4"
       CLUSTER_ROUTES_CREDENTIAL_FILE: "/run/agent-secrets/cluster_routes_git"
     run: |
       set -eu

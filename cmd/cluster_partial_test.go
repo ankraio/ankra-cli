@@ -435,7 +435,7 @@ func TestMapPatchError_StatusCodes(t *testing.T) {
 	}{
 		{"400 validation", 400, `{"detail":"Exactly one stack must be provided"}`, "Exactly one stack"},
 		{"403 sandbox", 403, `{"detail":"sandbox mode is enabled"}`, "sandbox"},
-		{"409 pending", 409, `{"detail":"Stack is pending deletion"}`, "pending deletion"},
+		{"409 pending", 409, `{"detail":"Stack is pending deletion. Orphaned resources have been marked for cleanup."}`, "pending deletion"},
 		// Only a 422 the platform marks GIT_PUSH_FAILED is a push failure.
 		// An unmarked 422 is one of the refusals that never reached git, and
 		// is surfaced as the platform wrote it (PLA-830, ankra-bfvfy).
@@ -553,6 +553,70 @@ func TestMapPatchError_MessagesUnchanged(t *testing.T) {
 		if got := mapPatchError(perr).Error(); got != tc.want {
 			t.Errorf("status %d message = %q, want %q", tc.statusCode, got, tc.want)
 		}
+	}
+}
+
+// Every 409 the stack-write routes answer is a refusal the platform explains
+// in its own sentence, and none of them means the cluster is gone. The bodies
+// are the platform's own (cluster go/internal/cliapi and
+// enginekit/clusterengine at main, 30 Nov 2026): each must reach the person
+// exactly as written, with no "cluster is not available" in front of it, and
+// still exit 1 (ankra-eup5n4).
+func TestMapPatchError_ConflictIsThePlatformsSentence(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			"stack pending deletion",
+			`{"detail":"Stack is pending deletion. Orphaned resources have been marked for cleanup."}`,
+			"Stack is pending deletion. Orphaned resources have been marked for cleanup.",
+		},
+		{
+			"draft held by an Ankra AI answer",
+			`{"detail":"Ankra AI is still changing this draft in an answer that has not finished, so the draft may hold only part of its change. Nothing was deployed. Deploy when the answer has finished, or stop the answer first.","error_code":"DRAFT_HELD_BY_AI_TURN"}`,
+			"Ankra AI is still changing this draft in an answer that has not finished, so the draft may hold only part of its change. Nothing was deployed. Deploy when the answer has finished, or stop the answer first.",
+		},
+		{
+			"uninstall still deleting the members",
+			`{"detail":"Add-on 'grafana' is still being removed from the cluster by its stack's uninstall, which deletes what it declares now. Wait for the uninstall to finish, then change it.","error_code":"STACK_UNINSTALL_IN_PROGRESS"}`,
+			"Add-on 'grafana' is still being removed from the cluster by its stack's uninstall, which deletes what it declares now. Wait for the uninstall to finish, then change it.",
+		},
+		{
+			"member owned by a managed service",
+			`{"detail":"Add-on 'postgresql' of stack 'data' belongs to managed service 'orders-db'; retire the service instead of removing it."}`,
+			"Add-on 'postgresql' of stack 'data' belongs to managed service 'orders-db'; retire the service instead of removing it.",
+		},
+		{
+			"stack name stored as more than one record",
+			`{"detail":"Stack 'data' is stored as 2 separate records on this cluster, so Ankra cannot tell which one is meant. Nothing was changed. Retrying will not help: the stored records need a repair, so please contact Ankra support."}`,
+			"Stack 'data' is stored as 2 separate records on this cluster, so Ankra cannot tell which one is meant. Nothing was changed. Retrying will not help: the stored records need a repair, so please contact Ankra support.",
+		},
+		{"no sentence at all", ``, "update stack refused: status 409"},
+		{"a blank body", "  \n", "update stack refused: status 409"},
+		{"a blank sentence", `{"detail":"   "}`, "update stack refused: status 409"},
+		{"a null detail", `{"detail":null}`, `update stack refused: status 409, body: {"detail":null}`},
+		{"an html page from a proxy", `<html><body>409 Conflict</body></html>`, "update stack refused: status 409, body: <html><body>409 Conflict</body></html>"},
+		{"a sentence with surrounding space", `{"detail":"  Stack is pending deletion.  "}`, "Stack is pending deletion."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			perr := &client.PatchStackError{StatusCode: 409, Body: []byte(tc.body)}
+			err := mapPatchError(perr)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if got := err.Error(); got != tc.want {
+				t.Errorf("message = %q, want %q", got, tc.want)
+			}
+			if strings.Contains(err.Error(), "not available") {
+				t.Errorf("a 409 must not say the cluster is unavailable: %q", err.Error())
+			}
+			if got := exitCodeFor(err); got != exitError {
+				t.Errorf("exitCodeFor = %d, want %d", got, exitError)
+			}
+		})
 	}
 }
 

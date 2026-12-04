@@ -956,3 +956,431 @@ func TestOrgCISettingsSetHelp_SaysACIPlaygroundCanBeBilled(t *testing.T) {
 		}
 	}
 }
+
+// --run-admission is written alone and as typed: a set that also restated
+// max parallel runs would turn "admit by capacity" into "and reset my ceiling".
+func TestRunOrgCISettingsSet_WritesTheRunAdmission(t *testing.T) {
+	for _, runAdmission := range []string{
+		client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
+	} {
+		t.Run(runAdmission, func(t *testing.T) {
+			stored := defaultCISettings()
+			stored.RunAdmission = runAdmission
+			mock := &orgCISettingsMock{settings: stored}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--run-admission", " "+runAdmission+" ")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			changes := mock.updateSeen[0]
+			if changes["ci_run_admission"] != runAdmission {
+				t.Errorf("ci_run_admission = %v, want %s", changes["ci_run_admission"], runAdmission)
+			}
+			if len(changes) != 1 {
+				t.Errorf("only the run admission may be written, got %v", changes)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteTheRunAdmissionWhenUntouched(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "12")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if _, isPresent := mock.updateSeen[0]["ci_run_admission"]; isPresent {
+		t.Errorf("an untouched --run-admission must not be written, got %v", mock.updateSeen[0])
+	}
+}
+
+// A platform that predates run admission ignores the member when another
+// setting rides along, stores that one and answers without ci_run_admission.
+// The write must not read as "capacity is on": the answer is printed and the
+// command fails naming the flag that was not stored.
+func TestRunOrgCISettingsSet_SaysWhenThePlatformDidNotStoreTheRunAdmission(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		outputArgs []string
+		wantOutput string
+	}{
+		"text": {wantOutput: "Max parallel runs:       4"},
+		"json": {outputArgs: []string{"-o", "json"}, wantOutput: `"ci_max_parallel_runs": 4`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			args := append([]string{"org", "ci-settings", "set",
+				"--run-admission", "capacity", "--max-parallel-runs", "12"}, testCase.outputArgs...)
+			output, executeError := runOrgCISettings(t, mock, args...)
+			if executeError == nil {
+				t.Fatalf("a run admission the platform did not store must fail the command, output: %s", output)
+			}
+			if !strings.Contains(executeError.Error(), "the platform did not store --run-admission capacity") {
+				t.Errorf("error = %v, want the unstored flag named", executeError)
+			}
+			if !strings.Contains(output, testCase.wantOutput) {
+				t.Errorf("the platform's answer is still printed, want %q in:\n%s", testCase.wantOutput, output)
+			}
+			if strings.Contains(output, "Run admission:") {
+				t.Errorf("a run admission the platform did not store must not be shown:\n%s", output)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_NamesTheVocabularyForAnUnknownRunAdmissionValue(t *testing.T) {
+	for _, runAdmission := range []string{"dynamic", ""} {
+		t.Run("value "+runAdmission, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--run-admission", runAdmission)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(), "--run-admission must be fixed, shadow or capacity") {
+				t.Errorf("error = %v, want the vocabulary named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+// `get` says beside each value what it does to a queued run, right under the
+// two numbers it changes the meaning of, and -o json carries the value as the
+// platform returned it.
+func TestRunOrgCISettingsGet_ShowsTheRunAdmission(t *testing.T) {
+	for runAdmission, wantLine := range map[string]string{
+		client.CIRunAdmissionFixed: "Run admission:           fixed (a queued run starts under max parallel runs)",
+		client.CIRunAdmissionShadow: "Run admission:           shadow (as fixed; what capacity would decide " +
+			"is counted)",
+		client.CIRunAdmissionCapacity: "Run admission:           capacity (max parallel runs is a ceiling; " +
+			"a queued run also waits for free CI step capacity)",
+		"a-later-value": "Run admission:           a-later-value",
+	} {
+		t.Run(runAdmission, func(t *testing.T) {
+			settings := defaultCISettings()
+			settings.RunAdmission = runAdmission
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, "Max parallel steps:      8\n"+wantLine+"\n") {
+				t.Errorf("get output must show %q right after max parallel steps:\n%s", wantLine, output)
+			}
+
+			jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+			if jsonError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+			}
+			var decoded map[string]any
+			if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+				t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+			}
+			if decoded["ci_run_admission"] != runAdmission {
+				t.Errorf("ci_run_admission = %v, want %s as the platform returned it",
+					decoded["ci_run_admission"], runAdmission)
+			}
+		})
+	}
+}
+
+// A platform that predates the setting sends no ci_run_admission: `get`
+// prints no line for it, never an empty value, and -o json leaves the key
+// out rather than inventing one.
+func TestRunOrgCISettingsGet_OlderPlatformShowsNoRunAdmissionLine(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "Run admission") {
+		t.Errorf("a platform that sends no run admission must not show the line:\n%s", output)
+	}
+
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+	}
+	if _, isPresent := decoded["ci_run_admission"]; isPresent {
+		t.Errorf("an unreported ci_run_admission must be absent, not invented: %s", jsonOutput)
+	}
+}
+
+// The flag's one sentence and the set help both name all three values, and
+// the help says what capacity never holds, so nobody turns it on expecting a
+// default-branch push to wait.
+func TestOrgCISettingsSetHelp_NamesEveryRunAdmissionValue(t *testing.T) {
+	registered := orgCISettingsSetCmd.Flags().Lookup("run-admission")
+	if registered == nil {
+		t.Fatalf("--run-admission is not registered")
+	}
+	for _, want := range []string{
+		client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
+	} {
+		if !strings.Contains(registered.Usage, want) {
+			t.Errorf("--run-admission help must name %q, got %q", want, registered.Usage)
+		}
+	}
+	help := orgCISettingsSetCmd.Long
+	for _, want := range []string{
+		"ankra org ci-settings set --run-admission capacity",
+		"default branch and a merge train car are never held",
+		"shadow starts runs as fixed does",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the set help must say %q, got:\n%s", want, help)
+		}
+	}
+}
+
+// ciSettingsWithAgeingAndBudget is a current platform's answer: it carries
+// both settings, so a write naming either is not reported as unstored.
+func ciSettingsWithAgeingAndBudget(ageingMinutes int, isFromFirstDispatch bool) client.OrganisationCISettings {
+	settings := defaultCISettings()
+	settings.PullRequestAgeingMinutes = &ageingMinutes
+	settings.RunBudgetFromFirstDispatch = &isFromFirstDispatch
+	return settings
+}
+
+// Each flag is written alone and as typed: zero is "ageing off" and =false is
+// "count from creation again", both real writes rather than omissions. Both
+// flags default to Ankra's own values, so a write that read the value instead
+// of Changed would either drop them or send them unasked.
+func TestRunOrgCISettingsSet_WritesThePullRequestAgeingAndTheRunBudgetStart(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		args      []string
+		wantField string
+		wantValue any
+	}{
+		"ageing after two hours": {
+			args:      []string{"--pull-request-ageing-minutes", "120"},
+			wantField: "ci_pull_request_ageing_minutes", wantValue: 120,
+		},
+		"ageing off": {
+			args:      []string{"--pull-request-ageing-minutes=0"},
+			wantField: "ci_pull_request_ageing_minutes", wantValue: 0,
+		},
+		"ageing at the bound": {
+			args:      []string{"--pull-request-ageing-minutes", "1440"},
+			wantField: "ci_pull_request_ageing_minutes", wantValue: 1440,
+		},
+		"budget from the first dispatch": {
+			args:      []string{"--run-budget-from-first-dispatch"},
+			wantField: "ci_run_budget_from_first_dispatch", wantValue: true,
+		},
+		"budget from creation again": {
+			args:      []string{"--run-budget-from-first-dispatch=false"},
+			wantField: "ci_run_budget_from_first_dispatch", wantValue: false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: ciSettingsWithAgeingAndBudget(0, false)}
+			args := append([]string{"org", "ci-settings", "set"}, testCase.args...)
+			output, executeError := runOrgCISettings(t, mock, args...)
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			changes := mock.updateSeen[0]
+			if len(changes) != 1 {
+				t.Errorf("only %s may be written, got %v", testCase.wantField, changes)
+			}
+			if value, isPresent := changes[testCase.wantField]; !isPresent || value != testCase.wantValue {
+				t.Errorf("%s = %v (present %v), want %v", testCase.wantField, value, isPresent, testCase.wantValue)
+			}
+		})
+	}
+}
+
+// The bounds are the platform's (0 to 1440 minutes); a value outside them is
+// a usage error naming them, and nothing is written.
+func TestRunOrgCISettingsSet_RefusesAPullRequestAgeingOutsideTheBounds(t *testing.T) {
+	for _, minutes := range []string{"-1", "1441"} {
+		t.Run(minutes, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: ciSettingsWithAgeingAndBudget(0, false)}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--pull-request-ageing-minutes="+minutes)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(),
+				"--pull-request-ageing-minutes must be between 0 (off) and 1440") {
+				t.Errorf("error = %v, want the bounds named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteTheAgeingOrTheRunBudgetWhenUntouched(t *testing.T) {
+	mock := &orgCISettingsMock{settings: ciSettingsWithAgeingAndBudget(120, true)}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "12")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	for _, field := range []string{"ci_pull_request_ageing_minutes", "ci_run_budget_from_first_dispatch"} {
+		if _, isPresent := mock.updateSeen[0][field]; isPresent {
+			t.Errorf("an untouched flag must not write %s, got %v", field, mock.updateSeen[0])
+		}
+	}
+}
+
+// A platform that predates the two settings ignores their members when another
+// setting rides along and answers without them. The command prints that
+// answer and fails naming every flag that was not stored, as for
+// --run-admission.
+func TestRunOrgCISettingsSet_SaysWhenThePlatformDidNotStoreTheAgeingOrTheRunBudget(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "set",
+		"--pull-request-ageing-minutes", "120", "--run-budget-from-first-dispatch", "--max-parallel-runs", "12")
+	if executeError == nil {
+		t.Fatalf("settings the platform did not store must fail the command, output: %s", output)
+	}
+	for _, want := range []string{
+		"the platform did not store --pull-request-ageing-minutes 120: it predates the pull request ageing setting",
+		"the platform did not store --run-budget-from-first-dispatch true: it predates the run budget setting",
+	} {
+		if !strings.Contains(executeError.Error(), want) {
+			t.Errorf("error = %v, want %q", executeError, want)
+		}
+	}
+	if !strings.Contains(output, "Max parallel runs:       4") {
+		t.Errorf("the platform's answer is still printed:\n%s", output)
+	}
+	for _, unwanted := range []string{"Pull request ageing:", "Run budget counts from:"} {
+		if strings.Contains(output, unwanted) {
+			t.Errorf("a setting the platform did not store must not be shown as %q:\n%s", unwanted, output)
+		}
+	}
+}
+
+// `get` shows both right under the run admission they reorder and time, with
+// what the value does, and -o json carries them as the platform returned
+// them, zero and false included.
+func TestRunOrgCISettingsGet_ShowsThePullRequestAgeingAndTheRunBudgetStart(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		ageingMinutes       int
+		isFromFirstDispatch bool
+		wantLines           string
+	}{
+		"both off": {
+			ageingMinutes: 0, isFromFirstDispatch: false,
+			wantLines: "Run admission:           capacity (max parallel runs is a ceiling; " +
+				"a queued run also waits for free CI step capacity)\n" +
+				"Pull request ageing:     off (default-branch pushes and merge train cars always go first)\n" +
+				"Run budget counts from:  run creation (time queued spends the budget)\n",
+		},
+		"both on": {
+			ageingMinutes: 120, isFromFirstDispatch: true,
+			wantLines: "Run admission:           capacity (max parallel runs is a ceiling; " +
+				"a queued run also waits for free CI step capacity)\n" +
+				"Pull request ageing:     120 minutes (a run queued this long goes first with default-branch work)\n" +
+				"Run budget counts from:  first dispatched step (time queued before it spends none of the budget)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := ciSettingsWithAgeingAndBudget(testCase.ageingMinutes, testCase.isFromFirstDispatch)
+			settings.RunAdmission = client.CIRunAdmissionCapacity
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, testCase.wantLines) {
+				t.Errorf("get output must show, right under the run admission:\n%s\ngot:\n%s",
+					testCase.wantLines, output)
+			}
+
+			jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+			if jsonError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+			}
+			var decoded map[string]any
+			if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+				t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+			}
+			if value, isPresent := decoded["ci_pull_request_ageing_minutes"]; !isPresent ||
+				value != float64(testCase.ageingMinutes) {
+				t.Errorf("ci_pull_request_ageing_minutes = %v (present %v), want %d",
+					value, isPresent, testCase.ageingMinutes)
+			}
+			if value, isPresent := decoded["ci_run_budget_from_first_dispatch"]; !isPresent ||
+				value != testCase.isFromFirstDispatch {
+				t.Errorf("ci_run_budget_from_first_dispatch = %v (present %v), want %v",
+					value, isPresent, testCase.isFromFirstDispatch)
+			}
+		})
+	}
+}
+
+// A platform that predates the two settings sends neither: `get` prints no
+// line for them and -o json leaves the keys out, rather than reading as "off".
+func TestRunOrgCISettingsGet_OlderPlatformShowsNoAgeingOrRunBudgetLines(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	for _, unwanted := range []string{"Pull request ageing", "Run budget"} {
+		if strings.Contains(output, unwanted) {
+			t.Errorf("a platform that sends neither must not show %q:\n%s", unwanted, output)
+		}
+	}
+
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+	}
+	for _, key := range []string{"ci_pull_request_ageing_minutes", "ci_run_budget_from_first_dispatch"} {
+		if _, isPresent := decoded[key]; isPresent {
+			t.Errorf("an unreported %s must be absent, not invented: %s", key, jsonOutput)
+		}
+	}
+}
+
+// The help names both flags with their example and says what neither does:
+// ageing only reorders, and a run nothing started still ends after a day.
+func TestOrgCISettingsSetHelp_ExplainsTheAgeingAndTheRunBudgetStart(t *testing.T) {
+	for flagName, want := range map[string]string{
+		"pull-request-ageing-minutes":    "0-1440",
+		"run-budget-from-first-dispatch": "first dispatched step",
+	} {
+		registered := orgCISettingsSetCmd.Flags().Lookup(flagName)
+		if registered == nil {
+			t.Fatalf("--%s is not registered", flagName)
+		}
+		if !strings.Contains(registered.Usage, want) {
+			t.Errorf("--%s help must say %q, got %q", flagName, want, registered.Usage)
+		}
+	}
+	help := orgCISettingsSetCmd.Long
+	for _, want := range []string{
+		"ankra org ci-settings set --pull-request-ageing-minutes 120",
+		"ankra org ci-settings set --run-budget-from-first-dispatch",
+		"It only reorders",
+		"A run nothing ever started still ends 24 hours after it\nwas created",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the set help must say %q, got:\n%s", want, help)
+		}
+	}
+}

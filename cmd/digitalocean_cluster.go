@@ -28,6 +28,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 		networkIPRange, _ := cmd.Flags().GetString("network-ip-range")
 		bastionSize, _ := cmd.Flags().GetString("bastion-size")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpSize, _ := cmd.Flags().GetString("control-plane-size")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -58,6 +59,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 			NetworkIPRange:        networkIPRange,
 			BastionSize:           bastionSize,
 			BastionAllowedIPs:     bastionAllowedIPs,
+			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
 			ControlPlaneSize:      cpSize,
 			WorkerCount:           workerCount,
@@ -487,7 +489,7 @@ var digitaloceanNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cob
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
@@ -647,11 +649,12 @@ var digitaloceanSizesCmd = &cobra.Command{
 func init() {
 	digitaloceanCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	digitaloceanCreateCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
-	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID (required)")
+	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	digitaloceanCreateCmd.Flags().String("region", "", "DigitalOcean region (required)")
 	digitaloceanCreateCmd.Flags().String("network-ip-range", "", "VPC IP range (optional). Left unset, the platform derives a /24 from the cluster id, so clusters in one account do not all ask for the same range; pass one only to pin it")
 	digitaloceanCreateCmd.Flags().String("bastion-size", "", "Bastion droplet size (server default: s-1vcpu-1gb)")
 	digitaloceanCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	digitaloceanCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	digitaloceanCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	digitaloceanCreateCmd.Flags().String("control-plane-size", "", "Control plane droplet size (server default: s-2vcpu-4gb)")
 	digitaloceanCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
@@ -672,7 +675,6 @@ func init() {
 
 	_ = digitaloceanCreateCmd.MarkFlagRequired("name")
 	_ = digitaloceanCreateCmd.MarkFlagRequired("credential-id")
-	_ = digitaloceanCreateCmd.MarkFlagRequired("ssh-key-credential-id")
 	_ = digitaloceanCreateCmd.MarkFlagRequired("region")
 
 	digitaloceanStartCmd.Flags().String("scope", "all", "Provisioning scope: 'all' or 'control_plane'")
