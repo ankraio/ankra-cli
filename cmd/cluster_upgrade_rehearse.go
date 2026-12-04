@@ -166,8 +166,8 @@ Exit codes: 0 success, 3 the cluster or rehearsal is not found or rehearsals are
 enabled for the organisation, 7 a missing permission (clusters.read).
 
 Examples:
-  ankra cluster upgrade rehearsals get my-cluster 0b7d3f52-8c1e-4f3a-9d2b-5a6e7c8d9f01
-  ankra cluster upgrade rehearsals get my-cluster 0b7d3f52-8c1e-4f3a-9d2b-5a6e7c8d9f01 -o json`,
+  ankra cluster upgrade rehearsals get my-cluster 0b7c4d52-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra cluster upgrade rehearsals get my-cluster 0b7c4d52-5f6a-4b8c-9d0e-1f2a3b4c5d6e -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -204,8 +204,8 @@ enabled, 7 a missing permission (clusters.read), 9 the rehearsal has not written
 report yet (it is still running; try again later).
 
 Examples:
-  ankra cluster upgrade rehearsals report my-cluster 0b7d3f52-8c1e-4f3a-9d2b-5a6e7c8d9f01
-  ankra cluster upgrade rehearsals report my-cluster 0b7d3f52-8c1e-4f3a-9d2b-5a6e7c8d9f01 -o json`,
+  ankra cluster upgrade rehearsals report my-cluster 0b7c4d52-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra cluster upgrade rehearsals report my-cluster 0b7c4d52-5f6a-4b8c-9d0e-1f2a3b4c5d6e -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		format, formatError := structuredFormatFromFlags(cmd)
@@ -247,7 +247,7 @@ rehearsal is not found or rehearsals are not enabled, 4 declined, 7 a missing pe
 (clusters.operate).
 
 Examples:
-  ankra cluster upgrade rehearsals cancel my-cluster 0b7d3f52-8c1e-4f3a-9d2b-5a6e7c8d9f01 --yes`,
+  ankra cluster upgrade rehearsals cancel my-cluster 0b7c4d52-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		format, formatError := structuredFormatFromFlags(cmd)
