@@ -1022,6 +1022,22 @@ func TestSetPipelineMergeTrainSettingsSendsOnlyWhatIsNamed(t *testing.T) {
 			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitStaleGreen: &staleGreen},
 			want:    `{"enabled":true,"auto_admit_stale_green":"admit"}`,
 		},
+		"max cars as a number": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, MaxCars: PipelineMergeTrainNumber(4)},
+			want:    `{"enabled":true,"max_cars":4}`,
+		},
+		"max cars in auto": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, MaxCars: PipelineMergeTrainAutoCount()},
+			want:    `{"enabled":true,"max_cars":"auto"}`,
+		},
+		"no side lane is 0, not dropped": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: PipelineMergeTrainNumber(0)},
+			want:    `{"enabled":true,"side_lanes":0}`,
+		},
+		"side lanes in auto": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: PipelineMergeTrainAutoCount()},
+			want:    `{"enabled":true,"side_lanes":"auto"}`,
+		},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

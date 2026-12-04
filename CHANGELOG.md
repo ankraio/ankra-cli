@@ -2,18 +2,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
+
+## v0.99.0 - 2026-12-04
+
 ### Added
 
 - **`ankra cluster playground resize <playground> --disk <GB>` grows an Ankra Cloud playground's disk without changing its plan.** A node that runs short of storage, with pods evicted under disk pressure, gets room without moving to a larger plan: Ankra Cloud grows the disk while the playground runs, then restarts its server so the node sees the new size, and nothing on the playground answers for that restart, usually a minute. The disk only grows, a free trial keeps its disk, and Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account. `--size` and `--disk` are one or the other (exit 2 for both, or for a disk of 0 GB or less). A resize to a larger plan with `--size` now grows the disk to the new plan's disk too. It needs a platform and an Ankra Cloud that have the disk growth; an older one refuses it and changes nothing.
+- **`ankra pipeline train enable --max-cars auto` and `--side-lanes auto` let the merge train pick its batch size and side lanes itself.** In auto the train sets the number on every pass: `--max-cars` from how often the last 30 pull requests to leave the train failed on their own work, `--side-lanes` from the suspects set aside and the organisation's free run slots. `enable` and `list` print the number in use with `(auto: <reason>)`, and `-o json` carries `max_cars_auto`, `max_cars_reason`, `side_lanes_auto` and `side_lanes_reason`. A number takes a setting out of auto, and a setting whose flag you leave out stays as it is. It needs a platform that has auto; an older one is reported as not storing it, with a non-zero exit.
 - Discover static hosting with `ankra pages --help`. The new `ankra-pages` skill shows how to publish a report or newsletter with a public or organisation-only URL and verify access.
 
 ### Changed
 
 - **`ankra cluster node-group add --zone` on Hetzner: the help and the `ankra-cloud-clusters` skill now say a group in another location has its own way out.** Since the platform of 4 December 2026, each node of such a group gets a public IPv4 of its own, closed to everything inbound but ICMP, so its internet traffic leaves from its own location instead of through the cluster's. v0.93.0 said these nodes have no public address, which was true of the platform before. The load balancer stays in the cluster's location, so an ingress in the group is still reached through it; nodes created earlier keep going out through the cluster's location until they are replaced.
-
-### Fixed
-
-- **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
 
 ## v0.98.0 - 2026-12-03
 
