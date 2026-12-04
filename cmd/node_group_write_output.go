@@ -52,8 +52,16 @@ func printNodeGroupAdded(result *client.AddNodeGroupResult, clusterID string) {
 }
 
 // printNodeGroupScaled reports a scale the platform recorded, or that there
-// was nothing to change.
-func printNodeGroupScaled(result *client.ScaleNodeGroupResult, clusterID string) {
+// was nothing to change. A count other than requestedCount is said outright:
+// an older platform held a count outside a group's autoscaling bounds to the
+// bound and answered as if that was the scale asked for (ankra-ojcig.27.2).
+func printNodeGroupScaled(result *client.ScaleNodeGroupResult, clusterID string, requestedCount int) {
+	if result.NewCount != requestedCount {
+		fmt.Printf("Node group '%s' was asked for %d node(s), but the platform set %d: it held the count to a bound, "+
+			"most likely the group's autoscaling min or max. Check them with "+
+			"'ankra cluster node-group autoscaling get %s %s'.\n",
+			result.GroupName, requestedCount, result.NewCount, clusterID, result.GroupName)
+	}
 	switch {
 	case result.NewCount == result.PreviousCount:
 		fmt.Printf("Node group '%s' already has %d node(s); nothing to change.\n", result.GroupName, result.NewCount)

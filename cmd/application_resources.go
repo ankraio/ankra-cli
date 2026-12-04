@@ -270,12 +270,22 @@ the application's registry) and says on stderr which tag it chose.
 --environment names the environment the deployment belongs to.
 --follow-branches gives that environment a branch rule from the start, so
 pushes to matching branches deploy to it: for example main for production and
-develop for development. It needs --environment.`,
+develop for development. It needs --environment.
+
+--set-up-database lets Ankra install PostgreSQL support (the CloudNativePG
+operator, as the cloudnative-pg stack in the cnpg-system namespace) on the
+cluster first when the application deploys a database and the cluster has no
+operator for it. The flag installs nothing on a deploy that has no such
+database, or on a cluster that already runs the operator or has it requested.
+Without the flag the platform refuses such a deploy and
+installs nothing; at a terminal the command then asks whether to install it
+and deploy, and anywhere else it exits naming the flag.`,
 		Example: `  ankra application deploy <app-id> --cluster <cluster>
   ankra application deploy <app-id> --cluster <cluster> --namespace prod --set replicas=3
   ankra application deploy <app-id> --cluster <cluster> --namespace prod --reset memory_limit --reset memory_request
   ankra application deploy <app-id> --cluster <cluster> --environment production --follow-branches main
-  ankra application deploy <app-id> --cluster <cluster> --environment development --follow-branches develop`,
+  ankra application deploy <app-id> --cluster <cluster> --environment development --follow-branches develop
+  ankra application deploy <app-id> --cluster <cluster> --set-up-database`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
@@ -304,6 +314,7 @@ develop for development. It needs --environment.`,
 			}
 			environmentName, _ := command.Flags().GetString("environment")
 			environmentName = strings.TrimSpace(environmentName)
+			setUpDatabase, _ := command.Flags().GetBool("set-up-database")
 			followBranchesValue, _ := command.Flags().GetString("follow-branches")
 			followBranches := splitBranchPatterns(followBranchesValue)
 			if command.Flags().Changed("follow-branches") && environmentName == "" {
@@ -328,12 +339,16 @@ develop for development. It needs --environment.`,
 				ResetInputs:     resetInputs,
 				EnvironmentName: environmentName,
 				FollowBranches:  followBranches,
+				PrepareDatabase: setUpDatabase,
 			}
 			payload, deployError := apiClient.DeployApplication(command.Context(), applicationID, deployRequest)
 			if deployError != nil && isDeployTagNotRecorded(deployError) {
 				if _, isPinned := inputs[imageTagInputName]; !isPinned {
 					payload, deployError = deployNewestPublishedImage(command, applicationID, deployRequest, deployError)
 				}
+			}
+			if deployError != nil && !setUpDatabase && isDeployDatabaseSetupRequired(deployError) {
+				payload, deployError = deployAfterDatabaseConsent(command, applicationID, deployRequest, deployError)
 			}
 			if deployError != nil {
 				return deployError
@@ -348,6 +363,8 @@ develop for development. It needs --environment.`,
 	deployCommand.Flags().StringArray("reset", nil, "Input to hand back to the repository default in .ankra/ankra.yaml (repeatable)")
 	deployCommand.Flags().String("environment", "", "Environment the deployment belongs to, e.g. production")
 	deployCommand.Flags().String("follow-branches", "", "Comma-separated branch patterns the environment follows, e.g. main or release/* (needs --environment)")
+	deployCommand.Flags().Bool("set-up-database", false,
+		"Let Ankra install PostgreSQL support (the CloudNativePG operator) on the cluster first when the application's database needs it and the cluster has none")
 	registerStructuredOutputFlags(deployCommand)
 	return deployCommand
 }

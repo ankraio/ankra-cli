@@ -281,6 +281,7 @@ type APIClient interface {
 	UpdateZoneWAFRule(ctx context.Context, zone string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error)
 	DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error
 	ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error)
+	ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
 	ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error)
 	CreateOrganisationDnsRecord(ctx context.Context, name, recordType, content string, ttl *int) (*client.DnsRecord, error)
 	UpdateOrganisationDnsRecord(ctx context.Context, recordID, content string, ttl *int) (*client.DnsRecord, error)
@@ -290,6 +291,16 @@ type APIClient interface {
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
+
+	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
+	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
+	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
+	DeletePagesSite(ctx context.Context, siteName string) error
+	ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error)
+	DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error)
+	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
+	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
+	SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -872,6 +883,7 @@ type APIClient interface {
 	CreatePlayground(planID string) (*client.CreatePlaygroundResult, error)
 	ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, error)
 	ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error)
+	ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error)
 	ListLimitRequests() (*client.LimitRequestList, error)
 	SubmitLimitRequest(limitKind string, requestedValue int64, justification string) (*client.LimitRequest, error)
 	GetPlaygroundStatus(clusterID string) (*client.PlaygroundStatus, error)
@@ -1220,6 +1232,9 @@ type APIClient interface {
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
+	ListAlertFirings(alertID string, options client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
+	GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
+	ListOrgNotifications(options client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
 	GetEtcdMembers(ctx context.Context, provider string, clusterID string, nodeID string) (*client.NodeMaintenanceResult, error)
 	RemoveEtcdMember(ctx context.Context, provider string, clusterID string, nodeID string, memberID string) (*client.NodeMaintenanceResult, error)
 	GetOSPatchStatus(provider string, clusterID string) (map[string]any, error)
