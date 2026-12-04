@@ -53,6 +53,9 @@ func printWAFSettings(command *cobra.Command, settings *client.WAFSettings) erro
 	if settings.Effective.SourceZone != nil {
 		from = *settings.Effective.SourceZone
 	}
+	if settings.Effective.SourceProject != nil {
+		from = "project " + *settings.Effective.SourceProject
+	}
 	if _, writeError := fmt.Fprintf(output, "Zone: %s\nOwn policy: %s\nIn effect: %s/%s (from %s)\n", settings.ZoneName, own,
 		settings.Effective.Mode, settings.Effective.Sensitivity, from); writeError != nil {
 		return writeError
@@ -258,8 +261,28 @@ func printWAFRule(command *cobra.Command, rule *client.WAFRule, verb string) err
 	if rendered, renderError := renderStructured(command, rule); rendered || renderError != nil {
 		return renderError
 	}
-	_, writeError := fmt.Fprintf(command.OutOrStdout(), "Rule %s %s at %s: %s\n", rule.ID, verb, rule.SetAtZone, describeWAFRule(*rule))
+	_, writeError := fmt.Fprintf(command.OutOrStdout(), "Rule %s %s at %s: %s\n", rule.ID, verb, wafRuleSetAt(*rule), describeWAFRule(*rule))
 	return writeError
+}
+
+// wafRuleSetAt names where a rule was set: its zone, or its project.
+func wafRuleSetAt(rule client.WAFRule) string {
+	if rule.ProjectID != nil {
+		return "project " + *rule.ProjectID
+	}
+	return rule.SetAtZone
+}
+
+func printWAFRules(command *cobra.Command, rules *client.WAFRules) error {
+	if rendered, renderError := renderStructured(command, rules); rendered || renderError != nil {
+		return renderError
+	}
+	for _, rule := range rules.Rules {
+		if _, writeError := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", rule.ID, wafRuleSetAt(rule), describeWAFRule(rule), rule.Description); writeError != nil {
+			return writeError
+		}
+	}
+	return nil
 }
 
 func newWAFRulesCommand() *cobra.Command {
@@ -268,7 +291,7 @@ func newWAFRulesCommand() *cobra.Command {
 			"uninspected; the rules of every matching skip_rules are left out of inspection together. A rule set at the organisation zone reaches every cluster zone."}
 	list := &cobra.Command{
 		Use:     "list <zone>",
-		Short:   "List the rules that apply at or below a zone, broadest zone first",
+		Short:   "List the rules that apply at or below a zone: broadest zone first, then the zone's project, then the zone's own",
 		Example: "  ankra org waf rules list prod.acme.ankra.cc",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -278,15 +301,7 @@ func newWAFRulesCommand() *cobra.Command {
 			if listError != nil {
 				return fmt.Errorf("list the WAF rules of %s: %w", args[0], listError)
 			}
-			if rendered, renderError := renderStructured(command, rules); rendered || renderError != nil {
-				return renderError
-			}
-			for _, rule := range rules.Rules {
-				if _, writeError := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", rule.ID, rule.SetAtZone, describeWAFRule(rule), rule.Description); writeError != nil {
-					return writeError
-				}
-			}
-			return nil
+			return printWAFRules(command, rules)
 		},
 	}
 	registerStructuredOutputFlags(list)
@@ -571,8 +586,9 @@ func init() {
 		Use:   "waf",
 		Short: "Manage the edge WAF of your ankra.cc and hosted DNS zones",
 		Long: "Manage the edge WAF in front of your proxied hostnames: the policy for the organisation zone, each cluster zone and single hostnames " +
-			"(the most specific wins), rules and exceptions, the review log of what it blocked, and the history of who changed it.",
+			"(the most specific wins), a policy and rules per project, rules and exceptions, the review log of what it blocked, and the history of who changed it.",
 	}
-	group.AddCommand(newWAFGetCommand(), newWAFSetCommand(), newWAFInheritCommand(), newWAFHostnameCommand(), newWAFRulesCommand(), newWAFEventsCommand(), newWAFHistoryCommand())
+	group.AddCommand(newWAFGetCommand(), newWAFSetCommand(), newWAFInheritCommand(), newWAFHostnameCommand(), newWAFRulesCommand(), newWAFEventsCommand(),
+		newWAFHistoryCommand(), newWAFProjectCommand())
 	orgCmd.AddCommand(group)
 }
