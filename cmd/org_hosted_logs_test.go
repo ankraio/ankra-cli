@@ -55,6 +55,9 @@ type hostedLogsBillingServer struct {
 	writeBody   string
 	// ignoreWrites answers a PUT with the setting it already had.
 	ignoreWrites bool
+	// dropAfterStore closes the connection once a PUT is stored, without an
+	// answer.
+	dropAfterStore bool
 }
 
 // hostedLogsNovember2026 is an organisation in the pilot: November 2026, not
@@ -142,6 +145,15 @@ func newHostedLogsBillingServer(t *testing.T, view client.HostedLogsBilling) *ho
 				}
 				updatedAt := "2026-11-24T12:00:00Z"
 				recorder.view.UpdatedAt = &updatedAt
+			}
+			if recorder.dropAfterStore {
+				connection, _, hijackError := writer.(http.Hijacker).Hijack()
+				if hijackError != nil {
+					t.Errorf("dropping the connection: %v", hijackError)
+					return
+				}
+				_ = connection.Close()
+				return
 			}
 		default:
 			writer.WriteHeader(http.StatusMethodNotAllowed)
@@ -845,7 +857,7 @@ func hostedLogsJanuary2027PaidAtFifty(amountCents int64) client.HostedLogsBillin
 // "up to EUR 10.00 a month" alone (the clusters lane's [medium], second
 // half).
 func TestOrgHostedLogsSetLoweringTheLimitMidMonthSaysTheMonthKeepsItsCap(t *testing.T) {
-	const keepsItsCap = "Lowering the limit pauses sending sooner, but it does not lower what this month can be charged: " +
+	const keepsItsCap = "Lowering the limit pauses sending sooner, but it does not lower this month's cap: " +
 		"this month stays capped at the highest limit in effect while paid logs were on in it, EUR 50.00 now or more " +
 		"if it was higher earlier this month. EUR 10.00 caps the months after it."
 
@@ -907,6 +919,123 @@ func TestOrgHostedLogsSetLoweringTheLimitMidMonthSaysTheMonthKeepsItsCap(t *test
 			t.Fatalf("an unpriced month was said to keep a cap:\n%s", stderr)
 		}
 	})
+}
+
+// Paid logs that are on but not in effect (a plan that cannot pay for them)
+// record no yes and charge nothing, so lowering their limit keeps no cap.
+func TestOrgHostedLogsSetLoweringALimitThatIsNotInEffectNamesNoCap(t *testing.T) {
+	view := hostedLogsJanuary2027PausedFree()
+	limit := int64(5000)
+	view.PaidEnabled, view.MonthlyLimitCents = true, &limit
+	newHostedLogsBillingServer(t, view)
+
+	_, stderr, runError := runOrgHostedLogs(t, "", "set", "--limit", "10", "--yes")
+	if runError != nil {
+		t.Fatalf("set --limit 10 --yes failed: %v", runError)
+	}
+	assertContainsAll(t, stderr, []string{"Monthly limit: EUR 50.00 -> EUR 10.00."})
+	for _, untrue := range []string{"stays capped", "Lowering the limit", "pauses at once"} {
+		if strings.Contains(stderr, untrue) {
+			t.Fatalf("a limit that is not in effect was said to hold a cap (%q):\n%s", untrue, stderr)
+		}
+	}
+}
+
+// The platform pauses on the price of the month's bytes, not on what the
+// month is charged: the charge is 0 before any yes, and capped at the earlier
+// limit after one. A limit those bytes already reach pauses sending at once,
+// and the explanation says so before the question.
+func TestOrgHostedLogsSetSaysSendingPausesAtOnceFromThePriceOfTheBytes(t *testing.T) {
+	const pausesAtOnce = "This month's log text already comes to EUR 30.00 at the price, so this month is charged EUR 20.00 " +
+		"and sending pauses at once."
+	// 120 GB above the free amount is EUR 30.00.
+	priced := func(amountCents int64) client.HostedLogsBilling {
+		view := hostedLogsJanuary2027PausedFree()
+		view.PaidReadiness, view.PaidBlocker = client.HostedLogsPaidReady, nil
+		view.Month.Bytes, view.Month.BillableBytes, view.Month.AmountCents = 125_000_000_000, 120_000_000_000, amountCents
+		return view
+	}
+	cases := []struct {
+		name        string
+		amountCents int64
+		limit       string
+		want        bool
+	}{
+		{"a first turn-on whose bytes already pass the limit", 0, "20", true},
+		{"a second turn-on above the earlier limit and below the price of the bytes", 1000, "20", true},
+		{"a limit the bytes do not reach", 0, "30.01", false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			newHostedLogsBillingServer(t, priced(testCase.amountCents))
+			_, stderr, runError := runOrgHostedLogs(t, "", "set", "--paid", "--limit", testCase.limit, "--yes")
+			if runError != nil {
+				t.Fatalf("set --paid --limit %s --yes failed: %v", testCase.limit, runError)
+			}
+			if testCase.want {
+				assertContainsAll(t, stderr, []string{pausesAtOnce})
+			} else if strings.Contains(stderr, "pauses at once") {
+				t.Fatalf("a limit the month has not reached read as pausing at once:\n%s", stderr)
+			}
+		})
+	}
+}
+
+// hostedLogsRateCents rounds as the platform's RateCents does: once for the
+// month, half up.
+func TestHostedLogsRateCents(t *testing.T) {
+	for _, testCase := range []struct {
+		billable, centsPerGB, bytesPerGB, want int64
+	}{
+		{0, 25, 1_000_000_000, 0},
+		{19_999_999, 25, 1_000_000_000, 0},
+		{20_000_000, 25, 1_000_000_000, 1},
+		{1_000_000_000, 25, 1_000_000_000, 25},
+		{120_000_000_000, 25, 1_000_000_000, 3000},
+		{1_000_000_000, 0, 1_000_000_000, 0},
+		{1_000_000_000, 25, 0, 0},
+		{math.MaxInt64, math.MaxInt64, 1, 0},
+	} {
+		if got := hostedLogsRateCents(testCase.billable, testCase.centsPerGB, testCase.bytesPerGB); got != testCase.want {
+			t.Errorf("hostedLogsRateCents(%d, %d, %d) = %d, want %d", testCase.billable, testCase.centsPerGB, testCase.bytesPerGB, got, testCase.want)
+		}
+	}
+}
+
+// The platform stores the setting before it answers, so a write whose answer
+// never arrives, or is a gateway's 5xx, may have been made. A refusal was not.
+func TestOrgHostedLogsSetSaysAWriteWithoutAnAnswerMayHaveBeenStored(t *testing.T) {
+	const mayHaveBeenStored = "the change may have been stored, run 'ankra org hosted-logs show' to check it"
+	cases := []struct {
+		name        string
+		drop        bool
+		writeStatus int
+		writeBody   string
+		want        bool
+	}{
+		{name: "the connection drops after the write", drop: true, want: true},
+		{name: "a gateway's 502", writeStatus: http.StatusBadGateway, writeBody: "<html>502 Bad Gateway</html>", want: true},
+		{name: "a 401", writeStatus: http.StatusUnauthorized, writeBody: `{"detail":"Unauthorized"}`},
+		{name: "a 422", writeStatus: http.StatusUnprocessableEntity, writeBody: `{"detail":"paid_enabled is required"}`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := newHostedLogsBillingServer(t, hostedLogsNovember2026())
+			recorder.dropAfterStore = testCase.drop
+			recorder.writeStatus, recorder.writeBody = testCase.writeStatus, testCase.writeBody
+
+			stdout, _, runError := runOrgHostedLogs(t, "", "set", "--paid", "--limit", "20", "--yes")
+			if runError == nil {
+				t.Fatalf("expected an error, got success:\n%s", stdout)
+			}
+			if got := strings.Contains(runError.Error(), mayHaveBeenStored); got != testCase.want {
+				t.Errorf("error = %q; says the change may have been stored = %t, want %t", runError, got, testCase.want)
+			}
+			if writes := recorder.writes(); len(writes) != 1 {
+				t.Errorf("expected one PUT, got %d", len(writes))
+			}
+		})
+	}
 }
 
 // Paid logs that were on earlier in the month and turned off left the month

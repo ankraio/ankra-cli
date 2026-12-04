@@ -335,40 +335,63 @@ func hostedLogsChangeLines(current *client.HostedLogsBilling, paidEnabled bool, 
 	return lines
 }
 
-// hostedLogsMonthCapLines says what a change cannot undo in a priced month.
-// The platform charges a month up to the highest monthly limit in effect
-// while paid logs were on in it, and pauses sending at the limit in effect
-// now. So lowering the limit while paid logs are on pauses sending sooner
-// but leaves this month's cap where it was, and a month in which paid logs
-// were on before (it already comes to something) keeps that earlier cap too.
-// The platform does not answer the highest limit itself, so the lines name
-// the one the reader can see. Nothing for a month that is not priced: it is
-// never charged.
+// hostedLogsMonthCapLines says what a change means for a month that is
+// already priced. The platform charges a month up to the highest monthly limit
+// in effect while paid logs were on in it, and pauses sending once the month's
+// log text, at the price, comes to the limit in effect now. So lowering the
+// limit while paid logs are on pauses sending sooner but leaves this month's
+// cap where it was, and a month in which paid logs were on before (it already
+// comes to something) keeps that earlier cap too. The platform does not answer
+// the highest limit itself, so the lines name the one the reader can see.
+//
+// Nothing for a month that is not priced, which is never charged, or for paid
+// logs that are on but not in effect: the platform charges nothing for those
+// and pauses them at the free amount, whatever the limit.
 func hostedLogsMonthCapLines(current *client.HostedLogsBilling, limitAfter int64) []string {
 	month := current.Month
-	if !month.Priced {
+	if !month.Priced || hostedLogsPaidNotInEffect(current) {
 		return nil
 	}
 	limit := hostedLogsEuros(limitAfter)
 	var lines []string
 	switch {
 	case current.PaidEnabled && current.MonthlyLimitCents != nil && limitAfter < *current.MonthlyLimitCents:
-		lines = append(lines, fmt.Sprintf("Lowering the limit pauses sending sooner, but it does not lower what this month can be charged: "+
+		lines = append(lines, fmt.Sprintf("Lowering the limit pauses sending sooner, but it does not lower this month's cap: "+
 			"this month stays capped at the highest limit in effect while paid logs were on in it, %s now or more if it was higher "+
 			"earlier this month. %s caps the months after it.", hostedLogsEuros(*current.MonthlyLimitCents), limit))
 	case !current.PaidEnabled && month.AmountCents > 0:
 		lines = append(lines, fmt.Sprintf("Paid logs were on earlier this month, so this month stays capped at the highest limit "+
 			"in effect while they were on, even if that is above %s.", limit))
-	default:
-		return nil
 	}
-	if month.AmountCents >= limitAfter {
+	rateCents := hostedLogsRateCents(month.BillableBytes, current.CentsPerGB, current.BytesPerGB)
+	switch {
+	case month.AmountCents >= limitAfter:
 		lines = append(lines, fmt.Sprintf("This month already comes to %s, so sending pauses at once; that stays charged.",
 			hostedLogsEuros(month.AmountCents)))
-	} else if month.AmountCents > 0 {
+	case rateCents >= limitAfter:
+		// The amount is capped at an earlier, lower limit, or is 0 before
+		// any yes; the pause reads the price of the bytes alone.
+		lines = append(lines, fmt.Sprintf("This month's log text already comes to %s at the price, so this month is charged %s "+
+			"and sending pauses at once.", hostedLogsEuros(rateCents), limit))
+	case len(lines) > 0 && month.AmountCents > 0:
 		lines = append(lines, fmt.Sprintf("This month comes to %s so far.", hostedLogsEuros(month.AmountCents)))
 	}
 	return lines
+}
+
+// hostedLogsRateCents is what billable bytes come to at the price before any
+// limit, rounded half up to a whole cent as the platform rounds it: the figure
+// it compares with the monthly limit to pause sending. 0 for a price it cannot
+// use or an amount too large to compute.
+func hostedLogsRateCents(billableBytes int64, centsPerGB int64, bytesPerGB int64) int64 {
+	if billableBytes <= 0 || centsPerGB <= 0 || bytesPerGB <= 0 {
+		return 0
+	}
+	wholeGB, remainder := billableBytes/bytesPerGB, billableBytes%bytesPerGB
+	if bytesPerGB > math.MaxInt64/2/centsPerGB || wholeGB >= math.MaxInt64/centsPerGB {
+		return 0
+	}
+	return wholeGB*centsPerGB + (remainder*centsPerGB+bytesPerGB/2)/bytesPerGB
 }
 
 // printHostedLogsBilling renders the setting and the month for a person.
@@ -729,6 +752,13 @@ func hostedLogsBillingError(apiError error, writing bool) error {
 			operation, permission))
 	}
 	if !hasStatus {
+		// A 401 and a billing restriction are the platform's refusals and
+		// changed nothing. Anything else without a status is a request whose
+		// answer never arrived or could not be read.
+		var restricted *client.BillingRestrictedError
+		if writing && !errors.Is(apiError, client.ErrUnauthorized) && !errors.As(apiError, &restricted) {
+			return hostedLogsWriteUnknown(operation, apiError)
+		}
 		return fmt.Errorf("%s: %w", operation, apiError)
 	}
 	switch unexpected.StatusCode {
@@ -746,7 +776,17 @@ func hostedLogsBillingError(apiError error, writing bool) error {
 			return withExitCode(exitUsage, errors.New(unexpected.Detail))
 		}
 	}
+	if writing && unexpected.StatusCode >= http.StatusInternalServerError {
+		return hostedLogsWriteUnknown(operation, apiError)
+	}
 	return fmt.Errorf("%s: %w", operation, apiError)
+}
+
+// hostedLogsWriteUnknown reports a write whose outcome this command cannot
+// know. The platform stores the setting before it answers, so a timeout, a
+// dropped connection or a gateway's 5xx can follow a change that was made.
+func hostedLogsWriteUnknown(operation string, apiError error) error {
+	return fmt.Errorf("%s: %w; the change may have been stored, run 'ankra org hosted-logs show' to check it", operation, apiError)
 }
 
 func init() {
