@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **`ankra pipeline train enable --max-cars` takes up to 16.** The merge train tests up to 16 pull requests as one batch, up from 8, and `--max-cars auto` can pick above 8 when few recent pull requests failed on their own work. Needs a platform that carries the matching change; an older platform refuses a number above 8.
+
 ## v0.100.0 - 2026-12-05
 
 ### Added
