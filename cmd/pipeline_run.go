@@ -840,6 +840,7 @@ func printPipelineRunDetail(out io.Writer, detail client.PipelineRunDetail, sele
 	printPipelineStepResourceUse(out, detail)
 	printPipelineStepQuarantinedTests(out, detail)
 	printPipelineReusedSteps(out, detail)
+	printPipelineCarProofDecisions(out, detail)
 	printPipelinePlatformBuilderSteps(out, detail)
 	printPipelineSupersededAttempts(out, detail, selector)
 }
@@ -1068,6 +1069,35 @@ func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
 	}
 	if hasMeasuredSaving {
 		_, _ = fmt.Fprintf(out, "  Saved %.1f min in total.\n", totalMinutes)
+	}
+}
+
+// printPipelineCarProofDecisions lists what the planner decided for each step
+// of a merge train car or main's push run: "would reuse" when a car's passing
+// result may answer it, or "refused: <reason>". Nothing is printed for a run
+// that recorded none.
+func printPipelineCarProofDecisions(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	for _, step := range detail.Steps {
+		if step.CarProof == nil {
+			continue
+		}
+		if step.CarProof.Eligible {
+			lines = append(lines, fmt.Sprintf("  %s: would reuse a merge train car's result", step.StepKey))
+			continue
+		}
+		reason := "no reason recorded"
+		if step.CarProof.Reason != nil && *step.CarProof.Reason != "" {
+			reason = *step.CarProof.Reason
+		}
+		lines = append(lines, fmt.Sprintf("  %s: refused: %s", step.StepKey, reason))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nCar proof (whether a merge train car's result may answer the step):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
 	}
 }
 

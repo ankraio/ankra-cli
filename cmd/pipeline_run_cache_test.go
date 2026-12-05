@@ -142,3 +142,32 @@ func TestPipelineStepJSONCarriesTheReuseFieldsOnlyWhenReused(t *testing.T) {
 		t.Errorf("a step that ran carries no reuse fields, got %s", ran)
 	}
 }
+
+func TestPipelineRunDetailListsTheCarProofDecisions(t *testing.T) {
+	reason := "its scripts read what differs between a car and a push: scripts/x.sh runs a git history command"
+	detail := client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 5, ID: "run-5", Status: "concluded"},
+		Steps: []client.PipelineStep{
+			{StepKey: "helm-lint", Status: "concluded", CarProof: &client.PipelineStepCarProof{Eligible: true}},
+			{StepKey: "preflights", Status: "concluded", CarProof: &client.PipelineStepCarProof{Reason: &reason}},
+			{StepKey: "build", Status: "concluded"},
+		},
+	}
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, detail, client.PipelineSelector{})
+	rendered := output.String()
+	for _, expected := range []string{"Car proof", "helm-lint: would reuse", "preflights: refused: its scripts read"} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("output missing %q:\n%s", expected, rendered)
+		}
+	}
+	if strings.Contains(rendered, "build: ") && strings.Contains(rendered, "build: refused") {
+		t.Errorf("a step with no decision is not listed:\n%s", rendered)
+	}
+	detail.Steps = detail.Steps[2:]
+	var none bytes.Buffer
+	printPipelineRunDetail(&none, detail, client.PipelineSelector{})
+	if strings.Contains(none.String(), "Car proof") {
+		t.Errorf("a run with no decision prints no section:\n%s", none.String())
+	}
+}

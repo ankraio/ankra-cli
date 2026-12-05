@@ -205,6 +205,12 @@ type PipelineRun struct {
 	FullRunMessage     string `json:"full_run_message,omitempty"`
 }
 
+// PipelineStepCarProof is the planner's car proof decision for one step.
+type PipelineStepCarProof struct {
+	Eligible bool    `json:"eligible"`
+	Reason   *string `json:"reason"`
+}
+
 // PipelineStep is the wire shape of a `pipeline_run_steps` row.
 type PipelineStep struct {
 	ID              string          `json:"id"`
@@ -298,9 +304,14 @@ type PipelineStep struct {
 	ReusedFromRunNumber *int64   `json:"reused_from_run_number,omitempty"`
 	ReusedFromStepKey   *string  `json:"reused_from_step_key,omitempty"`
 	MinutesSaved        *float64 `json:"minutes_saved,omitempty"`
-	FinishedAt          *string  `json:"finished_at"`
-	CreatedAt           string   `json:"created_at"`
-	UpdatedAt           string   `json:"updated_at"`
+	// CarProof is what the planner decided for the step on a merge train car
+	// or main's push run: whether a car's passing result may answer it, and
+	// why not when it may not. Nil for any other run and on platforms older
+	// than the field.
+	CarProof   *PipelineStepCarProof `json:"car_proof,omitempty"`
+	FinishedAt *string               `json:"finished_at"`
+	CreatedAt  string                `json:"created_at"`
+	UpdatedAt  string                `json:"updated_at"`
 }
 
 // PipelineRunList is the GET …/pipeline-runs body.
