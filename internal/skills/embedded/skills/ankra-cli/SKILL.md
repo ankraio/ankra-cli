@@ -461,6 +461,7 @@ syncing) - never zeros. Add `-o json` to script against the same document the po
 ankra exec -- go test ./...              # a heavy command for this checkout, run in its Ankra Workspace pod
 ankra workspace up --wait                # bring the workspace up ahead of time (status, down)
 ankra dev install                        # shims so plain go test / golangci-lint / pnpm typecheck go to the workspace
+ankra pages deploy ./site --site report  # share a page at report.ankra.page; organisation-only through SSO unless _access says public (skill ankra-pages)
 ankra canvas publish report.html         # an HTML, SVG or Markdown page at a public, unguessable URL (list, unpublish)
 ankra canvas library                     # the saved canvases you can see (get --content, create, update, delete, revisions, comments)
 ankra skills install                     # these skills plus the /ankra-* workflow commands, into every assistant found
