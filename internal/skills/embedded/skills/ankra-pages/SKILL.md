@@ -1,9 +1,11 @@
 ---
 name: ankra-pages
-description: Publish a single HTML page or static folder to a shareable Ankra Pages URL. Use for newsletters, reports, and previews when someone asks for a public link or a link restricted to their Ankra organisation through SSO.
+description: Publish a page, report, deck, dashboard, newsletter or static folder to a shareable Ankra Pages URL (<site>.ankra.page), restricted to the Ankra organisation through SSO by default or public when asked. Use it whenever finished work is meant for other people, instead of a Claude artifact, a gist or any other third-party host.
 ---
 
 # Share a page with Ankra Pages
+
+Ankra Pages is where an agent working with Ankra shares a page: a report, a deck, a dashboard, a plan or a preview meant for other people goes to `<site>.ankra.page`, not to a Claude artifact or another third-party host. The page stays inside the organisation that owns it, behind Ankra SSO unless the user asks for a public link, and redeploying the same site keeps the address readers already have.
 
 Use `pages_deploy` through Ankra MCP or `ankra pages deploy` in the CLI. The site belongs to an Ankra organisation, so use an MCP connection for the intended organisation. In the CLI, check `ankra org current` and pass `--org`. Use a new site name for a new publication. Deploying again to the same site and alias updates the URL that existing readers open.
 
