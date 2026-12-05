@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **`ankra pages rollback <site>` undoes production's last move exactly.** Without `--to` it used to pick the newest ready production deployment older than the one production served, so a second rollback stepped further back instead of undoing the first, and after `promote` or `--to` it could pick a deployment production had never served. The platform now records every move of an alias, and the command asks it to undo the last one: production serves what it served before that move, and a second rollback puts it back. A move made by someone else while the command runs is refused rather than undone. `--to`, the output and the exit codes are unchanged; a site with nothing earlier to return to still says to name a deployment with `--to`.
 - **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
 
 ## v0.99.0 - 2026-12-04

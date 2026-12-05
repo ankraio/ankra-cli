@@ -1321,6 +1321,10 @@ func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias stri
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }

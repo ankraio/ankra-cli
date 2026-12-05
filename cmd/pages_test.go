@@ -157,6 +157,7 @@ func TestPagesRollbackReturnsProductionToTheDeploymentItServedBefore(t *testing.
 	fake := pagestest.New(t)
 	fake.AddSite("docs")
 	previous := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", previous)
 	fake.AddDeployment("docs", "preview", client.PagesDeploymentReady)
 	current := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
 	fake.PointAlias("docs", "production", current)
@@ -170,6 +171,53 @@ func TestPagesRollbackReturnsProductionToTheDeploymentItServedBefore(t *testing.
 	}
 	if lastLine(stdout) != "https://docs."+pagestest.Domain || !strings.Contains(stdout, "not "+current) {
 		t.Errorf("stdout = %q", stdout)
+	}
+}
+
+// TestPagesRollbackUndoesTheLastMoveExactly pins the rollback to production's
+// recorded moves (ankra-pwj130.61): a second rollback undoes the first, and a
+// rollback after --to returns to what production served before it, however
+// old that deployment is.
+func TestPagesRollbackUndoesTheLastMoveExactly(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	first := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", first)
+	second := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", second)
+	third := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", third)
+
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"rollback", "docs"}, second},
+		{[]string{"rollback", "docs"}, third},
+		{[]string{"rollback", "docs", "--to", first}, first},
+		{[]string{"rollback", "docs"}, third},
+	} {
+		if _, stderr, runError := runPages(t, fake, "", step.args...); runError != nil {
+			t.Fatalf("%v: %v\n%s", step.args, runError, stderr)
+		}
+		if served := fake.AliasTarget("docs", "production"); served != step.want {
+			t.Fatalf("after %v production serves %s, want %s", step.args, served, step.want)
+		}
+	}
+}
+
+func TestPagesRollbackToADeploymentNoLongerReadySaysToNameOne(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	failed := fake.AddDeployment("docs", "production", client.PagesDeploymentUploading)
+	fake.PointAlias("docs", "production", failed)
+	current := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", current)
+
+	_, _, runError := runPages(t, fake, "", "rollback", "docs")
+	if runError == nil || !strings.Contains(runError.Error(), "no longer ready") || !strings.Contains(runError.Error(), "--to") ||
+		fake.AliasTarget("docs", "production") != current {
+		t.Fatalf("error = %v, production %s; want a refusal pointing at --to", runError, fake.AliasTarget("docs", "production"))
 	}
 }
 
@@ -271,4 +319,18 @@ func TestPagesDeployIsDiscoverable(t *testing.T) {
 		}
 	}
 	t.Fatal("pages deploy should be discoverable")
+}
+
+// TestPagesRollbackRefusalsSayWhatToDo pins the rollback refusals the fake
+// cannot provoke through the command: production moved by someone else while
+// the rollback ran (exit 1), and an alias the site does not have (exit 3).
+func TestPagesRollbackRefusalsSayWhatToDo(t *testing.T) {
+	moved := pagesError("roll back", "docs", &client.PagesError{StatusCode: 409, Code: client.PagesCodeAliasMoved})
+	if !strings.Contains(moved.Error(), "moved while this ran") || exitCodeFor(moved) != exitError {
+		t.Errorf("moved = %v (exit %d)", moved, exitCodeFor(moved))
+	}
+	missing := pagesError("roll back", "docs", &client.PagesError{StatusCode: 404, Code: client.PagesCodeAliasNotFound})
+	if !strings.Contains(missing.Error(), "has no such alias") || exitCodeFor(missing) != exitNotFound {
+		t.Errorf("missing = %v (exit %d)", missing, exitCodeFor(missing))
+	}
 }

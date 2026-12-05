@@ -157,6 +157,10 @@ const (
 	PagesCodeStorageLimitReached    = "pages_storage_limit_reached"
 	PagesCodeOpenUploadsLimit       = "pages_open_uploads_limit"
 	PagesCodeInvalidRequest         = "pages_invalid_request"
+	PagesCodeAliasNotFound          = "pages_alias_not_found"
+	PagesCodeAliasMoved             = "pages_alias_moved"
+	PagesCodeNoEarlierDeployment    = "pages_alias_no_earlier_deployment"
+	PagesCodeEarlierDeploymentGone  = "pages_alias_earlier_deployment_not_ready"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
@@ -355,6 +359,25 @@ func (c *Client) SetPagesAlias(ctx context.Context, siteName string, alias strin
 	target := c.pagesSiteURL(siteName) + "/aliases/" + neturl.PathEscape(alias)
 	if requestError := c.doPagesJSON(ctx, http.MethodPut, target, map[string]string{"deployment_id": deploymentID},
 		&out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// RollbackPagesAlias undoes the alias's last move: the platform returns it to
+// the deployment it served before that move and records the rollback as a
+// move, so a second rollback undoes the first. expectedDeploymentID, when
+// set, is the deployment the caller saw the alias serve; an alias that has
+// moved since is refused with PagesCodeAliasMoved rather than undone.
+func (c *Client) RollbackPagesAlias(ctx context.Context, siteName string, alias string,
+	expectedDeploymentID string) (*PagesDeployment, error) {
+	var out PagesDeployment
+	target := c.pagesSiteURL(siteName) + "/aliases/" + neturl.PathEscape(alias) + "/rollback"
+	var requestBody any
+	if expectedDeploymentID != "" {
+		requestBody = map[string]string{"expected_deployment_id": expectedDeploymentID}
+	}
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, target, requestBody, &out); requestError != nil {
 		return nil, requestError
 	}
 	return &out, nil
