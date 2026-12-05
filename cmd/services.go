@@ -308,6 +308,9 @@ type APIClient interface {
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error)
+	GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error)
+	ConnectPagesGitSource(ctx context.Context, siteName string, request client.PagesGitSourceRequest) (*client.PagesGitSource, error)
+	DisconnectPagesGitSource(ctx context.Context, siteName string) error
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
