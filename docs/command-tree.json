@@ -505,6 +505,7 @@
     "ankra cluster managed control-plane",
     "ankra cluster managed create",
     "ankra cluster managed delete",
+    "ankra cluster managed disconnect",
     "ankra cluster managed discover",
     "ankra cluster managed import",
     "ankra cluster managed node-pool add",

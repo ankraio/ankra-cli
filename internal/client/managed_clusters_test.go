@@ -393,6 +393,32 @@ func TestCreateManagedCluster_SendsAnkraCloudK8sOptions(t *testing.T) {
 	}
 }
 
+func TestDisconnectManagedCluster_LeavesTheProviderClusterForEveryProvider(t *testing.T) {
+	for _, provider := range []ManagedK8sProvider{ManagedK8sProviderAnkraCloudK8s, ManagedK8sProviderKapsule, ManagedK8sProviderEks, ManagedK8sProviderTransIP} {
+		for _, isForced := range []bool{false, true} {
+			var receivedRequest string
+			testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
+				receivedRequest = request.Method + " " + request.URL.RequestURI()
+				jsonResponse(t, responseWriter, http.StatusOK, DeprovisionManagedClusterResponse{Success: true, ClusterID: "cluster-1"})
+			})
+			response, disconnectError := testClient.DisconnectManagedCluster(provider, "cluster-1", isForced)
+			if disconnectError != nil {
+				t.Fatalf("DisconnectManagedCluster(%s): %v", provider, disconnectError)
+			}
+			wantRequest := "POST /api/v1/clusters/managed/" + string(provider) + "/cluster-1/disconnect"
+			if isForced {
+				wantRequest += "?force=true"
+			}
+			if receivedRequest != wantRequest {
+				t.Errorf("request = %s, want %s", receivedRequest, wantRequest)
+			}
+			if !response.Success || response.ClusterID != "cluster-1" {
+				t.Errorf("response = %+v, want the decoded success for cluster-1", response)
+			}
+		}
+	}
+}
+
 func TestDeprovisionManagedCluster_DeletesProviderClusterExplicitly(t *testing.T) {
 	testCases := []struct {
 		provider       ManagedK8sProvider

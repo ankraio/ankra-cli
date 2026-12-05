@@ -170,19 +170,14 @@ start, rather than living only in the platform. Always pass `--gitops-branch`: t
 
 ### Sizes, regions and versions
 
-There is no `managed options` command. Get the valid values from the provider side before you
-create - the provider's own console or CLI, or (for the providers that overlap with the VM lane)
-the Ankra discovery commands:
+Read what a create can name at the provider before you create:
 
 ```bash
-ankra cluster digitalocean regions --credential-id <id>
-ankra cluster digitalocean sizes   --credential-id <id> --region fra1 --available-only
-ankra cluster ovh regions          --credential-id <id>
-ankra cluster ankracloud zones|plans --credential-id <id>    # ankracloud_k8s locations and sizes
+ankra cluster managed options --provider eks --credential-id <id>
+ankra cluster managed options --provider eks --credential-id <id> --region eu-west-1   # its sizes only
 ```
 
-TransIP's zones, releases and node sizes are in its control panel; the CLI has no command that
-reads them.
+It lists the locations, the Kubernetes versions and the node sizes. Add `-o json` to parse it.
 
 Naming rules bite here: GKE cluster names must be lowercase; AKS node pool names are lowercase
 alphanumeric, max 12 characters. A rejected name is a provider error, not an Ankra one — fix it
@@ -263,6 +258,8 @@ ankra cluster managed start <cluster_id> --provider aks    # AKS only
 
 ankra cluster managed delete <cluster_id> --provider aks --yes
 ankra cluster managed delete <cluster_id> --provider aks --force   # cluster in a non-idle state
+
+ankra cluster managed disconnect <cluster_id> --provider aks --yes # leaves Ankra, keeps running at the provider
 ```
 
 Stop/start currently works on **AKS only**; every other provider bills a running control plane
@@ -272,10 +269,13 @@ until the cluster is deleted.
 with `ankra cluster info` first, and afterwards check the provider for LoadBalancers and volumes the
 cluster created: those are frequently left behind and keep billing.
 
+`disconnect` removes the cluster from Ankra and leaves it running at the provider, which keeps
+charging for it. `delete` refuses a cluster that was imported into Ankra unless you add `--force`.
+
 ## Rules
 
-- **Get sizes, regions and versions from the provider before proposing them.** There is no
-  `managed options`; availability and pricing change.
+- **Read sizes, regions and versions with `managed options` before proposing them.** Availability
+  and pricing change.
 - **`--provider` on every subcommand**, spelled `ovh_mks` (not `mks` or `ovh-mks`).
 - **`--provider-cluster-id` on import**, from `discover`.
 - **Autoscaling flags are `--autoscaling` / `--autoscaling-min` / `--autoscaling-max`** on
