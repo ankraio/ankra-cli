@@ -124,7 +124,12 @@ var managedCreateCmd = &cobra.Command{
 var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "delete <cluster_id|name>",
 	Short: "Delete a managed Kubernetes cluster",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a managed Kubernetes cluster: its control plane, node pools and
+workloads are destroyed at the provider, and the cluster leaves Ankra.
+
+To take the cluster out of Ankra and keep it running at the provider, use
+` + "`ankra cluster managed disconnect`" + `.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider, err := parseManagedProviderFlag(cmd)
 		if err != nil {
@@ -171,6 +176,69 @@ var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		}
 		if result.ResourcesMarked > 0 {
 			fmt.Printf("  Resources queued for deletion: %d\n", result.ResourcesMarked)
+		}
+		if len(result.Errors) > 0 {
+			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
+			for _, warning := range result.Errors {
+				fmt.Printf("    - %s\n", warning)
+			}
+		}
+		return nil
+	},
+})
+
+var managedDisconnectCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
+	Use:   "disconnect <cluster_id|name>",
+	Short: "Remove a managed cluster from Ankra and keep it running at the provider",
+	Long: `Remove a managed Kubernetes cluster from Ankra and leave it running at the
+provider, which keeps charging for it. It works for a cluster Ankra created and
+for an imported one, and the cluster can be imported again with
+` + "`ankra cluster managed import`" + `.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		provider, providerError := parseManagedProviderFlag(cmd)
+		if providerError != nil {
+			return providerError
+		}
+		// Refuse a bad -o before anything is disconnected, not after.
+		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+			return formatError
+		}
+
+		clusterID, resolveError := resolveClusterArg(args[0])
+		if resolveError != nil {
+			return resolveError
+		}
+		force, _ := cmd.Flags().GetBool("force")
+		yes, _ := cmd.Flags().GetBool("yes")
+
+		warnDeprovisionOrganisationRoles(cmd, clusterID, clusterTarget(args[0], clusterID))
+		if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Disconnect managed %s cluster %s from Ankra? It keeps running at the provider, which keeps charging for it. [y/N]: ",
+				provider, clusterTarget(args[0], clusterID)),
+			yes); promptError != nil {
+			return promptError
+		}
+
+		result, disconnectError := apiClient.DisconnectManagedCluster(provider, clusterID, force)
+		if disconnectError != nil {
+			return fmt.Errorf("disconnecting managed cluster: %w", disconnectError)
+		}
+
+		if handled, renderError := renderStructured(cmd, result); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+
+		if result.Success {
+			fmt.Println(text.FgGreen.Sprint("Managed cluster disconnect started. It keeps running at the provider."))
+		} else {
+			fmt.Println("Managed cluster disconnect requested with issues.")
+		}
+		fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
+		if result.OperationID != nil {
+			fmt.Printf("  Operation ID: %s\n", *result.OperationID)
 		}
 		if len(result.Errors) > 0 {
 			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
@@ -1001,6 +1069,11 @@ func init() {
 	managedDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 	_ = managedDeleteCmd.MarkFlagRequired("provider")
 
+	managedDisconnectCmd.Flags().String("provider", "", managedProviderFlagHelp)
+	managedDisconnectCmd.Flags().Bool("force", false, "Disconnect even when the cluster is in a non-idle state")
+	managedDisconnectCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
+	_ = managedDisconnectCmd.MarkFlagRequired("provider")
+
 	managedNodePoolAddCmd.Flags().String("provider", "", managedProviderFlagHelp)
 	managedNodePoolAddCmd.Flags().String("name", "", "Node pool name")
 	managedNodePoolAddCmd.Flags().String("size", "", "Node pool size/plan")
@@ -1062,8 +1135,8 @@ func init() {
 	_ = managedImportCmd.MarkFlagRequired("provider-cluster-id")
 
 	managedNodePoolCmd.AddCommand(managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd)
-	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 	clusterCmd.AddCommand(managedCmd)
 
-	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 }
