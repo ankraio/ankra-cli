@@ -29,7 +29,7 @@
 # checks (4Gi) runs beside lint. Each stage reports separately; test retains
 # its lint dependency. Memory requirements and large-node restrictions remain.
 #
-# runs_on, resources, timeout, cache and credentials are protected sections:
+# runs_on, resources, timeout, cache, permissions and credentials are protected sections:
 # they apply only once an organisation administrator has approved master's
 # definition. Until then every step runs at the 1Gi default, which lint, test
 # and checks refuse by name (see the memory guard) instead of being OOM-killed.
@@ -93,16 +93,31 @@ defaults:
     # Only a push to master writes the Go caches; every other run reads
     # master's and saves nothing.
     GO_CACHE_WRITER: "${{ event.kind == 'push' && ankra.ref == 'refs/heads/master' }}"
+# The ceiling for the git credential below: release-tag writes this
+# repository's tags, so contents goes to write and nothing else is granted.
 permissions:
-  contents: "read"
+  contents: "write"
 # The cluster repository's route census (routes.json) is private; the test
 # stage reads it with the organisation's GitHub App login, an installation
 # token minted per step. A fork's pull request gets no credential and the
-# route test skips visibly, as in the workflow.
+# route test skips visibly, as in the workflow. The same token tags releases
+# (release-tag) and lists the system test's runs (systemtest-watch, a public
+# list read for its rate limit, which needs no permission of its own).
+#
+# The token reaches this repository and ankraio/cluster with contents: write.
+# Without repositories and permissions it would reach only this repository
+# with contents: read (cluster#7317): the census fetch would get a 404 and no
+# tag could be made. Write on ankraio/cluster is more than the census needs;
+# a second binding of the same credential (cluster read, this repository
+# write) is refused as a duplicate until cluster#7317 serves (ankra-ejx56.3).
 credentials:
   - name: "github-app-ankraio"
     from: "git"
     as: "cluster_routes_git"
+    repositories:
+      - "ankraio/cluster"
+    permissions:
+      contents: "write"
 stages:
   - name: "checkout"
     kind: "checkout"
@@ -351,10 +366,9 @@ stages:
   #
   # It writes with the organisation's GitHub App installation token, the
   # same login the test stage reads the route census with (credentials
-  # above, delivered to every step as cluster_routes_git), so it declares no
-  # protected section of its own and needs no new authority approval. A tag
-  # made with the App's token starts workflows; one made with a workflow's
-  # GITHUB_TOKEN would not.
+  # above, delivered to every step as cluster_routes_git, which is why that
+  # binding asks for contents: write). A tag made with the App's token starts
+  # workflows; one made with a workflow's GITHUB_TOKEN would not.
   - name: "release-tag"
     kind: "run"
     image: *golang_image
