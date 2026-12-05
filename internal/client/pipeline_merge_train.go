@@ -299,6 +299,10 @@ type SetPipelineMergeTrainSettingsRequest struct {
 type EnqueuePipelineMergeTrainRequest struct {
 	PullRequestNumber int64  `json:"pull_request_number"`
 	HeadSHA           string `json:"head_sha,omitempty"`
+	// ReaddReason is why a head that already left the train for a reason the
+	// same head meets again will pass now; without it the server refuses
+	// such a head with 409 naming the departure.
+	ReaddReason string `json:"readd_reason,omitempty"`
 }
 
 // GetPipelineMergeTrain reads the selected repository's train.

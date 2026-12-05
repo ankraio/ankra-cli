@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline train add <pr> --readd-reason "<why>"` puts back a head the merge train refused to take again.** The platform now refuses to add a pull request at a head that already left the train as `stale_against_main` or `merge_conflict`, or whose car failed there twice, because the same head would only leave again; the error names the departure and says what to do instead (merge the base branch, fix and push). A rerun of the pull request's own run replays the base it was created on, so it passes without proving anything. When the cause is gone without a push, for example the base branch was fixed since or the runs died on infrastructure, `--readd-reason` says so in 10 to 500 characters and the head goes back in; the platform's audit log records the reason. An add without the flag sends exactly what it did before.
+
 ### Fixed
 
 - **`ankra credentials transip create` takes the private key as TransIP's control panel copies it, without its BEGIN and END lines.** Pasting the key from the control panel into a file or piping it to `--private-key-stdin` gave only its base64 body, and the command refused it as holding no PEM-encoded key. The command now adds the lines and sends the whole key, labelled as the key it is. A key that is cut short or is not a private key is still refused before anything is sent.
