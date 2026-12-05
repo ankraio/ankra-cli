@@ -3929,6 +3929,10 @@ func (m baseMock) DeprovisionManagedCluster(provider client.ManagedK8sProvider, 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) DisconnectManagedCluster(provider client.ManagedK8sProvider, clusterID string, force bool) (*client.DeprovisionManagedClusterResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) AddManagedNodePool(provider client.ManagedK8sProvider, clusterID string, request client.AddManagedNodePoolRequest) (*client.AddManagedNodePoolResponse, error) {
 	return nil, errors.New("not implemented")
 }

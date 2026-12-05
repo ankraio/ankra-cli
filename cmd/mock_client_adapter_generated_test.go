@@ -2310,6 +2310,14 @@ func (m mockClientAdapter) DiscardClusterStackDraft(a0 context.Context, a1 strin
 	}
 	return baseMock{}.DiscardClusterStackDraft(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) DisconnectManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error) {
+	if target, ok := m.target.(interface {
+		DisconnectManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error)
+	}); ok {
+		return target.DisconnectManagedCluster(a0, a1, a2)
+	}
+	return baseMock{}.DisconnectManagedCluster(a0, a1, a2)
+}
 func (m mockClientAdapter) DisconnectManifest(a0 context.Context, a1 string, a2 string, a3 string) (*client.DisconnectManifestResult, error) {
 	if target, ok := m.target.(interface {
 		DisconnectManifest(a0 context.Context, a1 string, a2 string, a3 string) (*client.DisconnectManifestResult, error)
@@ -12159,6 +12167,9 @@ var _ interface {
 	ListClusterStackDocuments(a0 string) ([]client.ClusterStackDocument, error)
 } = (*discardDraftMock)(nil)
 var _ interface {
+	DisconnectManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error)
+} = (*disconnectRefusalMock)(nil)
+var _ interface {
 	CreateOrganisationDnsRecord(a0 context.Context, a1 string, a2 string, a3 string, a4 *int) (*client.DnsRecord, error)
 } = (*dnsMock)(nil)
 var _ interface {
@@ -13827,6 +13838,9 @@ var _ interface {
 } = (*transIPCredentialMock)(nil)
 var _ interface {
 	DeprovisionManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error)
+} = (*transIPManagedMock)(nil)
+var _ interface {
+	DisconnectManagedCluster(a0 client.ManagedK8sProvider, a1 string, a2 bool) (*client.DeprovisionManagedClusterResponse, error)
 } = (*transIPManagedMock)(nil)
 var _ interface {
 	DiscoverManagedClusters(a0 client.ManagedK8sProvider, a1 string) (*client.DiscoverManagedClustersResponse, error)

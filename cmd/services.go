@@ -1222,6 +1222,7 @@ type APIClient interface {
 
 	CreateManagedCluster(provider client.ManagedK8sProvider, request client.CreateManagedClusterRequest) (*client.CreateManagedClusterResponse, error)
 	DeprovisionManagedCluster(provider client.ManagedK8sProvider, clusterID string, force bool) (*client.DeprovisionManagedClusterResponse, error)
+	DisconnectManagedCluster(provider client.ManagedK8sProvider, clusterID string, force bool) (*client.DeprovisionManagedClusterResponse, error)
 	AddManagedNodePool(provider client.ManagedK8sProvider, clusterID string, request client.AddManagedNodePoolRequest) (*client.AddManagedNodePoolResponse, error)
 	ScaleManagedNodePool(provider client.ManagedK8sProvider, clusterID, nodePoolName string, count int) (*client.ScaleManagedNodePoolResponse, error)
 	DeleteManagedNodePool(provider client.ManagedK8sProvider, clusterID, nodePoolName string) (*client.DeleteManagedNodePoolResponse, error)
