@@ -282,6 +282,13 @@ type APIClient interface {
 	DeleteZoneWAFRule(ctx context.Context, zone string, ruleID string) error
 	ListZoneWAFEvents(ctx context.Context, zone string, query client.WAFEventQuery) (*client.WAFEventPage, error)
 	ListZoneWAFHistory(ctx context.Context, zone string, query client.WAFHistoryQuery) (*client.WAFHistoryPage, error)
+	GetProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error)
+	SetProjectWAF(ctx context.Context, project string, policy client.WAFPolicy) (*client.ProjectWAFSettings, error)
+	InheritProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error)
+	ListProjectWAFRules(ctx context.Context, project string) (*client.WAFRules, error)
+	CreateProjectWAFRule(ctx context.Context, project string, input client.WAFRuleInput) (*client.WAFRule, error)
+	UpdateProjectWAFRule(ctx context.Context, project string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error)
+	DeleteProjectWAFRule(ctx context.Context, project string, ruleID string) error
 	ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error)
 	CreateOrganisationDnsRecord(ctx context.Context, name, recordType, content string, ttl *int) (*client.DnsRecord, error)
 	UpdateOrganisationDnsRecord(ctx context.Context, recordID, content string, ttl *int) (*client.DnsRecord, error)
@@ -324,7 +331,7 @@ type APIClient interface {
 	ListOIDCTrustPolicies(ctx context.Context) ([]client.OIDCTrustPolicy, error)
 	CreateOIDCTrustPolicy(ctx context.Context, request client.OIDCTrustPolicyRequest) (*client.OIDCTrustPolicy, error)
 	DeleteOIDCTrustPolicy(ctx context.Context, policyID string) error
-	SetOrganisationCIPoolMember(ctx context.Context, clusterID string, weight *int) (*client.OrganisationCIPool, error)
+	SetOrganisationCIPoolMember(ctx context.Context, clusterID string, weight *int, priority *int) (*client.OrganisationCIPool, error)
 	RemoveOrganisationCIPoolMember(ctx context.Context, clusterID string) (*client.OrganisationCIPool, error)
 
 	MCPCatalog(ctx context.Context) (*client.MCPCatalogResult, error)
@@ -818,6 +825,13 @@ type APIClient interface {
 	ScaleHetznerWorkers(clusterID string, workerCount int, drainOptions client.DrainOptions) (*client.ScaleWorkersResult, error)
 	GetHetznerK8sVersion(clusterID string) (*client.K8sVersionInfo, error)
 	GetUpgradePreflight(kind, clusterID, targetVersion string) (*client.UpgradePreflightReport, error)
+	EstimateUpgradeRehearsal(clusterID, targetVersion string) (*client.UpgradeRehearsalEstimateResponse, error)
+	StartUpgradeRehearsal(clusterID, targetVersion, consentReason string) (*client.UpgradeRehearsalStartResponse, error)
+	ListUpgradeRehearsals(clusterID string) (*client.UpgradeRehearsalListResponse, error)
+	GetUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error)
+	CancelUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error)
+	GetUpgradeRehearsalReport(clusterID, rehearsalID string) (*client.UpgradeRehearsalReportResponse, error)
+	GetUpgradeRehearsalReportMarkdown(ctx context.Context, clusterID, rehearsalID string) (string, error)
 	UpgradeHetznerK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error)
 	ListHetznerNodeGroups(clusterID string) (*client.NodeGroupListResult, error)
 	AddHetznerNodeGroup(ctx context.Context, clusterID string, req client.AddNodeGroupRequest, wait bool) (*client.AddNodeGroupResult, bool, error)

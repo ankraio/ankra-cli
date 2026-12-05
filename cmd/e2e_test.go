@@ -1229,6 +1229,34 @@ func (m baseMock) ListZoneWAFHistory(ctx context.Context, zone string, query cli
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetProjectWAF(ctx context.Context, project string, policy client.WAFPolicy) (*client.ProjectWAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) InheritProjectWAF(ctx context.Context, project string) (*client.ProjectWAFSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListProjectWAFRules(ctx context.Context, project string) (*client.WAFRules, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateProjectWAFRule(ctx context.Context, project string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateProjectWAFRule(ctx context.Context, project string, ruleID string, input client.WAFRuleInput) (*client.WAFRule, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteProjectWAFRule(ctx context.Context, project string, ruleID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationDnsRecords(ctx context.Context) (*client.DnsRecordsListResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1381,7 +1409,7 @@ func (m baseMock) GetOrganisationCIPool(ctx context.Context) (*client.Organisati
 }
 
 func (m baseMock) SetOrganisationCIPoolMember(ctx context.Context, clusterID string,
-	weight *int) (*client.OrganisationCIPool, error) {
+	weight *int, priority *int) (*client.OrganisationCIPool, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -2427,6 +2455,34 @@ func (m baseMock) GetHetznerK8sVersion(clusterID string) (*client.K8sVersionInfo
 
 func (m baseMock) GetUpgradePreflight(kind, clusterID, targetVersion string) (*client.UpgradePreflightReport, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) EstimateUpgradeRehearsal(clusterID, targetVersion string) (*client.UpgradeRehearsalEstimateResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) StartUpgradeRehearsal(clusterID, targetVersion, consentReason string) (*client.UpgradeRehearsalStartResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpgradeRehearsals(clusterID string) (*client.UpgradeRehearsalListResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CancelUpgradeRehearsal(clusterID, rehearsalID string) (*client.UpgradeRehearsalResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetUpgradeRehearsalReport(clusterID, rehearsalID string) (*client.UpgradeRehearsalReportResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetUpgradeRehearsalReportMarkdown(ctx context.Context, clusterID, rehearsalID string) (string, error) {
+	return "", errors.New("not implemented")
 }
 
 func (m baseMock) UpgradeHetznerK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error) {

@@ -122,20 +122,10 @@ func (c *Client) sendJSONThrough(ctx context.Context, httpClient *http.Client, m
 		return fmt.Errorf("create request: %w", requestError)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+c.Token)
 
-	response, doError := httpClient.Do(request)
-	if doError != nil {
-		return fmt.Errorf("request failed: %w", doError)
-	}
-	defer closeBody(response)
-
-	body, readError := readResponseBody(response)
-	if readError != nil {
-		return fmt.Errorf("read response: %w", readError)
-	}
-	if responseError := errorFromResponse(response.StatusCode, body); responseError != nil {
-		return responseError
+	body, sendError := c.sendAuthenticated(httpClient, request)
+	if sendError != nil {
+		return sendError
 	}
 	if target == nil {
 		return nil
@@ -144,6 +134,43 @@ func (c *Client) sendJSONThrough(ctx context.Context, httpClient *http.Client, m
 		return fmt.Errorf("parse response: %w", unmarshalError)
 	}
 	return nil
+}
+
+// getAccepting reads url with a GET bound to ctx, asking for the media type
+// accept names, and answers the body of a 2xx. It is for a route that can
+// answer something other than JSON, such as a report rendered as markdown;
+// it goes the way every JSON call goes (sendAuthenticated), so a refusal
+// reads as it does there.
+func (c *Client) getAccepting(ctx context.Context, url string, accept string) ([]byte, error) {
+	request, requestError := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if requestError != nil {
+		return nil, fmt.Errorf("create request: %w", requestError)
+	}
+	request.Header.Set("Accept", accept)
+	return c.sendAuthenticated(c.HTTP, request)
+}
+
+// sendAuthenticated sends request with the client's bearer token through
+// httpClient and answers the body of a 2xx, or the error errorFromResponse
+// answers for any other status. It is the one place a request is sent and
+// its answer read, for JSON calls (sendJSONThrough) and others
+// (getAccepting) alike.
+func (c *Client) sendAuthenticated(httpClient *http.Client, request *http.Request) ([]byte, error) {
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+	response, doError := httpClient.Do(request)
+	if doError != nil {
+		return nil, fmt.Errorf("request failed: %w", doError)
+	}
+	defer closeBody(response)
+
+	body, readError := readResponseBody(response)
+	if readError != nil {
+		return nil, fmt.Errorf("read response: %w", readError)
+	}
+	if responseError := errorFromResponse(response.StatusCode, body); responseError != nil {
+		return nil, responseError
+	}
+	return body, nil
 }
 
 // errorFromResponse is the error sendJSON answers for a status that is not
