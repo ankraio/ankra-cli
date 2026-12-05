@@ -6,6 +6,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	neturl "net/url"
@@ -59,6 +60,15 @@ import (
 // is no side lane, and a failed batch is split in two as before. nil is a
 // platform that predates it, which is "not reported", never "off".
 //
+// MaxCarsAuto and SideLanesAuto say whether the train picks max_cars and
+// side_lanes itself on every pass (cluster ankra-8tks8v.7); MaxCars and
+// SideLanes are then the numbers it uses on its next pass, and MaxCarsReason
+// and SideLanesReason say why, as in "8: 2 of the last 30 pull requests to
+// leave the train failed on their own work". The reasons are nil while the
+// setting is a number. nil auto flags are a platform that predates auto, which
+// is "not reported", never "off". These are read-only: a write never echoes an
+// effective number back, which would take the setting out of auto.
+//
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels and AutoAdmitMaxChangedFiles
 // are the classes of pull request auto-admit never takes (cluster
 // ankra-ld8mcv.6): one that changes a matching path, carries one of the labels,
@@ -92,6 +102,10 @@ type PipelineMergeTrainSettings struct {
 	TrustedHeadRun                   *bool                                   `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
 	TreeVerifiedCars                 *bool                                   `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
 	SideLanes                        *int                                    `json:"side_lanes,omitempty" yaml:"side_lanes,omitempty"`
+	MaxCarsAuto                      *bool                                   `json:"max_cars_auto,omitempty" yaml:"max_cars_auto,omitempty"`
+	MaxCarsReason                    *string                                 `json:"max_cars_reason,omitempty" yaml:"max_cars_reason,omitempty"`
+	SideLanesAuto                    *bool                                   `json:"side_lanes_auto,omitempty" yaml:"side_lanes_auto,omitempty"`
+	SideLanesReason                  *string                                 `json:"side_lanes_reason,omitempty" yaml:"side_lanes_reason,omitempty"`
 	AutoAdmitExcludedPaths           *[]string                               `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels          *[]string                               `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
 	AutoAdmitMaxChangedFiles         *int                                    `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
@@ -239,6 +253,44 @@ type PipelineMergeTrain struct {
 	AutoAdmitDecisions []PipelineMergeTrainAdmissionDecision `json:"auto_admit_decisions,omitempty"`
 }
 
+// PipelineMergeTrainAuto is the value that puts max_cars or side_lanes in auto.
+const PipelineMergeTrainAuto = "auto"
+
+// PipelineMergeTrainCount is a setting PUT …/merge-train/settings reads as a
+// number or as auto (cluster ankra-8tks8v.7): max_cars and side_lanes. Auto
+// sends the string "auto", which has the train pick the number on every pass;
+// otherwise Number is sent, which takes the setting out of auto.
+type PipelineMergeTrainCount struct {
+	IsAuto bool
+	Number int
+}
+
+// PipelineMergeTrainNumber is a count of exactly number.
+func PipelineMergeTrainNumber(number int) *PipelineMergeTrainCount {
+	return &PipelineMergeTrainCount{Number: number}
+}
+
+// PipelineMergeTrainAutoCount is a count the train picks itself.
+func PipelineMergeTrainAutoCount() *PipelineMergeTrainCount {
+	return &PipelineMergeTrainCount{IsAuto: true}
+}
+
+// MarshalJSON sends "auto" or the number.
+func (count PipelineMergeTrainCount) MarshalJSON() ([]byte, error) {
+	if count.IsAuto {
+		return json.Marshal(PipelineMergeTrainAuto)
+	}
+	return json.Marshal(count.Number)
+}
+
+// String is "auto" or the number, for messages and test failures.
+func (count PipelineMergeTrainCount) String() string {
+	if count.IsAuto {
+		return PipelineMergeTrainAuto
+	}
+	return fmt.Sprintf("%d", count.Number)
+}
+
 // SetPipelineMergeTrainSettingsRequest is the PUT …/merge-train/settings
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
 // InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars, SideLanes,
@@ -260,26 +312,30 @@ type PipelineMergeTrain struct {
 // bound: the platform refuses 0. An outer pointer to a number sends that bound.
 // AutoAdmitMaxChangedLines is read the same way.
 //
+// MaxCars and SideLanes are set only from a flag the user named, never from a
+// value read back: the effective number of a setting in auto, sent back,
+// would take it out of auto.
+//
 // ParallelCars is nil to keep the current value, a number (1-4) to set it,
 // which takes the train out of auto, or PipelineMergeTrainParallelCarsAuto.
 // ParallelCarsCeiling is the most batches auto may choose (1-8).
 type SetPipelineMergeTrainSettingsRequest struct {
-	Enabled                  bool      `json:"enabled"`
-	MaxCars                  *int      `json:"max_cars,omitempty"`
-	AutoAdmit                *string   `json:"auto_admit,omitempty"`
-	AutoAdmitCriterion       *string   `json:"auto_admit_criterion,omitempty"`
-	AutoAdmitProtectedPaths  *[]string `json:"auto_admit_protected_paths,omitempty"`
-	InfrastructureRecovery   *bool     `json:"infrastructure_recovery,omitempty"`
-	TrustedHeadRun           *bool     `json:"trusted_head_run,omitempty"`
-	TreeVerifiedCars         *bool     `json:"tree_verified_cars,omitempty"`
-	SideLanes                *int      `json:"side_lanes,omitempty"`
-	AutoAdmitExcludedPaths   *[]string `json:"auto_admit_excluded_paths,omitempty"`
-	AutoAdmitExcludedLabels  *[]string `json:"auto_admit_excluded_labels,omitempty"`
-	AutoAdmitMaxChangedFiles **int     `json:"auto_admit_max_changed_files,omitempty"`
-	AutoAdmitMaxChangedLines **int     `json:"auto_admit_max_changed_lines,omitempty"`
-	AutoAdmitStaleGreen      *string   `json:"auto_admit_stale_green,omitempty"`
-	ParallelCars             any       `json:"parallel_cars,omitempty"`
-	ParallelCarsCeiling      *int      `json:"parallel_cars_ceiling,omitempty"`
+	Enabled                  bool                     `json:"enabled"`
+	MaxCars                  *PipelineMergeTrainCount `json:"max_cars,omitempty"`
+	AutoAdmit                *string                  `json:"auto_admit,omitempty"`
+	AutoAdmitCriterion       *string                  `json:"auto_admit_criterion,omitempty"`
+	AutoAdmitProtectedPaths  *[]string                `json:"auto_admit_protected_paths,omitempty"`
+	InfrastructureRecovery   *bool                    `json:"infrastructure_recovery,omitempty"`
+	TrustedHeadRun           *bool                    `json:"trusted_head_run,omitempty"`
+	TreeVerifiedCars         *bool                    `json:"tree_verified_cars,omitempty"`
+	SideLanes                *PipelineMergeTrainCount `json:"side_lanes,omitempty"`
+	AutoAdmitExcludedPaths   *[]string                `json:"auto_admit_excluded_paths,omitempty"`
+	AutoAdmitExcludedLabels  *[]string                `json:"auto_admit_excluded_labels,omitempty"`
+	AutoAdmitMaxChangedFiles **int                    `json:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitMaxChangedLines **int                    `json:"auto_admit_max_changed_lines,omitempty"`
+	AutoAdmitStaleGreen      *string                  `json:"auto_admit_stale_green,omitempty"`
+	ParallelCars             any                      `json:"parallel_cars,omitempty"`
+	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.

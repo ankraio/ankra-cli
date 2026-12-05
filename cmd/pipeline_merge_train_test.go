@@ -72,8 +72,8 @@ func (mock *pipelineTrainMock) SetPipelineMergeTrainSettings(_ context.Context, 
 		return mock.settingsAnswer, nil
 	}
 	maxCars := 1
-	if request.MaxCars != nil {
-		maxCars = *request.MaxCars
+	if request.MaxCars != nil && !request.MaxCars.IsAuto {
+		maxCars = request.MaxCars.Number
 	}
 	autoAdmit := "off"
 	if request.AutoAdmit != nil {
@@ -160,7 +160,7 @@ func TestPipelineTrainEnableSendsMaxCarsOnlyWhenGiven(t *testing.T) {
 		testPipelineRepositoryID); runError != nil {
 		t.Fatalf("enable --max-cars: %v", runError)
 	}
-	if mock.settingsRequest.MaxCars == nil || *mock.settingsRequest.MaxCars != 3 {
+	if mock.settingsRequest.MaxCars == nil || *mock.settingsRequest.MaxCars != *client.PipelineMergeTrainNumber(3) {
 		t.Fatalf("settings request = %+v", mock.settingsRequest)
 	}
 	if _, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", "9", "--repository",
