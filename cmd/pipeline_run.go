@@ -839,6 +839,7 @@ func printPipelineRunDetail(out io.Writer, detail client.PipelineRunDetail, sele
 	printPipelineStepQueueing(out, detail)
 	printPipelineStepResourceUse(out, detail)
 	printPipelineStepQuarantinedTests(out, detail)
+	printPipelineReusedSteps(out, detail)
 	printPipelinePlatformBuilderSteps(out, detail)
 	printPipelineSupersededAttempts(out, detail, selector)
 }
@@ -1031,6 +1032,43 @@ func printPipelineStepQuarantinedTests(out io.Writer, detail client.PipelineRunD
 		_, _ = fmt.Fprintln(out, line)
 	}
 	_, _ = fmt.Fprintf(out, "  'ankra pipeline tests %s' lists the quarantined failures.\n", detail.ID)
+}
+
+// printPipelineReusedSteps lists the steps the action cache or a merge train
+// car's proof answered from an earlier result instead of running them: the run
+// and step the result came from, and how long that step ran, which is what
+// answering it saved. Nothing is printed when no step was reused, which is
+// every run on a platform older than the fields.
+func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	totalMinutes := 0.0
+	hasMeasuredSaving := false
+	for _, step := range detail.Steps {
+		if step.ReusedFromRunNumber == nil {
+			continue
+		}
+		source := fmt.Sprintf("run #%d", *step.ReusedFromRunNumber)
+		if step.ReusedFromStepKey != nil && *step.ReusedFromStepKey != step.StepKey {
+			source += ", step " + *step.ReusedFromStepKey
+		}
+		saved := "saving not measured"
+		if step.MinutesSaved != nil {
+			saved = fmt.Sprintf("saved %.1f min", *step.MinutesSaved)
+			totalMinutes += *step.MinutesSaved
+			hasMeasuredSaving = true
+		}
+		lines = append(lines, fmt.Sprintf("  %s: from %s, %s", step.StepKey, source, saved))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nReused results (these steps did not run):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
+	if hasMeasuredSaving {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min in total.\n", totalMinutes)
+	}
 }
 
 // pipelineStepResourceUseLine is one step's line of the resources section.

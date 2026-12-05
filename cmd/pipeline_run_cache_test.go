@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -80,5 +81,64 @@ func TestFormatPipelineCacheBytes(t *testing.T) {
 		if formatted := formatPipelineCacheBytes(sizeBytes); formatted != expected {
 			t.Errorf("formatPipelineCacheBytes(%d) = %q, want %q", sizeBytes, formatted, expected)
 		}
+	}
+}
+
+func TestPipelineRunDetailListsTheStepsAnsweredFromAnEarlierResult(t *testing.T) {
+	runNumber, sourceNumber := int64(22300), int64(22243)
+	otherRun := "go-test-enginekit"
+	savedFirst, savedSecond := 5.3, 2.0
+	sourceID := "5f3c0b64-6b9b-4f43-9a05-6d4d3d0e1c11"
+	detail := client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 22300, ID: "run-22300", Status: "concluded"},
+		Steps: []client.PipelineStep{
+			{StepKey: "go-test-enginekit", Status: "concluded", ReusedFromRunID: &sourceID,
+				ReusedFromRunNumber: &sourceNumber, ReusedFromStepKey: &otherRun, MinutesSaved: &savedFirst},
+			{StepKey: "helm-lint", Status: "concluded", ReusedFromRunNumber: &runNumber, MinutesSaved: &savedSecond},
+			{StepKey: "vet", Status: "concluded", ReusedFromRunNumber: &sourceNumber},
+			{StepKey: "build", Status: "concluded"},
+		},
+	}
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, detail, client.PipelineSelector{})
+	rendered := output.String()
+	for _, expected := range []string{
+		"Reused results (these steps did not run):",
+		"go-test-enginekit: from run #22243, saved 5.3 min",
+		"helm-lint: from run #22300, saved 2.0 min",
+		"vet: from run #22243, saving not measured",
+		"Saved 7.3 min in total.",
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("output missing %q:\n%s", expected, rendered)
+		}
+	}
+	if strings.Contains(rendered, "build: from") {
+		t.Errorf("a step that ran is not listed as reused:\n%s", rendered)
+	}
+
+	detail.Steps = detail.Steps[3:]
+	var none bytes.Buffer
+	printPipelineRunDetail(&none, detail, client.PipelineSelector{})
+	if strings.Contains(none.String(), "Reused results") {
+		t.Errorf("a run with no reused step prints no section:\n%s", none.String())
+	}
+}
+
+func TestPipelineStepJSONCarriesTheReuseFieldsOnlyWhenReused(t *testing.T) {
+	sourceNumber, saved := int64(22243), 5.3
+	reused, marshalError := json.Marshal(client.PipelineStep{StepKey: "a", ReusedFromRunNumber: &sourceNumber,
+		MinutesSaved: &saved})
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
+	for _, expected := range []string{`"reused_from_run_number":22243`, `"minutes_saved":5.3`} {
+		if !strings.Contains(string(reused), expected) {
+			t.Errorf("expected %s in %s", expected, reused)
+		}
+	}
+	ran, _ := json.Marshal(client.PipelineStep{StepKey: "a"})
+	if strings.Contains(string(ran), "reused_from") || strings.Contains(string(ran), "minutes_saved") {
+		t.Errorf("a step that ran carries no reuse fields, got %s", ran)
 	}
 }
