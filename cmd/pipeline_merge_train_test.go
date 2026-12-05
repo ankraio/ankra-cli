@@ -163,9 +163,13 @@ func TestPipelineTrainEnableSendsMaxCarsOnlyWhenGiven(t *testing.T) {
 	if mock.settingsRequest.MaxCars == nil || *mock.settingsRequest.MaxCars != *client.PipelineMergeTrainNumber(3) {
 		t.Fatalf("settings request = %+v", mock.settingsRequest)
 	}
-	if _, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", "9", "--repository",
+	if _, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", "16", "--repository",
+		testPipelineRepositoryID); runError != nil {
+		t.Fatalf("--max-cars 16 is the largest batch and is accepted: %v", runError)
+	}
+	if _, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", "17", "--repository",
 		testPipelineRepositoryID); runError == nil || exitCodeFor(runError) != exitUsage {
-		t.Fatalf("--max-cars 9 is a usage error, got %v", runError)
+		t.Fatalf("--max-cars 17 is a usage error, got %v", runError)
 	}
 	if _, runError := runPipelineTrainCommand(t, mock, "disable", "--repository", testPipelineRepositoryID); runError != nil {
 		t.Fatalf("disable: %v", runError)
