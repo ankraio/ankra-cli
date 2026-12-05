@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra credentials transip create` takes the private key as TransIP's control panel copies it, without its BEGIN and END lines.** Pasting the key from the control panel into a file or piping it to `--private-key-stdin` gave only its base64 body, and the command refused it as holding no PEM-encoded key. The command now adds the lines and sends the whole key, labelled as the key it is. A key that is cut short or is not a private key is still refused before anything is sent.
+
 ## v0.100.0 - 2026-12-05
 
 ### Added
