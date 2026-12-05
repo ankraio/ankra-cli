@@ -51,13 +51,40 @@ type Server struct {
 	uploads       []string
 	violations    []string
 	sequence      int
+	gitSources    map[string]client.PagesGitSource
+	unreadable    map[string]bool
+	gitBodies     []map[string]any
 }
 
 type fakeSite struct {
 	id      string
 	name    string
 	aliases map[string]string
+	// moves is each alias's recorded moves, oldest first, as the platform
+	// keeps them for a rollback.
+	moves   map[string][]aliasMove
 	created time.Time
+}
+
+// aliasMove is one move of an alias: the deployment it served before (empty
+// for the move that created it) and the one it serves after.
+type aliasMove struct {
+	from string
+	to   string
+}
+
+// moveAlias points the alias at the deployment and records the move, the one
+// way every write here moves an alias; serving it already moves nothing.
+func (site *fakeSite) moveAlias(alias string, deploymentID string) {
+	served := site.aliases[alias]
+	if served == deploymentID {
+		return
+	}
+	site.aliases[alias] = deploymentID
+	if site.moves == nil {
+		site.moves = map[string][]aliasMove{}
+	}
+	site.moves[alias] = append(site.moves[alias], aliasMove{from: served, to: deploymentID})
 }
 
 type fakeDeployment struct {
@@ -75,7 +102,7 @@ type fakeDeployment struct {
 func New(t testing.TB) *Server {
 	t.Helper()
 	fake := &Server{sites: map[string]*fakeSite{}, blobs: map[string]int64{}, lostUploads: map[string]int{},
-		takenByOthers: map[string]bool{}}
+		takenByOthers: map[string]bool{}, gitSources: map[string]client.PagesGitSource{}, unreadable: map[string]bool{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	fake.URL = fake.server.URL
 	t.Cleanup(fake.server.Close)
@@ -124,7 +151,7 @@ func (fake *Server) AddDeployment(siteName string, alias string, status string) 
 func (fake *Server) PointAlias(siteName string, alias string, deploymentID string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
-	fake.sites[siteName].aliases[alias] = deploymentID
+	fake.sites[siteName].moveAlias(alias, deploymentID)
 }
 
 // AliasTarget answers the deployment an alias of the site serves.
@@ -136,6 +163,42 @@ func (fake *Server) AliasTarget(siteName string, alias string) string {
 		return ""
 	}
 	return site.aliases[alias]
+}
+
+// ConnectGit makes the site deploy from the source, as if a member had
+// connected it.
+func (fake *Server) ConnectGit(siteName string, source client.PagesGitSource) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source.SiteName = siteName
+	source.Provider = client.PagesGitProviderGitHub
+	source.CreatedAt = fake.clockLocked().Format(time.RFC3339)
+	source.UpdatedAt = source.CreatedAt
+	fake.gitSources[siteName] = source
+}
+
+// GitSource answers the repository the site deploys from, and whether it has
+// one.
+func (fake *Server) GitSource(siteName string) (client.PagesGitSource, bool) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source, connected := fake.gitSources[siteName]
+	return source, connected
+}
+
+// GitBodies answers every connect request body, decoded as sent, so a test
+// can tell a field left out from one sent empty.
+func (fake *Server) GitBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.gitBodies...)
+}
+
+// RefuseRepository makes the repository one Ankra's GitHub App cannot read.
+func (fake *Server) RefuseRepository(owner string, name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.unreadable[strings.ToLower(owner+"/"+name)] = true
 }
 
 // HasSite reports whether the organisation has the site.
@@ -323,11 +386,93 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
 		request.Method == http.MethodPost:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 2 && segments[1] == "git":
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
 	case len(segments) == 3 && segments[1] == "aliases" && request.Method == http.MethodPut:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.setAlias(writer, request, site, segments[2]) })
+	case len(segments) == 4 && segments[1] == "aliases" && segments[3] == "rollback" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.rollbackAlias(writer, request, site, segments[2]) })
 	default:
 		http.NotFound(writer, request)
 	}
+}
+
+// serveGit answers the site's git source routes as the platform does: GET
+// and DELETE on a site with no source are pages_git_not_connected, and PUT
+// stores the request whole, a left-out previews as on.
+func (fake *Server) serveGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	source, connected := fake.gitSources[site.name]
+	switch request.Method {
+	case http.MethodGet:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		writeJSON(writer, http.StatusOK, source)
+	case http.MethodDelete:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		delete(fake.gitSources, site.name)
+		writer.WriteHeader(http.StatusNoContent)
+	case http.MethodPut:
+		fake.connectGit(writer, request, site)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+func (fake *Server) connectGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	raw, readError := io.ReadAll(request.Body)
+	if readError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body could not be read.", nil)
+		return
+	}
+	var body map[string]any
+	var parsed client.PagesGitSourceRequest
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &parsed) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body is not JSON.", nil)
+		return
+	}
+	fake.gitBodies = append(fake.gitBodies, body)
+	switch {
+	case parsed.Provider != "" && parsed.Provider != client.PagesGitProviderGitHub:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitProviderUnsupported,
+			"A site can deploy from a GitHub repository only.", nil)
+		return
+	case parsed.RepositoryOwner == "" || parsed.RepositoryName == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryInvalid,
+			"Name the repository by its owner and name.", nil)
+		return
+	case parsed.ProductionBranch == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitBranchInvalid,
+			`Name the production branch, like "main".`, nil)
+		return
+	case fake.unreadable[strings.ToLower(parsed.RepositoryOwner+"/"+parsed.RepositoryName)]:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryNotReadable,
+			fmt.Sprintf("Ankra cannot read the GitHub repository %s/%s. Install the Ankra GitHub App on it, then connect it again.",
+				parsed.RepositoryOwner, parsed.RepositoryName), nil)
+		return
+	}
+	previews := true
+	if parsed.Previews != nil {
+		previews = *parsed.Previews
+	}
+	now := fake.clockLocked().Format(time.RFC3339)
+	created := now
+	if existing, connected := fake.gitSources[site.name]; connected {
+		created = existing.CreatedAt
+	}
+	source := client.PagesGitSource{SiteName: site.name, Provider: client.PagesGitProviderGitHub,
+		RepositoryOwner: parsed.RepositoryOwner, RepositoryName: parsed.RepositoryName,
+		ProductionBranch: parsed.ProductionBranch, RootDirectory: strings.Trim(parsed.RootDirectory, "/"),
+		Previews: previews, CreatedAt: created, UpdatedAt: now}
+	fake.gitSources[site.name] = source
+	writeJSON(writer, http.StatusOK, source)
 }
 
 func (fake *Server) withSite(writer http.ResponseWriter, name string, handle func(site *fakeSite)) {
@@ -455,7 +600,7 @@ func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Requ
 	alias := aliasOf(request, "")
 	deployment := fake.insertDeploymentLocked(site.name, alias, client.PagesDeploymentReady,
 		request.URL.Query().Get("source"), files)
-	site.aliases[alias] = deployment.id
+	site.moveAlias(alias, deployment.id)
 	writeJSON(writer, http.StatusCreated, fake.deploymentView(deployment, alias))
 }
 
@@ -492,7 +637,7 @@ func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.R
 			"url": fake.URL + "/storage/" + hash + "?signature=made-up"})
 	}
 	if len(missing) == 0 {
-		site.aliases[alias] = deployment.id
+		site.moveAlias(alias, deployment.id)
 	}
 	writeJSON(writer, http.StatusCreated, map[string]any{"deployment": fake.deploymentView(deployment, alias),
 		"uploads": uploads})
@@ -523,7 +668,7 @@ func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploym
 		return
 	}
 	deployment.status = client.PagesDeploymentReady
-	site.aliases[deployment.alias] = deployment.id
+	site.moveAlias(deployment.alias, deployment.id)
 	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
 }
 
@@ -545,8 +690,46 @@ func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, 
 			"Only a ready deployment can be put behind an alias.", nil)
 		return
 	}
-	site.aliases[alias] = deployment.id
+	site.moveAlias(alias, deployment.id)
 	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, alias))
+}
+
+// rollbackAlias undoes the alias's last move with the platform's refusals:
+// an alias the site does not have, one that no longer serves the expected
+// deployment, one with no earlier deployment recorded, and one whose earlier
+// deployment is no longer ready.
+func (fake *Server) rollbackAlias(writer http.ResponseWriter, request *http.Request, site *fakeSite, alias string) {
+	var body struct {
+		ExpectedDeploymentID string `json:"expected_deployment_id"`
+	}
+	if raw, readError := io.ReadAll(request.Body); readError != nil || (len(raw) > 0 && json.Unmarshal(raw, &body) != nil) {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	served, hasAlias := site.aliases[alias]
+	if !hasAlias {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeAliasNotFound, "Alias not found.", nil)
+		return
+	}
+	if body.ExpectedDeploymentID != "" && body.ExpectedDeploymentID != served {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeAliasMoved,
+			"The alias no longer serves the deployment you expected. Read the alias again and retry.", nil)
+		return
+	}
+	moves := site.moves[alias]
+	if len(moves) == 0 || moves[len(moves)-1].to != served || moves[len(moves)-1].from == "" {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeNoEarlierDeployment,
+			"This alias has no earlier deployment recorded to return to.", nil)
+		return
+	}
+	earlier := fake.findDeploymentLocked(site.name, moves[len(moves)-1].from)
+	if earlier == nil || earlier.status != client.PagesDeploymentReady {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeEarlierDeploymentGone,
+			"The deployment this alias served before is no longer ready, so the alias cannot return to it.", nil)
+		return
+	}
+	site.moveAlias(alias, earlier.id)
+	writeJSON(writer, http.StatusOK, fake.deploymentView(earlier, alias))
 }
 
 // storeUpload is the object store: it takes a PUT of the bytes a presigned

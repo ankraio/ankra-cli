@@ -141,8 +141,8 @@ where it is live.`,
 			return formatError
 		}
 		limit, _ := cmd.Flags().GetInt("limit")
-		if limit < 0 || limit > pages.RollbackListLimit {
-			return withExitCode(exitUsage, fmt.Errorf("--limit must be between 1 and %d", pages.RollbackListLimit))
+		if limit < 0 || limit > pages.DeploymentListLimit {
+			return withExitCode(exitUsage, fmt.Errorf("--limit must be between 1 and %d", pages.DeploymentListLimit))
 		}
 		siteName := args[0]
 		ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
@@ -169,12 +169,11 @@ var pagesRollbackCmd = &cobra.Command{
 	Long: `Point the site's production alias back at an earlier deployment and print
 the address.
 
-Without --to it returns to the newest ready deployment made for production
-before the one production serves now, which after deploys alone is what
-production served before. The platform records where each deployment was
-made, not every place an alias has pointed, so a second rollback steps back
-once more, and a deployment that reached production only by 'promote' is
-not chosen: name it with --to.`,
+Without --to it undoes production's last move exactly: production serves the
+deployment it served before that move, whether the move was a deploy, a
+'promote', a --to or another rollback. So a second rollback undoes the first.
+--to names any ready deployment of the site instead ('ankra pages
+deployments' lists them).`,
 	Example: `  ankra pages rollback docs
   ankra pages rollback docs --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(1),
@@ -191,23 +190,22 @@ not chosen: name it with --to.`,
 			return pagesError("roll back", siteName, getError)
 		}
 		production, hasProduction := site.Alias(client.PagesDefaultAlias)
+		var deployment *client.PagesDeployment
+		var moveError error
 		if targetID == "" {
-			list, listError := apiClient.ListPagesDeployments(ctx, siteName, pages.RollbackListLimit)
-			if listError != nil {
-				return pagesError("roll back", siteName, listError)
+			if !hasProduction {
+				return fmt.Errorf("site %s has no production deployment to roll back", siteName)
 			}
-			target, rollbackError := pages.RollbackTarget(*site, list.Items)
-			if rollbackError != nil {
-				return rollbackError
+			deployment, moveError = apiClient.RollbackPagesAlias(ctx, siteName, client.PagesDefaultAlias,
+				production.DeploymentID)
+		} else {
+			if hasProduction && production.DeploymentID == targetID {
+				return withExitCode(exitUsage, fmt.Errorf("production of %s already serves deployment %s", siteName, targetID))
 			}
-			targetID = target.ID
+			deployment, moveError = apiClient.SetPagesAlias(ctx, siteName, client.PagesDefaultAlias, targetID)
 		}
-		if hasProduction && production.DeploymentID == targetID {
-			return withExitCode(exitUsage, fmt.Errorf("production of %s already serves deployment %s", siteName, targetID))
-		}
-		deployment, setError := apiClient.SetPagesAlias(ctx, siteName, client.PagesDefaultAlias, targetID)
-		if setError != nil {
-			return pagesError("roll back", siteName, setError)
+		if moveError != nil {
+			return pagesError("roll back", siteName, moveError)
 		}
 		if written, renderError := renderStructured(cmd, deployment); written || renderError != nil {
 			return renderError
@@ -423,8 +421,23 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: Ankra Pages storage is unavailable right now; try again in a minute", action)
 	case client.PagesCodeStorageLimitReached:
 		return fmt.Errorf("%s: your organisation's Pages storage is full; delete a site it no longer needs with 'ankra pages delete <site>'", action)
+	case client.PagesCodeAliasNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s has no such alias", action, siteName))
+	case client.PagesCodeAliasMoved:
+		return fmt.Errorf("%s: production of %s moved while this ran; check it with 'ankra pages get %s' and run the rollback again if you still want it", action, siteName, siteName)
+	case client.PagesCodeNoEarlierDeployment:
+		return fmt.Errorf("%s: production of %s has no earlier deployment recorded to return to; name one with --to (see 'ankra pages deployments %s')", action, siteName, siteName)
+	case client.PagesCodeEarlierDeploymentGone:
+		return fmt.Errorf("%s: the deployment production of %s served before is no longer ready; name another with --to (see 'ankra pages deployments %s')", action, siteName, siteName)
 	case client.PagesCodeOpenUploadsLimit:
 		return fmt.Errorf("%s: your organisation has as many deploys uploading at once as it may; wait for one to finish, or up to an hour for an abandoned one to expire", action)
+	case client.PagesCodeGitNotConnected:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %q deploys from no repository; connect one with 'ankra pages git connect %s --repository <owner>/<name>'", action, siteName, siteName))
+	case client.PagesCodeGitProviderUnsupported, client.PagesCodeGitRepositoryInvalid, client.PagesCodeGitBranchInvalid,
+		client.PagesCodeGitRootDirectoryInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeGitConnectorNotPermitted:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
 	}
 	if message == "" {
 		return fmt.Errorf("%s: %w", action, err)
@@ -504,8 +517,8 @@ func init() {
 		pagesPromoteCmd)
 	pagesDeployCmd.Flags().String("site", "", "Site to deploy to, created when it does not exist (default: the folder or file name)")
 	pagesDeployCmd.Flags().String("alias", client.PagesDefaultAlias, "Alias the deployment goes live under")
-	pagesDeploymentsCmd.Flags().Int("limit", 0, fmt.Sprintf("Number of deployments to list, at most %d (default: the platform's page size)", pages.RollbackListLimit))
-	pagesRollbackCmd.Flags().String("to", "", "Deployment id to return production to (default: the production deployment before the current one)")
+	pagesDeploymentsCmd.Flags().Int("limit", 0, fmt.Sprintf("Number of deployments to list, at most %d (default: the platform's page size)", pages.DeploymentListLimit))
+	pagesRollbackCmd.Flags().String("to", "", "Deployment id to return production to (default: the one production served before its last move)")
 	pagesPromoteCmd.Flags().String("from", "", "Alias whose deployment goes live in production")
 	_ = pagesPromoteCmd.MarkFlagRequired("from")
 	pagesDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")

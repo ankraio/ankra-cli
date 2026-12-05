@@ -138,6 +138,41 @@ type PagesCreatedDeployment struct {
 	Uploads    []PagesUpload   `json:"uploads" yaml:"uploads"`
 }
 
+// PagesGitProviderGitHub is the one provider a site can deploy from today.
+const PagesGitProviderGitHub = "github"
+
+// PagesGitSource is the repository a site deploys from on every push: a push
+// to ProductionBranch goes live in production, and with Previews on a push to
+// any other branch, and a pull request from the same repository, deploys
+// under an alias of its own. Every deploy runs as the member who connected it.
+type PagesGitSource struct {
+	RawDocument      `json:"-" yaml:"-"`
+	SiteName         string `json:"site_name" yaml:"site_name"`
+	Provider         string `json:"provider" yaml:"provider"`
+	RepositoryOwner  string `json:"repository_owner" yaml:"repository_owner"`
+	RepositoryName   string `json:"repository_name" yaml:"repository_name"`
+	ProductionBranch string `json:"production_branch" yaml:"production_branch"`
+	// RootDirectory is the directory of the repository the site is served
+	// from, relative to its root; empty for the root itself.
+	RootDirectory string `json:"root_directory" yaml:"root_directory"`
+	Previews      bool   `json:"previews" yaml:"previews"`
+	CreatedAt     string `json:"created_at" yaml:"created_at"`
+	UpdatedAt     string `json:"updated_at" yaml:"updated_at"`
+}
+
+// PagesGitSourceRequest connects a repository to a site, or replaces the one
+// it has. The platform stores the request whole: a nil Previews is stored as
+// on, not as the setting the site had, so a caller changing one field sends
+// the others as they are.
+type PagesGitSourceRequest struct {
+	Provider         string `json:"provider,omitempty"`
+	RepositoryOwner  string `json:"repository_owner"`
+	RepositoryName   string `json:"repository_name"`
+	ProductionBranch string `json:"production_branch"`
+	RootDirectory    string `json:"root_directory"`
+	Previews         *bool  `json:"previews,omitempty"`
+}
+
 // The platform's Pages error codes, the stable reason a caller branches on.
 const (
 	PagesCodeSiteNotFound           = "pages_site_not_found"
@@ -157,6 +192,19 @@ const (
 	PagesCodeStorageLimitReached    = "pages_storage_limit_reached"
 	PagesCodeOpenUploadsLimit       = "pages_open_uploads_limit"
 	PagesCodeInvalidRequest         = "pages_invalid_request"
+	// The codes of the routes that connect a site to a Git repository.
+	PagesCodeGitProviderUnsupported   = "pages_git_provider_unsupported"
+	PagesCodeGitRepositoryInvalid     = "pages_git_repository_invalid"
+	PagesCodeGitBranchInvalid         = "pages_git_branch_invalid"
+	PagesCodeGitRootDirectoryInvalid  = "pages_git_root_directory_invalid"
+	PagesCodeGitRepositoryNotReadable = "pages_git_repository_not_readable"
+	PagesCodeGitNotConnected          = "pages_git_not_connected"
+	PagesCodeGitProviderUnavailable   = "pages_git_provider_unavailable"
+	PagesCodeGitConnectorNotPermitted = "pages_git_connector_not_permitted"
+	PagesCodeAliasNotFound            = "pages_alias_not_found"
+	PagesCodeAliasMoved               = "pages_alias_moved"
+	PagesCodeNoEarlierDeployment      = "pages_alias_no_earlier_deployment"
+	PagesCodeEarlierDeploymentGone    = "pages_alias_earlier_deployment_not_ready"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
@@ -358,6 +406,53 @@ func (c *Client) SetPagesAlias(ctx context.Context, siteName string, alias strin
 		return nil, requestError
 	}
 	return &out, nil
+}
+
+// GetPagesGitSource answers the repository the site deploys from. A site
+// that deploys from none is a PagesError with PagesCodeGitNotConnected.
+func (c *Client) GetPagesGitSource(ctx context.Context, siteName string) (*PagesGitSource, error) {
+	var out PagesGitSource
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.pagesSiteURL(siteName)+"/git", nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// RollbackPagesAlias undoes the alias's last move: the platform returns it to
+// the deployment it served before that move and records the rollback as a
+// move, so a second rollback undoes the first. expectedDeploymentID, when
+// set, is the deployment the caller saw the alias serve; an alias that has
+// moved since is refused with PagesCodeAliasMoved rather than undone.
+func (c *Client) RollbackPagesAlias(ctx context.Context, siteName string, alias string,
+	expectedDeploymentID string) (*PagesDeployment, error) {
+	var out PagesDeployment
+	target := c.pagesSiteURL(siteName) + "/aliases/" + neturl.PathEscape(alias) + "/rollback"
+	var requestBody any
+	if expectedDeploymentID != "" {
+		requestBody = map[string]string{"expected_deployment_id": expectedDeploymentID}
+	}
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, target, requestBody, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// ConnectPagesGitSource connects the repository to the site, or replaces the
+// one it has. Every deploy from it runs as the caller, so the platform
+// refuses a credential that names no member.
+func (c *Client) ConnectPagesGitSource(ctx context.Context, siteName string, request PagesGitSourceRequest) (*PagesGitSource, error) {
+	var out PagesGitSource
+	if requestError := c.doPagesJSON(ctx, http.MethodPut, c.pagesSiteURL(siteName)+"/git", request,
+		&out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// DisconnectPagesGitSource stops the site deploying from its repository. Its
+// deployments and aliases stay.
+func (c *Client) DisconnectPagesGitSource(ctx context.Context, siteName string) error {
+	return c.doPagesJSON(ctx, http.MethodDelete, c.pagesSiteURL(siteName)+"/git", nil, nil)
 }
 
 // doPagesJSON sends an optional JSON body and decodes an optional answer.
