@@ -8310,6 +8310,14 @@ func (m mockClientAdapter) RollbackHelmRelease(a0 string, a1 string, a2 string, 
 	}
 	return baseMock{}.RollbackHelmRelease(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) RollbackPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		RollbackPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.RollbackPagesAlias(a0, a1, a2, a3)
+	}
+	return baseMock{}.RollbackPagesAlias(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) RotateAPIToken(a0 string, a1 *int) (*client.RotateTokenResponse, error) {
 	if target, ok := m.target.(interface {
 		RotateAPIToken(a0 string, a1 *int) (*client.RotateTokenResponse, error)
