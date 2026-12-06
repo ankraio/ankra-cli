@@ -27,6 +27,22 @@ type orgCISettingsMock struct {
 	// capacityError is a platform that predates the endpoint.
 	capacity      *client.OrganisationCICapacity
 	capacityError error
+
+	// gpus is what the GPU read answers; nil with no gpusError is a platform
+	// that predates the GPU figures.
+	gpus      []client.OrganisationCIMemberGPUs
+	gpusError error
+}
+
+func (m *orgCISettingsMock) GetOrganisationCIGPUs(
+	ctx context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	if m.gpusError != nil {
+		return nil, m.gpusError
+	}
+	if m.gpus == nil {
+		return nil, client.ErrCIGPUsUnavailable
+	}
+	return m.gpus, nil
 }
 
 func (m *orgCISettingsMock) GetOrganisationCICapacity(
@@ -1384,3 +1400,90 @@ func TestOrgCISettingsSetHelp_ExplainsTheAgeingAndTheRunBudgetStart(t *testing.T
 		}
 	}
 }
+
+// A stage that sets resources.gpu is only run on a cluster that has a GPU, so
+// the administrator whose GPU stage was refused reads here which clusters
+// have none.
+func TestRunOrgCISettingsGet_ShowsTheGPUsEachCICluster(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings(), gpus: []client.OrganisationCIMemberGPUs{
+		{ClusterName: "ci-gpu", State: "known", Nodes: gpuCountPointer(2), Allocatable: gpuCountPointer(6),
+			Capacity: gpuCountPointer(8), PendingNodes: gpuCountPointer(1), Types: []string{"NVIDIA-L4"}},
+		{ClusterName: "ci-cpu", State: "known", Nodes: gpuCountPointer(0), Allocatable: gpuCountPointer(0),
+			Capacity: gpuCountPointer(0), PendingNodes: gpuCountPointer(0)},
+		{ClusterName: "ci-new", State: "unknown"},
+	}}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	for _, expected := range []string{
+		"GPUs (for stages that set resources.gpu):",
+		"ci-gpu                 6 across 2 node(s), NVIDIA-L4; 1 GPU node(s) waiting for their device plugin",
+		"ci-cpu                 none (a GPU stage cannot run here)",
+		"ci-new                 unknown (its nodes could not be read)",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("output lacks %q:\n%s", expected, output)
+		}
+	}
+}
+
+func TestRunOrgCISettingsGet_OlderPlatformOmitsTheGPUs(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "GPUs") {
+		t.Errorf("a platform that does not report GPUs prints no block, got:\n%s", output)
+	}
+}
+
+func TestRunOrgCISettingsGet_JSONCarriesTheGPUsUnderTheirOwnKey(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings(), gpus: []client.OrganisationCIMemberGPUs{
+		{ClusterName: "ci-gpu", State: "known", Nodes: gpuCountPointer(1), Allocatable: gpuCountPointer(1),
+			Capacity: gpuCountPointer(1), PendingNodes: gpuCountPointer(0), Types: []string{"NVIDIA-L4"}},
+	}}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	var decoded struct {
+		BuildFallback string                            `json:"ci_build_fallback"`
+		GPUs          []client.OrganisationCIMemberGPUs `json:"gpus"`
+	}
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, output)
+	}
+	if decoded.BuildFallback != client.CIBuildFallbackPlatformBuilders || len(decoded.GPUs) != 1 ||
+		decoded.GPUs[0].ClusterName != "ci-gpu" || *decoded.GPUs[0].Allocatable != 1 {
+		t.Errorf("got %+v", decoded)
+	}
+}
+
+func TestRunOrgCISettingsGet_AGPUReadFailureIsReportedOnStderr(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings(), gpusError: errors.New("status 500")}
+	setMockClient(t, mock)
+	resetOrgCISettingsFlags(t)
+	standardOutput := new(bytes.Buffer)
+	standardError := new(bytes.Buffer)
+	rootCmd.SetOut(standardOutput)
+	rootCmd.SetErr(standardError)
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+	})
+	rootCmd.SetArgs([]string{"org", "ci-settings", "get", "-o", "json"})
+	if executeError := rootCmd.Execute(); executeError != nil {
+		t.Fatalf("the settings were read, so the command succeeds: %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal(standardOutput.Bytes(), &decoded); decodeError != nil {
+		t.Fatalf("stdout must stay parseable: %v\n%s", decodeError, standardOutput.String())
+	}
+	if !strings.Contains(standardError.String(), "CI GPU capacity could not be read: status 500") {
+		t.Errorf("stderr = %q, want the failure named", standardError.String())
+	}
+}
+
+func gpuCountPointer(value int) *int { return &value }

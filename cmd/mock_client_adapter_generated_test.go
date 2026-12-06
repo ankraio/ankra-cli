@@ -4062,6 +4062,14 @@ func (m mockClientAdapter) GetOrganisationCICapacity(a0 context.Context) (*clien
 	}
 	return baseMock{}.GetOrganisationCICapacity(a0)
 }
+func (m mockClientAdapter) GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
+	}); ok {
+		return target.GetOrganisationCIGPUs(a0)
+	}
+	return baseMock{}.GetOrganisationCIGPUs(a0)
+}
 func (m mockClientAdapter) GetOrganisationCIPool(a0 context.Context) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
 		GetOrganisationCIPool(a0 context.Context) (*client.OrganisationCIPool, error)
@@ -12712,6 +12720,9 @@ var _ interface {
 } = (*orgCIPoolMock)(nil)
 var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
+} = (*orgCISettingsMock)(nil)
+var _ interface {
+	GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
 } = (*orgCISettingsMock)(nil)
 var _ interface {
 	GetOrganisationCISettings(a0 context.Context) (*client.OrganisationCISettings, error)
