@@ -258,19 +258,6 @@ func refuseExternalDNSRecord(zone client.DNSDomain, row dnsRecordRow) error {
 		"%s %s is published by %s; change the Ingress/Service instead", row.RecordType, row.Name, publisher))
 }
 
-// printSupersededHint points a user of an older DNS command at `ankra dns`.
-// It writes to stderr so the command's stdout stays parseable.
-func printSupersededHint(errorWriter io.Writer) {
-	_, _ = fmt.Fprintln(errorWriter,
-		"Hint: 'ankra dns' manages every zone the organisation reaches (Ankra, Cloudflare, Avura, cluster and custom zones) in one place.")
-}
-
 func init() {
-	for _, superseded := range []*cobra.Command{orgCloudflareCmd, orgDnsCmd} {
-		superseded.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-			printSupersededHint(cmd.ErrOrStderr())
-			return persistentPreRunE(cmd, args)
-		}
-	}
 	rootCmd.AddCommand(dnsCmd)
 }
