@@ -4214,6 +4214,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
 }
+func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
+	if target, ok := m.target.(interface {
+		GetPagesUsage(a0 context.Context) (*client.PagesUsage, error)
+	}); ok {
+		return target.GetPagesUsage(a0)
+	}
+	return baseMock{}.GetPagesUsage(a0)
+}
 func (m mockClientAdapter) GetPersonalAIKeysPolicy() (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
 		GetPersonalAIKeysPolicy() (*client.PersonalAIKeysPolicy, error)
