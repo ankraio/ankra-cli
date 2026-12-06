@@ -552,7 +552,11 @@ type PagesUploader struct {
 
 // NewPagesUploader builds an uploader for concurrent uploads. The URLs are
 // the whole credential, so it never sends the bearer token or an Ankra
-// header: it is a plain transport, not the API client's.
+// header: it is a plain transport, not the API client's. It opens at most
+// concurrency connections to one store host and keeps every one alive
+// between files, so a deploy pays for each TLS handshake once rather than
+// once per file, and an upload past that many waits for a connection instead
+// of opening another.
 func NewPagesUploader(concurrency int) *PagesUploader {
 	if concurrency < 1 {
 		concurrency = 1
@@ -562,6 +566,7 @@ func NewPagesUploader(concurrency int) *PagesUploader {
 		Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
 			ForceAttemptHTTP2:   true,
+			MaxConnsPerHost:     concurrency,
 			MaxIdleConnsPerHost: concurrency,
 			TLSHandshakeTimeout: 10 * time.Second,
 			IdleConnTimeout:     90 * time.Second,

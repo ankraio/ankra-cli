@@ -54,7 +54,19 @@ type Server struct {
 	gitSources    map[string]client.PagesGitSource
 	unreadable    map[string]bool
 	gitBodies     []map[string]any
+	// uploadsInFlight and peakUploads count the uploads the store is
+	// handling now and the most it handled at once.
+	uploadsInFlight int
+	peakUploads     int
+	// uploadGate, while set, holds every upload until holdUploadsUntil are
+	// in flight at once.
+	uploadGate       chan struct{}
+	holdUploadsUntil int
 }
+
+// uploadHoldTimeout is how long HoldUploadsUntil waits for a client that
+// never sends that many uploads together before it lets them through.
+const uploadHoldTimeout = 10 * time.Second
 
 type fakeSite struct {
 	id      string
@@ -222,6 +234,25 @@ func (fake *Server) DeployedFiles(deploymentID string) map[string]string {
 		}
 	}
 	return files
+}
+
+// HoldUploadsUntil makes the store hold every upload until count of them are
+// in flight at once and then let them all through, so a test sees how many
+// uploads a client sends together rather than how fast the store answered. A
+// client that never sends that many together is let through after
+// uploadHoldTimeout, and that is recorded as a violation.
+func (fake *Server) HoldUploadsUntil(count int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadGate = make(chan struct{})
+	fake.holdUploadsUntil = count
+}
+
+// PeakUploads answers the most uploads the store handled at once.
+func (fake *Server) PeakUploads() int {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.peakUploads
 }
 
 // Requests answers every request so far as "METHOD path?query", storage ones
@@ -736,6 +767,8 @@ func (fake *Server) rollbackAlias(writer http.ResponseWriter, request *http.Requ
 // URL names, refuses bytes that do not hash to that name, and records a
 // bearer token or an Ankra header sent to it as a violation.
 func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Request) {
+	fake.enterUpload()
+	defer fake.leaveUpload()
 	hash := strings.TrimPrefix(request.URL.Path, "/storage/")
 	body, readError := io.ReadAll(request.Body)
 	fake.mutex.Lock()
@@ -769,6 +802,43 @@ func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Reques
 	}
 	fake.blobs[hash] = int64(len(body))
 	writer.WriteHeader(http.StatusOK)
+}
+
+// enterUpload counts an upload in and, while HoldUploadsUntil holds them,
+// waits until enough are in flight together.
+func (fake *Server) enterUpload() {
+	fake.mutex.Lock()
+	fake.uploadsInFlight++
+	fake.peakUploads = max(fake.peakUploads, fake.uploadsInFlight)
+	gate := fake.uploadGate
+	if gate != nil && fake.uploadsInFlight >= fake.holdUploadsUntil {
+		close(gate)
+		fake.uploadGate = nil
+	}
+	fake.mutex.Unlock()
+	if gate == nil {
+		return
+	}
+	timer := time.NewTimer(uploadHoldTimeout)
+	defer timer.Stop()
+	select {
+	case <-gate:
+	case <-timer.C:
+		fake.mutex.Lock()
+		if fake.uploadGate == gate {
+			close(gate)
+			fake.uploadGate = nil
+			fake.violations = append(fake.violations, fmt.Sprintf(
+				"the client never had %d uploads in flight at once; the most was %d", fake.holdUploadsUntil, fake.peakUploads))
+		}
+		fake.mutex.Unlock()
+	}
+}
+
+func (fake *Server) leaveUpload() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadsInFlight--
 }
 
 func sortedKeys(values map[string]int64) []string {
