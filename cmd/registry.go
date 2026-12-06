@@ -226,8 +226,9 @@ or admin may create one.`,
 				return registryProjectsRouteError(createError)
 			}
 			if isPublic && (created.Public == nil || !*created.Public) {
-				return withExitCode(exitError, fmt.Errorf("registry project %q was created private: this platform does not "+
-					"serve public registry projects yet", created.Name))
+				return withExitCode(exitError, fmt.Errorf("registry project %q was created private and still exists: this platform "+
+					"does not serve public registry projects yet; once it does, run 'ankra registry projects set-visibility %s public' "+
+					"instead of creating it again", created.Name, created.Name))
 			}
 			if rendered, renderError := renderStructured(command, created); rendered || renderError != nil {
 				return renderError

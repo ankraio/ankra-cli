@@ -813,7 +813,8 @@ func TestRegistryProjectsCreatePublic(t *testing.T) {
 	}
 	older := &registryRobotsMock{ignoresPublic: true}
 	if _, runError := runRegistryCommand(t, older, "", "projects", "create", "downloads", "--public"); runError == nil ||
-		!strings.Contains(runError.Error(), "was created private") {
+		!strings.Contains(runError.Error(), "was created private and still exists") ||
+		!strings.Contains(runError.Error(), "set-visibility downloads public") {
 		t.Fatalf("a platform that ignored --public must be reported, got %v", runError)
 	}
 }
