@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline get` shows which steps were answered from an earlier result and what that saved.** A step the platform's action cache or a merge train car's proof answered did not run; the run now lists those steps under "Reused results" with the run and step each result came from and how long that step ran, with the total, and `-o json` carries `reused_from_run_id`, `reused_from_run_number`, `reused_from_step_key` and `minutes_saved` on each such step (absent on a step that ran). On a merge train car or main's push run it also lists, per step, whether the planner would reuse a car's result (`would reuse`) or refused and why (`refused: <reason>`); `-o json` carries it as `car_proof`. Nothing is printed for a run with neither, and on a platform older than the fields.
+
 ## v0.101.0 - 2026-12-06
 
 ### Added

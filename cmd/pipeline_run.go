@@ -839,6 +839,8 @@ func printPipelineRunDetail(out io.Writer, detail client.PipelineRunDetail, sele
 	printPipelineStepQueueing(out, detail)
 	printPipelineStepResourceUse(out, detail)
 	printPipelineStepQuarantinedTests(out, detail)
+	printPipelineReusedSteps(out, detail)
+	printPipelineCarProofDecisions(out, detail)
 	printPipelinePlatformBuilderSteps(out, detail)
 	printPipelineSupersededAttempts(out, detail, selector)
 }
@@ -1031,6 +1033,74 @@ func printPipelineStepQuarantinedTests(out io.Writer, detail client.PipelineRunD
 		_, _ = fmt.Fprintln(out, line)
 	}
 	_, _ = fmt.Fprintf(out, "  'ankra pipeline tests %s' lists the quarantined failures.\n", detail.ID)
+}
+
+// printPipelineReusedSteps lists the steps the action cache or a merge train
+// car's proof answered from an earlier result instead of running them: the run
+// and step the result came from, and how long that step ran, which is what
+// answering it saved. Nothing is printed when no step was reused, which is
+// every run on a platform older than the fields.
+func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	totalMinutes := 0.0
+	measuredSteps := 0
+	for _, step := range detail.Steps {
+		if step.ReusedFromRunNumber == nil {
+			continue
+		}
+		source := fmt.Sprintf("run #%d", *step.ReusedFromRunNumber)
+		if step.ReusedFromStepKey != nil && *step.ReusedFromStepKey != step.StepKey {
+			source += ", step " + *step.ReusedFromStepKey
+		}
+		saved := "saving not measured"
+		if step.MinutesSaved != nil {
+			saved = fmt.Sprintf("saved %.1f min", *step.MinutesSaved)
+			totalMinutes += *step.MinutesSaved
+			measuredSteps++
+		}
+		lines = append(lines, fmt.Sprintf("  %s: from %s, %s", step.StepKey, source, saved))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nReused results (these steps did not run):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
+	if measuredSteps == len(lines) {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min in total.\n", totalMinutes)
+	} else if measuredSteps > 0 {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min across %d of %d reused steps.\n", totalMinutes, measuredSteps, len(lines))
+	}
+}
+
+// printPipelineCarProofDecisions lists what the planner decided for each step
+// of a merge train car or main's push run: "would reuse" when a car's passing
+// result may answer it, or "refused: <reason>". Nothing is printed for a run
+// that recorded none.
+func printPipelineCarProofDecisions(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	for _, step := range detail.Steps {
+		if step.CarProof == nil {
+			continue
+		}
+		if step.CarProof.Eligible {
+			lines = append(lines, fmt.Sprintf("  %s: would reuse a merge train car's result", step.StepKey))
+			continue
+		}
+		reason := "no reason recorded"
+		if step.CarProof.Reason != nil && *step.CarProof.Reason != "" {
+			reason = *step.CarProof.Reason
+		}
+		lines = append(lines, fmt.Sprintf("  %s: refused: %s", step.StepKey, reason))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nCar proof (whether a merge train car's result may answer the step):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
 }
 
 // pipelineStepResourceUseLine is one step's line of the resources section.
