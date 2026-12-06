@@ -13246,6 +13246,9 @@ var _ interface {
 	RotateRegistryRobotSecret(a0 context.Context, a1 string) (*client.RegistryRobotWithSecret, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
+	SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
+} = (*registryRobotsMock)(nil)
+var _ interface {
 	UpdateRegistryRobotProjects(a0 context.Context, a1 string, a2 client.UpdateRegistryRobotProjectsRequest) (*client.RegistryRobotProjectsUpdated, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
