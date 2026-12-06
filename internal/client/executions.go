@@ -116,6 +116,13 @@ type ListExecutionsOptions struct {
 	// Ankra" commit and may re-encrypt sealed files. It is sent only when
 	// set, so the server default (hidden) is untouched otherwise.
 	IncludeInternalExecutions bool
+	// IncludePipelineSteps also lists the steps and reaps of the Ankra
+	// Pipelines runs a CI cluster hosts (pipeline_step,
+	// reap_pipeline_resources, reap_pipeline_workspace). They are a run's
+	// work, not a change to the cluster, so the default listing leaves them
+	// out. It is sent only when set; a platform that predates the parameter
+	// ignores it and lists them anyway.
+	IncludePipelineSteps bool
 	// AttentionState keeps only executions in that derived attention state
 	// ("open" for the needs-attention view, "resolved" for failures a later
 	// run already cleared); empty lists every execution.
@@ -168,6 +175,9 @@ func (c *Client) ListExecutions(opts ListExecutionsOptions) (ExecutionListRespon
 	}
 	if opts.IncludeInternalExecutions {
 		params.Set("include_internal_executions", "true")
+	}
+	if opts.IncludePipelineSteps {
+		params.Set("include_pipeline_steps", "true")
 	}
 	if opts.AttentionState != "" {
 		params.Set("attention_state", opts.AttentionState)
