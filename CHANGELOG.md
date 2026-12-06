@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.101.0 - 2026-12-06
+
 ### Added
 
 - **`ankra pipeline get` shows which steps were answered from an earlier result and what that saved.** A step the platform's action cache or a merge train car's proof answered did not run; the run now lists those steps under "Reused results" with the run and step each result came from and how long that step ran, with the total, and `-o json` carries `reused_from_run_id`, `reused_from_run_number`, `reused_from_step_key` and `minutes_saved` on each such step (absent on a step that ran). On a merge train car or main's push run it also lists, per step, whether the planner would reuse a car's result (`would reuse`) or refused and why (`refused: <reason>`); `-o json` carries it as `car_proof`. Nothing is printed for a run with neither, and on a platform older than the fields.
@@ -10,6 +12,7 @@
 ### Fixed
 
 - **`ankra credentials transip create` takes the private key as TransIP's control panel copies it, without its BEGIN and END lines.** Pasting the key from the control panel into a file or piping it to `--private-key-stdin` gave only its base64 body, and the command refused it as holding no PEM-encoded key. The command now adds the lines and sends the whole key, labelled as the key it is. A key that is cut short or is not a private key is still refused before anything is sent.
+- **`ankra pages rollback <site>` undoes production's last move exactly.** Without `--to` it used to pick the newest ready production deployment older than the one production served, so a second rollback stepped further back instead of undoing the first, and after `promote` or `--to` it could pick a deployment production had never served. The platform now records every move of an alias, and the command asks it to undo the last one: production serves what it served before that move, and a second rollback puts it back. A move made by someone else while the command runs is refused rather than undone. `--to`, the output and the exit codes are unchanged; a site with nothing earlier to return to still says to name a deployment with `--to`.
 
 ## v0.100.0 - 2026-12-05
 
@@ -23,7 +26,6 @@
 
 ### Fixed
 
-- **`ankra pages rollback <site>` undoes production's last move exactly.** Without `--to` it used to pick the newest ready production deployment older than the one production served, so a second rollback stepped further back instead of undoing the first, and after `promote` or `--to` it could pick a deployment production had never served. The platform now records every move of an alias, and the command asks it to undo the last one: production serves what it served before that move, and a second rollback puts it back. A move made by someone else while the command runs is refused rather than undone. `--to`, the output and the exit codes are unchanged; a site with nothing earlier to return to still says to name a deployment with `--to`.
 - **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
 
 ## v0.99.0 - 2026-12-04
