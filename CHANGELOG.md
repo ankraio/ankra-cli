@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.103.0 - 2026-12-06
+
 ### Added
 
 - **`ankra pages usage` shows what your organisation holds in Ankra Pages against its limits.** It prints the live sites and the bytes stored across every site and deployment against the organisation's limits, with the share of each limit used, the most one deployment may hold, and the bytes the organisation's sites served this month. Served bytes are what the Pages edges have reported so far, so they can trail by about a minute, and they show as unknown, not zero, on a platform where no edge reports them. `-o json` prints the platform's answer as it is. Usage is the whole organisation's: a member or a token held to one project is refused with exit code 7.
