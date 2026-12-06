@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,11 @@ func deploy(t *testing.T, fake *pagestest.Server, bundle *Bundle, options Option
 	}
 	progress := new(bytes.Buffer)
 	options.Progress = progress
-	result, deployError := Deploy(context.Background(), newAPI(fake), client.NewPagesUploader(4), bundle, options)
+	concurrency := options.UploadConcurrency
+	if concurrency < 1 {
+		concurrency = DefaultUploadConcurrency
+	}
+	result, deployError := Deploy(context.Background(), newAPI(fake), client.NewPagesUploader(concurrency), bundle, options)
 	if violations := fake.Violations(); len(violations) > 0 {
 		t.Errorf("protocol violations: %v", violations)
 	}
@@ -172,6 +177,43 @@ func TestDeployTakesTheManifestPathAndUploadsOnlyWhatTheOrganisationLacks(t *tes
 	}
 	if deployed := fake.DeployedFiles(result.Deployment.ID); len(deployed) != len(files) {
 		t.Errorf("deployed %d files, want %d: %v", len(deployed), len(files), deployed)
+	}
+}
+
+// A manifest deploy of many new files is bound by rounds of uploads, so it
+// sends as many at once as its concurrency allows, and never more
+// (ankra-pwj130.73).
+func TestDeployUploadsAsManyFilesAtOnceAsItsConcurrencyAndNoMore(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		uploadConcurrency int
+		wantAtOnce        int
+	}{
+		{name: "the default", uploadConcurrency: 0, wantAtOnce: DefaultUploadConcurrency},
+		{name: "a lower bound", uploadConcurrency: 3, wantAtOnce: 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := pagestest.New(t)
+			fake.AddSite("docs")
+			files := map[string]string{}
+			for index := range 3 * test.wantAtOnce {
+				files[fmt.Sprintf("pages/page-%02d.html", index)] = fmt.Sprintf("<h1>page %d</h1>", index)
+			}
+			fake.HoldUploadsUntil(test.wantAtOnce)
+			bundle := collectSite(t, writeSite(t, files))
+
+			result, deployError := deploy(t, fake, bundle,
+				Options{Limits: manifestLimits(), UploadConcurrency: test.uploadConcurrency})
+			if deployError != nil {
+				t.Fatalf("deploy: %v", deployError)
+			}
+			if result.UploadedFiles != len(files) || result.Deployment.Status != client.PagesDeploymentReady {
+				t.Errorf("result = %+v, want all %d files uploaded and the deployment ready", result, len(files))
+			}
+			if peak := fake.PeakUploads(); peak != test.wantAtOnce {
+				t.Errorf("the store had at most %d uploads in flight at once, want %d", peak, test.wantAtOnce)
+			}
+		})
 	}
 }
 
