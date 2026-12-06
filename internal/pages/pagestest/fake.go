@@ -36,6 +36,19 @@ const Domain = "pages.example"
 
 const sitesPrefix = "/api/v1/org/pages/sites"
 
+const usagePath = "/api/v1/org/pages/usage"
+
+// The limits the fake answers on the usage route: the platform's defaults.
+const (
+	SitesLimit           = 25
+	StoredBytesLimit     = int64(10 << 30)
+	DeploymentBytesLimit = int64(1 << 30)
+)
+
+// TransferMonth is the month the fake's usage counts transfer in: its clock
+// runs in December 2026.
+var TransferMonth = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
 // Server is the fake. Its methods are safe to call while a client runs.
 type Server struct {
 	URL    string
@@ -54,6 +67,12 @@ type Server struct {
 	gitSources    map[string]client.PagesGitSource
 	unreadable    map[string]bool
 	gitBodies     []map[string]any
+	// transferBytes is what the edges reported served this month; nil while
+	// no edge reports, as the platform answers it.
+	transferBytes *int64
+	// isConfinedToProject makes the caller one held to a project, whom the
+	// usage route refuses.
+	isConfinedToProject bool
 	// uploadsInFlight and peakUploads count the uploads the store is
 	// handling now and the most it handled at once.
 	uploadsInFlight int
@@ -133,6 +152,20 @@ func (fake *Server) TakeName(name string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.takenByOthers[name] = true
+}
+
+// ReportTransfer makes the edges have reported bytes served this month.
+func (fake *Server) ReportTransfer(bytes int64) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.transferBytes = &bytes
+}
+
+// ConfineToProject makes the caller a member or token held to one project.
+func (fake *Server) ConfineToProject() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.isConfinedToProject = true
 }
 
 // HoldBlob makes the organisation already hold content.
@@ -387,6 +420,10 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusUnauthorized, map[string]string{"detail": "Not authenticated"})
 		return
 	}
+	if request.URL.Path == usagePath && request.Method == http.MethodGet {
+		fake.usage(writer)
+		return
+	}
 	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
 		http.NotFound(writer, request)
 		return
@@ -427,6 +464,24 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	default:
 		http.NotFound(writer, request)
 	}
+}
+
+// usage answers the organisation's usage as the platform does: its live
+// sites, every stored file once, and transfer as null while no edge reports.
+func (fake *Server) usage(writer http.ResponseWriter) {
+	if fake.isConfinedToProject {
+		writeProblem(writer, http.StatusForbidden, client.PagesCodeUsageOrganisationOnly,
+			"Ankra Pages usage is the organisation's. A member or token held to one project cannot read it.", nil)
+		return
+	}
+	var storedBytes int64
+	for _, size := range fake.blobs {
+		storedBytes += size
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"sites_used": len(fake.sites), "sites_limit": SitesLimit,
+		"stored_bytes_used": storedBytes, "stored_bytes_limit": StoredBytesLimit,
+		"deployment_bytes_limit": DeploymentBytesLimit, "transfer_month": TransferMonth,
+		"transfer_bytes": fake.transferBytes, "site_domain": Domain})
 }
 
 // serveGit answers the site's git source routes as the platform does: GET

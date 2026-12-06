@@ -1015,6 +1015,7 @@
     "ankra pages list",
     "ankra pages promote",
     "ankra pages rollback",
+    "ankra pages usage",
     "ankra pipeline artifacts",
     "ankra pipeline artifacts download",
     "ankra pipeline authority dismiss",
