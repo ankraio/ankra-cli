@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra org ci-settings get` lists the GPUs each CI cluster offers.** A stage that sets `resources.gpu` only runs on a cluster with a GPU node a step can use; the new "GPUs" block shows, per cluster, how many devices, on how many nodes and of which models, or that the cluster has none. `-o json` and `-o yaml` carry it under `gpus`. Nothing is printed on a platform older than the field.
+
 ## v0.102.0 - 2026-12-06
 
 ### Added
