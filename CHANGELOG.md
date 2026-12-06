@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline import-github-actions` converts every GitHub Actions workflow of a repository into `.ankra/pipeline.yaml` and opens a pull request with the report.** The report lists each action and how it fares (native, toolchain image, provided by the platform, partial, JavaScript runner or unsupported) and everything the converter could not carry across; `GITHUB_TOKEN` becomes a git credential scoped to the repository with only the permissions the workflows asked for, and each `${{ secrets.X }}` becomes a declared secret. `--dry-run` writes nothing, `--no-pull-request` only writes the file, `--remove-workflows` removes the converted workflows in the same commit, and `--javascript-actions` runs an action with no equivalent as its own JavaScript. `ankra pipeline github-actions-compatibility` lists the fifty most used marketplace actions.
+
 ## v0.102.0 - 2026-12-06
 
 ### Added
