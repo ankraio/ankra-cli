@@ -1043,7 +1043,7 @@ func printPipelineStepQuarantinedTests(out io.Writer, detail client.PipelineRunD
 func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
 	lines := []string{}
 	totalMinutes := 0.0
-	hasMeasuredSaving := false
+	measuredSteps := 0
 	for _, step := range detail.Steps {
 		if step.ReusedFromRunNumber == nil {
 			continue
@@ -1056,7 +1056,7 @@ func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
 		if step.MinutesSaved != nil {
 			saved = fmt.Sprintf("saved %.1f min", *step.MinutesSaved)
 			totalMinutes += *step.MinutesSaved
-			hasMeasuredSaving = true
+			measuredSteps++
 		}
 		lines = append(lines, fmt.Sprintf("  %s: from %s, %s", step.StepKey, source, saved))
 	}
@@ -1067,8 +1067,10 @@ func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
 	for _, line := range lines {
 		_, _ = fmt.Fprintln(out, line)
 	}
-	if hasMeasuredSaving {
+	if measuredSteps == len(lines) {
 		_, _ = fmt.Fprintf(out, "  Saved %.1f min in total.\n", totalMinutes)
+	} else if measuredSteps > 0 {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min across %d of %d reused steps.\n", totalMinutes, measuredSteps, len(lines))
 	}
 }
 

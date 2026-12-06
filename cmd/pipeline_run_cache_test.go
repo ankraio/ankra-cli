@@ -107,7 +107,7 @@ func TestPipelineRunDetailListsTheStepsAnsweredFromAnEarlierResult(t *testing.T)
 		"go-test-enginekit: from run #22243, saved 5.3 min",
 		"helm-lint: from run #22300, saved 2.0 min",
 		"vet: from run #22243, saving not measured",
-		"Saved 7.3 min in total.",
+		"Saved 7.3 min across 2 of 3 reused steps.",
 	} {
 		if !strings.Contains(rendered, expected) {
 			t.Errorf("output missing %q:\n%s", expected, rendered)
@@ -161,8 +161,10 @@ func TestPipelineRunDetailListsTheCarProofDecisions(t *testing.T) {
 			t.Errorf("output missing %q:\n%s", expected, rendered)
 		}
 	}
-	if strings.Contains(rendered, "build: ") && strings.Contains(rendered, "build: refused") {
-		t.Errorf("a step with no decision is not listed:\n%s", rendered)
+	for _, line := range strings.Split(rendered, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "build:") {
+			t.Errorf("a step with no decision is not listed, got %q in:\n%s", line, rendered)
+		}
 	}
 	detail.Steps = detail.Steps[2:]
 	var none bytes.Buffer
