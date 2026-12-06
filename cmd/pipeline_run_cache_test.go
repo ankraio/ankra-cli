@@ -173,3 +173,62 @@ func TestPipelineRunDetailListsTheCarProofDecisions(t *testing.T) {
 		t.Errorf("a run with no decision prints no section:\n%s", none.String())
 	}
 }
+
+func TestPipelineRunDetailSumsWhatTheCachesCostEachStep(t *testing.T) {
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 13, ID: "run-13", Status: "concluded"},
+		Steps: []client.PipelineStep{
+			{StepKey: "build", Attempt: 1, CacheResult: "partial", Caches: []client.PipelineStepCache{
+				{Path: "/workspace/.cache", Outcome: "hit", Bytes: 30 << 20, DurationMilliseconds: 3000,
+					Saved: true, SavedBytes: 2048, SaveDurationMilliseconds: 1500},
+				{Path: "/workspace/mod", Outcome: "miss"},
+			}},
+			{StepKey: "lint", Attempt: 1, CacheResult: "unknown"},
+		},
+	}, client.PipelineSelector{})
+	rendered := output.String()
+	for _, expected := range []string{
+		"Cache time per step:",
+		"build (attempt 1): 1 hit, 1 miss; restore 3s (30.0 MiB, 10.0 MiB/s), save 1.5s",
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("output missing %q:\n%s", expected, rendered)
+		}
+	}
+	if strings.Contains(rendered, "lint (attempt") {
+		t.Errorf("a step with no cache time is listed:\n%s", rendered)
+	}
+
+	var withoutTimes bytes.Buffer
+	printPipelineRunDetail(&withoutTimes, client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 14, ID: "run-14", Status: "concluded"},
+		Steps: []client.PipelineStep{{StepKey: "build", Attempt: 1, CacheResult: "hit",
+			Caches: []client.PipelineStepCache{{Path: "/workspace/.cache", Outcome: "hit"}}}},
+	}, client.PipelineSelector{})
+	if strings.Contains(withoutTimes.String(), "Cache time per step") {
+		t.Errorf("a run with no reported cache time prints a cache time section:\n%s", withoutTimes.String())
+	}
+}
+
+func TestPipelineStepCachesTableShowsTheRateAndTheSaveTime(t *testing.T) {
+	detail := client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 15},
+		Steps: []client.PipelineStep{{StepKey: "build", Attempt: 1, CacheResult: "hit", Caches: []client.PipelineStepCache{
+			{Path: "/workspace/.cache", Outcome: "hit", Reason: "none", Bytes: 30 << 20, DurationMilliseconds: 3000,
+				Saved: true, SavedBytes: 2048, SaveDurationMilliseconds: 1500},
+		}}},
+	}
+	var output bytes.Buffer
+	if printError := printPipelineStepCaches(&output, detail, "build"); printError != nil {
+		t.Fatalf("printing: %v", printError)
+	}
+	for _, expected := range []string{"RATE", "SAVE TOOK", "10.0 MiB/s", "1.5s"} {
+		if !strings.Contains(output.String(), expected) {
+			t.Errorf("output missing %q:\n%s", expected, output.String())
+		}
+	}
+	if formatPipelineCacheRate(0, 1000) != "-" || formatPipelineCacheRate(1000, 0) != "-" {
+		t.Errorf("a rate with an unreported size or time must read -")
+	}
+}

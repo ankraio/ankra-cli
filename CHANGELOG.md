@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline get` shows what the caches cost each step.** A "Cache time per step" section lists, for every step whose agent reported cache times, how many caches hit or missed, the restore time with its download rate, and the save time; `--step <step>` gains RATE and SAVE TOOK columns. Needs a platform that reports save times; older platforms show the restore times they always had.
+
 ## v0.102.0 - 2026-12-06
 
 ### Added

@@ -837,6 +837,7 @@ func printPipelineRunDetail(out io.Writer, detail client.PipelineRunDetail, sele
 	}
 	writer.Render()
 	printPipelineStepQueueing(out, detail)
+	printPipelineCacheTimings(out, detail)
 	printPipelineStepResourceUse(out, detail)
 	printPipelineStepQuarantinedTests(out, detail)
 	printPipelineReusedSteps(out, detail)
@@ -884,7 +885,7 @@ func printPipelineStepCaches(out io.Writer, detail client.PipelineRunDetail, ste
 	writer := table.NewWriter()
 	writer.SetOutputMirror(out)
 	writer.SetStyle(table.StyleRounded)
-	writer.AppendHeader(table.Row{"PATH", "OUTCOME", "REASON", "RESTORED", "TOOK", "SAVED", "DETAIL"})
+	writer.AppendHeader(table.Row{"PATH", "OUTCOME", "REASON", "RESTORED", "TOOK", "RATE", "SAVED", "SAVE TOOK", "DETAIL"})
 	for _, cache := range selected.Caches {
 		reason := cache.Reason
 		if reason == "" {
@@ -902,10 +903,68 @@ func printPipelineStepCaches(out io.Writer, detail client.PipelineRunDetail, ste
 		if cache.Saved {
 			saved = "yes (" + formatPipelineCacheBytes(cache.SavedBytes) + ")"
 		}
-		writer.AppendRow(table.Row{cache.Path, cache.Outcome, reason, restored, took, saved, cache.Error})
+		saveTook := "-"
+		if cache.SaveDurationMilliseconds > 0 {
+			saveTook = (time.Duration(cache.SaveDurationMilliseconds) * time.Millisecond).String()
+		}
+		writer.AppendRow(table.Row{cache.Path, cache.Outcome, reason, restored, took,
+			formatPipelineCacheRate(cache.Bytes, cache.DurationMilliseconds), saved, saveTook, cache.Error})
 	}
 	writer.Render()
 	return nil
+}
+
+// formatPipelineCacheRate is the restore's download rate, "-" when either the
+// size or the time is unreported.
+func formatPipelineCacheRate(sizeBytes int64, durationMilliseconds int64) string {
+	if sizeBytes <= 0 || durationMilliseconds <= 0 {
+		return "-"
+	}
+	bytesPerSecond := float64(sizeBytes) * 1000 / float64(durationMilliseconds)
+	return formatPipelineCacheBytes(int64(bytesPerSecond)) + "/s"
+}
+
+// printPipelineCacheTimings says what the caches cost each step that reported
+// a restore or save time: the restore time with its outcomes, and the save
+// time, summed over the step's caches, so the effect of a cache on a run is
+// visible without opening each step. A run whose steps reported no cache time
+// prints nothing.
+func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
+	var lines []string
+	for _, step := range detail.Steps {
+		var restoreMilliseconds, saveMilliseconds, restoredBytes int64
+		outcomeCounts := map[string]int{}
+		for _, cache := range step.Caches {
+			restoreMilliseconds += cache.DurationMilliseconds
+			saveMilliseconds += cache.SaveDurationMilliseconds
+			restoredBytes += cache.Bytes
+			outcomeCounts[cache.Outcome]++
+		}
+		if restoreMilliseconds == 0 && saveMilliseconds == 0 {
+			continue
+		}
+		outcomes := make([]string, 0, len(outcomeCounts))
+		for _, outcome := range []string{"hit", "restored", "miss", "failed"} {
+			if outcomeCounts[outcome] > 0 {
+				outcomes = append(outcomes, fmt.Sprintf("%d %s", outcomeCounts[outcome], outcome))
+			}
+		}
+		line := fmt.Sprintf("  %s (attempt %d): %s; restore %s", step.StepKey, step.Attempt,
+			strings.Join(outcomes, ", "), (time.Duration(restoreMilliseconds) * time.Millisecond).String())
+		if restoredBytes > 0 {
+			line += " (" + formatPipelineCacheBytes(restoredBytes) + ", " +
+				formatPipelineCacheRate(restoredBytes, restoreMilliseconds) + ")"
+		}
+		line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nCache time per step:")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
 }
 
 // formatPipelineCacheBytes states a size in the largest binary unit that
