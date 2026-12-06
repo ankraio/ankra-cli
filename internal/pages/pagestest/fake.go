@@ -36,6 +36,19 @@ const Domain = "pages.example"
 
 const sitesPrefix = "/api/v1/org/pages/sites"
 
+const usagePath = "/api/v1/org/pages/usage"
+
+// The limits the fake answers on the usage route: the platform's defaults.
+const (
+	SitesLimit           = 25
+	StoredBytesLimit     = int64(10 << 30)
+	DeploymentBytesLimit = int64(1 << 30)
+)
+
+// TransferMonth is the month the fake's usage counts transfer in: its clock
+// runs in December 2026.
+var TransferMonth = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
 // Server is the fake. Its methods are safe to call while a client runs.
 type Server struct {
 	URL    string
@@ -54,7 +67,25 @@ type Server struct {
 	gitSources    map[string]client.PagesGitSource
 	unreadable    map[string]bool
 	gitBodies     []map[string]any
+	// transferBytes is what the edges reported served this month; nil while
+	// no edge reports, as the platform answers it.
+	transferBytes *int64
+	// isConfinedToProject makes the caller one held to a project, whom the
+	// usage route refuses.
+	isConfinedToProject bool
+	// uploadsInFlight and peakUploads count the uploads the store is
+	// handling now and the most it handled at once.
+	uploadsInFlight int
+	peakUploads     int
+	// uploadGate, while set, holds every upload until holdUploadsUntil are
+	// in flight at once.
+	uploadGate       chan struct{}
+	holdUploadsUntil int
 }
+
+// uploadHoldTimeout is how long HoldUploadsUntil waits for a client that
+// never sends that many uploads together before it lets them through.
+const uploadHoldTimeout = 10 * time.Second
 
 type fakeSite struct {
 	id      string
@@ -121,6 +152,20 @@ func (fake *Server) TakeName(name string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.takenByOthers[name] = true
+}
+
+// ReportTransfer makes the edges have reported bytes served this month.
+func (fake *Server) ReportTransfer(bytes int64) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.transferBytes = &bytes
+}
+
+// ConfineToProject makes the caller a member or token held to one project.
+func (fake *Server) ConfineToProject() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.isConfinedToProject = true
 }
 
 // HoldBlob makes the organisation already hold content.
@@ -222,6 +267,25 @@ func (fake *Server) DeployedFiles(deploymentID string) map[string]string {
 		}
 	}
 	return files
+}
+
+// HoldUploadsUntil makes the store hold every upload until count of them are
+// in flight at once and then let them all through, so a test sees how many
+// uploads a client sends together rather than how fast the store answered. A
+// client that never sends that many together is let through after
+// uploadHoldTimeout, and that is recorded as a violation.
+func (fake *Server) HoldUploadsUntil(count int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadGate = make(chan struct{})
+	fake.holdUploadsUntil = count
+}
+
+// PeakUploads answers the most uploads the store handled at once.
+func (fake *Server) PeakUploads() int {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.peakUploads
 }
 
 // Requests answers every request so far as "METHOD path?query", storage ones
@@ -356,6 +420,10 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusUnauthorized, map[string]string{"detail": "Not authenticated"})
 		return
 	}
+	if request.URL.Path == usagePath && request.Method == http.MethodGet {
+		fake.usage(writer)
+		return
+	}
 	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
 		http.NotFound(writer, request)
 		return
@@ -396,6 +464,24 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	default:
 		http.NotFound(writer, request)
 	}
+}
+
+// usage answers the organisation's usage as the platform does: its live
+// sites, every stored file once, and transfer as null while no edge reports.
+func (fake *Server) usage(writer http.ResponseWriter) {
+	if fake.isConfinedToProject {
+		writeProblem(writer, http.StatusForbidden, client.PagesCodeUsageOrganisationOnly,
+			"Ankra Pages usage is the organisation's. A member or token held to one project cannot read it.", nil)
+		return
+	}
+	var storedBytes int64
+	for _, size := range fake.blobs {
+		storedBytes += size
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"sites_used": len(fake.sites), "sites_limit": SitesLimit,
+		"stored_bytes_used": storedBytes, "stored_bytes_limit": StoredBytesLimit,
+		"deployment_bytes_limit": DeploymentBytesLimit, "transfer_month": TransferMonth,
+		"transfer_bytes": fake.transferBytes, "site_domain": Domain})
 }
 
 // serveGit answers the site's git source routes as the platform does: GET
@@ -736,6 +822,8 @@ func (fake *Server) rollbackAlias(writer http.ResponseWriter, request *http.Requ
 // URL names, refuses bytes that do not hash to that name, and records a
 // bearer token or an Ankra header sent to it as a violation.
 func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Request) {
+	fake.enterUpload()
+	defer fake.leaveUpload()
 	hash := strings.TrimPrefix(request.URL.Path, "/storage/")
 	body, readError := io.ReadAll(request.Body)
 	fake.mutex.Lock()
@@ -769,6 +857,43 @@ func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Reques
 	}
 	fake.blobs[hash] = int64(len(body))
 	writer.WriteHeader(http.StatusOK)
+}
+
+// enterUpload counts an upload in and, while HoldUploadsUntil holds them,
+// waits until enough are in flight together.
+func (fake *Server) enterUpload() {
+	fake.mutex.Lock()
+	fake.uploadsInFlight++
+	fake.peakUploads = max(fake.peakUploads, fake.uploadsInFlight)
+	gate := fake.uploadGate
+	if gate != nil && fake.uploadsInFlight >= fake.holdUploadsUntil {
+		close(gate)
+		fake.uploadGate = nil
+	}
+	fake.mutex.Unlock()
+	if gate == nil {
+		return
+	}
+	timer := time.NewTimer(uploadHoldTimeout)
+	defer timer.Stop()
+	select {
+	case <-gate:
+	case <-timer.C:
+		fake.mutex.Lock()
+		if fake.uploadGate == gate {
+			close(gate)
+			fake.uploadGate = nil
+			fake.violations = append(fake.violations, fmt.Sprintf(
+				"the client never had %d uploads in flight at once; the most was %d", fake.holdUploadsUntil, fake.peakUploads))
+		}
+		fake.mutex.Unlock()
+	}
+}
+
+func (fake *Server) leaveUpload() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadsInFlight--
 }
 
 func sortedKeys(values map[string]int64) []string {

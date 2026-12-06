@@ -300,6 +300,7 @@ type APIClient interface {
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
+	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error

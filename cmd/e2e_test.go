@@ -1289,6 +1289,10 @@ func (m baseMock) ListPagesSites(ctx context.Context) (*client.PagesSiteList, er
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesUsage(ctx context.Context) (*client.PagesUsage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error) {
 	return nil, errors.New("not implemented")
 }
@@ -5176,6 +5180,31 @@ func TestClusterOperationsListIncludeInternalFlag(t *testing.T) {
 	})
 	if !mock.lastOptions.IncludeInternalExecutions {
 		t.Fatalf("--include-internal did not reach the client, got options %+v", mock.lastOptions)
+	}
+}
+
+// TestClusterOperationsListIncludePipelineStepsFlag pins that
+// --include-pipeline-steps reaches the client as IncludePipelineSteps and
+// that the default listing leaves it off, so a CI cluster's operations list
+// only the changes made to the cluster unless its pipeline steps are asked
+// for.
+func TestClusterOperationsListIncludePipelineStepsFlag(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	mock := &clusterOperationsListMock{}
+	setMockClient(t, mock)
+
+	_ = captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list")
+	})
+	if mock.lastOptions.IncludePipelineSteps {
+		t.Fatalf("default listing must not include pipeline steps, got options %+v", mock.lastOptions)
+	}
+
+	_ = captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list", "--include-pipeline-steps")
+	})
+	if !mock.lastOptions.IncludePipelineSteps {
+		t.Fatalf("--include-pipeline-steps did not reach the client, got options %+v", mock.lastOptions)
 	}
 }
 

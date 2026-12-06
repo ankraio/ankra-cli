@@ -438,6 +438,8 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeGitConnectorNotPermitted:
 		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
+	case client.PagesCodeUsageOrganisationOnly:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
 	if message == "" {
 		return fmt.Errorf("%s: %w", action, err)

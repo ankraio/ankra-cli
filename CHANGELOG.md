@@ -11,6 +11,35 @@
 - **`ankra cluster logs-ship status` says when the organisation's hosted logs are paused.** From 1 January 2027, sending pauses for every cluster of an organisation when its free 5 GB of the month is used and paid logs are off, when the month reaches the monthly limit, or when a prepaid organisation has no credit for logs above the free 5 GB. `status` then shows `Paused: yes` with a sentence saying why and what ends the pause, and `enable` no longer says the agent starts sending while it is paused. The cluster's switch is kept. `-o json` gains `paused_reason`, null while nothing pauses them.
 - **`ankra org usage` no longer says hosted logs and metrics are included during the pilot.** Managed services still are. Hosted logs are included until 31 December 2026; from 1 January 2027 their bytes line shows what it costs (5 GB of log text a month free, then EUR 0.25 per GB, nothing unless paid logs are on), the lines line reads `priced by bytes`, and a cluster's share reads `priced on the organisation total`. Built-in metrics read `included in every plan`. The help says so, and each marker the table shows is explained under it.
 
+## v0.103.0 - 2026-12-06
+
+### Added
+
+- **`ankra pages usage` shows what your organisation holds in Ankra Pages against its limits.** It prints the live sites and the bytes stored across every site and deployment against the organisation's limits, with the share of each limit used, the most one deployment may hold, and the bytes the organisation's sites served this month. Served bytes are what the Pages edges have reported so far, so they can trail by about a minute, and they show as unknown, not zero, on a platform where no edge reports them. `-o json` prints the platform's answer as it is. Usage is the whole organisation's: a member or a token held to one project is refused with exit code 7.
+
+## v0.102.0 - 2026-12-06
+
+### Added
+
+- **`ankra pipeline get` shows which steps were answered from an earlier result and what that saved.** A step the platform's action cache or a merge train car's proof answered did not run; the run now lists those steps under "Reused results" with the run and step each result came from and how long that step ran, with the total, and `-o json` carries `reused_from_run_id`, `reused_from_run_number`, `reused_from_step_key` and `minutes_saved` on each such step (absent on a step that ran). On a merge train car or main's push run it also lists, per step, whether the planner would reuse a car's result (`would reuse`) or refused and why (`refused: <reason>`); `-o json` carries it as `car_proof`. Nothing is printed for a run with neither, and on a platform older than the fields.
+
+- **`ankra cluster operations list --include-pipeline-steps` lists the Ankra Pipelines steps a CI cluster runs.** The platform now lists only the changes made to a cluster as its operations, and leaves out the steps and workspace cleanups of the pipeline runs a CI cluster hosts, so a cluster that runs CI shows what was done to it rather than hundreds of test steps. Add the flag to see those steps as well, for example while looking into why a CI cluster's runs fail. Without the flag the command sends exactly what it did before.
+
+### Changed
+
+- **`ankra pages deploy` uploads a site too large for one request 16 files at a time instead of 4.** A site over the one-request limits (16 MiB packed, 10 MiB per file or 64 MiB unpacked) is sent file by file, and each upload waits a fraction of a second on the object store, so a site of many small files spent most of its upload waiting. A 452-file, 20 MiB site of new files now deploys in about 38 to 40 s instead of 51 s; the files the organisation already holds are still not sent again, and a site that fits in one request still goes as one archive.
+
+## v0.101.0 - 2026-12-06
+
+### Added
+
+- **`ankra pipeline train add <pr> --readd-reason "<why>"` puts back a head the merge train refused to take again.** The platform now refuses to add a pull request at a head that already left the train as `stale_against_main` or `merge_conflict`, or whose car failed there twice, because the same head would only leave again; the error names the departure and says what to do instead (merge the base branch, fix and push). A rerun of the pull request's own run replays the base it was created on, so it passes without proving anything. When the cause is gone without a push, for example the base branch was fixed since or the runs died on infrastructure, `--readd-reason` says so in 10 to 500 characters and the head goes back in; the platform's audit log records the reason. An add without the flag sends exactly what it did before.
+
+### Fixed
+
+- **`ankra credentials transip create` takes the private key as TransIP's control panel copies it, without its BEGIN and END lines.** Pasting the key from the control panel into a file or piping it to `--private-key-stdin` gave only its base64 body, and the command refused it as holding no PEM-encoded key. The command now adds the lines and sends the whole key, labelled as the key it is. A key that is cut short or is not a private key is still refused before anything is sent.
+- **`ankra pages rollback <site>` undoes production's last move exactly.** Without `--to` it used to pick the newest ready production deployment older than the one production served, so a second rollback stepped further back instead of undoing the first, and after `promote` or `--to` it could pick a deployment production had never served. The platform now records every move of an alias, and the command asks it to undo the last one: production serves what it served before that move, and a second rollback puts it back. A move made by someone else while the command runs is refused rather than undone. `--to`, the output and the exit codes are unchanged; a site with nothing earlier to return to still says to name a deployment with `--to`.
+
 ## v0.100.0 - 2026-12-05
 
 ### Added
@@ -23,7 +52,6 @@
 
 ### Fixed
 
-- **`ankra pages rollback <site>` undoes production's last move exactly.** Without `--to` it used to pick the newest ready production deployment older than the one production served, so a second rollback stepped further back instead of undoing the first, and after `promote` or `--to` it could pick a deployment production had never served. The platform now records every move of an alias, and the command asks it to undo the last one: production serves what it served before that move, and a second rollback puts it back. A move made by someone else while the command runs is refused rather than undone. `--to`, the output and the exit codes are unchanged; a site with nothing earlier to return to still says to name a deployment with `--to`.
 - **`ankra cluster stacks deploy-draft` deploys what a draft-only stack's draft holds.** For a stack that exists only as a draft, the command posted the stack listing's copy of it, and the listing leaves out every member's body: a manifest's content and file path, and an add-on's values and values file. The platform then refused the deploy and kept the draft, or deployed the stack with its files moved to the default paths. The command now reads the draft in full first, as it already did for the draft of a stack that is deployed, and deploys that. A draft that was discarded or deployed since the stack was listed is reported with exit code 3 and nothing is deployed. No flag, exit code or `-o json` key changes.
 
 ## v0.99.0 - 2026-12-04

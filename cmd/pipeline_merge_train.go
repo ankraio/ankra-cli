@@ -1149,6 +1149,14 @@ the commit you reviewed. A push to the pull request after it entered takes it
 out of the train again. A pull request already in the train is answered with
 its entry.
 
+A head that already left the train as stale_against_main or merge_conflict, or
+whose car failed there twice, is refused with the departure named: the same
+head would only leave again. Merge the base branch, fix and push instead. A
+rerun of the pull request's own run replays the base it was created on, so it
+passes without proving anything. When the cause is gone without a push (the
+base branch was fixed since, the runs died on infrastructure), say so with
+--readd-reason and the head goes back in; the audit log records the reason.
+
 You must be an organisation administrator, the pull request's author, or have
 write access to the repository on GitHub (through the GitHub identity you
 linked from the Ankra portal), as well as pipelines.operate.`,
@@ -1163,8 +1171,10 @@ linked from the Ankra portal), as well as pipelines.operate.`,
 				return withExitCode(exitUsage, fmt.Errorf("%q is not a pull request number", arguments[0]))
 			}
 			headSHA, _ := command.Flags().GetString("head-sha")
+			readdReason, _ := command.Flags().GetString("readd-reason")
 			entry, enqueueError := apiClient.EnqueuePipelineMergeTrain(command.Context(), selector,
-				client.EnqueuePipelineMergeTrainRequest{PullRequestNumber: number, HeadSHA: strings.TrimSpace(headSHA)})
+				client.EnqueuePipelineMergeTrainRequest{PullRequestNumber: number, HeadSHA: strings.TrimSpace(headSHA),
+					ReaddReason: strings.TrimSpace(readdReason)})
 			if enqueueError != nil {
 				return enqueueError
 			}
@@ -1178,6 +1188,8 @@ linked from the Ankra portal), as well as pipelines.operate.`,
 	}
 	registerPipelineSelectorFlags(addCommand)
 	addCommand.Flags().String("head-sha", "", "Full commit sha to pin as the head the train tests and merges")
+	addCommand.Flags().String("readd-reason", "",
+		"Why a head that already left the train for a reason the same head meets again will pass now (10 to 500 characters)")
 	registerStructuredOutputFlags(addCommand)
 	return addCommand
 }

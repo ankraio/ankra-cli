@@ -173,6 +173,28 @@ type PagesGitSourceRequest struct {
 	Previews         *bool  `json:"previews,omitempty"`
 }
 
+// PagesUsage is what the organisation holds in Ankra Pages against its
+// limits, and what its sites served this month. The platform reads it from a
+// read replica, so it can trail a change by the replication delay.
+type PagesUsage struct {
+	RawDocument          `json:"-" yaml:"-"`
+	SitesUsed            int   `json:"sites_used" yaml:"sites_used"`
+	SitesLimit           int   `json:"sites_limit" yaml:"sites_limit"`
+	StoredBytesUsed      int64 `json:"stored_bytes_used" yaml:"stored_bytes_used"`
+	StoredBytesLimit     int64 `json:"stored_bytes_limit" yaml:"stored_bytes_limit"`
+	DeploymentBytesLimit int64 `json:"deployment_bytes_limit" yaml:"deployment_bytes_limit"`
+	// TransferMonth is the first instant (UTC) of the month TransferBytes
+	// counts.
+	TransferMonth time.Time `json:"transfer_month" yaml:"transfer_month"`
+	// TransferBytes is the bytes the organisation's sites served since
+	// TransferMonth as the edges have reported them so far: a lower bound.
+	// Nil when no edge can report transfer, which means not known, not zero.
+	TransferBytes *int64 `json:"transfer_bytes" yaml:"transfer_bytes"`
+	// SiteDomain is the domain sites are served under; empty while the
+	// platform has none configured.
+	SiteDomain string `json:"site_domain" yaml:"site_domain"`
+}
+
 // The platform's Pages error codes, the stable reason a caller branches on.
 const (
 	PagesCodeSiteNotFound           = "pages_site_not_found"
@@ -205,6 +227,9 @@ const (
 	PagesCodeAliasMoved               = "pages_alias_moved"
 	PagesCodeNoEarlierDeployment      = "pages_alias_no_earlier_deployment"
 	PagesCodeEarlierDeploymentGone    = "pages_alias_earlier_deployment_not_ready"
+	// PagesCodeUsageOrganisationOnly refuses the usage read to a member or
+	// token held to one project: the totals are the whole organisation's.
+	PagesCodeUsageOrganisationOnly = "pages_usage_organisation_only"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
@@ -247,6 +272,8 @@ func AsPagesError(err error) (*PagesError, bool) {
 }
 
 const pagesSitesPath = "/api/v1/org/pages/sites"
+
+const pagesUsagePath = "/api/v1/org/pages/usage"
 
 // pagesSource is the deployment source the platform records for the CLI.
 const pagesSource = "cli"
@@ -294,6 +321,16 @@ func (c *Client) pagesSiteURL(siteName string) string {
 func (c *Client) ListPagesSites(ctx context.Context) (*PagesSiteList, error) {
 	var out PagesSiteList
 	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.BaseURL+pagesSitesPath, nil, &out); requestError != nil {
+		return nil, requestError
+	}
+	return &out, nil
+}
+
+// GetPagesUsage answers the organisation's Pages usage against its limits. A
+// caller held to one project is refused with PagesCodeUsageOrganisationOnly.
+func (c *Client) GetPagesUsage(ctx context.Context) (*PagesUsage, error) {
+	var out PagesUsage
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.BaseURL+pagesUsagePath, nil, &out); requestError != nil {
 		return nil, requestError
 	}
 	return &out, nil
@@ -552,7 +589,11 @@ type PagesUploader struct {
 
 // NewPagesUploader builds an uploader for concurrent uploads. The URLs are
 // the whole credential, so it never sends the bearer token or an Ankra
-// header: it is a plain transport, not the API client's.
+// header: it is a plain transport, not the API client's. It opens at most
+// concurrency connections to one store host and keeps every one alive
+// between files, so a deploy pays for each TLS handshake once rather than
+// once per file, and an upload past that many waits for a connection instead
+// of opening another.
 func NewPagesUploader(concurrency int) *PagesUploader {
 	if concurrency < 1 {
 		concurrency = 1
@@ -562,6 +603,7 @@ func NewPagesUploader(concurrency int) *PagesUploader {
 		Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
 			ForceAttemptHTTP2:   true,
+			MaxConnsPerHost:     concurrency,
 			MaxIdleConnsPerHost: concurrency,
 			TLSHandshakeTimeout: 10 * time.Second,
 			IdleConnTimeout:     90 * time.Second,
