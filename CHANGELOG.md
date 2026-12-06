@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Registry projects can be made public, so anyone can pull their images without credentials.** `ankra registry projects create <name> --public` creates one, and `ankra registry projects set-visibility <name> public|private` changes an existing one, asking for confirmation before it makes a project public (`--yes` skips it). `ankra registry projects list` gains a PUBLIC column, which shows `-` where the platform does not say, and `-o json` carries `public`. Pushing still takes a login, and the organisation's own project (`default`) can never be public. Only an organisation owner or admin may make a project public, and the platform records every change in the organisation's audit log. A pipeline publishes into such a project with `publish: {registry_project: <name>}` on a repository with no application, and the `ankra-cicd` skill documents the field. A platform that predates public projects creates the project private, and `--public` then exits with an error that says so.
+
 ## v0.103.0 - 2026-12-06
 
 ### Added

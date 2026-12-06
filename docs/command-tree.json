@@ -1087,6 +1087,7 @@
     "ankra registry projects create",
     "ankra registry projects delete",
     "ankra registry projects list",
+    "ankra registry projects set-visibility",
     "ankra registry robots create",
     "ankra registry robots delete",
     "ankra registry robots get",

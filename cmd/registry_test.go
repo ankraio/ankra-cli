@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,13 @@ type registryRobotsMock struct {
 	projectsError  error
 	createdProject string
 	deletedProject string
+	// createdPublic is whether the create asked for a public project;
+	// visibilitySet records each visibility change as "<name>=<public>".
+	createdPublic bool
+	visibilitySet []string
+	// ignoresPublic answers a public create with no public field, the way a
+	// platform that predates public projects does.
+	ignoresPublic bool
 	// listFail, when set, is what the listing answers instead of a list.
 	listFail error
 	// created, when set, is the create answer instead of the fixture.
@@ -85,12 +93,30 @@ func (mock *registryRobotsMock) ListIntegratedRegistryProjects(_ context.Context
 	}}, nil
 }
 
-func (mock *registryRobotsMock) CreateRegistryProject(_ context.Context, projectName string) (*client.RegistryProject, error) {
+func (mock *registryRobotsMock) CreateRegistryProject(_ context.Context, projectName string,
+	isPublic bool) (*client.RegistryProject, error) {
 	if mock.projectsError != nil {
 		return nil, mock.projectsError
 	}
-	mock.createdProject = projectName
-	return &client.RegistryProject{Name: projectName, Project: "org-abc-" + projectName, Host: "artifact.ankra.cloud"}, nil
+	mock.createdProject, mock.createdPublic = projectName, isPublic
+	created := &client.RegistryProject{Name: projectName, Project: "org-abc-" + projectName, Host: "artifact.ankra.cloud"}
+	if !mock.ignoresPublic {
+		created.Public = &isPublic
+	}
+	return created, nil
+}
+
+func (mock *registryRobotsMock) SetRegistryProjectVisibility(_ context.Context, projectName string,
+	isPublic bool) (*client.RegistryProject, error) {
+	if mock.projectsError != nil {
+		return nil, mock.projectsError
+	}
+	if projectName == "default" {
+		return nil, errors.New("The organisation's own registry project holds every image it keeps private and cannot be made public")
+	}
+	mock.visibilitySet = append(mock.visibilitySet, projectName+"="+strconv.FormatBool(isPublic))
+	return &client.RegistryProject{Name: projectName, Project: "org-abc-" + projectName, Host: "artifact.ankra.cloud",
+		Public: &isPublic}, nil
 }
 
 func (mock *registryRobotsMock) DeleteRegistryProject(_ context.Context, projectName string) error {
@@ -708,28 +734,41 @@ func TestRegistryProjectsCommandsRegistered(t *testing.T) {
 			projects = append(projects, projectSubcommand.Name())
 		}
 	}
-	if strings.Join(projects, ",") != "create,delete,list" {
+	if strings.Join(projects, ",") != "create,delete,list,set-visibility" {
 		t.Fatalf("registry projects subcommands = %v", projects)
 	}
 }
 
 // The listing shows where to push for each project and how much of the limit
 // is used; -o json answers the platform's own shape.
+// withPublicDownloadsProject is registryProjectsFixture plus a public
+// project, so the listing has one project the platform reports public and
+// one it reports no visibility for.
+func withPublicDownloadsProject() *client.RegistryProjectList {
+	list := registryProjectsFixture()
+	isPublic := true
+	list.Projects = append(list.Projects, client.RegistryProject{Name: "downloads", Project: "org-abc-downloads",
+		Host: "artifact.ankra.cloud", Public: &isPublic})
+	list.TotalCount = 3
+	return list
+}
+
 func TestRegistryProjectsList(t *testing.T) {
-	output, runError := runRegistryCommand(t, &registryRobotsMock{}, "", "projects", "list")
+	output, runError := runRegistryCommand(t, &registryRobotsMock{projects: withPublicDownloadsProject()}, "", "projects", "list")
 	if runError != nil {
 		t.Fatalf("list: %v", runError)
 	}
 	for _, expected := range []string{"default", "artifact.ankra.cloud/org-abc", "staging", "artifact.ankra.cloud/org-abc-staging",
-		"1 of 5 extra projects used."} {
+		"2 of 5 extra projects used.", "downloads", "yes"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("listing lacks %q:\n%s", expected, output)
 		}
 	}
-	output, runError = runRegistryCommand(t, &registryRobotsMock{}, "", "projects", "list", "-o", "json")
+	output, runError = runRegistryCommand(t, &registryRobotsMock{projects: withPublicDownloadsProject()}, "", "projects", "list", "-o", "json")
 	var decoded client.RegistryProjectList
-	if runError != nil || json.Unmarshal([]byte(output), &decoded) != nil || len(decoded.Projects) != 2 ||
-		!decoded.Projects[0].IsDefault || decoded.ExtraProjectLimit != 5 {
+	if runError != nil || json.Unmarshal([]byte(output), &decoded) != nil || len(decoded.Projects) != 3 ||
+		!decoded.Projects[0].IsDefault || decoded.ExtraProjectLimit != 5 || decoded.Projects[1].Public != nil ||
+		decoded.Projects[2].Public == nil || !*decoded.Projects[2].Public {
 		t.Fatalf("list -o json: error=%v\n%s", runError, output)
 	}
 }
@@ -757,6 +796,55 @@ func TestRegistryProjectsCreateAndDelete(t *testing.T) {
 	if _, refusedError := runRegistryCommand(t, refused, "", "projects", "delete", "staging", "--yes"); refusedError == nil ||
 		!strings.Contains(refusedError.Error(), "still bound") {
 		t.Fatalf("a refused delete must relay the platform's sentence, got %v", refusedError)
+	}
+}
+
+// --public asks for a public project and says who can pull it; a platform
+// that answers without the field created it private, and says so as an error.
+func TestRegistryProjectsCreatePublic(t *testing.T) {
+	mock := &registryRobotsMock{}
+	output, runError := runRegistryCommand(t, mock, "", "projects", "create", "downloads", "--public")
+	if runError != nil || mock.createdProject != "downloads" || !mock.createdPublic ||
+		!strings.Contains(output, "without credentials") {
+		t.Fatalf("create --public: error=%v public=%v\n%s", runError, mock.createdPublic, output)
+	}
+	if _, runError := runRegistryCommand(t, mock, "", "projects", "create", "staging"); runError != nil || mock.createdPublic {
+		t.Fatalf("a create without --public must ask for a private project: error=%v public=%v", runError, mock.createdPublic)
+	}
+	older := &registryRobotsMock{ignoresPublic: true}
+	if _, runError := runRegistryCommand(t, older, "", "projects", "create", "downloads", "--public"); runError == nil ||
+		!strings.Contains(runError.Error(), "was created private") {
+		t.Fatalf("a platform that ignored --public must be reported, got %v", runError)
+	}
+}
+
+// set-visibility makes a project public after a confirmation, private
+// without one, refuses an unknown visibility before calling the platform, and
+// relays the platform's refusal of the default project.
+func TestRegistryProjectsSetVisibility(t *testing.T) {
+	mock := &registryRobotsMock{}
+	_, declinedError := runRegistryCommand(t, mock, "n\n", "projects", "set-visibility", "downloads", "public")
+	if exitCodeFor(declinedError) != exitCancelled || len(mock.visibilitySet) != 0 {
+		t.Fatalf("a declined prompt must cancel without calling the API: error=%v set=%v", declinedError, mock.visibilitySet)
+	}
+	output, runError := runRegistryCommand(t, mock, "y\n", "projects", "set-visibility", "downloads", "Public")
+	if runError != nil || !strings.Contains(output, "is public") || !strings.Contains(output, "without credentials") {
+		t.Fatalf("set-visibility public: error=%v\n%s", runError, output)
+	}
+	output, runError = runRegistryCommand(t, mock, "", "projects", "set-visibility", "downloads", "private", "-o", "json")
+	var decoded client.RegistryProject
+	if runError != nil || json.Unmarshal([]byte(output), &decoded) != nil || decoded.Public == nil || *decoded.Public {
+		t.Fatalf("set-visibility private -o json: error=%v\n%s", runError, output)
+	}
+	if strings.Join(mock.visibilitySet, ",") != "downloads=true,downloads=false" {
+		t.Fatalf("visibility changes = %v", mock.visibilitySet)
+	}
+	if _, usageError := runRegistryCommand(t, mock, "", "projects", "set-visibility", "downloads", "open"); exitCodeFor(usageError) != exitUsage {
+		t.Fatalf("an unknown visibility is a usage error, got %v", usageError)
+	}
+	if _, defaultError := runRegistryCommand(t, mock, "", "projects", "set-visibility", "default", "public", "--yes"); defaultError == nil ||
+		!strings.Contains(defaultError.Error(), "cannot be made public") {
+		t.Fatalf("the default project's refusal must be relayed, got %v", defaultError)
 	}
 }
 

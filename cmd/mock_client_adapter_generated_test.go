@@ -1250,13 +1250,13 @@ func (m mockClientAdapter) CreateProxmoxSSHKeyCredential(a0 client.CreateSSHKeyC
 	}
 	return baseMock{}.CreateProxmoxSSHKeyCredential(a0)
 }
-func (m mockClientAdapter) CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error) {
+func (m mockClientAdapter) CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error) {
 	if target, ok := m.target.(interface {
-		CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
+		CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 	}); ok {
-		return target.CreateRegistryProject(a0, a1)
+		return target.CreateRegistryProject(a0, a1, a2)
 	}
-	return baseMock{}.CreateRegistryProject(a0, a1)
+	return baseMock{}.CreateRegistryProject(a0, a1, a2)
 }
 func (m mockClientAdapter) CreateRegistryRobot(a0 context.Context, a1 client.CreateRegistryRobotRequest) (*client.RegistryRobotWithSecret, error) {
 	if target, ok := m.target.(interface {
@@ -8963,6 +8963,14 @@ func (m mockClientAdapter) SetProjectWAF(a0 context.Context, a1 string, a2 clien
 	}
 	return baseMock{}.SetProjectWAF(a0, a1, a2)
 }
+func (m mockClientAdapter) SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error) {
+	if target, ok := m.target.(interface {
+		SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
+	}); ok {
+		return target.SetRegistryProjectVisibility(a0, a1, a2)
+	}
+	return baseMock{}.SetRegistryProjectVisibility(a0, a1, a2)
+}
 func (m mockClientAdapter) SetSecurityComplianceFrameworkEnabled(a0 string, a1 bool) (*client.SecurityComplianceFramework, error) {
 	if target, ok := m.target.(interface {
 		SetSecurityComplianceFrameworkEnabled(a0 string, a1 bool) (*client.SecurityComplianceFramework, error)
@@ -13211,7 +13219,7 @@ var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*refusedExecutionDetailMock)(nil)
 var _ interface {
-	CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
+	CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
 	CreateRegistryRobot(a0 context.Context, a1 client.CreateRegistryRobotRequest) (*client.RegistryRobotWithSecret, error)
