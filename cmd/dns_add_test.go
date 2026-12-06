@@ -107,3 +107,46 @@ func TestDNSAddRefusesACustomZone(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Avura takes the record name as a label relative to the domain, so every
+// accepted form reaches it as that label.
+func TestDNSAddSendsAvuraTheLabelForEveryNameForm(t *testing.T) {
+	for _, testCase := range []struct {
+		name, want string
+	}{
+		{name: "www", want: "www"},
+		{name: "@", want: "@"},
+		{name: "www.avura.example", want: "www"},
+		{name: "www.avura.example.", want: "www"},
+		{name: "avura.example.", want: "@"},
+	} {
+		mock := dnsFixture()
+		_, _, err := runDNS(t, mock, "", "dns", "add", "avura.example", testCase.name, "A", "198.51.100.2")
+		if err != nil {
+			t.Fatalf("%s: execute failed: %v", testCase.name, err)
+		}
+		if len(mock.avuraCreateCalls) != 1 || mock.avuraCreateCalls[0].Name != testCase.want {
+			t.Errorf("%s: avura creates = %+v, want name %q", testCase.name, mock.avuraCreateCalls, testCase.want)
+		}
+	}
+}
+
+func TestDNSAddRefusesANameOutsideTheAvuraZone(t *testing.T) {
+	for _, name := range []string{"www.other.example", "www.other.org."} {
+		mock := dnsFixture()
+		_, _, err := runDNS(t, mock, "", "dns", "add", "avura.example", name, "A", "198.51.100.2")
+		if err == nil || !strings.Contains(err.Error(), "outside the zone avura.example") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if exitCodeFor(err) != exitUsage || len(mock.avuraCreateCalls) != 0 {
+			t.Errorf("%s: exit = %d, creates = %d", name, exitCodeFor(err), len(mock.avuraCreateCalls))
+		}
+	}
+}
+
+func TestDNSLabelInZoneKeepsAMultiLevelLabel(t *testing.T) {
+	label, err := dnsLabelInZone("_acme-challenge.app", "acme.example")
+	if err != nil || label != "_acme-challenge.app" {
+		t.Errorf("label = %q, err = %v", label, err)
+	}
+}

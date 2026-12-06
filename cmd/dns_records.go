@@ -258,15 +258,36 @@ func qualifyDNSName(name, zoneName string) string {
 	}
 }
 
-// dnsLabelInZone turns a full name inside the zone into its label; a label is
-// returned unchanged and the apex becomes '@'.
-func dnsLabelInZone(name, zoneName string) string {
-	normalisedName := normaliseDNSName(name)
+// dnsLabelInZone turns a record name into its label relative to the zone,
+// the form the organisation zone and Avura record routes take. It accepts a
+// bare label, '@' for the apex, or a fully-qualified name inside the zone
+// (with or without a trailing dot). A name ending in a dot that is not inside
+// the zone, or a dotted name ending in the zone's top-level label without
+// being inside the zone (www.other.example for zone acme.example), is a name
+// outside the zone and is refused with exit 2.
+func dnsLabelInZone(name, zoneName string) (string, error) {
+	trimmedName := strings.ToLower(strings.TrimSpace(name))
+	isAbsolute := strings.HasSuffix(trimmedName, ".")
+	normalisedName := strings.TrimSuffix(trimmedName, ".")
 	normalisedZone := normaliseDNSName(zoneName)
-	if normalisedName == normalisedZone {
-		return "@"
+	switch {
+	case normalisedName == "":
+		return "", withExitCode(exitUsage, errors.New("a record name is required; use '@' for the zone itself"))
+	case normalisedName == "@" || normalisedName == normalisedZone:
+		return "@", nil
+	case strings.HasSuffix(normalisedName, "."+normalisedZone):
+		return strings.TrimSuffix(normalisedName, "."+normalisedZone), nil
 	}
-	return strings.TrimSuffix(normalisedName, "."+normalisedZone)
+	zoneLabels := strings.Split(normalisedZone, ".")
+	looksFullyQualified := isAbsolute ||
+		(strings.Contains(normalisedName, ".") &&
+			strings.HasSuffix(normalisedName, "."+zoneLabels[len(zoneLabels)-1]))
+	if looksFullyQualified {
+		return "", withExitCode(exitUsage, fmt.Errorf(
+			"%s is outside the zone %s; give a label, '@', or a name ending in .%s",
+			strings.TrimSpace(name), normalisedZone, normalisedZone))
+	}
+	return normalisedName, nil
 }
 
 func filterDNSRecordRows(rows []dnsRecordRow, zoneName, nameFilter, wantedType string) []dnsRecordRow {

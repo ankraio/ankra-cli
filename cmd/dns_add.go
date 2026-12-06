@@ -34,8 +34,9 @@ var dnsAddCmd = &cobra.Command{
 	Use:   "add <zone> <name> <type> <content>",
 	Short: "Add a DNS record to a zone",
 	Long: `Add a record to a zone. The name is a label inside the zone, a full name
-inside it, or '@' for the zone itself. The record goes to the provider that
-hosts the zone: Cloudflare, the organisation's Ankra zone, or Avura.
+inside it, or '@' for the zone itself; a name outside the zone is refused.
+The record goes to the provider that hosts the zone: Cloudflare, the
+organisation's Ankra zone, or Avura.
 
 A cluster's generated zone takes no records here: external-dns publishes them
 from Ingress and Service annotations. A custom zone lives in your own DNS
@@ -96,18 +97,26 @@ comment is at most 100 characters.
 			}
 			created = cloudflareRecordRow(*record)
 		case dnsFamilyOrganisationZone:
-			record, err := apiClient.CreateOrganisationDnsRecord(ctx, dnsLabelInZone(name, zone.Name), recordType, content, ttl)
+			label, err := dnsLabelInZone(name, zone.Name)
+			if err != nil {
+				return err
+			}
+			record, err := apiClient.CreateOrganisationDnsRecord(ctx, label, recordType, content, ttl)
 			if err != nil {
 				return fmt.Errorf("add DNS record: %w", err)
 			}
 			created = organisationRecordRow(*record)
 		case dnsFamilyAvura:
+			label, err := dnsLabelInZone(name, zone.Name)
+			if err != nil {
+				return err
+			}
 			domainID, err := avuraDomainIDForZone(ctx, *zone)
 			if err != nil {
 				return err
 			}
 			record, err := apiClient.CreateAvuraRecord(ctx, domainID, client.CreateAvuraRecordInput{
-				Name: name, RecordType: recordType, Content: content, TTL: ttl,
+				Name: label, RecordType: recordType, Content: content, TTL: ttl,
 			})
 			if err != nil {
 				return dnsOverviewError(err, "add the DNS record")
