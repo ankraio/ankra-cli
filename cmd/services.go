@@ -789,6 +789,8 @@ type APIClient interface {
 	SetClusterAgentAutoUpgrade(ctx context.Context, clusterID string, enabled bool, reason string) (*client.AgentSettingsResult, error)
 	GetAgentCISettings(ctx context.Context, clusterID string) (*client.AgentCISettings, error)
 	UpdateAgentCISettings(ctx context.Context, clusterID string, update client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
+	ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error)
+	UndegradeAgentCINode(ctx context.Context, clusterID string, nodeName string, holdOffMinutes *int) (*client.AgentCINodeUndegradeResult, error)
 	GetAgentResources(ctx context.Context, clusterID string) (*client.AgentResources, error)
 	UpdateAgentResources(ctx context.Context, clusterID string, update client.AgentResourcesUpdate) (*client.AgentResources, error)
 	GetAgentTolerations(ctx context.Context, clusterID string) (*client.AgentTolerations, error)

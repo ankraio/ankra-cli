@@ -118,7 +118,8 @@ The Ankra Workspace class is the storage class the cluster's Ankra Workspaces
 cut their volume from, when they cannot share the one pipeline steps use. Left
 empty, they inherit it.`,
 	}
-	ciCommand.AddCommand(newClusterAgentCIGetCommand(), newClusterAgentCISetCommand())
+	ciCommand.AddCommand(newClusterAgentCIGetCommand(), newClusterAgentCISetCommand(),
+		newClusterAgentCINodesCommand(), newClusterAgentCINodeCommand())
 	return ciCommand
 }
 
