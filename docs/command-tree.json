@@ -1013,6 +1013,7 @@
     "ankra org waf rules list",
     "ankra org waf rules update",
     "ankra org waf set",
+    "ankra pages access",
     "ankra pages delete",
     "ankra pages deploy",
     "ankra pages deployments",
