@@ -380,16 +380,24 @@ func (c *Client) GetOrganisationCIGPUs(ctx context.Context) ([]OrganisationCIMem
 		return nil, fmt.Errorf("parse response: %w", unmarshalError)
 	}
 	members := make([]OrganisationCIMemberGPUs, 0, len(response.Members))
+	reportedMembers := 0
 	for _, member := range response.Members {
 		if member.Resources.GPUState == "" {
-			return nil, ErrCIGPUsUnavailable
+			members = append(members, OrganisationCIMemberGPUs{
+				ClusterID: member.ClusterID, ClusterName: member.ClusterName, State: "unknown",
+			})
+			continue
 		}
+		reportedMembers++
 		members = append(members, OrganisationCIMemberGPUs{
 			ClusterID: member.ClusterID, ClusterName: member.ClusterName,
 			State: member.Resources.GPUState, Nodes: member.Resources.GPUNodes,
 			Allocatable: member.Resources.GPUAllocatable, Capacity: member.Resources.GPUCapacity,
 			PendingNodes: member.Resources.GPUPendingNodes, Types: member.Resources.GPUTypes,
 		})
+	}
+	if len(response.Members) > 0 && reportedMembers == 0 {
+		return nil, ErrCIGPUsUnavailable
 	}
 	return members, nil
 }

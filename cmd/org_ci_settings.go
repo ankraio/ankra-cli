@@ -69,8 +69,9 @@ var orgCISettingsGetCmd = &cobra.Command{
 			return fmt.Errorf("get organisation CI settings: %w", requestError)
 		}
 		capacity := readOrganisationCICapacity(ctx, cmd)
-		gpus := readOrganisationCIGPUs(ctx, cmd)
-		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity, GPUs: gpus}
+		gpus, gpusReadError := readOrganisationCIGPUs(ctx, cmd)
+		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity, GPUs: gpus,
+			GPUsError: gpusReadError}
 		if rendered, renderError := renderStructured(cmd, view); rendered || renderError != nil {
 			return renderError
 		}
@@ -90,6 +91,7 @@ type organisationCISettingsView struct {
 	client.OrganisationCISettings `yaml:",inline"`
 	Capacity                      *client.OrganisationCICapacity    `json:"capacity,omitempty" yaml:"capacity,omitempty"`
 	GPUs                          []client.OrganisationCIMemberGPUs `json:"gpus,omitempty" yaml:"gpus,omitempty"`
+	GPUsError                     string                            `json:"gpus_error,omitempty" yaml:"gpus_error,omitempty"`
 }
 
 // readOrganisationCICapacity reads the capacity block for `get`. The settings
@@ -112,16 +114,19 @@ func readOrganisationCICapacity(ctx context.Context, cmd *cobra.Command) *client
 // readOrganisationCIGPUs reads the GPUs of each CI cluster for `get`, on the
 // same terms as the capacity: context for the settings, so a read that fails
 // costs the block and says so on stderr, and a platform that predates it
-// leaves the block out silently.
-func readOrganisationCIGPUs(ctx context.Context, cmd *cobra.Command) []client.OrganisationCIMemberGPUs {
+// leaves the block out silently. A read that failed also returns its message,
+// which -o json and -o yaml carry as gpus_error, so a script can tell a failed
+// read from a platform that reports no GPU data.
+func readOrganisationCIGPUs(ctx context.Context, cmd *cobra.Command) ([]client.OrganisationCIMemberGPUs, string) {
 	gpus, gpusError := apiClient.GetOrganisationCIGPUs(ctx)
 	if gpusError == nil {
-		return gpus
+		return gpus, ""
 	}
-	if !errors.Is(gpusError, client.ErrCIGPUsUnavailable) {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "CI GPU capacity could not be read: %v\n", gpusError)
+	if errors.Is(gpusError, client.ErrCIGPUsUnavailable) {
+		return nil, ""
 	}
-	return nil
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "CI GPU capacity could not be read: %v\n", gpusError)
+	return nil, gpusError.Error()
 }
 
 // renderOrganisationCIGPUs prints the GPUs each CI cluster offers. A stage that

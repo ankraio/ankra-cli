@@ -1484,6 +1484,9 @@ func TestRunOrgCISettingsGet_AGPUReadFailureIsReportedOnStderr(t *testing.T) {
 	if !strings.Contains(standardError.String(), "CI GPU capacity could not be read: status 500") {
 		t.Errorf("stderr = %q, want the failure named", standardError.String())
 	}
+	if decoded["gpus_error"] != "status 500" {
+		t.Errorf("gpus_error = %v, want the failure carried in the structured output", decoded["gpus_error"])
+	}
 }
 
 func gpuCountPointer(value int) *int { return &value }
