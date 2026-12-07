@@ -47,6 +47,14 @@ import (
 // run in full on every batch and on a car whose base moved since. nil is a
 // platform that predates it, which is "not reported", never "off".
 //
+// ParallelCars is how many batches of max_cars the train tests at once
+// (cluster ankra-8tks8v.8). ParallelCarsAuto says the train chooses that
+// number itself from free CI step slots, up to ParallelCarsCeiling (cluster
+// ankra-8tks8v.13); ParallelCars is then the number last set by hand, and
+// ParallelCarsDecision the number in use with its reason, nil until the
+// train's first pass in auto. nil is a platform that predates them, which is
+// "not reported", never "off".
+//
 // SideLanes is how many suspects of a failed car run the train tests alone at
 // once on the base branch head, beside the train (cluster ankra-8tks8v.2): 0
 // is no side lane, and a failed batch is split in two as before. nil is a
@@ -82,28 +90,57 @@ import (
 // passed more than 24 hours ago. Empty is a platform that predates the rule,
 // where such a pull request is held.
 type PipelineMergeTrainSettings struct {
-	Enabled                          bool      `json:"enabled"`
-	MaxCars                          int       `json:"max_cars"`
-	AutoAdmit                        string    `json:"auto_admit,omitempty"`
-	AutoAdmitBy                      *string   `json:"auto_admit_by,omitempty"`
-	AutoAdmitSince                   *string   `json:"auto_admit_since,omitempty"`
-	AutoAdmitCriterion               string    `json:"auto_admit_criterion,omitempty" yaml:"auto_admit_criterion,omitempty"`
-	AutoAdmitProtectedPaths          *[]string `json:"auto_admit_protected_paths,omitempty" yaml:"auto_admit_protected_paths,omitempty"`
-	AutoAdmitProtectedPathsIsDefault *bool     `json:"auto_admit_protected_paths_is_default,omitempty" yaml:"auto_admit_protected_paths_is_default,omitempty"`
-	InfrastructureRecovery           *bool     `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
-	TrustedHeadRun                   *bool     `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
-	TreeVerifiedCars                 *bool     `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
-	SideLanes                        *int      `json:"side_lanes,omitempty" yaml:"side_lanes,omitempty"`
-	MaxCarsAuto                      *bool     `json:"max_cars_auto,omitempty" yaml:"max_cars_auto,omitempty"`
-	MaxCarsReason                    *string   `json:"max_cars_reason,omitempty" yaml:"max_cars_reason,omitempty"`
-	SideLanesAuto                    *bool     `json:"side_lanes_auto,omitempty" yaml:"side_lanes_auto,omitempty"`
-	SideLanesReason                  *string   `json:"side_lanes_reason,omitempty" yaml:"side_lanes_reason,omitempty"`
-	AutoAdmitExcludedPaths           *[]string `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
-	AutoAdmitExcludedLabels          *[]string `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
-	AutoAdmitMaxChangedFiles         *int      `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
-	AutoAdmitMaxChangedLines         *int      `json:"auto_admit_max_changed_lines,omitempty" yaml:"auto_admit_max_changed_lines,omitempty"`
-	AutoAdmitStaleGreen              string    `json:"auto_admit_stale_green,omitempty" yaml:"auto_admit_stale_green,omitempty"`
+	Enabled                          bool                                    `json:"enabled"`
+	MaxCars                          int                                     `json:"max_cars"`
+	AutoAdmit                        string                                  `json:"auto_admit,omitempty"`
+	AutoAdmitBy                      *string                                 `json:"auto_admit_by,omitempty"`
+	AutoAdmitSince                   *string                                 `json:"auto_admit_since,omitempty"`
+	AutoAdmitCriterion               string                                  `json:"auto_admit_criterion,omitempty" yaml:"auto_admit_criterion,omitempty"`
+	AutoAdmitProtectedPaths          *[]string                               `json:"auto_admit_protected_paths,omitempty" yaml:"auto_admit_protected_paths,omitempty"`
+	AutoAdmitProtectedPathsIsDefault *bool                                   `json:"auto_admit_protected_paths_is_default,omitempty" yaml:"auto_admit_protected_paths_is_default,omitempty"`
+	InfrastructureRecovery           *bool                                   `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
+	TrustedHeadRun                   *bool                                   `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
+	TreeVerifiedCars                 *bool                                   `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
+	SideLanes                        *int                                    `json:"side_lanes,omitempty" yaml:"side_lanes,omitempty"`
+	MaxCarsAuto                      *bool                                   `json:"max_cars_auto,omitempty" yaml:"max_cars_auto,omitempty"`
+	MaxCarsReason                    *string                                 `json:"max_cars_reason,omitempty" yaml:"max_cars_reason,omitempty"`
+	SideLanesAuto                    *bool                                   `json:"side_lanes_auto,omitempty" yaml:"side_lanes_auto,omitempty"`
+	SideLanesReason                  *string                                 `json:"side_lanes_reason,omitempty" yaml:"side_lanes_reason,omitempty"`
+	AutoAdmitExcludedPaths           *[]string                               `json:"auto_admit_excluded_paths,omitempty" yaml:"auto_admit_excluded_paths,omitempty"`
+	AutoAdmitExcludedLabels          *[]string                               `json:"auto_admit_excluded_labels,omitempty" yaml:"auto_admit_excluded_labels,omitempty"`
+	AutoAdmitMaxChangedFiles         *int                                    `json:"auto_admit_max_changed_files,omitempty" yaml:"auto_admit_max_changed_files,omitempty"`
+	AutoAdmitMaxChangedLines         *int                                    `json:"auto_admit_max_changed_lines,omitempty" yaml:"auto_admit_max_changed_lines,omitempty"`
+	AutoAdmitStaleGreen              string                                  `json:"auto_admit_stale_green,omitempty" yaml:"auto_admit_stale_green,omitempty"`
+	ParallelCars                     *int                                    `json:"parallel_cars,omitempty" yaml:"parallel_cars,omitempty"`
+	ParallelCarsAuto                 *bool                                   `json:"parallel_cars_auto,omitempty" yaml:"parallel_cars_auto,omitempty"`
+	ParallelCarsCeiling              *int                                    `json:"parallel_cars_ceiling,omitempty" yaml:"parallel_cars_ceiling,omitempty"`
+	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
 }
+
+// PipelineMergeTrainParallelCarsDecision is the number of batches a train in
+// parallel_cars auto chose on its last pass (cluster ankra-8tks8v.13), what
+// it read about the CI pool, and why.
+type PipelineMergeTrainParallelCarsDecision struct {
+	ParallelCars        int    `json:"parallel_cars" yaml:"parallel_cars"`
+	Reason              string `json:"reason" yaml:"reason"`
+	BatchesInFlight     int    `json:"batches_in_flight" yaml:"batches_in_flight"`
+	Ceiling             int    `json:"ceiling" yaml:"ceiling"`
+	IsCapacityRead      bool   `json:"is_capacity_read" yaml:"is_capacity_read"`
+	StepSlots           int    `json:"step_slots" yaml:"step_slots"`
+	FreeStepSlots       int    `json:"free_step_slots" yaml:"free_step_slots"`
+	ReservedStepSlots   int    `json:"reserved_step_slots" yaml:"reserved_step_slots"`
+	OwedSteps           int    `json:"owed_steps" yaml:"owed_steps"`
+	StepsWaitingOnSlots int    `json:"steps_waiting_on_slots" yaml:"steps_waiting_on_slots"`
+	RunSlotsFree        *int   `json:"run_slots_free" yaml:"run_slots_free"`
+	PeakStepsPerCarRun  int    `json:"peak_steps_per_car_run" yaml:"peak_steps_per_car_run"`
+	MeasuredCarRuns     int    `json:"measured_car_runs" yaml:"measured_car_runs"`
+	IsPoolHolding       bool   `json:"is_pool_holding" yaml:"is_pool_holding"`
+	DecidedAt           string `json:"decided_at" yaml:"decided_at"`
+}
+
+// PipelineMergeTrainParallelCarsAuto is the parallel_cars value that lets the
+// train choose the number of batches itself from free CI.
+const PipelineMergeTrainParallelCarsAuto = "auto"
 
 // The auto-admit criteria. green admits a pull request once its own run has
 // passed (every repository's default). ready_shadow does the same, and records
@@ -278,6 +315,10 @@ func (count PipelineMergeTrainCount) String() string {
 // MaxCars and SideLanes are set only from a flag the user named, never from a
 // value read back: the effective number of a setting in auto, sent back,
 // would take it out of auto.
+//
+// ParallelCars is nil to keep the current value, a number (1-4) to set it,
+// which takes the train out of auto, or PipelineMergeTrainParallelCarsAuto.
+// ParallelCarsCeiling is the most batches auto may choose (1-8).
 type SetPipelineMergeTrainSettingsRequest struct {
 	Enabled                  bool                     `json:"enabled"`
 	MaxCars                  *PipelineMergeTrainCount `json:"max_cars,omitempty"`
@@ -293,6 +334,8 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitMaxChangedFiles **int                    `json:"auto_admit_max_changed_files,omitempty"`
 	AutoAdmitMaxChangedLines **int                    `json:"auto_admit_max_changed_lines,omitempty"`
 	AutoAdmitStaleGreen      *string                  `json:"auto_admit_stale_green,omitempty"`
+	ParallelCars             any                      `json:"parallel_cars,omitempty"`
+	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
