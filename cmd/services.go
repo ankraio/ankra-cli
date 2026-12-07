@@ -511,6 +511,7 @@ type APIClient interface {
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)
 	PreviewApplicationPromotion(requestContext context.Context, applicationID string, query url.Values) (json.RawMessage, error)
 	StartApplicationPromotion(requestContext context.Context, applicationID string, promotion map[string]string) (json.RawMessage, error)
 	GetApplicationRollbackTargets(requestContext context.Context, applicationID string, clusterID string) (json.RawMessage, error)

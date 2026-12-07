@@ -148,6 +148,7 @@
     "ankra application demo stop",
     "ankra application deploy",
     "ankra application deployments",
+    "ankra application domains",
     "ankra application env-secrets apply",
     "ankra application env-secrets delete",
     "ankra application env-secrets list",
