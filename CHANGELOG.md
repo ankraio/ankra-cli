@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.104.0 - 2026-12-07
+
 ### Added
 
 - **`ankra pipeline train enable --parallel-cars auto` lets the merge train choose how many batches it tests at once from free CI capacity.** `--parallel-cars <n>` (1 to 4) tests n batches of `--max-cars` pull requests at once, each built on the one ahead. With `auto`, the train keeps the batches already testing and adds as many more as the CI pool's free step slots hold at the repository's measured peak steps per car run, beside a tenth of the pool kept for pull requests, up to `--parallel-cars-ceiling` (1 to 8, default 4). It adds none while a step waits on a CI slot or the pool is losing runs, and never cuts a batch already testing. `enable` and `list` print the number chosen and why, and `-o json` carries `parallel_cars_auto`, `parallel_cars_ceiling` and `parallel_cars_decision`. A platform that predates the setting is reported as not storing it, with a non-zero exit.
