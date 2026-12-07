@@ -93,10 +93,7 @@ func printAgentCINodes(out io.Writer, clusterName string, nodes []client.AgentCI
 		if node.IsDegraded {
 			state = "degraded"
 			reason = agentCINodeText(node.Reason)
-			markedBy = agentCINodeText(node.MarkedBy)
-			if markedBy == "loop" {
-				markedBy = "platform"
-			}
+			markedBy = agentCIMarkerName(agentCINodeText(node.MarkedBy), "platform")
 			if node.MarkedAt != nil && *node.MarkedAt != "" {
 				markedAt = formatTimeAgo(*node.MarkedAt)
 			}
@@ -117,6 +114,15 @@ func agentCINodeText(value *string) string {
 		return "-"
 	}
 	return *value
+}
+
+// agentCIMarkerName names who marked a node: the platform's own loop marks it
+// as "loop" on the wire, and every other marker is shown as the platform sent it.
+func agentCIMarkerName(markedBy string, platformName string) string {
+	if markedBy == "loop" {
+		return platformName
+	}
+	return markedBy
 }
 
 func newClusterAgentCINodeCommand() *cobra.Command {
@@ -157,8 +163,8 @@ command ran (list the nodes again); 2 a node outside the CI pool.`,
 			return runClusterAgentCINodeUndegrade(command, arguments[0])
 		},
 	}
-	undegradeCommand.Flags().Duration(agentCIHoldOffFlag, 2*time.Hour,
-		"How long the platform leaves the node unmarked after the lift (whole minutes, 0 for none, at most 24h)")
+	undegradeCommand.Flags().Duration(agentCIHoldOffFlag, 0,
+		"How long the platform leaves the node unmarked after the lift; unset, the platform's own hold-off applies (whole minutes, 0 for none, at most 24h)")
 	registerStructuredOutputFlags(undegradeCommand)
 	return undegradeCommand
 }
@@ -197,12 +203,16 @@ func runClusterAgentCINodeUndegrade(command *cobra.Command, nodeName string) err
 		return encodeStructured(command.OutOrStdout(), format, result)
 	}
 	out := command.OutOrStdout()
-	markedBy := result.PreviousMarkedBy
-	if markedBy == "loop" {
-		markedBy = "the platform"
+	previousReason := result.PreviousReason
+	if previousReason == "" {
+		previousReason = "degraded"
+	}
+	markedBy := agentCIMarkerName(result.PreviousMarkedBy, "the platform")
+	if markedBy == "" || markedBy == "-" {
+		markedBy = "an unknown marker"
 	}
 	_, _ = fmt.Fprintf(out, "Lifted the '%s' mark (set by %s) from node '%s' of cluster '%s'; new pipeline runs may start on it again.\n",
-		result.PreviousReason, markedBy, result.Node, cluster.Name)
+		previousReason, markedBy, result.Node, cluster.Name)
 	if result.HoldOffUntil != nil && *result.HoldOffUntil != "" {
 		_, _ = fmt.Fprintf(out, "The platform will not mark it again until %s.\n", *result.HoldOffUntil)
 	} else {
