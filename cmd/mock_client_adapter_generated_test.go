@@ -8198,6 +8198,14 @@ func (m mockClientAdapter) RevealOrganisationVariable(a0 context.Context, a1 str
 	}
 	return baseMock{}.RevealOrganisationVariable(a0, a1)
 }
+func (m mockClientAdapter) RevealPagesSitePassword(a0 context.Context, a1 string) (*client.PagesSitePassword, error) {
+	if target, ok := m.target.(interface {
+		RevealPagesSitePassword(a0 context.Context, a1 string) (*client.PagesSitePassword, error)
+	}); ok {
+		return target.RevealPagesSitePassword(a0, a1)
+	}
+	return baseMock{}.RevealPagesSitePassword(a0, a1)
+}
 func (m mockClientAdapter) ReviewProfileSummary(a0 context.Context, a1 string, a2 client.ProfileSummaryReviewRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ReviewProfileSummary(a0 context.Context, a1 string, a2 client.ProfileSummaryReviewRequest) (json.RawMessage, error)
@@ -8907,6 +8915,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 		return target.SetPagesAlias(a0, a1, a2, a3)
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteAccess(a0 context.Context, a1 string, a2 client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	}); ok {
+		return target.SetPagesSiteAccess(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
