@@ -4,6 +4,8 @@
 
 ### Added
 
+- **`ankra stack-profiles apply` and `rollout` bind a secret parameter to an organisation secret with `--set-secret <parameter>=<secret>`.** Name the secret as `ankra secrets list` shows it, by name or id: the parameter carries the secret's `${SECRET_SLOT:<id>}` sentinel, so the value never passes through your terminal or a file and Ankra substitutes it only when it seals the manifest for delivery. A secret the organisation does not have is refused before anything is sent (exit 3). Applying a profile captured from a stack whose Secret was SOPS-sealed now works with any binding as well: the platform drops the captured SOPS metadata and seals the bound values with the target cluster's key, where it used to refuse the half-sealed document.
+- **`ankra stack-profiles import` refuses a file that holds several stacks, naming each.** A stack profile is exactly one stack, and the import used to keep the first and drop the rest without a word. Split the file into one per stack and import each as its own profile.
 - **`ankra pipeline get` shows what the caches cost each step.** A "Cache time per step" section lists, for every step whose agent reported cache times, how many caches hit or missed, the restore time with its download rate, and the save time; `--step <step>` gains RATE and SAVE TOOK columns. Needs a platform that reports save times; older platforms show the restore times they always had.
 
 ## v0.104.0 - 2026-12-07
