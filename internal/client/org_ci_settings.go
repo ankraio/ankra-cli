@@ -346,8 +346,9 @@ type OrganisationCIMemberGPUs struct {
 	Types        []string `json:"types" yaml:"types"`
 }
 
-// ErrCIGPUsUnavailable is a platform that does not serve the resources read, or
-// serves it without GPU figures: it predates them.
+// ErrCIGPUsUnavailable is a platform that does not serve the resources read: it
+// predates it. A member with no gpu_state is not that: the platform answered
+// without observing it, so it is reported as unknown.
 var ErrCIGPUsUnavailable = errors.New("the platform does not report CI GPU capacity")
 
 // GetOrganisationCIGPUs reads the GPUs each member of the organisation's CI
@@ -380,7 +381,6 @@ func (c *Client) GetOrganisationCIGPUs(ctx context.Context) ([]OrganisationCIMem
 		return nil, fmt.Errorf("parse response: %w", unmarshalError)
 	}
 	members := make([]OrganisationCIMemberGPUs, 0, len(response.Members))
-	reportedMembers := 0
 	for _, member := range response.Members {
 		if member.Resources.GPUState == "" {
 			members = append(members, OrganisationCIMemberGPUs{
@@ -388,16 +388,12 @@ func (c *Client) GetOrganisationCIGPUs(ctx context.Context) ([]OrganisationCIMem
 			})
 			continue
 		}
-		reportedMembers++
 		members = append(members, OrganisationCIMemberGPUs{
 			ClusterID: member.ClusterID, ClusterName: member.ClusterName,
 			State: member.Resources.GPUState, Nodes: member.Resources.GPUNodes,
 			Allocatable: member.Resources.GPUAllocatable, Capacity: member.Resources.GPUCapacity,
 			PendingNodes: member.Resources.GPUPendingNodes, Types: member.Resources.GPUTypes,
 		})
-	}
-	if len(response.Members) > 0 && reportedMembers == 0 {
-		return nil, ErrCIGPUsUnavailable
 	}
 	return members, nil
 }

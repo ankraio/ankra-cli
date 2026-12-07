@@ -468,12 +468,20 @@ func TestGetOrganisationCIGPUsReportsAMemberWithoutGPUStateAsUnknown(t *testing.
 		t.Errorf("members = %+v, want the known answer kept and the other member unknown", members)
 	}
 
-	older := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+	unobserved := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"members": [{"cluster_id": "b", "cluster_name": "ci-old", "resources": {}}]}`))
 	})
-	if _, olderError := older.GetOrganisationCIGPUs(context.Background()); !errors.Is(olderError,
+	all, allError := unobserved.GetOrganisationCIGPUs(context.Background())
+	if allError != nil || len(all) != 1 || all[0].State != "unknown" {
+		t.Errorf("members = %+v, error = %v, want every unobserved member reported as unknown, not as an older platform",
+			all, allError)
+	}
+	notFound := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		http.NotFound(writer, request)
+	})
+	if _, olderError := notFound.GetOrganisationCIGPUs(context.Background()); !errors.Is(olderError,
 		ErrCIGPUsUnavailable) {
-		t.Errorf("error = %v, want ErrCIGPUsUnavailable when no member reports GPU figures", olderError)
+		t.Errorf("error = %v, want ErrCIGPUsUnavailable for a platform without the read", olderError)
 	}
 }
