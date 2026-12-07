@@ -313,6 +313,8 @@ type APIClient interface {
 	ConnectPagesGitSource(ctx context.Context, siteName string, request client.PagesGitSourceRequest) (*client.PagesGitSource, error)
 	DisconnectPagesGitSource(ctx context.Context, siteName string) error
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
+	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -322,6 +324,14 @@ type APIClient interface {
 	CreateCloudflareRecord(ctx context.Context, credentialName, domainID string, input client.CreateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	UpdateCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string, input client.UpdateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	DeleteCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string) error
+	ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error)
+	ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error)
+	ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error)
+	ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error)
+	CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error)
+	UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error)
+	DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error
+	VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error)
 	ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error)
 	GetOrganisationDomain(ctx context.Context) (*client.OrganisationDomain, error)
 	GetOrganisationPreviewSettings(ctx context.Context) (*client.OrganisationPreviewSettings, error)
@@ -498,7 +508,8 @@ type APIClient interface {
 	ListRegistryProjects(requestContext context.Context) (*client.RegistryProjectList, error)
 	ListIntegratedRegistryProjects(requestContext context.Context, registryName string,
 		adminCredentialName string) (*client.RegistryProjectList, error)
-	CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error)
+	CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
+	SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
 	DeleteRegistryProject(requestContext context.Context, projectName string) error
 	GetRegistryStorage(requestContext context.Context) (*client.RegistryStorage, error)
 	ListRegistryStorageRepositories(requestContext context.Context) (*client.RegistryStorageRepositories, error)

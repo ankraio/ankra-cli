@@ -1173,6 +1173,38 @@ func (m baseMock) DeleteCloudflareRecord(ctx context.Context, credentialName, do
 	return errors.New("not implemented")
 }
 
+func (m baseMock) ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetOrganisationDnsZone(ctx context.Context) (*client.DnsZone, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1342,6 +1374,14 @@ func (m baseMock) DisconnectPagesGitSource(ctx context.Context, siteName string)
 }
 
 func (m baseMock) RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -6072,7 +6112,11 @@ func (m baseMock) ListIntegratedRegistryProjects(requestContext context.Context,
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error) {
+func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
 	return nil, errors.New("not implemented")
 }
 
