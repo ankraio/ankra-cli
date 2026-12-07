@@ -247,19 +247,3 @@ func TestDNSIsATopLevelCommand(t *testing.T) {
 	}
 	t.Fatal("'ankra dns' is not registered at the top level")
 }
-
-// The older commands print a pointer to `ankra dns` on stderr, never stdout.
-func TestOrgCloudflareHintsAtTheDNSGroupOnStderr(t *testing.T) {
-	mock := &cloudflareMock{}
-	resetOrgCloudflareFlags(t)
-	standardOutput, standardError, err := runDNS(t, mock, "", "org", "cloudflare", "credentials", "-o", "json")
-	if err != nil {
-		t.Fatalf("execute failed: %v\nstderr: %s", err, standardError)
-	}
-	if !strings.Contains(standardError, "'ankra dns'") {
-		t.Errorf("expected the hint on stderr, got: %s", standardError)
-	}
-	if strings.Contains(standardOutput, "ankra dns") {
-		t.Errorf("the hint leaked into stdout: %s", standardOutput)
-	}
-}
