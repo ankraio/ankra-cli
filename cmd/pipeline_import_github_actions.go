@@ -75,7 +75,7 @@ disabled, both systems build each commit.`,
 	flags.String("directory", ".", "The repository's root")
 	flags.Bool("javascript-actions", false, "Run an action with no equivalent as its own JavaScript in a Node image")
 	flags.Bool("dry-run", false, "Convert and print the report, write nothing")
-	flags.Bool("no-pull-request", false, "Write .ankra/pipeline.yaml only; make no branch, commit or pull request")
+	flags.Bool("no-pull-request", false, "Write .ankra/pipeline.yaml (and, with --remove-workflows, delete the converted workflows) and make no branch, commit or pull request")
 	flags.Bool("remove-workflows", false, "Remove the converted workflow files in the same commit")
 	flags.Bool("force", false, "Overwrite an existing .ankra/pipeline.yaml")
 	flags.String("branch", importBranchName, "The branch the pull request comes from")
