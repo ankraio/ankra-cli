@@ -224,6 +224,8 @@
     "ankra application settings set",
     "ankra application setup-auto-merge get",
     "ankra application setup-auto-merge set",
+    "ankra application setup-pr merge",
+    "ankra application setup-pr status",
     "ankra application ship",
     "ankra application timeline",
     "ankra application tracked-branch get",

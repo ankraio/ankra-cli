@@ -4402,6 +4402,14 @@ func (m baseMock) SetApplicationSetupAutoMerge(ctx context.Context, applicationI
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetApplicationDatabaseBackup(ctx context.Context, applicationID string, enabled bool) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

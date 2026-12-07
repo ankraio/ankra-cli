@@ -191,6 +191,8 @@ type APIClient interface {
 	SetApplicationAutoFixBuilds(ctx context.Context, applicationID string, enabled bool) (json.RawMessage, error)
 	GetApplicationSetupAutoMerge(ctx context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationSetupAutoMerge(ctx context.Context, applicationID string, enabled *bool) (json.RawMessage, error)
+	GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error)
+	MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationDatabaseBackup(ctx context.Context, applicationID string, enabled bool) (json.RawMessage, error)
 	EstimateApplicationCost(ctx context.Context, applicationID string, change map[string]any) (json.RawMessage, error)
 	ProtectApplicationDeployment(applicationID string, deploymentID string, request client.ProtectApplicationDeploymentRequest) (*client.StackProtection, error)

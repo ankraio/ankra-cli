@@ -3158,6 +3158,14 @@ func (m mockClientAdapter) GetApplicationSetupAutoMerge(a0 context.Context, a1 s
 	}
 	return baseMock{}.GetApplicationSetupAutoMerge(a0, a1)
 }
+func (m mockClientAdapter) GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.GetApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error)
@@ -7365,6 +7373,14 @@ func (m mockClientAdapter) MakeClusterMeshReady(a0 string, a1 string, a2 string)
 		return target.MakeClusterMeshReady(a0, a1, a2)
 	}
 	return baseMock{}.MakeClusterMeshReady(a0, a1, a2)
+}
+func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.MergeApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
 }
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
