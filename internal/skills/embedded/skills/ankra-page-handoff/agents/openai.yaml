@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ankra Page Handoff"
+  short_description: "Publish storyboards and design previews to Ankra Pages"
+  default_prompt: "Use $ankra-page-handoff to deliver this storyboard with a verified Ankra Page link."

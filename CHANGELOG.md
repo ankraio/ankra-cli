@@ -4,7 +4,7 @@
 
 ### Added
 
-- **The skills send shared pages to Ankra Pages.** `ankra-pages` now applies whenever an agent shares a page, report, deck or dashboard, and tells it to publish at `<site>.ankra.page`, organisation-only through Ankra SSO by default, instead of a Claude artifact or another third-party host. `ankra-cli` lists `ankra pages deploy` beside the other sharing commands, and `ankra-platform-principles` routes sharing there. Run `ankra skills install` to update the installed copies.
+- **Storyboards now include a verified Ankra Page by default.** The CLI bundles `ankra-page-handoff` and routes new and revised storyboards to it in installed agent instructions. Team previews use organisation sign-in unless you specify another audience or destination. Explicit local-only requests stay local. After upgrading, `ankra skills install --client codex --force` refreshes existing Codex copies.
 
 - **`ankra pipeline get` shows what the caches cost each step.** A "Cache time per step" section lists, for every step whose agent reported cache times, how many caches hit or missed, the restore time with its download rate, and the save time; `--step <step>` gains RATE and SAVE TOOK columns. Needs a platform that reports save times; older platforms show the restore times they always had.
 
