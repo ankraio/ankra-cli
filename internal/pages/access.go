@@ -53,9 +53,12 @@ type AccessAPI interface {
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
 }
 
-// AccessResult says what SettleAccess did.
+// AccessResult says what SettleAccess did. With an error, only CreatedSite
+// means anything: Access is then the zero value, not an audience the
+// platform answered.
 type AccessResult struct {
-	// Access is the site's access once settled.
+	// Access is the site's access once settled; the zero value when
+	// SettleAccess returned an error.
 	Access client.PagesSiteAccess
 	// CreatedSite is true when the site did not exist and was created to
 	// carry the setting. It is set on an error too: the site then exists
