@@ -195,6 +195,11 @@ func runPipelineImportGitHubActions(command *cobra.Command, _ []string) error {
 		if _, statError := os.Stat(pipelineFile); statError == nil && !isForced {
 			return fmt.Errorf("%s already exists; pass --force to overwrite it", importedPipelinePath)
 		}
+		if !skipsPullRequest {
+			if branchError := createImportBranch(command.Context(), directory, branch); branchError != nil {
+				return branchError
+			}
+		}
 		if makeError := os.MkdirAll(filepath.Dir(pipelineFile), 0o755); makeError != nil {
 			return makeError
 		}
@@ -306,20 +311,31 @@ func renderGitHubImportReport(conversion *client.GitHubWorkflowConversion) strin
 	return report.String()
 }
 
+// runImportCommand runs one command of the import in the repository and names
+// it in the error when it fails.
+func runImportCommand(ctx context.Context, directory string, name string, arguments ...string) (string, error) {
+	output, runError := importCommandRunner(ctx, directory, name, arguments...)
+	if runError != nil {
+		return output, fmt.Errorf("%s %s failed: %w: %s", name, strings.Join(arguments, " "), runError, output)
+	}
+	return output, nil
+}
+
+// createImportBranch switches to the branch the import commits on. It runs
+// before the pipeline file is written, so a branch that already exists or a
+// checkout that fails leaves the working tree untouched.
+func createImportBranch(ctx context.Context, directory string, branch string) error {
+	if _, checkError := runImportCommand(ctx, directory, "git", "rev-parse", "--is-inside-work-tree"); checkError != nil {
+		return fmt.Errorf("%s is not a git repository; use --no-pull-request to only write the pipeline", directory)
+	}
+	_, branchError := runImportCommand(ctx, directory, "git", "checkout", "-b", branch)
+	return branchError
+}
+
 func openImportPullRequest(ctx context.Context, directory string, branch string, base string, report string,
 	removedPaths []string) (string, error) {
 	run := func(name string, arguments ...string) (string, error) {
-		output, runError := importCommandRunner(ctx, directory, name, arguments...)
-		if runError != nil {
-			return output, fmt.Errorf("%s %s failed: %w: %s", name, strings.Join(arguments, " "), runError, output)
-		}
-		return output, nil
-	}
-	if _, checkError := run("git", "rev-parse", "--is-inside-work-tree"); checkError != nil {
-		return "", fmt.Errorf("%s is not a git repository; use --no-pull-request to only write the pipeline", directory)
-	}
-	if _, branchError := run("git", "checkout", "-b", branch); branchError != nil {
-		return "", branchError
+		return runImportCommand(ctx, directory, name, arguments...)
 	}
 	if _, addError := run("git", "add", importedPipelinePath); addError != nil {
 		return "", addError
@@ -329,7 +345,8 @@ func openImportPullRequest(ctx context.Context, directory string, branch string,
 			return "", removeError
 		}
 	}
-	if _, commitError := run("git", "commit", "-q", "-m", importCommitMessage); commitError != nil {
+	commitArguments := append([]string{"commit", "-q", "-m", importCommitMessage, "--", importedPipelinePath}, removedPaths...)
+	if _, commitError := run("git", commitArguments...); commitError != nil {
 		return "", commitError
 	}
 	if _, pushError := run("git", "push", "-q", "-u", "origin", branch); pushError != nil {

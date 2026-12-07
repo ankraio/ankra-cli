@@ -116,6 +116,10 @@ func TestImportGitHubActionsWritesThePipelineCommitsAndOpensAPullRequest(t *test
 	if strings.Join(sequence, ",") != expected {
 		t.Fatalf("commands = %v, want %s", sequence, expected)
 	}
+	commitArguments := strings.Join((*recorded)[3].arguments, " ")
+	if !strings.HasSuffix(commitArguments, " -- .ankra/pipeline.yaml") {
+		t.Fatalf("the commit must name only the pipeline and the removed workflows, got %q", commitArguments)
+	}
 	pullRequest := (*recorded)[len(*recorded)-1].arguments
 	if !strings.Contains(strings.Join(pullRequest, " "), "--base main") || !strings.Contains(strings.Join(pullRequest, "\x00"), "some/unknown@v1") {
 		t.Fatalf("the pull request must target the base and carry the report: %v", pullRequest)
@@ -220,6 +224,17 @@ func TestImportGitHubActionsRefusalsAndFailures(t *testing.T) {
 			"--directory", repositoryWithWorkflows(t, "ci.yml"))
 		if !errors.Is(executeError, client.ErrUnauthorized) {
 			t.Fatalf("error = %v", executeError)
+		}
+	})
+	t.Run("a branch that cannot be created leaves the working tree untouched", func(t *testing.T) {
+		stubImportRunner(t, "git checkout -b ankra/import-github-actions")
+		directory := repositoryWithWorkflows(t, "ci.yml")
+		_, _, executeError := runImport(t, &githubImportMock{conversion: okConversion()}, "--directory", directory)
+		if executeError == nil || !strings.Contains(executeError.Error(), "git checkout") {
+			t.Fatalf("error = %v", executeError)
+		}
+		if _, statError := os.Stat(filepath.Join(directory, ".ankra", "pipeline.yaml")); statError == nil {
+			t.Fatal("the pipeline file was written before the branch existed")
 		}
 	})
 	t.Run("a failed push is reported with the command", func(t *testing.T) {
