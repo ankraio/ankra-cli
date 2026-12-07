@@ -1258,13 +1258,13 @@ func (m mockClientAdapter) CreateProxmoxSSHKeyCredential(a0 client.CreateSSHKeyC
 	}
 	return baseMock{}.CreateProxmoxSSHKeyCredential(a0)
 }
-func (m mockClientAdapter) CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error) {
+func (m mockClientAdapter) CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error) {
 	if target, ok := m.target.(interface {
-		CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
+		CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 	}); ok {
-		return target.CreateRegistryProject(a0, a1)
+		return target.CreateRegistryProject(a0, a1, a2)
 	}
-	return baseMock{}.CreateRegistryProject(a0, a1)
+	return baseMock{}.CreateRegistryProject(a0, a1, a2)
 }
 func (m mockClientAdapter) CreateRegistryRobot(a0 context.Context, a1 client.CreateRegistryRobotRequest) (*client.RegistryRobotWithSecret, error) {
 	if target, ok := m.target.(interface {
@@ -8246,6 +8246,14 @@ func (m mockClientAdapter) RevealOrganisationVariable(a0 context.Context, a1 str
 	}
 	return baseMock{}.RevealOrganisationVariable(a0, a1)
 }
+func (m mockClientAdapter) RevealPagesSitePassword(a0 context.Context, a1 string) (*client.PagesSitePassword, error) {
+	if target, ok := m.target.(interface {
+		RevealPagesSitePassword(a0 context.Context, a1 string) (*client.PagesSitePassword, error)
+	}); ok {
+		return target.RevealPagesSitePassword(a0, a1)
+	}
+	return baseMock{}.RevealPagesSitePassword(a0, a1)
+}
 func (m mockClientAdapter) ReviewProfileSummary(a0 context.Context, a1 string, a2 client.ProfileSummaryReviewRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ReviewProfileSummary(a0 context.Context, a1 string, a2 client.ProfileSummaryReviewRequest) (json.RawMessage, error)
@@ -8956,6 +8964,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteAccess(a0 context.Context, a1 string, a2 client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	}); ok {
+		return target.SetPagesSiteAccess(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
 		SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error)
@@ -9018,6 +9034,14 @@ func (m mockClientAdapter) SetProjectWAF(a0 context.Context, a1 string, a2 clien
 		return target.SetProjectWAF(a0, a1, a2)
 	}
 	return baseMock{}.SetProjectWAF(a0, a1, a2)
+}
+func (m mockClientAdapter) SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error) {
+	if target, ok := m.target.(interface {
+		SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
+	}); ok {
+		return target.SetRegistryProjectVisibility(a0, a1, a2)
+	}
+	return baseMock{}.SetRegistryProjectVisibility(a0, a1, a2)
 }
 func (m mockClientAdapter) SetSecurityComplianceFrameworkEnabled(a0 string, a1 bool) (*client.SecurityComplianceFramework, error) {
 	if target, ok := m.target.(interface {
@@ -13342,7 +13366,7 @@ var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*refusedExecutionDetailMock)(nil)
 var _ interface {
-	CreateRegistryProject(a0 context.Context, a1 string) (*client.RegistryProject, error)
+	CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
 	CreateRegistryRobot(a0 context.Context, a1 client.CreateRegistryRobotRequest) (*client.RegistryRobotWithSecret, error)
@@ -13367,6 +13391,9 @@ var _ interface {
 } = (*registryRobotsMock)(nil)
 var _ interface {
 	RotateRegistryRobotSecret(a0 context.Context, a1 string) (*client.RegistryRobotWithSecret, error)
+} = (*registryRobotsMock)(nil)
+var _ interface {
+	SetRegistryProjectVisibility(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)
 var _ interface {
 	UpdateRegistryRobotProjects(a0 context.Context, a1 string, a2 client.UpdateRegistryRobotProjectsRequest) (*client.RegistryRobotProjectsUpdated, error)

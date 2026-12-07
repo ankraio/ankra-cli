@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -122,5 +123,64 @@ func TestPagesUploaderReusesAtMostItsConcurrencyOfConnections(t *testing.T) {
 	}
 	if peak > concurrency {
 		t.Errorf("the store had %d uploads in flight at once, want at most %d", peak, concurrency)
+	}
+}
+
+// A platform with Pages but without site access settings answers the access
+// routes 404 without a Pages code, or 405 where another route holds the
+// path. Neither may read as "no Pages at all" or as a missing site.
+func TestPagesAccessRoutesOnAnOlderPlatformAreReportedAsNotAvailable(t *testing.T) {
+	for _, statusCode := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			writer.WriteHeader(statusCode)
+			_, _ = writer.Write([]byte(`{"detail":"Not Found"}`))
+		}))
+		apiClient := New("token", server.URL)
+		_, setError := apiClient.SetPagesSiteAccess(context.Background(), "docs",
+			PagesSiteAccessRequest{Mode: PagesAccessOrganisation})
+		_, revealError := apiClient.RevealPagesSitePassword(context.Background(), "docs")
+		server.Close()
+		for name, routeError := range map[string]error{"set": setError, "reveal": revealError} {
+			if !IsPagesError(routeError, PagesCodeAccessNotAvailable) {
+				t.Errorf("%s answered %d: error = %v, want %s", name, statusCode, routeError, PagesCodeAccessNotAvailable)
+			}
+		}
+	}
+}
+
+func TestPagesSiteAccessRequestLeavesOutWhatItKeeps(t *testing.T) {
+	encoded, _ := json.Marshal(PagesSiteAccessRequest{Mode: PagesAccessPassword})
+	if string(encoded) != `{"mode":"password"}` {
+		t.Errorf("a bare mode encodes as %s: an absent previews field keeps the site's setting", encoded)
+	}
+	organisationOnly := false
+	encoded, _ = json.Marshal(PagesSiteAccessRequest{Mode: PagesAccessPublic, PreviewsOrganisationOnly: &organisationOnly})
+	if string(encoded) != `{"mode":"public","previews_organisation_only":false}` {
+		t.Errorf("previews following the site encodes as %s", encoded)
+	}
+}
+
+// The site's access keeps the platform's own document, so -o json prints the
+// fields the CLI does not know yet, and an audience the platform could not
+// read stays without a mode rather than turning into one.
+func TestGetPagesSiteKeepsTheAccessDocument(t *testing.T) {
+	document := `{"id":"0b7c4dff-5f6a-4b8c-9d0e-1f2a3b4c5d01","name":"docs","url":"https://docs.pages.example",` +
+		`"is_taken_down":false,"created_at":"2026-12-07T09:00:00Z","updated_at":"2026-12-07T09:00:00Z",` +
+		`"access":{"decided_by":"unknown","previews_organisation_only":false,"added_later":1},"aliases":[]}`
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(document))
+	}))
+	defer server.Close()
+	site, getError := New("token", server.URL).GetPagesSite(context.Background(), "docs")
+	if getError != nil {
+		t.Fatalf("get: %v", getError)
+	}
+	if site.Access == nil || site.Access.Mode != "" || site.Access.DecidedBy != PagesAccessDecidedByUnknown {
+		t.Fatalf("access = %+v", site.Access)
+	}
+	if got := string(site.Access.RawJSON()); got != `{"decided_by":"unknown","previews_organisation_only":false,"added_later":1}` {
+		t.Errorf("access document = %s", got)
 	}
 }

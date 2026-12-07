@@ -30,6 +30,93 @@ type PagesSite struct {
 	TakenDownReason string `json:"taken_down_reason,omitempty" yaml:"taken_down_reason,omitempty"`
 	CreatedAt       string `json:"created_at" yaml:"created_at"`
 	UpdatedAt       string `json:"updated_at" yaml:"updated_at"`
+	// Access is who can open the site. Nil on a platform older than site
+	// access settings, which answers no access field.
+	Access *PagesSiteAccess `json:"access,omitempty" yaml:"access,omitempty"`
+}
+
+// The audiences a site can answer.
+const (
+	// PagesAccessPublic opens the site to everyone with its address.
+	PagesAccessPublic = "public"
+	// PagesAccessOrganisation asks for Ankra sign-in as a member of the
+	// organisation that owns the site.
+	PagesAccessOrganisation = "organisation"
+	// PagesAccessPassword asks for the site's password over HTTP basic
+	// authentication.
+	PagesAccessPassword = "password"
+)
+
+// Where a site's audience comes from (PagesSiteAccess.DecidedBy).
+const (
+	// PagesAccessDecidedBySite is the site's own setting.
+	PagesAccessDecidedBySite = "site"
+	// PagesAccessDecidedByVersion is the _access file of the version
+	// production serves: the site has no setting of its own yet.
+	PagesAccessDecidedByVersion = "version"
+	// PagesAccessDecidedByDefault is the platform's default: the site has no
+	// setting of its own yet and production serves no _access file.
+	PagesAccessDecidedByDefault = "default"
+	// PagesAccessDecidedByUnknown means the _access file of the version
+	// production serves could not be read, so Mode is empty: the audience is
+	// not known, which is not the same as public.
+	PagesAccessDecidedByUnknown = "unknown"
+)
+
+// PagesSiteAccess is who can open a site, on every alias, and where that
+// comes from.
+type PagesSiteAccess struct {
+	RawDocument `json:"-" yaml:"-"`
+	// Mode is PagesAccessPublic, PagesAccessOrganisation or
+	// PagesAccessPassword; empty when DecidedBy is PagesAccessDecidedByUnknown.
+	Mode      string `json:"mode,omitempty" yaml:"mode,omitempty"`
+	DecidedBy string `json:"decided_by,omitempty" yaml:"decided_by,omitempty"`
+	// PreviewsOrganisationOnly keeps every alias but production to members of
+	// the organisation whatever Mode says.
+	PreviewsOrganisationOnly bool `json:"previews_organisation_only" yaml:"previews_organisation_only"`
+	// Username is the user name a password-protected site is opened with.
+	Username string `json:"username,omitempty" yaml:"username,omitempty"`
+	// PasswordRotatedAt is when the password was last minted or chosen.
+	PasswordRotatedAt string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
+}
+
+// PagesSiteAccessRequest sets who can open a site. Password, RotatePassword
+// go with PagesAccessPassword only: with neither, Ankra mints a password for
+// a site that has none and keeps the one it has otherwise. A nil
+// PreviewsOrganisationOnly keeps the site's previews setting.
+type PagesSiteAccessRequest struct {
+	Mode                     string `json:"mode"`
+	Password                 string `json:"password,omitempty"`
+	RotatePassword           bool   `json:"rotate_password,omitempty"`
+	PreviewsOrganisationOnly *bool  `json:"previews_organisation_only,omitempty"`
+}
+
+// PagesSiteAccessChange is a site's access after a change. Password is set
+// only when Ankra minted one in this change; the platform never answers it
+// again except through RevealPagesSitePassword.
+type PagesSiteAccessChange struct {
+	RawDocument              `json:"-" yaml:"-"`
+	Mode                     string `json:"mode" yaml:"mode"`
+	DecidedBy                string `json:"decided_by,omitempty" yaml:"decided_by,omitempty"`
+	PreviewsOrganisationOnly bool   `json:"previews_organisation_only" yaml:"previews_organisation_only"`
+	Username                 string `json:"username,omitempty" yaml:"username,omitempty"`
+	PasswordRotatedAt        string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
+	Password                 string `json:"password,omitempty" yaml:"password,omitempty"`
+}
+
+// Access answers the change as the site's access, without the password.
+func (change PagesSiteAccessChange) Access() PagesSiteAccess {
+	return PagesSiteAccess{Mode: change.Mode, DecidedBy: change.DecidedBy,
+		PreviewsOrganisationOnly: change.PreviewsOrganisationOnly, Username: change.Username,
+		PasswordRotatedAt: change.PasswordRotatedAt}
+}
+
+// PagesSitePassword is the credential that opens a password-protected site.
+type PagesSitePassword struct {
+	RawDocument       `json:"-" yaml:"-"`
+	Username          string `json:"username" yaml:"username"`
+	Password          string `json:"password" yaml:"password"`
+	PasswordRotatedAt string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
 }
 
 // PagesSiteList is the organisation's sites, oldest first.
@@ -94,6 +181,13 @@ type PagesDeployment struct {
 	ReadyAt         string `json:"ready_at,omitempty" yaml:"ready_at,omitempty"`
 	UploadExpiresAt string `json:"upload_expires_at,omitempty" yaml:"upload_expires_at,omitempty"`
 	ErrorMessage    string `json:"error_message,omitempty" yaml:"error_message,omitempty"`
+	// SiteAccess is who can open the site once this deployment is live. A
+	// deploy that puts a version live answers it; nil on any other answer,
+	// and on a platform older than site access settings.
+	SiteAccess *PagesSiteAccess `json:"site_access,omitempty" yaml:"site_access,omitempty"`
+	// Notices are sentences the platform has for the person deploying, such
+	// as an _access file it ignored because the site has its own setting.
+	Notices []string `json:"notices,omitempty" yaml:"notices,omitempty"`
 }
 
 // PagesDeploymentList is a site's newest deployments, newest first.
@@ -230,9 +324,20 @@ const (
 	// PagesCodeUsageOrganisationOnly refuses the usage read to a member or
 	// token held to one project: the totals are the whole organisation's.
 	PagesCodeUsageOrganisationOnly = "pages_usage_organisation_only"
+	// The codes of the routes that set and reveal who can open a site.
+	PagesCodeAccessModeInvalid        = "pages_access_mode_invalid"
+	PagesCodePasswordInvalid          = "pages_password_invalid"
+	PagesCodePipelineCredentialScope  = "pages_pipeline_credential_scope"
+	PagesCodePasswordStoreUnavailable = "pages_password_store_unavailable"
+	PagesCodeSiteNotPasswordProtected = "pages_site_not_password_protected"
+	PagesCodePasswordNotRetrievable   = "pages_password_not_retrievable"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
+	// PagesCodeAccessNotAvailable is the CLI's own code for a platform that
+	// has Pages but not site access settings: its access routes answer 404
+	// without a Pages code, or 405.
+	PagesCodeAccessNotAvailable = "pages_access_not_available"
 )
 
 // PagesError is a refusal from the Pages routes with the platform's code and
@@ -347,13 +452,63 @@ func (c *Client) CreatePagesSite(ctx context.Context, name string) (*PagesSite, 
 	return &out, nil
 }
 
-// GetPagesSite answers the site with its aliases.
+// GetPagesSite answers the site with its aliases. Its Access keeps the
+// platform's own access document, for structured output.
 func (c *Client) GetPagesSite(ctx context.Context, siteName string) (*PagesSiteDetail, error) {
 	var out PagesSiteDetail
 	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.pagesSiteURL(siteName), nil, &out); requestError != nil {
 		return nil, requestError
 	}
+	if out.Access != nil {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(out.RawJSON(), &fields) == nil && len(fields["access"]) > 0 {
+			out.Access.keepRawJSON(fields["access"])
+		}
+	}
 	return &out, nil
+}
+
+// SetPagesSiteAccess sets who can open the site, on every alias. The answer
+// carries a password only when Ankra minted one in this change. A platform
+// without site access settings is a PagesError with
+// PagesCodeAccessNotAvailable.
+func (c *Client) SetPagesSiteAccess(ctx context.Context, siteName string,
+	request PagesSiteAccessRequest) (*PagesSiteAccessChange, error) {
+	var out PagesSiteAccessChange
+	if requestError := c.doPagesJSON(ctx, http.MethodPut, c.pagesSiteURL(siteName)+"/access", request,
+		&out); requestError != nil {
+		return nil, unknownOutcome(pagesAccessRouteError(requestError), "set the access of site "+siteName,
+			"ankra pages access "+siteName, "replace a password Ankra minted in the first call")
+	}
+	return &out, nil
+}
+
+// RevealPagesSitePassword answers the password that opens a
+// password-protected site, as Ankra keeps it.
+func (c *Client) RevealPagesSitePassword(ctx context.Context, siteName string) (*PagesSitePassword, error) {
+	var out PagesSitePassword
+	if requestError := c.doPagesJSON(ctx, http.MethodPost, c.pagesSiteURL(siteName)+"/access/password/reveal", nil,
+		&out); requestError != nil {
+		return nil, pagesAccessRouteError(requestError)
+	}
+	return &out, nil
+}
+
+// pagesAccessRouteError tells a platform without the access routes from one
+// that refused the request: such a platform answers 404 without a Pages code
+// (which reads as no Pages at all) or 405, never a Pages refusal.
+func pagesAccessRouteError(requestError error) error {
+	var unexpected *UnexpectedResponseError
+	isMethodNotAllowed := errors.As(requestError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed
+	if IsPagesError(requestError, PagesCodeNotAvailable) || isMethodNotAllowed {
+		statusCode := http.StatusNotFound
+		if isMethodNotAllowed {
+			statusCode = http.StatusMethodNotAllowed
+		}
+		return &PagesError{StatusCode: statusCode, Code: PagesCodeAccessNotAvailable,
+			Message: "This Ankra platform cannot set who can open a Pages site yet."}
+	}
+	return requestError
 }
 
 // DeletePagesSite deletes the site: its name is released and it stops being
