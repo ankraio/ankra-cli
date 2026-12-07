@@ -32,6 +32,11 @@ func (m *transIPManagedMock) DeprovisionManagedCluster(provider client.ManagedK8
 	return &client.DeprovisionManagedClusterResponse{Success: true, ClusterID: clusterID}, nil
 }
 
+func (m *transIPManagedMock) DisconnectManagedCluster(provider client.ManagedK8sProvider, clusterID string, force bool) (*client.DeprovisionManagedClusterResponse, error) {
+	m.calls = append(m.calls, fmt.Sprintf("disconnect %s %s force=%t", provider, clusterID, force))
+	return &client.DeprovisionManagedClusterResponse{Success: true, ClusterID: clusterID}, nil
+}
+
 func (m *transIPManagedMock) DiscoverManagedClusters(provider client.ManagedK8sProvider, credentialID string) (*client.DiscoverManagedClustersResponse, error) {
 	m.calls = append(m.calls, fmt.Sprintf("discover %s %s", provider, credentialID))
 	if m.discoverError != nil {
@@ -248,13 +253,15 @@ func TestManagedZoneRefusalNamesBothProvidersThatTakeIt(t *testing.T) {
 }
 
 func TestManagedTransIPDayTwoCommandsNameTheProvider(t *testing.T) {
-	resetConfirmFlag(t, managedNodePoolScaleCmd, managedUpgradeCmd, managedDeleteCmd, managedDiscoverCmd)
+	resetConfirmFlag(t, managedNodePoolScaleCmd, managedUpgradeCmd, managedDeleteCmd, managedDisconnectCmd, managedDiscoverCmd)
 	mock := &transIPManagedMock{}
 	for _, arguments := range [][]string{
 		{"cluster", "managed", "node-pool", "scale", testClusterID, "workers", "--provider", "transip", "--count", "4"},
 		{"cluster", "managed", "upgrade", testClusterID, "--provider", "transip", "--version", "1.37.2", "--yes"},
 		{"cluster", "managed", "delete", testClusterID, "--provider", "transip", "--yes"},
 		{"cluster", "managed", "delete", testClusterID, "--provider", "transip", "--yes", "--force"},
+		{"cluster", "managed", "disconnect", testClusterID, "--provider", "transip", "--yes"},
+		{"cluster", "managed", "disconnect", testClusterID, "--provider", "transip", "--yes", "--force"},
 		{"cluster", "managed", "discover", "--provider", "transip", "--credential-id", "cred-1"},
 	} {
 		var runError error
@@ -270,6 +277,8 @@ func TestManagedTransIPDayTwoCommandsNameTheProvider(t *testing.T) {
 		"upgrade transip " + testClusterID + " 1.37.2",
 		"delete transip " + testClusterID + " force=false",
 		"delete transip " + testClusterID + " force=true",
+		"disconnect transip " + testClusterID + " force=false",
+		"disconnect transip " + testClusterID + " force=true",
 		"discover transip cred-1",
 	}
 	if strings.Join(mock.calls, "\n") != strings.Join(want, "\n") {

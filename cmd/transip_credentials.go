@@ -3,6 +3,7 @@ package cmd
 import (
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	"ankra/internal/client"
@@ -223,10 +225,10 @@ func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error)
 	if content == "" {
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf("no private key was read from %s", source))
 	}
-	block, _ := pem.Decode([]byte(content))
+	block, _ := pem.Decode([]byte(armouredTransIPPrivateKey(content)))
 	if block == nil {
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
-			"%s holds no PEM-encoded key: give the private key TransIP showed when the key pair was made, including its BEGIN and END lines", source))
+			"%s holds no PEM-encoded key, nor a key without its BEGIN and END lines: give the private key TransIP showed when the key pair was made", source))
 	}
 	if block.Type == "ENCRYPTED PRIVATE KEY" || strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED") {
 		return client.TransIPPrivateKey{}, withExitCode(exitUsage, fmt.Errorf(
@@ -245,6 +247,36 @@ func readTransIPPrivateKey(cmd *cobra.Command) (client.TransIPPrivateKey, error)
 			"%s holds a key block that does not parse as an RSA private key, and TransIP signs with one", source))
 	}
 	return client.NewTransIPPrivateKey(string(pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes}))), nil
+}
+
+// transIPArmourLine is a BEGIN or END line of a PEM block.
+var transIPArmourLine = regexp.MustCompile(`-----(BEGIN|END) [A-Z0-9 ]*-----`)
+
+// armouredTransIPPrivateKey is the key read, as PEM. TransIP's control panel
+// copies a new key pair's private key without its BEGIN and END lines, so a
+// key pasted from it into a file or piped in is only its base64 body. Such a
+// body, or one that kept only one of its lines, gets them back when it
+// parses as a PKCS #8 or a PKCS #1 private key, labelled by the form that
+// parsed. Everything else is returned as it was read, for the checks after
+// it to refuse in their own words.
+func armouredTransIPPrivateKey(content string) string {
+	if block, _ := pem.Decode([]byte(content)); block != nil {
+		return content
+	}
+	body := strings.Join(strings.Fields(transIPArmourLine.ReplaceAllString(content, "")), "")
+	der, decodeError := base64.RawStdEncoding.DecodeString(strings.TrimRight(body, "="))
+	if decodeError != nil || len(der) == 0 {
+		return content
+	}
+	blockType := ""
+	if _, pkcs8Error := x509.ParsePKCS8PrivateKey(der); pkcs8Error == nil {
+		blockType = "PRIVATE KEY"
+	} else if _, pkcs1Error := x509.ParsePKCS1PrivateKey(der); pkcs1Error == nil {
+		blockType = "RSA PRIVATE KEY"
+	} else {
+		return content
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}))
 }
 
 // isTransIPKeyMaterial reports whether a --private-key-file value is key

@@ -382,6 +382,20 @@ func (c *Client) DeprovisionManagedCluster(provider ManagedK8sProvider, clusterI
 	return &response, nil
 }
 
+// DisconnectManagedCluster removes the cluster from Ankra and leaves it
+// running at the provider, whether Ankra created it or imported it.
+func (c *Client) DisconnectManagedCluster(provider ManagedK8sProvider, clusterID string, force bool) (*DeprovisionManagedClusterResponse, error) {
+	requestURL := fmt.Sprintf("%s/%s/disconnect", c.managedClusterBasePath(provider), url.PathEscape(clusterID))
+	if force {
+		requestURL += "?force=true"
+	}
+	var response DeprovisionManagedClusterResponse
+	if disconnectError := c.postCSRFJSON(requestURL, nil, &response, "disconnect managed cluster"); disconnectError != nil {
+		return nil, disconnectError
+	}
+	return &response, nil
+}
+
 func (c *Client) ScaleManagedNodePool(provider ManagedK8sProvider, clusterID, nodePoolName string, count int) (*ScaleManagedNodePoolResponse, error) {
 	requestURL := fmt.Sprintf(
 		"%s/%s/node-pools/%s/scale",
