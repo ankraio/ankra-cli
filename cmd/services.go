@@ -506,7 +506,8 @@ type APIClient interface {
 	ListRegistryProjects(requestContext context.Context) (*client.RegistryProjectList, error)
 	ListIntegratedRegistryProjects(requestContext context.Context, registryName string,
 		adminCredentialName string) (*client.RegistryProjectList, error)
-	CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error)
+	CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
+	SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
 	DeleteRegistryProject(requestContext context.Context, projectName string) error
 	GetRegistryStorage(requestContext context.Context) (*client.RegistryStorage, error)
 	ListRegistryStorageRepositories(requestContext context.Context) (*client.RegistryStorageRepositories, error)

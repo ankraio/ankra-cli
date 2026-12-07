@@ -200,6 +200,11 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 			})
 		case request.Method == http.MethodPost && request.URL.Path == "/api/v1/org/registry-projects":
 			jsonResponse(t, writer, http.StatusCreated, map[string]any{"name": "edge", "project": "org-abc-edge", "host": "artifact.ankra.cloud"})
+		case request.Method == http.MethodPatch && request.URL.Path == "/api/v1/org/registry-projects/edge":
+			jsonResponse(t, writer, http.StatusOK, map[string]any{"name": "edge", "project": "org-abc-edge", "host": "artifact.ankra.cloud",
+				"public": true})
+		case request.Method == http.MethodPatch && request.URL.Path == "/api/v1/org/registry-projects/default":
+			jsonResponse(t, writer, http.StatusConflict, map[string]any{"detail": "The organisation's own registry project cannot be made public"})
 		case request.Method == http.MethodDelete && request.URL.Path == "/api/v1/org/registry-projects/edge":
 			jsonResponse(t, writer, http.StatusOK, map[string]any{"success": true})
 		case request.Method == http.MethodDelete && request.URL.Path == "/api/v1/org/registry-projects/busy":
@@ -214,9 +219,20 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 		list.Projects[1].Name != "staging" || list.ExtraProjectLimit != 5 {
 		t.Fatalf("list: %+v %v", list, listError)
 	}
-	created, createError := client.CreateRegistryProject(context.Background(), "edge")
-	if createError != nil || created.Project != "org-abc-edge" {
+	created, createError := client.CreateRegistryProject(context.Background(), "edge", false)
+	if createError != nil || created.Project != "org-abc-edge" || created.Public != nil {
 		t.Fatalf("create: %+v %v", created, createError)
+	}
+	if _, publicError := client.CreateRegistryProject(context.Background(), "edge", true); publicError != nil {
+		t.Fatalf("public create: %v", publicError)
+	}
+	madePublic, publicError := client.SetRegistryProjectVisibility(context.Background(), "edge", true)
+	if publicError != nil || madePublic.Public == nil || !*madePublic.Public {
+		t.Fatalf("set visibility: %+v %v", madePublic, publicError)
+	}
+	if _, defaultError := client.SetRegistryProjectVisibility(context.Background(), "default", true); defaultError == nil ||
+		!strings.Contains(defaultError.Error(), "cannot be made public") {
+		t.Fatalf("the default project's refusal must be relayed, got %v", defaultError)
 	}
 	if deleteError := client.DeleteRegistryProject(context.Background(), "edge"); deleteError != nil {
 		t.Fatalf("delete: %v", deleteError)
@@ -228,6 +244,9 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 	expected := []call{
 		{http.MethodGet, "/api/v1/org/registry-projects", ""},
 		{http.MethodPost, "/api/v1/org/registry-projects", `{"name":"edge"}`},
+		{http.MethodPost, "/api/v1/org/registry-projects", `{"name":"edge","public":true}`},
+		{http.MethodPatch, "/api/v1/org/registry-projects/edge", `{"public":true}`},
+		{http.MethodPatch, "/api/v1/org/registry-projects/default", `{"public":true}`},
 		{http.MethodDelete, "/api/v1/org/registry-projects/edge", ""},
 		{http.MethodDelete, "/api/v1/org/registry-projects/busy", ""},
 	}
