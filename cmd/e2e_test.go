@@ -1373,6 +1373,14 @@ func (m baseMock) RollbackPagesAlias(ctx context.Context, siteName string, alias
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -6105,7 +6113,11 @@ func (m baseMock) ListIntegratedRegistryProjects(requestContext context.Context,
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error) {
+func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
 	return nil, errors.New("not implemented")
 }
 

@@ -56,8 +56,8 @@ func newRegistryProjectsCommand() *cobra.Command {
 	projectsCommand := &cobra.Command{
 		Use:     "projects",
 		Aliases: []string{"project"},
-		Short:   "Create, list and delete the organisation's registry projects",
-		Long: `Create, list and delete the organisation's registry projects.
+		Short:   "Create, list, publish and delete the organisation's registry projects",
+		Long: `Create, list, publish and delete the organisation's registry projects.
 
 These are projects of the organisation's container registry (a Harbor
 concept), not the Ankra projects that scope clusters and applications - those
@@ -70,13 +70,19 @@ is how you give a login less: push what should be kept apart into the extra
 project and bind a robot to it with 'ankra registry robots create <name>
 --registry-project <project>'.
 
-An extra project is private and has the same scan policy, retention policy and
-storage quota as the default one. Deleting one never deletes anything else on
-the way: a project that still holds repositories, or that robot accounts are
-still bound to, is refused.`,
+An extra project is private unless it is made public, and has the same scan
+policy, retention policy and storage quota as the default one. A public
+project is one anyone can pull from without credentials - for images you
+publish to the world, such as those a public stack profile deploys. Pushing to
+it still takes a login, and the default project can never be public. A
+pipeline publishes into one with 'publish: {registry_project: <name>}'.
+
+Deleting one never deletes anything else on the way: a project that still
+holds repositories, or that robot accounts are still bound to, is refused.`,
 	}
 	projectsCommand.AddCommand(newRegistryProjectsListCommand())
 	projectsCommand.AddCommand(newRegistryProjectsCreateCommand())
+	projectsCommand.AddCommand(newRegistryProjectsSetVisibilityCommand())
 	projectsCommand.AddCommand(newRegistryProjectsDeleteCommand())
 	return projectsCommand
 }
@@ -87,8 +93,9 @@ func newRegistryProjectsListCommand() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the organisation's registry projects",
 		Long: `List the organisation's registry projects: its own (default) first, then the
-extra ones, each with the path images are pushed under, how many repositories
-it holds and how many of your robot accounts are bound to it.
+extra ones, each with the path images are pushed under, whether anyone can pull
+it without credentials, how many repositories it holds and how many of your
+robot accounts are bound to it.
 
 With --registry and --admin-credential it lists the projects of a Harbor your
 organisation runs itself instead, as that credential sees them - the names to
@@ -126,14 +133,14 @@ credentials.reveal.`,
 			projectTable := table.NewWriter()
 			projectTable.SetOutputMirror(out)
 			projectTable.SetStyle(table.StyleRounded)
-			projectTable.AppendHeader(table.Row{"Name", "Push to", "Repositories", "Robots", "Created"})
+			projectTable.AppendHeader(table.Row{"Name", "Push to", "Public", "Repositories", "Robots", "Created"})
 			for _, project := range list.Projects {
 				created := project.CreatedAt
 				if created == "" {
 					created = "-"
 				}
 				projectTable.AppendRow(table.Row{project.Name, project.Host + "/" + project.Project,
-					project.RepositoryCount, project.RobotCount, created})
+					registryProjectPublicCell(project.Public), project.RepositoryCount, project.RobotCount, created})
 			}
 			projectTable.Render()
 			if list.ExtraProjectLimit > 0 {
@@ -198,19 +205,30 @@ func newRegistryProjectsCreateCommand() *cobra.Command {
 		Long: `Create an extra registry project for the organisation.
 
 The name is 2 to 30 lower-case letters, digits and single hyphens; 'default' is the
-organisation's own project and is reserved. The project is private and has the
-same scan policy, retention policy and storage quota as the default one. Bind
-a robot account to it with 'ankra registry robots create <name> --registry-project
-<project>'.`,
-		Example: "  ankra registry projects create staging\n  ankra registry robots create staging-ci --registry-project staging",
-		Args:    cobra.ExactArgs(1),
+organisation's own project and is reserved. The project has the same scan
+policy, retention policy and storage quota as the default one. Bind a robot
+account to it with 'ankra registry robots create <name> --registry-project
+<project>'.
+
+The project is private unless --public is given. With --public anyone on the
+internet can pull its images without credentials; only an organisation owner
+or admin may create one.`,
+		Example: "  ankra registry projects create staging\n  ankra registry projects create downloads --public\n" +
+			"  ankra registry robots create staging-ci --registry-project staging",
+		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
 				return formatError
 			}
-			created, createError := apiClient.CreateRegistryProject(command.Context(), strings.TrimSpace(arguments[0]))
+			isPublic, _ := command.Flags().GetBool("public")
+			created, createError := apiClient.CreateRegistryProject(command.Context(), strings.TrimSpace(arguments[0]), isPublic)
 			if createError != nil {
 				return registryProjectsRouteError(createError)
+			}
+			if isPublic && (created.Public == nil || !*created.Public) {
+				return withExitCode(exitError, fmt.Errorf("registry project %q was created private and still exists: this platform "+
+					"does not serve public registry projects yet; once it does, run 'ankra registry projects set-visibility %s public' "+
+					"instead of creating it again", created.Name, created.Name))
 			}
 			if rendered, renderError := renderStructured(command, created); rendered || renderError != nil {
 				return renderError
@@ -218,12 +236,96 @@ a robot account to it with 'ankra registry robots create <name> --registry-proje
 			out := command.OutOrStdout()
 			_, _ = fmt.Fprintf(out, "Registry project %q created.\n", created.Name)
 			_, _ = fmt.Fprintf(out, "  Push to: %s/%s\n", created.Host, created.Project)
+			if isPublic {
+				_, _ = fmt.Fprintf(out, "  Public:  anyone can pull %s/%s/<repository>:<tag> without credentials\n",
+					created.Host, created.Project)
+			}
 			_, _ = fmt.Fprintf(out, "Bind a robot account to it with 'ankra registry robots create <name> --registry-project %s'.\n", created.Name)
 			return nil
 		},
 	}
+	createCommand.Flags().Bool("public", false,
+		"Create the project public: anyone on the internet can pull its images without credentials")
 	registerStructuredOutputFlags(createCommand)
 	return createCommand
+}
+
+func newRegistryProjectsSetVisibilityCommand() *cobra.Command {
+	visibilityCommand := &cobra.Command{
+		Use:   "set-visibility <name> public|private",
+		Short: "Make an extra registry project public or private",
+		Long: `Make an extra registry project public or private.
+
+Public means anyone on the internet can pull the project's images without
+credentials; pushing still takes a login. Private means only logins bound to
+the project can pull. The organisation's own project (default) can never be
+public. Only an organisation owner or admin may change it, and every change is
+recorded in the organisation's audit log.
+
+Making a project public asks for confirmation; --yes skips it.`,
+		Example: "  ankra registry projects set-visibility downloads public --yes\n" +
+			"  ankra registry projects set-visibility downloads private",
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
+				return formatError
+			}
+			projectName := strings.TrimSpace(arguments[0])
+			isPublic, visibilityError := parseRegistryProjectVisibility(arguments[1])
+			if visibilityError != nil {
+				return visibilityError
+			}
+			if isPublic {
+				yes, _ := command.Flags().GetBool("yes")
+				if confirmError := confirmPrompt(command.InOrStdin(), command.ErrOrStderr(),
+					fmt.Sprintf("Make registry project %q public? Anyone on the internet will be able to pull its images "+
+						"without credentials. [y/N]: ", projectName), yes); confirmError != nil {
+					return confirmError
+				}
+			}
+			updated, updateError := apiClient.SetRegistryProjectVisibility(command.Context(), projectName, isPublic)
+			if updateError != nil {
+				return registryProjectsRouteError(updateError)
+			}
+			if rendered, renderError := renderStructured(command, updated); rendered || renderError != nil {
+				return renderError
+			}
+			out := command.OutOrStdout()
+			if isPublic {
+				_, _ = fmt.Fprintf(out, "Registry project %q is public: anyone can pull %s/%s/<repository>:<tag> without credentials.\n",
+					updated.Name, updated.Host, updated.Project)
+				return nil
+			}
+			_, _ = fmt.Fprintf(out, "Registry project %q is private.\n", updated.Name)
+			return nil
+		},
+	}
+	visibilityCommand.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
+	registerStructuredOutputFlags(visibilityCommand)
+	return visibilityCommand
+}
+
+// parseRegistryProjectVisibility reads the public|private argument.
+func parseRegistryProjectVisibility(visibility string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(visibility)) {
+	case "public":
+		return true, nil
+	case "private":
+		return false, nil
+	}
+	return false, withExitCode(exitUsage, fmt.Errorf("visibility %q is neither public nor private", visibility))
+}
+
+// registryProjectPublicCell renders a project's visibility for the listing:
+// "-" where the platform did not say, never a guessed "no".
+func registryProjectPublicCell(isPublic *bool) string {
+	switch {
+	case isPublic == nil:
+		return "-"
+	case *isPublic:
+		return "yes"
+	}
+	return "no"
 }
 
 func newRegistryProjectsDeleteCommand() *cobra.Command {
