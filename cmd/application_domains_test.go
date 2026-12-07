@@ -43,7 +43,8 @@ const takenOverPayload = `{"id": "dns-app", "state": "taken_over",
   "existing_records": [], "desired_records": [], "take_over": {"is_available": false, "confirmation": "replace app.example.com"}}`
 
 type applicationDomainsMock struct {
-	takeOverError error
+	takeOverError       error
+	environmentsPayload string
 
 	takeOverCalls        int
 	takeOverDNSID        string
@@ -51,6 +52,9 @@ type applicationDomainsMock struct {
 }
 
 func (mock *applicationDomainsMock) GetApplicationEnvironments(context.Context, string) (json.RawMessage, error) {
+	if mock.environmentsPayload != "" {
+		return json.RawMessage(mock.environmentsPayload), nil
+	}
 	return json.RawMessage(domainsEnvironmentsPayload), nil
 }
 
@@ -174,9 +178,45 @@ func TestApplicationDomainsTakeOverRefusedForAnotherOwner(t *testing.T) {
 	refusal := client.NewUnexpectedResponseError(http.StatusConflict, sentence)
 	refusal.ErrorCode = client.CustomDomainForeignOwnerErrorCode
 	_, executeError := runApplicationCommand(t, &applicationDomainsMock{takeOverError: refusal},
-		"domains", testApplicationID, "www.example.com", "--take-over", "--confirm", "replace www.example.com")
+		"domains", testApplicationID, "app.example.com", "--take-over", "--confirm", "replace app.example.com")
 	if executeError == nil || executeError.Error() != sentence || exitCodeFor(executeError) != exitError {
 		t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+	}
+}
+
+func TestApplicationDomainsTakeOverNotOfferedIsRefusedBeforeSending(t *testing.T) {
+	mockClient := &applicationDomainsMock{}
+	_, executeError := runApplicationCommand(t, mockClient,
+		"domains", testApplicationID, "www.example.com", "--take-over", "--confirm", "replace www.example.com")
+	if executeError == nil || exitCodeFor(executeError) != exitBlocked || mockClient.takeOverCalls != 0 {
+		t.Fatalf("error = %v (exit %d), calls = %d", executeError, exitCodeFor(executeError), mockClient.takeOverCalls)
+	}
+	if !strings.Contains(executeError.Error(), "Ankra manages the DNS record of www.example.com") {
+		t.Errorf("error = %q, want the platform's sentence", executeError)
+	}
+}
+
+func TestApplicationDomainsUnreadDNSStateIsMarkedAndBlocksTheTakeOver(t *testing.T) {
+	unreadPayload := strings.Replace(domainsEnvironmentsPayload, `"dns_read_state": "ok"`, `"dns_read_state": "unknown"`, 1)
+	mockClient := &applicationDomainsMock{environmentsPayload: unreadPayload}
+	output, executeError := runApplicationCommand(t, mockClient, "domains", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("domains error = %v", executeError)
+	}
+	if !strings.Contains(output, "existing_record (last known, not refreshed)") {
+		t.Errorf("a stored state reads as current:\n%s", output)
+	}
+	detail, detailError := runApplicationCommand(t, mockClient, "domains", testApplicationID, "app.example.com")
+	if detailError != nil {
+		t.Fatalf("detail error = %v", detailError)
+	}
+	if !strings.Contains(detail, "could not read the current DNS state") || strings.Contains(detail, "--take-over") {
+		t.Errorf("the detail does not carry the caveat, or still offers the take-over:\n%s", detail)
+	}
+	_, takeOverError := runApplicationCommand(t, mockClient,
+		"domains", testApplicationID, "app.example.com", "--take-over", "--confirm", "replace app.example.com")
+	if takeOverError == nil || exitCodeFor(takeOverError) != exitBlocked || mockClient.takeOverCalls != 0 {
+		t.Fatalf("error = %v (exit %d), calls = %d", takeOverError, exitCodeFor(takeOverError), mockClient.takeOverCalls)
 	}
 }
 

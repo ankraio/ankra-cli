@@ -185,8 +185,8 @@ func runApplicationDomains(command *cobra.Command, arguments []string) error {
 		}
 		return withExitCode(exitUsage, errors.New("--take-over needs --confirm with the exact text shown; nothing was changed"))
 	}
-	if entry.DNS == nil || entry.DNS.ID == "" {
-		return fmt.Errorf("no DNS state is recorded for %s yet (no deploy has decided it), so there is nothing to take over; nothing was changed", entry.Host)
+	if refusal := customDomainTakeOverPreflight(entry); refusal != nil {
+		return refusal
 	}
 	takenOver, takeOverError := apiClient.TakeOverApplicationCustomDomainDNS(command.Context(), applicationID,
 		entry.DNS.ID, confirmation)
@@ -203,6 +203,31 @@ func runApplicationDomains(command *cobra.Command, arguments []string) error {
 	}
 	entry.DNS = &dns
 	return writeApplicationDomainDetail(command.OutOrStdout(), entry, arguments[0])
+}
+
+// customDomainTakeOverPreflight refuses a take-over before anything is sent
+// when the state just read does not offer one: a DNS state the platform could
+// not read is not a go-ahead, and a domain whose take_over.is_available is
+// false is refused with the platform's own sentence. The platform checks
+// again either way.
+func customDomainTakeOverPreflight(entry applicationDomainEntry) error {
+	if entry.DNSReadState == customDomainDNSReadUnknown {
+		return withExitCode(exitBlocked, fmt.Errorf("the platform could not read the DNS state of %s just now, "+
+			"so whether a take-over is offered is unknown; nothing was sent. Run the command again", entry.Host))
+	}
+	if entry.DNS == nil || entry.DNS.ID == "" {
+		return withExitCode(exitBlocked, fmt.Errorf("no DNS state is recorded for %s yet (no deploy has decided it), "+
+			"so there is nothing to take over; nothing was changed", entry.Host))
+	}
+	if !entry.DNS.TakeOver.IsAvailable {
+		reason := strings.TrimSpace(entry.DNS.Message)
+		if reason == "" {
+			reason = "the platform does not offer a take-over in state " + entry.DNS.State
+		}
+		return withExitCode(exitBlocked, fmt.Errorf("%s has no take-over to confirm: %s Nothing was sent", entry.Host,
+			strings.TrimSuffix(reason, ".")+"."))
+	}
+	return nil
 }
 
 // customDomainTakeOverError keeps the platform's refusal sentence as it is
@@ -299,9 +324,18 @@ func matchApplicationDomain(entries []applicationDomainEntry, host string, envir
 	}
 }
 
-// customDomainDNSState is the DNS cell: the state, or why there is none.
+// customDomainDNSNotRefreshed marks a stored state shown while the platform
+// could not read the current one.
+const customDomainDNSNotRefreshed = " (last known, not refreshed)"
+
+// customDomainDNSState is the DNS cell: the state, or why there is none. A
+// state shown while dns_read_state is unknown is the last one stored, and it
+// says so rather than reading as observed now.
 func customDomainDNSState(entry applicationDomainEntry) string {
 	if entry.DNS != nil {
+		if entry.DNSReadState == customDomainDNSReadUnknown {
+			return entry.DNS.State + customDomainDNSNotRefreshed
+		}
 		return entry.DNS.State
 	}
 	if entry.DNSReadState == customDomainDNSReadUnknown {
@@ -342,6 +376,10 @@ func writeApplicationDomainDetail(output io.Writer, entry applicationDomainEntry
 		return writeError
 	}
 	dns := entry.DNS
+	if entry.DNSReadState == customDomainDNSReadUnknown {
+		builder.WriteString("\nThe platform could not read the current DNS state, so what follows is the last " +
+			"state stored and may be out of date.\n")
+	}
 	if dns.Zone != "" {
 		fmt.Fprintf(&builder, "Zone:         %s (%s, credential %s)\n", dns.Zone, valueOrDashString(dns.Provider),
 			valueOrDashString(dns.CredentialName))
@@ -361,7 +399,7 @@ func writeApplicationDomainDetail(output io.Writer, entry applicationDomainEntry
 		}
 		writeCustomDomainRecords(&builder, dns.DesiredRecords)
 	}
-	if dns.TakeOver.IsAvailable && dns.TakeOver.Confirmation != "" {
+	if dns.TakeOver.IsAvailable && dns.TakeOver.Confirmation != "" && entry.DNSReadState != customDomainDNSReadUnknown {
 		builder.WriteString("\nTo replace the records at the domain with Ankra's, run:\n")
 		takeOverCommand := "  ankra application domains " + shellQuote(applicationReference) + " " +
 			shellQuote(entry.Host)
