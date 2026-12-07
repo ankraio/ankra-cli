@@ -55,6 +55,11 @@ import (
 // train's first pass in auto. nil is a platform that predates them, which is
 // "not reported", never "off".
 //
+// BatchWhenCongested is "on" or "off" (cluster ankra-8tks8v.20): on, while the
+// organisation's CI queue is long, auto-admit boards a ready pull request
+// before its own run passed and lets its car run be its test. Empty is a
+// platform that predates it, which is "not reported", never "off".
+//
 // SideLanes is how many suspects of a failed car run the train tests alone at
 // once on the base branch head, beside the train (cluster ankra-8tks8v.2): 0
 // is no side lane, and a failed batch is split in two as before. nil is a
@@ -115,6 +120,7 @@ type PipelineMergeTrainSettings struct {
 	ParallelCarsAuto                 *bool                                   `json:"parallel_cars_auto,omitempty" yaml:"parallel_cars_auto,omitempty"`
 	ParallelCarsCeiling              *int                                    `json:"parallel_cars_ceiling,omitempty" yaml:"parallel_cars_ceiling,omitempty"`
 	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
+	BatchWhenCongested               string                                  `json:"batch_when_congested,omitempty" yaml:"batch_when_congested,omitempty"`
 }
 
 // PipelineMergeTrainParallelCarsDecision is the number of batches a train in
@@ -229,6 +235,9 @@ type PipelineMergeTrainEntry struct {
 	StartedAt               *string `json:"started_at"`
 	FinishedAt              *string `json:"finished_at"`
 	UpdatedAt               string  `json:"updated_at"`
+	// BoardedWithoutOwnRun says why auto-admit boarded the entry before its own
+	// run passed (cluster ankra-8tks8v.20), null for every other entry.
+	BoardedWithoutOwnRun *string `json:"boarded_without_own_run,omitempty"`
 }
 
 // PipelineMergeTrainAdmissionDecision is one auto-admit decision about a
@@ -336,6 +345,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitStaleGreen      *string                  `json:"auto_admit_stale_green,omitempty"`
 	ParallelCars             any                      `json:"parallel_cars,omitempty"`
 	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
+	BatchWhenCongested       *string                  `json:"batch_when_congested,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
