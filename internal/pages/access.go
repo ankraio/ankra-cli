@@ -93,8 +93,10 @@ func (conflict *AccessConflictError) Error() string {
 // as its setting. A site whose own setting is mode is left as it is, and one
 // whose own setting is another mode is refused with an AccessConflictError:
 // changing an audience is 'ankra pages access', not a side effect of a
-// deploy. A platform without site access settings answers a PagesError with
-// client.PagesCodeAccessNotAvailable, and nothing is set.
+// deploy. A site whose access comes from a source this CLI does not know is
+// refused too, for the same reason. A platform without site access settings
+// answers a PagesError with client.PagesCodeAccessNotAvailable, and nothing
+// is set.
 func SettleAccess(ctx context.Context, api AccessAPI, siteName string, mode string, progress io.Writer) (*AccessResult, error) {
 	if progress == nil {
 		progress = io.Discard
@@ -128,12 +130,21 @@ func SettleAccess(ctx context.Context, api AccessAPI, siteName string, mode stri
 			return nil, &client.PagesError{Code: client.PagesCodeAccessNotAvailable,
 				Message: "This Ankra platform does not report who can open a Pages site yet."}
 		}
-		if current.DecidedBy == client.PagesAccessDecidedBySite && current.Mode != "" {
+		switch current.DecidedBy {
+		case client.PagesAccessDecidedBySite:
 			if current.Mode != mode {
 				return nil, &AccessConflictError{Site: siteName, Asked: mode, Current: *current}
 			}
 			result.Access = *current
 			return result, nil
+		case client.PagesAccessDecidedByVersion, client.PagesAccessDecidedByDefault, client.PagesAccessDecidedByUnknown:
+			// No setting of its own yet: --access gives it one below.
+		default:
+			// A source this CLI does not know may be a setting someone chose,
+			// which a deploy must not overwrite.
+			return nil, fmt.Errorf("the platform says the access of site %s is decided by %q, which this version of the CLI "+
+				"does not know, so --access does not change it and nothing was deployed; set it with 'ankra pages access %s %s', "+
+				"or update the CLI", siteName, current.DecidedBy, siteName, mode)
 		}
 	}
 	change, setError := api.SetPagesSiteAccess(ctx, siteName, client.PagesSiteAccessRequest{Mode: mode})

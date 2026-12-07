@@ -179,3 +179,36 @@ func TestSettleAccessTellsANameTakenElsewhereFromOneJustCreatedHere(t *testing.T
 		t.Fatalf("settle error = %v, want the name-taken refusal", settleError)
 	}
 }
+
+// driftedAccessAPI answers a site whose access comes from a source this CLI
+// does not know, and records whether anything was written.
+type driftedAccessAPI struct {
+	wrote bool
+}
+
+func (api *driftedAccessAPI) GetPagesSite(context.Context, string) (*client.PagesSiteDetail, error) {
+	site := &client.PagesSiteDetail{}
+	site.Name = "docs"
+	site.Access = &client.PagesSiteAccess{Mode: client.PagesAccessPublic, DecidedBy: "project"}
+	return site, nil
+}
+
+func (api *driftedAccessAPI) CreatePagesSite(context.Context, string) (*client.PagesSite, error) {
+	api.wrote = true
+	return &client.PagesSite{}, nil
+}
+
+func (api *driftedAccessAPI) SetPagesSiteAccess(context.Context, string, client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	api.wrote = true
+	return &client.PagesSiteAccessChange{}, nil
+}
+
+// A source of the audience the CLI does not know may be a setting someone
+// chose, so --access refuses rather than overwrite it.
+func TestSettleAccessRefusesAnAccessSourceItDoesNotKnow(t *testing.T) {
+	api := &driftedAccessAPI{}
+	_, settleError := SettleAccess(context.Background(), api, "docs", client.PagesAccessOrganisation, nil)
+	if settleError == nil || !strings.Contains(settleError.Error(), `decided by "project"`) || api.wrote {
+		t.Fatalf("settle error = %v; wrote %v", settleError, api.wrote)
+	}
+}
