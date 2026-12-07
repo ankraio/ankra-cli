@@ -205,6 +205,12 @@ type PipelineRun struct {
 	FullRunMessage     string `json:"full_run_message,omitempty"`
 }
 
+// PipelineStepCarProof is the planner's car proof decision for one step.
+type PipelineStepCarProof struct {
+	Eligible bool    `json:"eligible"`
+	Reason   *string `json:"reason"`
+}
+
 // PipelineStep is the wire shape of a `pipeline_run_steps` row.
 type PipelineStep struct {
 	ID              string          `json:"id"`
@@ -287,10 +293,25 @@ type PipelineStep struct {
 	// (ankra-q573dh.9.10). Nil for every step the quarantine did not rescue,
 	// and on platforms older than the quarantine; the run's test summary
 	// lists the tests.
-	QuarantinedTestFailures *int    `json:"quarantined_test_failures,omitempty"`
-	FinishedAt              *string `json:"finished_at"`
-	CreatedAt               string  `json:"created_at"`
-	UpdatedAt               string  `json:"updated_at"`
+	QuarantinedTestFailures *int `json:"quarantined_test_failures,omitempty"`
+	// ReusedFromRunID, ReusedFromRunNumber and ReusedFromStepKey name the
+	// earlier result the platform's action cache or a merge train car's proof
+	// answered this step from (error_class "reused_from"): the step did not
+	// run. MinutesSaved is how long the step that produced it ran. All are
+	// nil for a step that ran and on platforms older than the fields, and
+	// MinutesSaved is also nil when that duration is not recorded.
+	ReusedFromRunID     *string  `json:"reused_from_run_id,omitempty"`
+	ReusedFromRunNumber *int64   `json:"reused_from_run_number,omitempty"`
+	ReusedFromStepKey   *string  `json:"reused_from_step_key,omitempty"`
+	MinutesSaved        *float64 `json:"minutes_saved,omitempty"`
+	// CarProof is what the planner decided for the step on a merge train car
+	// or main's push run: whether a car's passing result may answer it, and
+	// why not when it may not. Nil for any other run and on platforms older
+	// than the field.
+	CarProof   *PipelineStepCarProof `json:"car_proof,omitempty"`
+	FinishedAt *string               `json:"finished_at"`
+	CreatedAt  string                `json:"created_at"`
+	UpdatedAt  string                `json:"updated_at"`
 }
 
 // PipelineRunList is the GET …/pipeline-runs body.

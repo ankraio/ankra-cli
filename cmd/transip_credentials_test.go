@@ -191,6 +191,54 @@ func TestTransIPCredentialCreateSendsOnlyTheKeyBlock(t *testing.T) {
 	}
 }
 
+// TransIP's control panel copies a new key pair's private key without its
+// BEGIN and END lines (ankra-sicwzb.19). A key read that way, or with one of
+// its lines lost, is sent as the whole PEM key, labelled by its own form.
+func TestTransIPCredentialCreateAddsTheLinesTransIPsCopyLeavesOut(t *testing.T) {
+	keyPEM := transIPCommandTestKey(t)
+	pkcs1PEM := transIPCommandTestPKCS1Key(t)
+	bodyOf := func(pemText string) string {
+		var bodyLines []string
+		for _, line := range strings.Split(strings.TrimSpace(pemText), "\n") {
+			if !strings.HasPrefix(line, "-----") {
+				bodyLines = append(bodyLines, line)
+			}
+		}
+		return strings.Join(bodyLines, "\n")
+	}
+	testCases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"a PKCS #8 body", bodyOf(keyPEM) + "\n", keyPEM},
+		{"a PKCS #1 body", bodyOf(pkcs1PEM), pkcs1PEM},
+		{"one long line", strings.ReplaceAll(bodyOf(keyPEM), "\n", ""), keyPEM},
+		{"the BEGIN line kept, END lost", "-----BEGIN PRIVATE KEY-----\n" + bodyOf(keyPEM), keyPEM},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			mock := &transIPCredentialMock{createResult: client.CreateTransIPCredentialResponse{Success: true}}
+			output, runError := runTransIPCredentialCommand(t, mock, testCase.content,
+				"create", "--name", "transip-prod", "--login", "example-login", "--private-key-stdin")
+			if runError != nil {
+				t.Fatalf("create: %v\noutput: %s", runError, output)
+			}
+			if len(mock.createRequests) != 1 || mock.createRequests[0].PrivateKey.PEM() != testCase.want {
+				t.Fatal("the key sent is not the whole PEM key")
+			}
+			requireNoTransIPKeyInOutput(t, "output", output, testCase.want)
+		})
+	}
+	cutShort := bodyOf(keyPEM)
+	mock := &transIPCredentialMock{createResult: client.CreateTransIPCredentialResponse{Success: true}}
+	_, runError := runTransIPCredentialCommand(t, mock, cutShort[:len(cutShort)-70],
+		"create", "--name", "transip-prod", "--login", "example-login", "--private-key-stdin")
+	if exitCodeFor(runError) != exitUsage || len(mock.createRequests) != 0 {
+		t.Fatalf("a body cut short: error = %v, requests = %d; want a usage error and nothing sent", runError, len(mock.createRequests))
+	}
+}
+
 func TestTransIPCredentialCreateTakesNoKeyAsAFlagValue(t *testing.T) {
 	for _, flagName := range []string{"private-key", "key", "secret"} {
 		if transIPCredentialCreateCmd.Flags().Lookup(flagName) != nil {

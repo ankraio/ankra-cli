@@ -171,6 +171,7 @@ var clusterOperationsListCmd = &cobra.Command{
 			return err
 		}
 		includeInternal, _ := cmd.Flags().GetBool("include-internal")
+		includePipelineSteps, _ := cmd.Flags().GetBool("include-pipeline-steps")
 		limit, _ := cmd.Flags().GetInt("limit")
 		if limit <= 0 {
 			limit = defaultExecutionsPageSize
@@ -200,6 +201,7 @@ var clusterOperationsListCmd = &cobra.Command{
 				ClusterID:                 clusterID,
 				StatusList:                statusList,
 				IncludeInternalExecutions: includeInternal,
+				IncludePipelineSteps:      includePipelineSteps,
 				AttentionState:            attentionState,
 				Page:                      1,
 				PageSize:                  limit,
@@ -1012,6 +1014,8 @@ func init() {
 		"Maximum number of executions to return. Above 100, or with --name, the listing walks the API's pages instead of asking for one oversized page")
 	clusterOperationsListCmd.Flags().Bool("include-internal", false,
 		"Also list the platform's internal maintenance executions, such as the GitOps reconcile snapshot push, which the default listing hides")
+	clusterOperationsListCmd.Flags().Bool("include-pipeline-steps", false,
+		"Also list the steps and workspace cleanups of the Ankra Pipelines runs a CI cluster hosts, which the default listing leaves out because they are not changes to the cluster")
 	clusterOperationsListCmd.Flags().BoolP("watch", "w", false,
 		"Continuously poll and refresh until all executions reach a terminal state")
 	clusterOperationsListCmd.Flags().Duration("interval", defaultWatchInterval,

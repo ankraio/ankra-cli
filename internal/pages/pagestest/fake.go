@@ -36,6 +36,19 @@ const Domain = "pages.example"
 
 const sitesPrefix = "/api/v1/org/pages/sites"
 
+const usagePath = "/api/v1/org/pages/usage"
+
+// The limits the fake answers on the usage route: the platform's defaults.
+const (
+	SitesLimit           = 25
+	StoredBytesLimit     = int64(10 << 30)
+	DeploymentBytesLimit = int64(1 << 30)
+)
+
+// TransferMonth is the month the fake's usage counts transfer in: its clock
+// runs in December 2026.
+var TransferMonth = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
 // Server is the fake. Its methods are safe to call while a client runs.
 type Server struct {
 	URL    string
@@ -51,13 +64,99 @@ type Server struct {
 	uploads       []string
 	violations    []string
 	sequence      int
+	gitSources    map[string]client.PagesGitSource
+	unreadable    map[string]bool
+	gitBodies     []map[string]any
+	// transferBytes is what the edges reported served this month; nil while
+	// no edge reports, as the platform answers it.
+	transferBytes *int64
+	// isConfinedToProject makes the caller one held to a project, whom the
+	// usage route refuses.
+	isConfinedToProject bool
+	// uploadsInFlight and peakUploads count the uploads the store is
+	// handling now and the most it handled at once.
+	uploadsInFlight int
+	peakUploads     int
+	// uploadGate, while set, holds every upload until holdUploadsUntil are
+	// in flight at once.
+	uploadGate       chan struct{}
+	holdUploadsUntil int
+	// lacksSiteAccess makes the fake a platform older than site access
+	// settings: no access fields, and no access routes.
+	lacksSiteAccess bool
+	// accessBodies is every access request body, decoded as sent.
+	accessBodies []map[string]any
+	// mintedPasswords counts the passwords the fake minted.
+	mintedPasswords int
 }
+
+// DefaultAccess is the audience the fake gives a site with no setting of its
+// own: the managed edge's default.
+const DefaultAccess = client.PagesAccessOrganisation
+
+// PasswordUsername is the user name every password-protected site answers.
+const PasswordUsername = "ankra"
+
+// IgnoredAccessFileNotice is the notice a live deploy answers when it
+// carried an _access file the site's own setting overrides.
+const IgnoredAccessFileNotice = "The deployment's _access file was ignored: the site has its own access setting. Change it with the site's access setting."
+
+// uploadHoldTimeout is how long HoldUploadsUntil waits for a client that
+// never sends that many uploads together before it lets them through.
+const uploadHoldTimeout = 10 * time.Second
 
 type fakeSite struct {
 	id      string
 	name    string
 	aliases map[string]string
+	// moves is each alias's recorded moves, oldest first, as the platform
+	// keeps them for a rollback.
+	moves   map[string][]aliasMove
 	created time.Time
+	// access is the site's own setting; nil while it has none, when the
+	// platform default (or unknownAccess) decides.
+	access *siteAccess
+	// unknownAccess makes a site with no setting of its own answer that its
+	// production version's _access file could not be read.
+	unknownAccess bool
+}
+
+// siteAccess is a site's own access setting.
+type siteAccess struct {
+	mode                     string
+	previewsOrganisationOnly bool
+	password                 string
+	passwordRotatedAt        time.Time
+}
+
+// AccessState is a site's access as the fake holds it.
+type AccessState struct {
+	// HasOwnSetting is false while the platform default decides.
+	HasOwnSetting            bool
+	Mode                     string
+	PreviewsOrganisationOnly bool
+	Password                 string
+}
+
+// aliasMove is one move of an alias: the deployment it served before (empty
+// for the move that created it) and the one it serves after.
+type aliasMove struct {
+	from string
+	to   string
+}
+
+// moveAlias points the alias at the deployment and records the move, the one
+// way every write here moves an alias; serving it already moves nothing.
+func (site *fakeSite) moveAlias(alias string, deploymentID string) {
+	served := site.aliases[alias]
+	if served == deploymentID {
+		return
+	}
+	site.aliases[alias] = deploymentID
+	if site.moves == nil {
+		site.moves = map[string][]aliasMove{}
+	}
+	site.moves[alias] = append(site.moves[alias], aliasMove{from: served, to: deploymentID})
 }
 
 type fakeDeployment struct {
@@ -75,7 +174,7 @@ type fakeDeployment struct {
 func New(t testing.TB) *Server {
 	t.Helper()
 	fake := &Server{sites: map[string]*fakeSite{}, blobs: map[string]int64{}, lostUploads: map[string]int{},
-		takenByOthers: map[string]bool{}}
+		takenByOthers: map[string]bool{}, gitSources: map[string]client.PagesGitSource{}, unreadable: map[string]bool{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	fake.URL = fake.server.URL
 	t.Cleanup(fake.server.Close)
@@ -89,11 +188,74 @@ func (fake *Server) AddSite(name string) {
 	fake.addSiteLocked(name)
 }
 
+// SetAccess gives the site its own access setting, with password as its
+// password in password mode.
+func (fake *Server) SetAccess(siteName string, mode string, previewsOrganisationOnly bool, password string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	access := &siteAccess{mode: mode, previewsOrganisationOnly: previewsOrganisationOnly}
+	if mode == client.PagesAccessPassword {
+		access.password, access.passwordRotatedAt = password, fake.clockLocked()
+	}
+	fake.sites[siteName].access = access
+}
+
+// MakeAccessUnknown makes a site with no setting of its own answer that its
+// production version's _access file could not be read.
+func (fake *Server) MakeAccessUnknown(siteName string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sites[siteName].unknownAccess = true
+}
+
+// Access answers the site's access as the fake holds it.
+func (fake *Server) Access(siteName string) AccessState {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	site, exists := fake.sites[siteName]
+	if !exists || site.access == nil {
+		return AccessState{Mode: DefaultAccess}
+	}
+	return AccessState{HasOwnSetting: true, Mode: site.access.mode,
+		PreviewsOrganisationOnly: site.access.previewsOrganisationOnly, Password: site.access.password}
+}
+
+// AccessBodies answers every access request body, decoded as sent, so a test
+// can tell a field left out from one sent empty.
+func (fake *Server) AccessBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.accessBodies...)
+}
+
+// LackSiteAccess makes the fake a platform older than site access settings:
+// sites and deploys answer no access fields, and the access routes answer
+// 404 without a Pages code.
+func (fake *Server) LackSiteAccess() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lacksSiteAccess = true
+}
+
 // TakeName makes a site name held by another organisation.
 func (fake *Server) TakeName(name string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.takenByOthers[name] = true
+}
+
+// ReportTransfer makes the edges have reported bytes served this month.
+func (fake *Server) ReportTransfer(bytes int64) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.transferBytes = &bytes
+}
+
+// ConfineToProject makes the caller a member or token held to one project.
+func (fake *Server) ConfineToProject() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.isConfinedToProject = true
 }
 
 // HoldBlob makes the organisation already hold content.
@@ -124,7 +286,7 @@ func (fake *Server) AddDeployment(siteName string, alias string, status string) 
 func (fake *Server) PointAlias(siteName string, alias string, deploymentID string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
-	fake.sites[siteName].aliases[alias] = deploymentID
+	fake.sites[siteName].moveAlias(alias, deploymentID)
 }
 
 // AliasTarget answers the deployment an alias of the site serves.
@@ -136,6 +298,42 @@ func (fake *Server) AliasTarget(siteName string, alias string) string {
 		return ""
 	}
 	return site.aliases[alias]
+}
+
+// ConnectGit makes the site deploy from the source, as if a member had
+// connected it.
+func (fake *Server) ConnectGit(siteName string, source client.PagesGitSource) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source.SiteName = siteName
+	source.Provider = client.PagesGitProviderGitHub
+	source.CreatedAt = fake.clockLocked().Format(time.RFC3339)
+	source.UpdatedAt = source.CreatedAt
+	fake.gitSources[siteName] = source
+}
+
+// GitSource answers the repository the site deploys from, and whether it has
+// one.
+func (fake *Server) GitSource(siteName string) (client.PagesGitSource, bool) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	source, connected := fake.gitSources[siteName]
+	return source, connected
+}
+
+// GitBodies answers every connect request body, decoded as sent, so a test
+// can tell a field left out from one sent empty.
+func (fake *Server) GitBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.gitBodies...)
+}
+
+// RefuseRepository makes the repository one Ankra's GitHub App cannot read.
+func (fake *Server) RefuseRepository(owner string, name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.unreadable[strings.ToLower(owner+"/"+name)] = true
 }
 
 // HasSite reports whether the organisation has the site.
@@ -159,6 +357,25 @@ func (fake *Server) DeployedFiles(deploymentID string) map[string]string {
 		}
 	}
 	return files
+}
+
+// HoldUploadsUntil makes the store hold every upload until count of them are
+// in flight at once and then let them all through, so a test sees how many
+// uploads a client sends together rather than how fast the store answered. A
+// client that never sends that many together is let through after
+// uploadHoldTimeout, and that is recorded as a violation.
+func (fake *Server) HoldUploadsUntil(count int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadGate = make(chan struct{})
+	fake.holdUploadsUntil = count
+}
+
+// PeakUploads answers the most uploads the store handled at once.
+func (fake *Server) PeakUploads() int {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.peakUploads
 }
 
 // Requests answers every request so far as "METHOD path?query", storage ones
@@ -232,8 +449,62 @@ func siteURL(siteName string, alias string) string {
 }
 
 func (fake *Server) siteView(site *fakeSite) map[string]any {
-	return map[string]any{"id": site.id, "name": site.name, "url": siteURL(site.name, client.PagesDefaultAlias),
+	view := map[string]any{"id": site.id, "name": site.name, "url": siteURL(site.name, client.PagesDefaultAlias),
 		"is_taken_down": false, "created_at": site.created, "updated_at": site.created}
+	if !fake.lacksSiteAccess {
+		view["access"] = accessView(site)
+	}
+	return view
+}
+
+// accessView is the site's access as the platform answers it: its own
+// setting, or the default (unknown when its production version's _access
+// file could not be read).
+func accessView(site *fakeSite) map[string]any {
+	if site.access == nil {
+		if site.unknownAccess {
+			return map[string]any{"decided_by": client.PagesAccessDecidedByUnknown, "previews_organisation_only": false}
+		}
+		return map[string]any{"mode": DefaultAccess, "decided_by": client.PagesAccessDecidedByDefault,
+			"previews_organisation_only": false}
+	}
+	view := map[string]any{"mode": site.access.mode, "decided_by": client.PagesAccessDecidedBySite,
+		"previews_organisation_only": site.access.previewsOrganisationOnly}
+	if site.access.mode == client.PagesAccessPassword {
+		view["username"] = PasswordUsername
+		view["password_rotated_at"] = site.access.passwordRotatedAt
+	}
+	return view
+}
+
+// liveView is a deploy's answer once the deployment is live under alias: the
+// deployment with the site's access and the deploy's notices. The first
+// production deploy of a site with no setting of its own records one, from
+// the archive's _access file when it carried a valid one, else the default.
+func (fake *Server) liveView(site *fakeSite, deployment *fakeDeployment, alias string, accessFile string) map[string]any {
+	view := fake.deploymentView(deployment, alias)
+	if fake.lacksSiteAccess {
+		return view
+	}
+	notices := make([]string, 0)
+	hasAccessFile := false
+	for _, file := range deployment.files {
+		hasAccessFile = hasAccessFile || file.Path == "_access"
+	}
+	switch {
+	case site.access != nil && hasAccessFile:
+		notices = append(notices, IgnoredAccessFileNotice)
+	case site.access == nil && alias == client.PagesDefaultAlias:
+		mode := DefaultAccess
+		if accessFile == client.PagesAccessPublic || accessFile == client.PagesAccessOrganisation {
+			mode = accessFile
+		}
+		site.access = &siteAccess{mode: mode}
+		site.unknownAccess = false
+	}
+	view["site_access"] = accessView(site)
+	view["notices"] = notices
+	return view
 }
 
 func (fake *Server) deploymentView(deployment *fakeDeployment, alias string) map[string]any {
@@ -293,6 +564,10 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusUnauthorized, map[string]string{"detail": "Not authenticated"})
 		return
 	}
+	if request.URL.Path == usagePath && request.Method == http.MethodGet {
+		fake.usage(writer)
+		return
+	}
 	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
 		http.NotFound(writer, request)
 		return
@@ -323,11 +598,195 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
 		request.Method == http.MethodPost:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 2 && segments[1] == "git":
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
+	case fake.lacksSiteAccess && len(segments) >= 2 && segments[1] == "access":
+		http.NotFound(writer, request)
+	case len(segments) == 2 && segments[1] == "access" && request.Method == http.MethodPut:
+		fake.setAccess(writer, request, segments[0])
+	case len(segments) == 4 && segments[1] == "access" && segments[2] == "password" && segments[3] == "reveal" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.revealPassword(writer, site) })
 	case len(segments) == 3 && segments[1] == "aliases" && request.Method == http.MethodPut:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.setAlias(writer, request, site, segments[2]) })
+	case len(segments) == 4 && segments[1] == "aliases" && segments[3] == "rollback" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.rollbackAlias(writer, request, site, segments[2]) })
 	default:
 		http.NotFound(writer, request)
 	}
+}
+
+// usage answers the organisation's usage as the platform does: its live
+// sites, every stored file once, and transfer as null while no edge reports.
+func (fake *Server) usage(writer http.ResponseWriter) {
+	if fake.isConfinedToProject {
+		writeProblem(writer, http.StatusForbidden, client.PagesCodeUsageOrganisationOnly,
+			"Ankra Pages usage is the organisation's. A member or token held to one project cannot read it.", nil)
+		return
+	}
+	var storedBytes int64
+	for _, size := range fake.blobs {
+		storedBytes += size
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"sites_used": len(fake.sites), "sites_limit": SitesLimit,
+		"stored_bytes_used": storedBytes, "stored_bytes_limit": StoredBytesLimit,
+		"deployment_bytes_limit": DeploymentBytesLimit, "transfer_month": TransferMonth,
+		"transfer_bytes": fake.transferBytes, "site_domain": Domain})
+}
+
+// serveGit answers the site's git source routes as the platform does: GET
+// and DELETE on a site with no source are pages_git_not_connected, and PUT
+// stores the request whole, a left-out previews as on.
+func (fake *Server) serveGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	source, connected := fake.gitSources[site.name]
+	switch request.Method {
+	case http.MethodGet:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		writeJSON(writer, http.StatusOK, source)
+	case http.MethodDelete:
+		if !connected {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeGitNotConnected,
+				"No Git repository is connected to this site.", nil)
+			return
+		}
+		delete(fake.gitSources, site.name)
+		writer.WriteHeader(http.StatusNoContent)
+	case http.MethodPut:
+		fake.connectGit(writer, request, site)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+func (fake *Server) connectGit(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	raw, readError := io.ReadAll(request.Body)
+	if readError != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body could not be read.", nil)
+		return
+	}
+	var body map[string]any
+	var parsed client.PagesGitSourceRequest
+	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(raw, &parsed) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The body is not JSON.", nil)
+		return
+	}
+	fake.gitBodies = append(fake.gitBodies, body)
+	switch {
+	case parsed.Provider != "" && parsed.Provider != client.PagesGitProviderGitHub:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitProviderUnsupported,
+			"A site can deploy from a GitHub repository only.", nil)
+		return
+	case parsed.RepositoryOwner == "" || parsed.RepositoryName == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryInvalid,
+			"Name the repository by its owner and name.", nil)
+		return
+	case parsed.ProductionBranch == "":
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitBranchInvalid,
+			`Name the production branch, like "main".`, nil)
+		return
+	case fake.unreadable[strings.ToLower(parsed.RepositoryOwner+"/"+parsed.RepositoryName)]:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeGitRepositoryNotReadable,
+			fmt.Sprintf("Ankra cannot read the GitHub repository %s/%s. Install the Ankra GitHub App on it, then connect it again.",
+				parsed.RepositoryOwner, parsed.RepositoryName), nil)
+		return
+	}
+	previews := true
+	if parsed.Previews != nil {
+		previews = *parsed.Previews
+	}
+	now := fake.clockLocked().Format(time.RFC3339)
+	created := now
+	if existing, connected := fake.gitSources[site.name]; connected {
+		created = existing.CreatedAt
+	}
+	source := client.PagesGitSource{SiteName: site.name, Provider: client.PagesGitProviderGitHub,
+		RepositoryOwner: parsed.RepositoryOwner, RepositoryName: parsed.RepositoryName,
+		ProductionBranch: parsed.ProductionBranch, RootDirectory: strings.Trim(parsed.RootDirectory, "/"),
+		Previews: previews, CreatedAt: created, UpdatedAt: now}
+	fake.gitSources[site.name] = source
+	writeJSON(writer, http.StatusOK, source)
+}
+
+// setAccess sets the site's access as the platform does: the body is checked
+// before the site is looked up, a password goes with password mode only and
+// is at least 12 characters, and password mode without one mints a password
+// for a site that has none, or on rotate_password, and keeps it otherwise.
+func (fake *Server) setAccess(writer http.ResponseWriter, request *http.Request, siteName string) {
+	raw, readError := io.ReadAll(request.Body)
+	var decoded map[string]any
+	if readError != nil || json.Unmarshal(raw, &decoded) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	fake.accessBodies = append(fake.accessBodies, decoded)
+	var body client.PagesSiteAccessRequest
+	_ = json.Unmarshal(raw, &body)
+	switch {
+	case body.Mode != client.PagesAccessPublic && body.Mode != client.PagesAccessOrganisation &&
+		body.Mode != client.PagesAccessPassword:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeAccessModeInvalid,
+			"mode must be public, organisation or password.", nil)
+		return
+	case (body.Password != "" || body.RotatePassword) && body.Mode != client.PagesAccessPassword:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodePasswordInvalid,
+			"A password goes with password mode only.", nil)
+		return
+	case body.Password != "" && len([]rune(body.Password)) < 12:
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodePasswordInvalid,
+			"The password must be at least 12 characters.", nil)
+		return
+	}
+	fake.withSite(writer, siteName, func(site *fakeSite) {
+		previous := site.access
+		access := &siteAccess{mode: body.Mode}
+		if previous != nil {
+			access.previewsOrganisationOnly = previous.previewsOrganisationOnly
+		}
+		if body.PreviewsOrganisationOnly != nil {
+			access.previewsOrganisationOnly = *body.PreviewsOrganisationOnly
+		}
+		minted := ""
+		if body.Mode == client.PagesAccessPassword {
+			switch {
+			case body.Password != "":
+				access.password, access.passwordRotatedAt = body.Password, fake.clockLocked()
+			case previous == nil || previous.password == "" || body.RotatePassword:
+				fake.mintedPasswords++
+				minted = fmt.Sprintf("minted-password-%02d", fake.mintedPasswords)
+				access.password, access.passwordRotatedAt = minted, fake.clockLocked()
+			default:
+				access.password, access.passwordRotatedAt = previous.password, previous.passwordRotatedAt
+			}
+		} else if previous != nil {
+			// The platform keeps the password across a change of mode, so
+			// returning to password mode needs no new one.
+			access.password, access.passwordRotatedAt = previous.password, previous.passwordRotatedAt
+		}
+		site.access = access
+		site.unknownAccess = false
+		view := accessView(site)
+		if minted != "" {
+			view["password"] = minted
+		}
+		writeJSON(writer, http.StatusOK, view)
+	})
+}
+
+// revealPassword answers the site's password, or refuses a site that is not
+// password protected.
+func (fake *Server) revealPassword(writer http.ResponseWriter, site *fakeSite) {
+	if site.access == nil || site.access.mode != client.PagesAccessPassword {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeSiteNotPasswordProtected,
+			"The site is not password protected.", nil)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"username": PasswordUsername, "password": site.access.password,
+		"password_rotated_at": site.access.passwordRotatedAt})
 }
 
 func (fake *Server) withSite(writer http.ResponseWriter, name string, handle func(site *fakeSite)) {
@@ -433,6 +892,7 @@ func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Requ
 	}
 	tarReader := tar.NewReader(reader)
 	var files []client.PagesManifestFile
+	var accessFile string
 	for {
 		header, nextError := tarReader.Next()
 		if nextError == io.EOF {
@@ -449,14 +909,17 @@ func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Requ
 		}
 		hash := Hash(content)
 		fake.blobs[hash] = int64(len(content))
-		files = append(files, client.PagesManifestFile{Path: strings.TrimPrefix(header.Name, "./"), SHA256: hash,
-			SizeBytes: int64(len(content))})
+		filePath := strings.TrimPrefix(header.Name, "./")
+		if filePath == "_access" {
+			accessFile = strings.TrimSpace(string(content))
+		}
+		files = append(files, client.PagesManifestFile{Path: filePath, SHA256: hash, SizeBytes: int64(len(content))})
 	}
 	alias := aliasOf(request, "")
 	deployment := fake.insertDeploymentLocked(site.name, alias, client.PagesDeploymentReady,
 		request.URL.Query().Get("source"), files)
-	site.aliases[alias] = deployment.id
-	writeJSON(writer, http.StatusCreated, fake.deploymentView(deployment, alias))
+	site.moveAlias(alias, deployment.id)
+	writeJSON(writer, http.StatusCreated, fake.liveView(site, deployment, alias, accessFile))
 }
 
 func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
@@ -491,11 +954,12 @@ func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.R
 		uploads = append(uploads, map[string]any{"sha256": hash, "size_bytes": missing[hash], "method": "PUT",
 			"url": fake.URL + "/storage/" + hash + "?signature=made-up"})
 	}
+	view := fake.deploymentView(deployment, alias)
 	if len(missing) == 0 {
-		site.aliases[alias] = deployment.id
+		site.moveAlias(alias, deployment.id)
+		view = fake.liveView(site, deployment, alias, "")
 	}
-	writeJSON(writer, http.StatusCreated, map[string]any{"deployment": fake.deploymentView(deployment, alias),
-		"uploads": uploads})
+	writeJSON(writer, http.StatusCreated, map[string]any{"deployment": view, "uploads": uploads})
 }
 
 func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploymentID string) {
@@ -523,8 +987,8 @@ func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploym
 		return
 	}
 	deployment.status = client.PagesDeploymentReady
-	site.aliases[deployment.alias] = deployment.id
-	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
+	site.moveAlias(deployment.alias, deployment.id)
+	writeJSON(writer, http.StatusOK, fake.liveView(site, deployment, deployment.alias, ""))
 }
 
 func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, site *fakeSite, alias string) {
@@ -545,14 +1009,54 @@ func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, 
 			"Only a ready deployment can be put behind an alias.", nil)
 		return
 	}
-	site.aliases[alias] = deployment.id
+	site.moveAlias(alias, deployment.id)
 	writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, alias))
+}
+
+// rollbackAlias undoes the alias's last move with the platform's refusals:
+// an alias the site does not have, one that no longer serves the expected
+// deployment, one with no earlier deployment recorded, and one whose earlier
+// deployment is no longer ready.
+func (fake *Server) rollbackAlias(writer http.ResponseWriter, request *http.Request, site *fakeSite, alias string) {
+	var body struct {
+		ExpectedDeploymentID string `json:"expected_deployment_id"`
+	}
+	if raw, readError := io.ReadAll(request.Body); readError != nil || (len(raw) > 0 && json.Unmarshal(raw, &body) != nil) {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	served, hasAlias := site.aliases[alias]
+	if !hasAlias {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeAliasNotFound, "Alias not found.", nil)
+		return
+	}
+	if body.ExpectedDeploymentID != "" && body.ExpectedDeploymentID != served {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeAliasMoved,
+			"The alias no longer serves the deployment you expected. Read the alias again and retry.", nil)
+		return
+	}
+	moves := site.moves[alias]
+	if len(moves) == 0 || moves[len(moves)-1].to != served || moves[len(moves)-1].from == "" {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeNoEarlierDeployment,
+			"This alias has no earlier deployment recorded to return to.", nil)
+		return
+	}
+	earlier := fake.findDeploymentLocked(site.name, moves[len(moves)-1].from)
+	if earlier == nil || earlier.status != client.PagesDeploymentReady {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeEarlierDeploymentGone,
+			"The deployment this alias served before is no longer ready, so the alias cannot return to it.", nil)
+		return
+	}
+	site.moveAlias(alias, earlier.id)
+	writeJSON(writer, http.StatusOK, fake.deploymentView(earlier, alias))
 }
 
 // storeUpload is the object store: it takes a PUT of the bytes a presigned
 // URL names, refuses bytes that do not hash to that name, and records a
 // bearer token or an Ankra header sent to it as a violation.
 func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Request) {
+	fake.enterUpload()
+	defer fake.leaveUpload()
 	hash := strings.TrimPrefix(request.URL.Path, "/storage/")
 	body, readError := io.ReadAll(request.Body)
 	fake.mutex.Lock()
@@ -586,6 +1090,43 @@ func (fake *Server) storeUpload(writer http.ResponseWriter, request *http.Reques
 	}
 	fake.blobs[hash] = int64(len(body))
 	writer.WriteHeader(http.StatusOK)
+}
+
+// enterUpload counts an upload in and, while HoldUploadsUntil holds them,
+// waits until enough are in flight together.
+func (fake *Server) enterUpload() {
+	fake.mutex.Lock()
+	fake.uploadsInFlight++
+	fake.peakUploads = max(fake.peakUploads, fake.uploadsInFlight)
+	gate := fake.uploadGate
+	if gate != nil && fake.uploadsInFlight >= fake.holdUploadsUntil {
+		close(gate)
+		fake.uploadGate = nil
+	}
+	fake.mutex.Unlock()
+	if gate == nil {
+		return
+	}
+	timer := time.NewTimer(uploadHoldTimeout)
+	defer timer.Stop()
+	select {
+	case <-gate:
+	case <-timer.C:
+		fake.mutex.Lock()
+		if fake.uploadGate == gate {
+			close(gate)
+			fake.uploadGate = nil
+			fake.violations = append(fake.violations, fmt.Sprintf(
+				"the client never had %d uploads in flight at once; the most was %d", fake.holdUploadsUntil, fake.peakUploads))
+		}
+		fake.mutex.Unlock()
+	}
+}
+
+func (fake *Server) leaveUpload() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.uploadsInFlight--
 }
 
 func sortedKeys(values map[string]int64) []string {
