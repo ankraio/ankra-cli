@@ -6108,7 +6108,11 @@ func (m baseMock) ListIntegratedRegistryProjects(requestContext context.Context,
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error) {
+func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
 	return nil, errors.New("not implemented")
 }
 

@@ -271,7 +271,7 @@ Ankra's rule is **logic is open, authority is closed.** Anyone may change what a
 branch; the *protected sections* — `permissions`, `secrets`, `credentials`, `on.pull_request.fork_policy`,
 the `services` catalog, `defaults.network` above `egress-https`, and per stage: `network: services`,
 `runs_on` (`cluster`, `node_selector`, `tolerations`, `runtime_class`; not `arch`, a build target a pull
-request may change), `resources`, `timeout`, `cache`, `with`, gate/approval roles, `publish.promote_from`, `kind: external`, agent
+request may change), `resources`, `timeout`, `cache`, `with`, gate/approval roles, `publish.promote_from`, `publish.registry_project`, `kind: external`, agent
 mode — come only from the **default-branch definition an administrator approved**. This is what stops
 a pull request from granting itself a credential or moving its own pod onto a privileged node pool.
 
