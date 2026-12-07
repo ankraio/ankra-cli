@@ -4,6 +4,8 @@
 
 ### Added
 
+- **`ankra cluster managed create` gets ingress, TLS and a public domain like every cluster Ankra builds.** Once the cluster's agent is online, Ankra installs a `networking` stack with Traefik behind the provider's load balancer, cert-manager and the `letsencrypt-prod` ClusterIssuer; an Ankra Cloud `--dev-cluster` keeps its bundled Traefik and gets cert-manager and the issuer only. The cluster also gets its generated subdomain with external-dns. `--include-networking=false` and `--include-dns=false` opt out. The flags are sent only when set, so an older platform receives the request it always did and installs neither.
+
 - **`ankra pipeline get` shows what the caches cost each step.** A "Cache time per step" section lists, for every step whose agent reported cache times, how many caches hit or missed, the restore time with its download rate, and the save time; `--step <step>` gains RATE and SAVE TOOK columns. Needs a platform that reports save times; older platforms show the restore times they always had.
 
 ## v0.104.0 - 2026-12-07
