@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`ankra cluster managed node list|restart|console`: a way below Kubernetes on Ankra Cloud Kubernetes clusters.** When a node itself is in trouble, a wedged container runtime for example, `console` prints the last 64 KiB of the serial console of the server behind it (kernel, systemd and cloud-init output), and `restart` power-cycles that server. `restart` asks first, says every pod on the node is interrupted until it is back, and `--yes` skips the question. `list` shows each node's pool, server state, readiness (`unknown` when the provider did not say) and server id. `--node` names the node; a cluster with one node, such as a dev cluster, needs none, and one with several lists them when it is missing. `--provider` defaults to `ankracloud_k8s`; other managed providers answer that they do not support node actions. Restarts and console reads are written to the organisation audit log, restart and console need the permission to operate clusters, and `-o json` and `-o yaml` print the platform's answer. Needs the platform's managed node routes; an older platform answers not found.
 - **`ankra pipeline get` shows what the caches cost each step.** A "Cache time per step" section lists, for every step whose agent reported cache times, how many caches hit or missed, the restore time with its download rate, and the save time; `--step <step>` gains RATE and SAVE TOOK columns. Needs a platform that reports save times; older platforms show the restore times they always had.
 
 ## v0.104.0 - 2026-12-07

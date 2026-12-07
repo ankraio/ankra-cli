@@ -4021,6 +4021,18 @@ func (m baseMock) StartManagedCluster(provider client.ManagedK8sProvider, cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListManagedClusterNodes(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterNodesResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestartManagedClusterNode(provider client.ManagedK8sProvider, clusterID string, nodeName string) (*client.ManagedClusterNodeRestartResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetManagedClusterNodeConsole(provider client.ManagedK8sProvider, clusterID string, nodeName string) (*client.ManagedClusterNodeConsoleResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DiscoverManagedClusters(provider client.ManagedK8sProvider, credentialID string) (*client.DiscoverManagedClustersResponse, error) {
 	return nil, errors.New("not implemented")
 }

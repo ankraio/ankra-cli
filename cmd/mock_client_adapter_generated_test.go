@@ -3950,6 +3950,14 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
 }
+func (m mockClientAdapter) GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+	}); ok {
+		return target.GetManagedClusterNodeConsole(a0, a1, a2)
+	}
+	return baseMock{}.GetManagedClusterNodeConsole(a0, a1, a2)
+}
 func (m mockClientAdapter) GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error) {
 	if target, ok := m.target.(interface {
 		GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
@@ -6326,6 +6334,14 @@ func (m mockClientAdapter) ListMCPToolGrants(a0 context.Context, a1 string) ([]c
 	}
 	return baseMock{}.ListMCPToolGrants(a0, a1)
 }
+func (m mockClientAdapter) ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error) {
+	if target, ok := m.target.(interface {
+		ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+	}); ok {
+		return target.ListManagedClusterNodes(a0, a1)
+	}
+	return baseMock{}.ListManagedClusterNodes(a0, a1)
+}
 func (m mockClientAdapter) ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error)
@@ -8077,6 +8093,14 @@ func (m mockClientAdapter) RestartHetznerClusterNode(a0 string, a1 string) (*cli
 		return target.RestartHetznerClusterNode(a0, a1)
 	}
 	return baseMock{}.RestartHetznerClusterNode(a0, a1)
+}
+func (m mockClientAdapter) RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error) {
+	if target, ok := m.target.(interface {
+		RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+	}); ok {
+		return target.RestartManagedClusterNode(a0, a1, a2)
+	}
+	return baseMock{}.RestartManagedClusterNode(a0, a1, a2)
 }
 func (m mockClientAdapter) RestartOvhClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error) {
 	if target, ok := m.target.(interface {
@@ -12605,6 +12629,15 @@ var _ interface {
 var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
+var _ interface {
+	GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+} = (*managedNodeMock)(nil)
 var _ interface {
 	ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
 } = (*managedTierMock)(nil)
