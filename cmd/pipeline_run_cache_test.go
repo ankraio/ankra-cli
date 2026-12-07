@@ -232,3 +232,23 @@ func TestPipelineStepCachesTableShowsTheRateAndTheSaveTime(t *testing.T) {
 		t.Errorf("a rate with an unreported size or time must read -")
 	}
 }
+
+func TestPipelineRunDetailNamesUnlistedOutcomesAndUnreportedSaveTimes(t *testing.T) {
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 15, ID: "run-15", Status: "concluded"},
+		Steps: []client.PipelineStep{
+			{StepKey: "build", Attempt: 1, Caches: []client.PipelineStepCache{
+				{Path: "/workspace/a", Outcome: "skipped", DurationMilliseconds: 3000},
+				{Path: "/workspace/b", Outcome: "hit", DurationMilliseconds: 1000},
+			}},
+		},
+	}, client.PipelineSelector{})
+	expected := "build (attempt 1): 1 hit, 1 skipped; restore 4s, save unknown"
+	if !strings.Contains(output.String(), expected) {
+		t.Errorf("output missing %q:\n%s", expected, output.String())
+	}
+	if strings.Contains(output.String(), "save 0s") {
+		t.Errorf("an unreported save time is printed as a measured 0s:\n%s", output.String())
+	}
+}

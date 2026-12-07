@@ -944,10 +944,24 @@ func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
 			continue
 		}
 		outcomes := make([]string, 0, len(outcomeCounts))
-		for _, outcome := range []string{"hit", "restored", "miss", "failed"} {
+		listedOutcomes := []string{"hit", "restored", "miss", "failed"}
+		for _, outcome := range listedOutcomes {
 			if outcomeCounts[outcome] > 0 {
 				outcomes = append(outcomes, fmt.Sprintf("%d %s", outcomeCounts[outcome], outcome))
+				delete(outcomeCounts, outcome)
 			}
+		}
+		otherOutcomes := make([]string, 0, len(outcomeCounts))
+		for outcome := range outcomeCounts {
+			otherOutcomes = append(otherOutcomes, outcome)
+		}
+		sort.Strings(otherOutcomes)
+		for _, outcome := range otherOutcomes {
+			label := outcome
+			if label == "" {
+				label = "unreported"
+			}
+			outcomes = append(outcomes, fmt.Sprintf("%d %s", outcomeCounts[outcome], label))
 		}
 		line := fmt.Sprintf("  %s (attempt %d): %s; restore %s", step.StepKey, step.Attempt,
 			strings.Join(outcomes, ", "), (time.Duration(restoreMilliseconds) * time.Millisecond).String())
@@ -955,7 +969,11 @@ func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
 			line += " (" + formatPipelineCacheBytes(restoredBytes) + ", " +
 				formatPipelineCacheRate(restoredBytes, restoreMilliseconds) + ")"
 		}
-		line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
+		if saveMilliseconds > 0 {
+			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
+		} else {
+			line += ", save unknown"
+		}
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
