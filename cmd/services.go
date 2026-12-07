@@ -322,6 +322,14 @@ type APIClient interface {
 	CreateCloudflareRecord(ctx context.Context, credentialName, domainID string, input client.CreateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	UpdateCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string, input client.UpdateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	DeleteCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string) error
+	ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error)
+	ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error)
+	ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error)
+	ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error)
+	CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error)
+	UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error)
+	DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error
+	VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error)
 	ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error)
 	GetOrganisationDomain(ctx context.Context) (*client.OrganisationDomain, error)
 	GetOrganisationPreviewSettings(ctx context.Context) (*client.OrganisationPreviewSettings, error)
@@ -1281,6 +1289,8 @@ type APIClient interface {
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)
+	GetHostedLogsBilling(ctx context.Context) (*client.HostedLogsBilling, error)
+	UpdateHostedLogsBilling(ctx context.Context, update client.HostedLogsBillingUpdate) (*client.HostedLogsBilling, error)
 	ListAuditLogs(ctx context.Context, filters client.AuditLogFilters) (*client.AuditLogTrail, error)
 	ExportAuditLogs(ctx context.Context, filters client.AuditLogFilters, format string, destination io.Writer) (*client.AuditLogExportResult, error)
 	TestAlertDestination(destinationID string) (*client.AlertDestinationTestResult, error)

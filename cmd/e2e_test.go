@@ -1169,6 +1169,38 @@ func (m baseMock) DeleteCloudflareRecord(ctx context.Context, credentialName, do
 	return errors.New("not implemented")
 }
 
+func (m baseMock) ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetOrganisationDnsZone(ctx context.Context) (*client.DnsZone, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4134,6 +4166,14 @@ func (m baseMock) GetAISpendCap() (*client.AISpendCap, error) {
 }
 
 func (m baseMock) UpdateAISpendCap(client.AISpendCapUpdate) (*client.AISpendCap, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetHostedLogsBilling(context.Context) (*client.HostedLogsBilling, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateHostedLogsBilling(context.Context, client.HostedLogsBillingUpdate) (*client.HostedLogsBilling, error) {
 	return nil, errors.New("not implemented")
 }
 
