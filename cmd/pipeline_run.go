@@ -934,10 +934,21 @@ func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
 	for _, step := range detail.Steps {
 		var restoreMilliseconds, saveMilliseconds, restoredBytes int64
 		outcomeCounts := map[string]int{}
+		var ratedBytes, ratedMilliseconds int64
+		hasUnratedBytes, hasUnreportedSave := false, false
 		for _, cache := range step.Caches {
 			restoreMilliseconds += cache.DurationMilliseconds
 			saveMilliseconds += cache.SaveDurationMilliseconds
 			restoredBytes += cache.Bytes
+			if cache.Bytes > 0 && cache.DurationMilliseconds > 0 {
+				ratedBytes += cache.Bytes
+				ratedMilliseconds += cache.DurationMilliseconds
+			} else if cache.Bytes > 0 {
+				hasUnratedBytes = true
+			}
+			if cache.Saved && cache.SaveDurationMilliseconds <= 0 {
+				hasUnreportedSave = true
+			}
 			outcomeCounts[cache.Outcome]++
 		}
 		if restoreMilliseconds == 0 && saveMilliseconds == 0 {
@@ -966,13 +977,19 @@ func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
 		line := fmt.Sprintf("  %s (attempt %d): %s; restore %s", step.StepKey, step.Attempt,
 			strings.Join(outcomes, ", "), (time.Duration(restoreMilliseconds) * time.Millisecond).String())
 		if restoredBytes > 0 {
-			line += " (" + formatPipelineCacheBytes(restoredBytes) + ", " +
-				formatPipelineCacheRate(restoredBytes, restoreMilliseconds) + ")"
+			rate := formatPipelineCacheRate(ratedBytes, ratedMilliseconds)
+			if hasUnratedBytes {
+				rate = "-"
+			}
+			line += " (" + formatPipelineCacheBytes(restoredBytes) + ", " + rate + ")"
 		}
-		if saveMilliseconds > 0 {
-			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
-		} else {
+		switch {
+		case saveMilliseconds <= 0:
 			line += ", save unknown"
+		case hasUnreportedSave:
+			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String() + " (partial)"
+		default:
+			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
 		}
 		lines = append(lines, line)
 	}

@@ -252,3 +252,21 @@ func TestPipelineRunDetailNamesUnlistedOutcomesAndUnreportedSaveTimes(t *testing
 		t.Errorf("an unreported save time is printed as a measured 0s:\n%s", output.String())
 	}
 }
+
+func TestPipelineRunDetailDoesNotPresentPartialCacheFiguresAsTotals(t *testing.T) {
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 16, ID: "run-16", Status: "concluded"},
+		Steps: []client.PipelineStep{
+			{StepKey: "build", Attempt: 1, Caches: []client.PipelineStepCache{
+				{Path: "/a", Outcome: "hit", Bytes: 20 << 20, DurationMilliseconds: 2000, Saved: true,
+					SaveDurationMilliseconds: 1000},
+				{Path: "/b", Outcome: "hit", Bytes: 10 << 20, Saved: true},
+			}},
+		},
+	}, client.PipelineSelector{})
+	expected := "build (attempt 1): 2 hit; restore 2s (30.0 MiB, -), save 1s (partial)"
+	if !strings.Contains(output.String(), expected) {
+		t.Errorf("output missing %q:\n%s", expected, output.String())
+	}
+}
