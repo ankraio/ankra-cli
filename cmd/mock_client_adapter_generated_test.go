@@ -5470,6 +5470,14 @@ func (m mockClientAdapter) ListAPITokens() ([]client.APIToken, error) {
 	}
 	return baseMock{}.ListAPITokens()
 }
+func (m mockClientAdapter) ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error) {
+	if target, ok := m.target.(interface {
+		ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error)
+	}); ok {
+		return target.ListAgentCINodes(a0, a1)
+	}
+	return baseMock{}.ListAgentCINodes(a0, a1)
+}
 func (m mockClientAdapter) ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error)
@@ -9562,6 +9570,14 @@ func (m mockClientAdapter) UnbindServiceConsumer(a0 context.Context, a1 string, 
 	}
 	return baseMock{}.UnbindServiceConsumer(a0, a1, a2)
 }
+func (m mockClientAdapter) UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error) {
+	if target, ok := m.target.(interface {
+		UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error)
+	}); ok {
+		return target.UndegradeAgentCINode(a0, a1, a2, a3)
+	}
+	return baseMock{}.UndegradeAgentCINode(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) UndeprecateStackProfileVersion(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		UndeprecateStackProfileVersion(a0 context.Context, a1 string, a2 int) (json.RawMessage, error)
@@ -10824,6 +10840,12 @@ var _ interface {
 var _ interface {
 	UpdateAgentCISettings(a0 context.Context, a1 string, a2 client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 } = (*agentCIMock)(nil)
+var _ interface {
+	ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error)
+} = (*agentCINodesMock)(nil)
+var _ interface {
+	UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error)
+} = (*agentCINodesMock)(nil)
 var _ interface {
 	GetAgentCISettings(a0 context.Context, a1 string) (*client.AgentCISettings, error)
 } = (*agentCIQuarantineMock)(nil)

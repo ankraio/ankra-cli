@@ -291,6 +291,8 @@
     "ankra cluster agent auto-upgrade disable",
     "ankra cluster agent auto-upgrade enable",
     "ankra cluster agent ci get",
+    "ankra cluster agent ci node undegrade",
+    "ankra cluster agent ci nodes",
     "ankra cluster agent ci set",
     "ankra cluster agent resources get",
     "ankra cluster agent resources set",

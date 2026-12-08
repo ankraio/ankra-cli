@@ -2328,6 +2328,15 @@ func (m baseMock) UpdateAgentResources(ctx context.Context, clusterID string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UndegradeAgentCINode(ctx context.Context, clusterID string, nodeName string,
+	holdOffMinutes *int) (*client.AgentCINodeUndegradeResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetAgentTolerations(ctx context.Context, clusterID string) (*client.AgentTolerations, error) {
 	return nil, errors.New("not implemented")
 }
