@@ -932,6 +932,7 @@
     "ankra org assign",
     "ankra org audit-logs export",
     "ankra org audit-logs list",
+    "ankra org billing plan set",
     "ankra org billing standing",
     "ankra org billing wallet",
     "ankra org ci-settings get",
