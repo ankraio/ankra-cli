@@ -730,10 +730,6 @@ var ankraCloudK8sControlPlanes = []string{"development", "production"}
 // devClusterPoolName is the one node pool an Ankra Cloud dev cluster has.
 const devClusterPoolName = "dev"
 
-// applyDevClusterFlags shapes the request for an Ankra Cloud dev cluster:
-// one node pool of exactly one node (named dev unless --node-pool-name says
-// otherwise), no autoscaling and no network range, since the one server is
-// the whole cluster and joins no network Ankra creates.
 // applyManagedBatteryFlags sends --include-networking and --include-dns only
 // when the user set them. The platform defaults both on, so an unset flag
 // leaves the choice to it, and an older platform that predates the options
@@ -749,6 +745,10 @@ func applyManagedBatteryFlags(cmd *cobra.Command, request *client.CreateManagedC
 	}
 }
 
+// applyDevClusterFlags shapes the request for an Ankra Cloud dev cluster:
+// one node pool of exactly one node (named dev unless --node-pool-name says
+// otherwise), no autoscaling and no network range, since the one server is
+// the whole cluster and joins no network Ankra creates.
 func applyDevClusterFlags(cmd *cobra.Command, request *client.CreateManagedClusterRequest) error {
 	if cmd.Flags().Changed("node-pool-count") {
 		if count, _ := cmd.Flags().GetInt("node-pool-count"); count != 1 {
