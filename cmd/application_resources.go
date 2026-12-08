@@ -81,9 +81,7 @@ func newApplicationSubresourceCommand(name string, short string, invoke applicat
 func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(
 		newApplicationListCommand(),
-		newApplicationSubresourceCommand("get", "Show an application's detail", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
-			return apiClient.GetApplicationRaw(command.Context(), applicationID)
-		}),
+		newApplicationGetCommand(),
 		newApplicationJobsCommand(),
 		newApplicationSubresourceCommand("retry", "Re-trigger a failed application's setup", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
 			return apiClient.RetryApplication(command.Context(), applicationID)

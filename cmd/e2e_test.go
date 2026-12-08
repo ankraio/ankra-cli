@@ -599,6 +599,10 @@ func (m baseMock) GetApplicationRaw(requestContext context.Context, applicationI
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

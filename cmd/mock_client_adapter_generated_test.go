@@ -3054,6 +3054,14 @@ func (m mockClientAdapter) GetApplicationLaunchPlan(a0 context.Context, a1 strin
 	}
 	return baseMock{}.GetApplicationLaunchPlan(a0, a1, a2)
 }
+func (m mockClientAdapter) GetApplicationOnboardingStop(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationOnboardingStop(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationOnboardingStop(a0, a1)
+	}
+	return baseMock{}.GetApplicationOnboardingStop(a0, a1)
+}
 func (m mockClientAdapter) GetApplicationOverviewLayout(a0 context.Context, a1 string) (*client.ApplicationOverviewLayout, error) {
 	if target, ok := m.target.(interface {
 		GetApplicationOverviewLayout(a0 context.Context, a1 string) (*client.ApplicationOverviewLayout, error)
