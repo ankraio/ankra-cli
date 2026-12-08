@@ -12413,6 +12413,15 @@ var _ interface {
 	DeleteDigitaloceanNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
+	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
+	GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
+	ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
 	DiscardClusterStackDraft(a0 context.Context, a1 string, a2 string, a3 bool) (*client.StackDraftDiscardResult, error)
 } = (*discardDraftMock)(nil)
 var _ interface {
