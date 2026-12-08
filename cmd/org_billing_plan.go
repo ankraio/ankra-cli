@@ -57,7 +57,7 @@ limits apply instead. The platform refuses a free-of-charge plan while the
 organisation still holds paid playgrounds or registry storage blocks.
 
 Examples:
-  ankra org billing plan set 3f6c1d2e-8a4b-4c5d-9e0f-1a2b3c4d5e6f --plan free --reason "card-free cluster create agreed in ticket PLA-123"`,
+  ankra org billing plan set 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --plan free --reason "card-free cluster create agreed in ticket PLA-123"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		organisationID := strings.TrimSpace(args[0])
