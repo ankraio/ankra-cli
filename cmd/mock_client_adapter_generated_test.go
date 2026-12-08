@@ -9290,6 +9290,14 @@ func (m mockClientAdapter) StartSecurityRemediations(a0 context.Context, a1 stri
 	}
 	return baseMock{}.StartSecurityRemediations(a0, a1)
 }
+func (m mockClientAdapter) StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error) {
+	if target, ok := m.target.(interface {
+		StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error)
+	}); ok {
+		return target.StartTicketCodingAgent(a0, a1)
+	}
+	return baseMock{}.StartTicketCodingAgent(a0, a1)
+}
 func (m mockClientAdapter) StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error) {
 	if target, ok := m.target.(interface {
 		StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error)

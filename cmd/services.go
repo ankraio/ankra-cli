@@ -684,6 +684,7 @@ type APIClient interface {
 	NestTicket(ticketID string, request client.TicketNestRequest) (*client.Ticket, error)
 	DetachTicket(ticketID string, reason string) (*client.Ticket, error)
 	CloseTicket(ticketID string, request client.TicketCloseRequest) (*client.Ticket, error)
+	StartTicketCodingAgent(ticketID string, request client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error)
 	CreateTicket(request client.TicketCreateRequest) (*client.Ticket, error)
 	CreateSubTicket(parentTicketID string, request client.TicketCreateRequest) (*client.Ticket, error)
 	AssignTicket(ctx context.Context, ticketID string, request client.TicketAssignRequest) (json.RawMessage, error)

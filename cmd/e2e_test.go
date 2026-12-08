@@ -6252,6 +6252,10 @@ func (m baseMock) CloseTicket(ticketID string, request client.TicketCloseRequest
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) StartTicketCodingAgent(ticketID string, request client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreateTicket(request client.TicketCreateRequest) (*client.Ticket, error) {
 	return nil, errors.New("not implemented")
 }
