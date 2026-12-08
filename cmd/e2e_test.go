@@ -2525,6 +2525,14 @@ func (m baseMock) GetUpgradePreflight(kind, clusterID, targetVersion string) (*c
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetUpdateChannel(kind, clusterID, channel string) (*client.UpdateChannelResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetUpgradeRecommendation(kind, clusterID string) (*client.UpgradeRecommendation, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) EstimateUpgradeRehearsal(clusterID, targetVersion string) (*client.UpgradeRehearsalEstimateResponse, error) {
 	return nil, errors.New("not implemented")
 }

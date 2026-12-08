@@ -5166,6 +5166,14 @@ func (m mockClientAdapter) GetUpgradePreflight(a0 string, a1 string, a2 string) 
 	}
 	return baseMock{}.GetUpgradePreflight(a0, a1, a2)
 }
+func (m mockClientAdapter) GetUpgradeRecommendation(a0 string, a1 string) (*client.UpgradeRecommendation, error) {
+	if target, ok := m.target.(interface {
+		GetUpgradeRecommendation(a0 string, a1 string) (*client.UpgradeRecommendation, error)
+	}); ok {
+		return target.GetUpgradeRecommendation(a0, a1)
+	}
+	return baseMock{}.GetUpgradeRecommendation(a0, a1)
+}
 func (m mockClientAdapter) GetUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error) {
 	if target, ok := m.target.(interface {
 		GetUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error)
@@ -9161,6 +9169,14 @@ func (m mockClientAdapter) SetUpcloudGatewayPlan(a0 context.Context, a1 string, 
 		return target.SetUpcloudGatewayPlan(a0, a1, a2)
 	}
 	return baseMock{}.SetUpcloudGatewayPlan(a0, a1, a2)
+}
+func (m mockClientAdapter) SetUpdateChannel(a0 string, a1 string, a2 string) (*client.UpdateChannelResult, error) {
+	if target, ok := m.target.(interface {
+		SetUpdateChannel(a0 string, a1 string, a2 string) (*client.UpdateChannelResult, error)
+	}); ok {
+		return target.SetUpdateChannel(a0, a1, a2)
+	}
+	return baseMock{}.SetUpdateChannel(a0, a1, a2)
 }
 func (m mockClientAdapter) SetWorkerSelfHeal(a0 context.Context, a1 string, a2 bool) (*client.WorkerSelfHeal, error) {
 	if target, ok := m.target.(interface {

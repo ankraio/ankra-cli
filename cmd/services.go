@@ -843,6 +843,8 @@ type APIClient interface {
 	ScaleHetznerWorkers(clusterID string, workerCount int, drainOptions client.DrainOptions) (*client.ScaleWorkersResult, error)
 	GetHetznerK8sVersion(clusterID string) (*client.K8sVersionInfo, error)
 	GetUpgradePreflight(kind, clusterID, targetVersion string) (*client.UpgradePreflightReport, error)
+	SetUpdateChannel(kind, clusterID, channel string) (*client.UpdateChannelResult, error)
+	GetUpgradeRecommendation(kind, clusterID string) (*client.UpgradeRecommendation, error)
 	EstimateUpgradeRehearsal(clusterID, targetVersion string) (*client.UpgradeRehearsalEstimateResponse, error)
 	StartUpgradeRehearsal(clusterID, targetVersion, consentReason string) (*client.UpgradeRehearsalStartResponse, error)
 	ListUpgradeRehearsals(clusterID string) (*client.UpgradeRehearsalListResponse, error)
