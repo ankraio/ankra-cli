@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -223,6 +224,27 @@ func (client *Client) ListApplicationsRaw(requestContext context.Context, page i
 
 func (client *Client) GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error) {
 	return client.applicationResourceRequest(requestContext, http.MethodGet, applicationPath(applicationID, ""), nil, nil)
+}
+
+// GetApplicationOnboardingStop reads where the application's onboarding
+// stands and, when it has stopped, the platform's one stop record: the
+// cause, who acts next and what they do (GET
+// /api/v1/org/applications/{id}/onboarding-stop). A platform that predates
+// the route answers 404 or 405, which IsOnboardingStopNotServed reports.
+func (client *Client) GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+	return client.applicationResourceRequest(requestContext, http.MethodGet, applicationPath(applicationID, "/onboarding-stop"), nil, nil)
+}
+
+// IsOnboardingStopNotServed reports an onboarding stop read that a platform
+// without the route answered: a 404 or a 405. It says nothing about the
+// onboarding, so a caller shows no record rather than an error or an empty
+// one.
+func IsOnboardingStopNotServed(readError error) bool {
+	var unexpected *UnexpectedResponseError
+	if !errors.As(readError, &unexpected) {
+		return false
+	}
+	return unexpected.StatusCode == http.StatusNotFound || unexpected.StatusCode == http.StatusMethodNotAllowed
 }
 
 func (client *Client) GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error) {
