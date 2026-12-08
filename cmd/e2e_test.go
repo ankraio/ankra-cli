@@ -411,6 +411,10 @@ func (m baseMock) GetApplicationEnvironments(requestContext context.Context, app
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) PreviewApplicationPromotion(requestContext context.Context, applicationID string, query url.Values) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
