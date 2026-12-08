@@ -144,8 +144,8 @@ var managedQuotaRequestWithdrawCmd = &cobra.Command{
 		"clusters are built in, so Ankra Cloud staff no longer decide on it and a new request can be filed. " +
 		"Only a pending request can be withdrawn; find its id with `ankra cluster managed quota requests`.\n\n" +
 		"Asks for confirmation first (--yes skips it). Withdrawing needs credentials.write for the whole organisation.",
-	Example: `  ankra cluster managed quota request withdraw 0b9d6c1e-7f0a-4c55-9d1e-2f1f3b0c9a77
-  ankra cluster managed quota request withdraw 0b9d6c1e-7f0a-4c55-9d1e-2f1f3b0c9a77 --yes`,
+	Example: `  ankra cluster managed quota request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra cluster managed quota request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
