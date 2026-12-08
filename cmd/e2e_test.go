@@ -351,6 +351,22 @@ func (m baseMock) CreateStackProfileShare(requestContext context.Context, profil
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetStackProfilePlacement(requestContext context.Context, profileID string, setRequest client.SetStackProfilePlacementRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PlanStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeleteStackProfileShare(requestContext context.Context, profileID string, shareID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
