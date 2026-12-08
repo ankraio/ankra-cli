@@ -58,7 +58,16 @@ change another organisation you administer.`,
 var orgCISettingsGetCmd = &cobra.Command{
 	Use:   "get",
 	Short: "Show the organisation's pipeline settings and capacity",
-	Args:  cobra.NoArgs,
+	Long: `Show the organisation's pipeline settings and the pipeline cluster's
+capacity.
+
+The "Platform builds enabled" line reports Ankra's grant of the platform
+builders to this organisation. It is not a setting, so no 'set' flag changes
+it, and it is on for every organisation unless Ankra has switched it off for
+yours. If it reads no, open a support ticket naming the organisation and the
+pipeline cluster. A platform that predates the grant leaves the line out.
+See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 		defer cancel()
@@ -330,7 +339,9 @@ grant of the platform-builders capability to this organisation, not a setting
 of it - a read-only report of a decision only Ankra can take. The endpoint
 refuses a body that names it with HTTP 422 ("platform_builds_enabled is
 Ankra's grant, not a setting of this organisation"), so writing back a 'get'
-payload wholesale is refused rather than half-applied. Ask Ankra to enable it.
+payload wholesale is refused rather than half-applied. The grant is on for
+every organisation unless Ankra has switched it off for yours; 'get --help'
+says what to do when it reads no.
 
 Requires organisation admin. A member's attempt is refused with exit code 7.`,
 	Args: cobra.NoArgs,
