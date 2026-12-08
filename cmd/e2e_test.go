@@ -6132,6 +6132,10 @@ func (m baseMock) ListRegistryStorageRepositories(requestContext context.Context
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListRegistryImages(requestContext context.Context, query client.RegistryImagesQuery) (*client.RegistryImagePage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetRegistryRetention(requestContext context.Context) (*client.RegistryRetention, error) {
 	return nil, errors.New("not implemented")
 }
