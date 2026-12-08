@@ -60,20 +60,6 @@ func formatSeconds(seconds *int64) string {
 	return (time.Duration(*seconds) * time.Second).String()
 }
 
-func optionalText(value *string) string {
-	if value == nil || *value == "" {
-		return "-"
-	}
-	return *value
-}
-
-func optionalTimeAgo(value *string) string {
-	if value == nil || *value == "" {
-		return "-"
-	}
-	return formatTimeAgo(*value)
-}
-
 func printDisasterRecoveryPair(pair *client.DisasterRecoveryPair) {
 	fmt.Println("Disaster recovery pair:")
 	fmt.Printf("  ID:              %s\n", pair.ID)
