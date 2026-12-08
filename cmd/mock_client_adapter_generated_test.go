@@ -14168,6 +14168,12 @@ var _ interface {
 	UpdateUpcloudZonePool(a0 context.Context, a1 string, a2 []string, a3 bool) (*client.UpdateUpcloudZonePoolResult, bool, error)
 } = (*upcloudZonePoolMock)(nil)
 var _ interface {
+	GetUpgradeRecommendation(a0 string, a1 string) (*client.UpgradeRecommendation, error)
+} = (*updateChannelMock)(nil)
+var _ interface {
+	SetUpdateChannel(a0 string, a1 string, a2 string) (*client.UpdateChannelResult, error)
+} = (*updateChannelMock)(nil)
+var _ interface {
 	DecryptYAML(a0 string) (string, error)
 } = (*upgradeMock)(nil)
 var _ interface {
