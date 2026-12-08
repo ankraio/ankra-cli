@@ -12568,6 +12568,9 @@ var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*imageReadsMock)(nil)
 var _ interface {
+	ImportStackProfile(a0 client.ImportStackProfileRequest) (*client.CreateStackProfileResult, error)
+} = (*importRecordingMock)(nil)
+var _ interface {
 	UpdateHetznerNodeGroupAutoscaling(a0 context.Context, a1 string, a2 string, a3 client.NodeGroupAutoscalingRequest, a4 bool) (*client.NodeGroupAutoscalingResult, bool, error)
 } = (*inBoundsAutoscalingMock)(nil)
 var _ interface {
@@ -13873,6 +13876,9 @@ var _ interface {
 var _ interface {
 	InstantiateStackProfile(a0 context.Context, a1 string, a2 client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error)
 } = (*stackProfileMock)(nil)
+var _ interface {
+	ListSecretSlots(a0 context.Context) (*client.SecretSlotListResult, error)
+} = (*stackProfileSecretBindingMock)(nil)
 var _ interface {
 	DeleteStack(a0 context.Context, a1 string, a2 string) (*client.DeleteStackResult, error)
 } = (*stacksDeleteMock)(nil)
