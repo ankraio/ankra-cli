@@ -627,6 +627,16 @@ function analyze(   index_, package, project, path, base, directory, module, own
 	}
 }
 
+# print_reason writes the sentence a person reads beside a stage whose
+# inputs were inferred (changes: auto): ankra.affected.<key>.reason.
+function print_reason(key, text) {
+	gsub(/[\r\n]/, " ", text)
+	if (length(text) > 300) {
+		text = substr(text, 1, 297) "..."
+	}
+	printf "ankra.affected.%s%s=%s\n", key, ".reason", text >> out
+}
+
 # go_owner answers the package a changed file belongs to: the nearest
 # package directory at or above it inside the same module, or "".
 function go_owner(directory,   module) {
@@ -645,7 +655,7 @@ function go_owner(directory,   module) {
 	}
 }
 
-function decide(key,   is_root, edges, index_, has_go, has_pnpm, is_unknown, root_count, roots, reason, queue, head, tail, current, neighbours, neighbour_count, neighbour_index, visited, pattern, base, is_wildcard, package, matched, name, members, member_count, member_index, project) {
+function decide(key,   forced, why, has_scope, scope_reason, changed_index, is_root, edges, index_, has_go, has_pnpm, is_unknown, root_count, roots, reason, queue, head, tail, current, neighbours, neighbour_count, neighbour_index, visited, pattern, base, is_wildcard, package, matched, name, members, member_count, member_index, project) {
 	has_go = 0
 	has_pnpm = 0
 	is_unknown = 0
@@ -658,6 +668,26 @@ function decide(key,   is_root, edges, index_, has_go, has_pnpm, is_unknown, roo
 		}
 		pattern = target_pattern[index_]
 		matched = 0
+		if (target_ecosystem[index_] == "all") {
+			if (forced == "") {
+				forced = pattern
+			}
+			continue
+		}
+		if (target_ecosystem[index_] == "why") {
+			why = pattern
+			continue
+		}
+		if (target_ecosystem[index_] == "prefix" || target_ecosystem[index_] == "file") {
+			has_scope = 1
+			base = target_ecosystem[index_] == "prefix" ? substr(pattern, 5) : pattern
+			for (changed_index = 1; changed_index <= changed_count && scope_reason == ""; changed_index++) {
+				if (target_ecosystem[index_] == "prefix" ? is_within(base, changed[changed_index]) : changed[changed_index] == base) {
+					scope_reason = changed[changed_index] " is under " base (target_ecosystem[index_] == "prefix" ? "/" : "")
+				}
+			}
+			continue
+		}
 		if (target_ecosystem[index_] == "go") {
 			has_go = 1
 			if (substr(pattern, 1, 7) == "import:") {
@@ -723,7 +753,22 @@ function decide(key,   is_root, edges, index_, has_go, has_pnpm, is_unknown, roo
 				key, target_ecosystem[index_], substr(target_pattern[index_], index(target_pattern[index_], ":") + 1) > "/dev/stderr"
 		}
 	}
+	if (forced != "") {
+		printf "ankra.affected.%s=true\n", key >> out
+		print_reason(key, "runs: " forced)
+		printf "[ankra] affected: stage %s runs: %s\n", key, forced > "/dev/stderr"
+		return
+	}
 	if (is_unknown) {
+		if (has_scope) {
+			print_reason(key, "runs: part of what it reads names nothing in this repository")
+		}
+		return
+	}
+	if (scope_reason != "") {
+		printf "ankra.affected.%s=true\n", key >> out
+		print_reason(key, "runs: " scope_reason)
+		printf "[ankra] affected: stage %s runs: %s\n", key, scope_reason > "/dev/stderr"
 		return
 	}
 
@@ -780,9 +825,16 @@ function decide(key,   is_root, edges, index_, has_go, has_pnpm, is_unknown, roo
 
 	if (reason != "") {
 		printf "ankra.affected.%s=true\n", key >> out
+		if (has_scope) {
+			print_reason(key, "runs: " reason " changed and is in the dependency graph of what it reads")
+		}
 		printf "[ankra] affected: stage %s runs: %s changed and is in its dependency graph\n", key, reason > "/dev/stderr"
 	} else {
 		printf "ankra.affected.%s=false\n", key >> out
+		if (has_scope) {
+			print_reason(key, "skipped: no change under " why)
+			printf "[ankra] affected: stage %s is not affected: no change under %s\n", key, why > "/dev/stderr"
+		}
 		printf "[ankra] affected: stage %s is not affected: no changed file is in its dependency graph (%d packages and projects)\n", key, tail > "/dev/stderr"
 	}
 }
