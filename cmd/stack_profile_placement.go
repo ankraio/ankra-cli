@@ -190,13 +190,6 @@ func renderPlacementPlan(output io.Writer, plan placementPlan) {
 	_ = writer.Flush()
 }
 
-func valueOrDash(value *string) string {
-	if value == nil || *value == "" {
-		return "-"
-	}
-	return *value
-}
-
 // placementRequestFromFlags builds the PUT body from the set command's flags.
 func placementRequestFromFlags(cmd *cobra.Command) (client.SetStackProfilePlacementRequest, error) {
 	setRequest := client.SetStackProfilePlacementRequest{Selector: map[string]string{}}
