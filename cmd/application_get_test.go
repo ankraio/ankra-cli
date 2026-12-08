@@ -165,3 +165,28 @@ func TestApplicationGetUsesTheRecordTheDetailCarries(t *testing.T) {
 		t.Fatalf("the carried record must be shown once, stdout:\n%s\nstderr: %q", stdout, stderr)
 	}
 }
+
+// The member is only spliced into an object: a detail that is not one (a
+// null) is returned untouched, never corrupted into invalid JSON.
+func TestWithApplicationOnboardingSplicesOnlyIntoAnObject(t *testing.T) {
+	onboarding := json.RawMessage(applicationGetTestLive)
+	for _, detail := range []string{"null", " null "} {
+		folded, foldError := withApplicationOnboarding(json.RawMessage(detail), onboarding)
+		if foldError != nil || string(folded) != detail {
+			t.Fatalf("a %q detail must come back untouched, got %q, %v", detail, folded, foldError)
+		}
+	}
+	for detail, want := range map[string]string{
+		`{}`:            `{"onboarding":` + applicationGetTestLive + `}`,
+		` {"a":1} `:     `{"a":1,"onboarding":` + applicationGetTestLive + `}`,
+		`{"a":1,"b":2}`: `{"a":1,"b":2,"onboarding":` + applicationGetTestLive + `}`,
+	} {
+		folded, foldError := withApplicationOnboarding(json.RawMessage(detail), onboarding)
+		if foldError != nil || string(folded) != want {
+			t.Fatalf("detail %q folded to %q (%v), want %q", detail, folded, foldError, want)
+		}
+		if !json.Valid(folded) {
+			t.Fatalf("detail %q folded to invalid JSON %q", detail, folded)
+		}
+	}
+}

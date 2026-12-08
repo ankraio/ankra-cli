@@ -136,7 +136,9 @@ func unavailableOnboarding(readError error) json.RawMessage {
 
 // withApplicationOnboarding appends the onboarding member to the detail
 // object, keeping every member the platform sent in its order. A detail that
-// already carries the member is returned as it is.
+// already carries the member, or that is not a JSON object at all (a null),
+// is returned as it is: the member is only ever spliced in before the
+// closing brace of an object.
 func withApplicationOnboarding(detail json.RawMessage, onboarding json.RawMessage) (json.RawMessage, error) {
 	var members map[string]json.RawMessage
 	if unmarshalError := json.Unmarshal(detail, &members); unmarshalError != nil {
@@ -146,6 +148,9 @@ func withApplicationOnboarding(detail json.RawMessage, onboarding json.RawMessag
 		return detail, nil
 	}
 	trimmed := bytes.TrimSpace(detail)
+	if members == nil || len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return detail, nil
+	}
 	var document bytes.Buffer
 	document.Write(trimmed[:len(trimmed)-1])
 	if len(members) > 0 {
