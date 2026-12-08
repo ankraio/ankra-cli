@@ -55,6 +55,16 @@ the change reaches ("graph: affected") and which it does not ("graph: not
 affected", skipped and satisfied for the stages that need it).
 --no-local-graph skips that and shows them as decided at run time.
 
+Under changes: auto (the default for a pipeline Ankra writes), a run stage
+with no path filter of its own runs only for the changes that reach what its
+script reads: its working directory, the directories it changes into, the
+Makefile targets and scripts it runs, and the Go and pnpm packages those
+depend on. The dry run lists, for each such stage, whether its inputs were
+inferred and why not when they were not, and with --changed-file the local
+analysis says why each one runs or is skipped:
+
+  frontend: skip: no change under frontend/console/, Makefile (auto)
+
 --ref reads the definition from a git reference in the current checkout
 instead of the working tree, so a candidate on a branch can be checked
 before it is merged:
@@ -275,8 +285,32 @@ func printPipelineValidation(command *cobra.Command, validation *client.Pipeline
 		for _, diagnostic := range event.Diagnostics {
 			_, _ = fmt.Fprintf(out, "    diagnostic: %s\n", diagnostic)
 		}
+		printAutoChanges(out, event)
 	}
 	printPipelineEventTable(out, validation.Events)
+}
+
+// printAutoChanges lists, for an event of a pipeline under changes: auto,
+// what inference decided for each stage it reaches: the stages the run's
+// checkout decides from their scripts, and why each other one runs or is
+// left out. A stage whose local answer is already on its step line is not
+// repeated.
+func printAutoChanges(out io.Writer, event client.PipelineEventPlan) {
+	if len(event.AutoChanges) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "  changes: auto")
+	for _, outcome := range event.AutoChanges {
+		reason := outcome.Reason
+		if local := event.LocalReasons[outcome.Stage]; local != "" && outcome.Outcome == "checkout" {
+			reason = local
+		}
+		line := fmt.Sprintf("    %s: %s", outcome.Stage, strings.Join(strings.Fields(reason), " "))
+		if len(outcome.Group) > 1 {
+			line += fmt.Sprintf(" (read with %s)", strings.Join(outcome.Group, ", "))
+		}
+		_, _ = fmt.Fprintln(out, line)
+	}
 }
 
 // printPipelinePathSets shows each named path set the definition declares:
@@ -382,7 +416,7 @@ func annotateLocalAffected(command *cobra.Command, validation *client.PipelineVa
 	stderr := command.ErrOrStderr()
 	var root string
 	isDigestNoted := false
-	answered := map[string]map[string]bool{}
+	answered := map[string]affected.Answers{}
 	for index := range validation.Events {
 		analysis := validation.Events[index].AffectedAnalysis
 		if analysis == nil {
@@ -404,7 +438,12 @@ func annotateLocalAffected(command *cobra.Command, validation *client.PipelineVa
 		}
 		targets := make([]affected.Target, 0, len(analysis.Targets))
 		for _, target := range analysis.Targets {
-			targets = append(targets, affected.Target{Stage: target.Stage, Go: target.Go, Pnpm: target.Pnpm})
+			localTarget := affected.Target{Stage: target.Stage, Go: target.Go, Pnpm: target.Pnpm}
+			for _, script := range target.Scripts {
+				localTarget.Scripts = append(localTarget.Scripts,
+					affected.Script{WorkingDirectory: script.WorkingDirectory, Text: script.Text})
+			}
+			targets = append(targets, localTarget)
 		}
 		key := fmt.Sprintf("%q %q", analysis.ChangedFiles, targets)
 		answers, isAnswered := answered[key]
@@ -421,7 +460,8 @@ func annotateLocalAffected(command *cobra.Command, validation *client.PipelineVa
 			}
 			answered[key] = answers
 		}
-		validation.Events[index].LocalAffected = answers
+		validation.Events[index].LocalAffected = answers.Affected
+		validation.Events[index].LocalReasons = answers.Reasons
 	}
 }
 
@@ -442,6 +482,9 @@ func graphNote(event client.PipelineEventPlan, step client.PipelinePlannedStep) 
 		return ""
 	}
 	isAffected, isAnswered := event.LocalAffected[step.Stage]
+	if reason := event.LocalReasons[step.Stage]; reason != "" {
+		return " [auto: " + reason + "]"
+	}
 	switch {
 	case !isAnswered:
 		return " [graph: decided by the run's checkout]"
@@ -459,6 +502,13 @@ func graphCell(event client.PipelineEventPlan, step client.PipelinePlannedStep) 
 		return "run"
 	}
 	isAffected, isAnswered := event.LocalAffected[step.Stage]
+	if reason := event.LocalReasons[step.Stage]; reason != "" {
+		folded := strings.Join(strings.Fields(reason), " ")
+		if isAffected {
+			return "run (auto)"
+		}
+		return "skip: " + strings.TrimPrefix(folded, "skipped: ") + " (auto)"
+	}
 	switch {
 	case !isAnswered:
 		return "graph: decided at run time"

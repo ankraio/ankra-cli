@@ -668,11 +668,30 @@ type PipelineAffectedAnalysis struct {
 	ProgramDigest string                   `json:"program_sha256"`
 }
 
-// PipelineAffectedTarget is one stage's resolved affected: targets.
+// PipelineAffectedTarget is one stage's resolved affected: targets, and for
+// a stage under changes: auto the scripts whose inputs are inferred.
 type PipelineAffectedTarget struct {
-	Stage string   `json:"stage"`
-	Go    []string `json:"go"`
-	Pnpm  []string `json:"pnpm"`
+	Stage   string                   `json:"stage"`
+	Go      []string                 `json:"go"`
+	Pnpm    []string                 `json:"pnpm"`
+	Scripts []PipelineAffectedScript `json:"scripts,omitempty"`
+}
+
+// PipelineAffectedScript is one script handed to the inference.
+type PipelineAffectedScript struct {
+	WorkingDirectory string `json:"working_directory"`
+	Text             string `json:"text"`
+}
+
+// PipelineAutoChangesOutcome is what changes: auto decided for one stage:
+// ran, left_out, checkout (the run's checkout decides from what its script
+// reads), not_inferred (it runs on every change) or skipped_other, and the
+// sentence that says why.
+type PipelineAutoChangesOutcome struct {
+	Stage   string   `json:"stage"`
+	Outcome string   `json:"outcome"`
+	Reason  string   `json:"reason"`
+	Group   []string `json:"group,omitempty"`
 }
 
 // PipelineSkippedStage is one stage a dry run would not execute.
@@ -696,6 +715,13 @@ type PipelineEventPlan struct {
 	// AffectedAnalysis is the dependency-graph request, nil when no stage's
 	// answer is left to the run's checkout.
 	AffectedAnalysis *PipelineAffectedAnalysis `json:"affected_analysis,omitempty"`
+	// AutoChanges is what changes: auto decided for each stage it reaches.
+	// An Ankra older than the setting sends none.
+	AutoChanges []PipelineAutoChangesOutcome `json:"auto_changes,omitempty"`
+	// LocalReasons is filled by `ankra pipeline validate`, not the API: for
+	// a stage whose inputs were inferred, the local analysis' sentence for
+	// why it runs or is skipped.
+	LocalReasons map[string]string `json:"local_reasons,omitempty"`
 	// LocalAffected is filled by `ankra pipeline validate`, not the API: the
 	// answer the same analysis gave against the local checkout, per stage
 	// (true: a changed file reaches it). A stage it gave no answer for is

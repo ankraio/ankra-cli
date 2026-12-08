@@ -7,12 +7,15 @@
 # runs from the repository root, because graph.awk opens the repository's
 # own go.mod and package.json files by their repository-relative names.
 #
-# The data directory holds graph.awk, "changed" (one repository-relative path
-# per line) and "targets" (one "<key><TAB><go|pnpm><TAB><pattern>" line per
-# target). One "ankra.affected.<key>=true|false" line per key is appended to
-# the outputs file, all of them at the end and only on success: any failure
-# exits non-zero having written none, and a key with no line runs, so the
-# caller never has to tell a broken analysis from an affected stage.
+# The data directory holds graph.awk, scope.awk, "changed" (one
+# repository-relative path per line), "targets" (one "<key><TAB><go|pnpm|
+# script><TAB><pattern>" line per target) and, for each script target, the
+# stage's script as "script.<index>". One "ankra.affected.<key>=true|false"
+# line per key is appended to the outputs file (and, for a script target,
+# an "ankra.affected.<key>.reason" line a person reads), all of them at the
+# end and only on success: any failure exits non-zero having written none,
+# and a key with no line runs, so the caller never has to tell a broken
+# analysis from an affected stage.
 #
 # POSIX sh, git, awk and grep only: it runs in the checkout image (alpine/git,
 # busybox) and on a laptop. Every git command takes its configuration from
@@ -37,6 +40,13 @@ affected_git() {
 prefix=$(affected_git rev-parse --show-prefix) || exit 2
 [ -z "$prefix" ] || exit 2
 affected_git ls-files > "$data/files" || exit 2
+# A stage under changes: auto names its script, not its packages: scope.awk
+# reads what the script runs and replaces each such line with the
+# directories, files and package graphs it found.
+if grep -q "$(printf '\tscript\t')" "$data/targets"; then
+	awk -v data="$data" -f "$data/scope.awk" "$data/files" "$data/targets" > "$data/targets.scoped" || exit 2
+	mv "$data/targets.scoped" "$data/targets" || exit 2
+fi
 awk -v mode=modules -f "$data/graph.awk" "$data/files" > "$data/modules" || exit 2
 : > "$data/edges"
 if grep -q "$(printf '\tgo\t')" "$data/targets" && [ -s "$data/modules" ]; then
