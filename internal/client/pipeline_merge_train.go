@@ -89,6 +89,11 @@ import (
 // ankra-ld8mcv.8): what auto-admit does with a pull request whose own run
 // passed more than 24 hours ago. Empty is a platform that predates the rule,
 // where such a pull request is held.
+//
+// IsolateFailures is one of PipelineMergeTrainIsolateFailuresModes (cluster
+// ankra-rctc5p.42): what the train does with the cars built behind a car that
+// failed on its own work. Empty is a platform that predates the setting, where
+// they are always rebuilt behind the cars that remain.
 type PipelineMergeTrainSettings struct {
 	Enabled                          bool                                    `json:"enabled"`
 	MaxCars                          int                                     `json:"max_cars"`
@@ -115,6 +120,7 @@ type PipelineMergeTrainSettings struct {
 	ParallelCarsAuto                 *bool                                   `json:"parallel_cars_auto,omitempty" yaml:"parallel_cars_auto,omitempty"`
 	ParallelCarsCeiling              *int                                    `json:"parallel_cars_ceiling,omitempty" yaml:"parallel_cars_ceiling,omitempty"`
 	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
+	IsolateFailures                  string                                  `json:"isolate_failures,omitempty" yaml:"isolate_failures,omitempty"`
 }
 
 // PipelineMergeTrainParallelCarsDecision is the number of batches a train in
@@ -191,6 +197,22 @@ const (
 // PipelineMergeTrainStaleGreenRules lists the stale green rules, the default
 // first, which is also the order help text and refusals name them.
 var PipelineMergeTrainStaleGreenRules = []string{PipelineMergeTrainStaleGreenHold, PipelineMergeTrainStaleGreenAdmit}
+
+// The isolate_failures modes. off rebuilds the cars behind a car that failed on
+// its own work behind the cars that remain (every repository's default).
+// shadow does the same and records what on would have done. on tests each car
+// whose pull request changes none of the failed pull requests' files alone on
+// the base branch head instead.
+const (
+	PipelineMergeTrainIsolateFailuresOff    = "off"
+	PipelineMergeTrainIsolateFailuresShadow = "shadow"
+	PipelineMergeTrainIsolateFailuresOn     = "on"
+)
+
+// PipelineMergeTrainIsolateFailuresModes lists the isolate_failures modes, the
+// default first, which is also the order help text and refusals name them.
+var PipelineMergeTrainIsolateFailuresModes = []string{PipelineMergeTrainIsolateFailuresOff,
+	PipelineMergeTrainIsolateFailuresShadow, PipelineMergeTrainIsolateFailuresOn}
 
 // PipelineMergeTrainEntry is one pull request in, or recently out of, a
 // train. The car fields are null until the train built a car for it.
@@ -295,7 +317,8 @@ func (count PipelineMergeTrainCount) String() string {
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
 // InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars, SideLanes,
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles,
-// AutoAdmitMaxChangedLines or AutoAdmitStaleGreen keeps the current value.
+// AutoAdmitMaxChangedLines, AutoAdmitStaleGreen or IsolateFailures keeps the
+// current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -336,6 +359,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitStaleGreen      *string                  `json:"auto_admit_stale_green,omitempty"`
 	ParallelCars             any                      `json:"parallel_cars,omitempty"`
 	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
+	IsolateFailures          *string                  `json:"isolate_failures,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
