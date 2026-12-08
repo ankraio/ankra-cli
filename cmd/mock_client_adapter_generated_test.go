@@ -1010,6 +1010,14 @@ func (m mockClientAdapter) CreateDigitaloceanSSHKeyCredential(a0 client.CreateSS
 	}
 	return baseMock{}.CreateDigitaloceanSSHKeyCredential(a0)
 }
+func (m mockClientAdapter) CreateDisasterRecoveryPair(a0 client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error) {
+	if target, ok := m.target.(interface {
+		CreateDisasterRecoveryPair(a0 client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error)
+	}); ok {
+		return target.CreateDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.CreateDisasterRecoveryPair(a0)
+}
 func (m mockClientAdapter) CreateHelmAddonDefinition(a0 context.Context, a1 client.HelmAddonDefinitionWrite) (*client.HelmAddonDefinition, error) {
 	if target, ok := m.target.(interface {
 		CreateHelmAddonDefinition(a0 context.Context, a1 client.HelmAddonDefinitionWrite) (*client.HelmAddonDefinition, error)
@@ -1753,6 +1761,12 @@ func (m mockClientAdapter) DeleteDigitaloceanNodeGroup(a0 context.Context, a1 st
 		return target.DeleteDigitaloceanNodeGroup(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.DeleteDigitaloceanNodeGroup(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) DeleteDisasterRecoveryPair(a0 string) error {
+	if target, ok := m.target.(interface{ DeleteDisasterRecoveryPair(a0 string) error }); ok {
+		return target.DeleteDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.DeleteDisasterRecoveryPair(a0)
 }
 func (m mockClientAdapter) DeleteHelmAddonDefinition(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -2573,6 +2587,14 @@ func (m mockClientAdapter) ExportStackProfileIac(a0 string, a1 int) (*client.Sta
 		return target.ExportStackProfileIac(a0, a1)
 	}
 	return baseMock{}.ExportStackProfileIac(a0, a1)
+}
+func (m mockClientAdapter) FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error) {
+	if target, ok := m.target.(interface {
+		FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
+	}); ok {
+		return target.FailOverDisasterRecoveryPair(a0, a1)
+	}
+	return baseMock{}.FailOverDisasterRecoveryPair(a0, a1)
 }
 func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
 	if target, ok := m.target.(interface {
@@ -3765,6 +3787,14 @@ func (m mockClientAdapter) GetDigitaloceanWorkerCount(a0 string) (*client.Worker
 		return target.GetDigitaloceanWorkerCount(a0)
 	}
 	return baseMock{}.GetDigitaloceanWorkerCount(a0)
+}
+func (m mockClientAdapter) GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error) {
+	if target, ok := m.target.(interface {
+		GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error)
+	}); ok {
+		return target.GetDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.GetDisasterRecoveryPair(a0)
 }
 func (m mockClientAdapter) GetDraftSummaryStatus(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6181,6 +6211,22 @@ func (m mockClientAdapter) ListDigitaloceanSizes(a0 string, a1 string) ([]client
 		return target.ListDigitaloceanSizes(a0, a1)
 	}
 	return baseMock{}.ListDigitaloceanSizes(a0, a1)
+}
+func (m mockClientAdapter) ListDisasterRecoveryFailovers(a0 string) (*client.DisasterRecoveryFailoverList, error) {
+	if target, ok := m.target.(interface {
+		ListDisasterRecoveryFailovers(a0 string) (*client.DisasterRecoveryFailoverList, error)
+	}); ok {
+		return target.ListDisasterRecoveryFailovers(a0)
+	}
+	return baseMock{}.ListDisasterRecoveryFailovers(a0)
+}
+func (m mockClientAdapter) ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error) {
+	if target, ok := m.target.(interface {
+		ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error)
+	}); ok {
+		return target.ListDisasterRecoveryPairs(a0)
+	}
+	return baseMock{}.ListDisasterRecoveryPairs(a0)
 }
 func (m mockClientAdapter) ListEnvironments(a0 context.Context) (*client.EnvironmentList, error) {
 	if target, ok := m.target.(interface {
@@ -9505,6 +9551,14 @@ func (m mockClientAdapter) SwitchProject(a0 string) (*client.SwitchProjectRespon
 		return target.SwitchProject(a0)
 	}
 	return baseMock{}.SwitchProject(a0)
+}
+func (m mockClientAdapter) SyncDisasterRecoveryStandby(a0 string) (*client.DisasterRecoverySync, error) {
+	if target, ok := m.target.(interface {
+		SyncDisasterRecoveryStandby(a0 string) (*client.DisasterRecoverySync, error)
+	}); ok {
+		return target.SyncDisasterRecoveryStandby(a0)
+	}
+	return baseMock{}.SyncDisasterRecoveryStandby(a0)
 }
 func (m mockClientAdapter) SyncHelmRegistry(a0 string) (*client.SyncHelmRegistryResponse, error) {
 	if target, ok := m.target.(interface {

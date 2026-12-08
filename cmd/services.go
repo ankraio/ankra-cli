@@ -155,6 +155,13 @@ type APIClient interface {
 	ProvisionBackupVault(request client.ProvisionBackupVaultRequest) (*client.BackupVault, error)
 	VerifyBackupVault(vaultID string) (*client.BackupVault, error)
 	DeleteBackupVault(vaultID string, destroyProviderResources bool) error
+	ListDisasterRecoveryPairs(clusterID string) (*client.DisasterRecoveryPairList, error)
+	GetDisasterRecoveryPair(pairID string) (*client.DisasterRecoveryPair, error)
+	CreateDisasterRecoveryPair(request client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error)
+	DeleteDisasterRecoveryPair(pairID string) error
+	SyncDisasterRecoveryStandby(pairID string) (*client.DisasterRecoverySync, error)
+	FailOverDisasterRecoveryPair(pairID string, request client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
+	ListDisasterRecoveryFailovers(pairID string) (*client.DisasterRecoveryFailoverList, error)
 	ListObjectStorageBuckets() (*client.ObjectStorageBucketListResult, error)
 	GetObjectStorageBucket(bucketID string) (*client.ObjectStorageBucket, error)
 	CreateObjectStorageBucket(request client.CreateObjectStorageBucketRequest) (*client.ObjectStorageBucket, error)
