@@ -56,6 +56,9 @@ type PipelineStepCache struct {
 	DurationMilliseconds int64  `json:"duration_ms"`
 	Saved                bool   `json:"saved"`
 	SavedBytes           int64  `json:"saved_bytes"`
+	// SaveDurationMilliseconds is how long packing and uploading the step's
+	// archive took, 0 when no save ran or the platform predates the field.
+	SaveDurationMilliseconds int64 `json:"save_duration_ms"`
 }
 
 // PipelineSelector addresses one pipeline: either the repository directly, or
