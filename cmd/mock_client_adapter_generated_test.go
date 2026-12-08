@@ -10762,6 +10762,14 @@ func (m mockClientAdapter) VerifyRegistryConnection(a0 context.Context, a1 strin
 	}
 	return baseMock{}.VerifyRegistryConnection(a0, a1, a2)
 }
+func (m mockClientAdapter) WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error) {
+	if target, ok := m.target.(interface {
+		WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error)
+	}); ok {
+		return target.WithdrawAnkraCloudQuotaRequest(a0, a1)
+	}
+	return baseMock{}.WithdrawAnkraCloudQuotaRequest(a0, a1)
+}
 func (m mockClientAdapter) WithdrawProfileSummary(a0 context.Context, a1 string, a2 int, a3 client.ProfileSummaryWithdrawalRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		WithdrawProfileSummary(a0 context.Context, a1 string, a2 int, a3 client.ProfileSummaryWithdrawalRequest) (json.RawMessage, error)
@@ -12637,6 +12645,9 @@ var _ interface {
 } = (*managedQuotaMock)(nil)
 var _ interface {
 	ListAnkraCloudQuotaRequests(a0 string, a1 int) (*client.AnkraCloudQuotaRequestPage, error)
+} = (*managedQuotaMock)(nil)
+var _ interface {
+	WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error)
 } = (*managedQuotaMock)(nil)
 var _ interface {
 	ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)

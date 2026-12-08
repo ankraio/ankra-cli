@@ -1079,6 +1079,7 @@ type APIClient interface {
 	GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error)
 	ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error)
 	CreateAnkraCloudQuotaRequestForAccount(request client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
+	WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error)
 	UpgradeAnkraCloudK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error)
 	ListAnkraCloudNodeGroups(clusterID string) (*client.NodeGroupListResult, error)
 	AddAnkraCloudNodeGroup(ctx context.Context, clusterID string, request client.AddNodeGroupRequest, wait bool) (*client.AddNodeGroupResult, bool, error)

@@ -118,3 +118,17 @@ func (c *Client) CreateAnkraCloudQuotaRequestForAccount(request CreateAnkraCloud
 	}
 	return &envelope.Request, nil
 }
+
+// WithdrawAnkraCloudQuotaRequest withdraws a pending request for higher
+// limits and answers it as recorded (withdrawn). The platform answers 409
+// for a request that is no longer pending and 404 for one the account does
+// not hold.
+func (c *Client) WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*AnkraCloudQuotaRequest, error) {
+	endpoint := c.ankraCloudAccountURL(ankraCloudAccountQuotaRequestsPath+"/"+url.PathEscape(requestID),
+		optionalCredentialQuery(credentialID))
+	var envelope ankraCloudQuotaRequestEnvelope
+	if sendError := c.sendJSON(http.MethodDelete, endpoint, nil, &envelope); sendError != nil {
+		return nil, sendError
+	}
+	return &envelope.Request, nil
+}

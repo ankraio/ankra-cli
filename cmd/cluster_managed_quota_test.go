@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -19,6 +20,8 @@ type managedQuotaMock struct {
 	requests       []client.AnkraCloudQuotaRequest
 	listedLimit    int
 	listCredential string
+	withdrawnIDs   []string
+	withdrawError  error
 }
 
 func (mock *managedQuotaMock) GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error) {
@@ -40,13 +43,27 @@ func (mock *managedQuotaMock) ListAnkraCloudQuotaRequests(credentialID string, l
 	return &client.AnkraCloudQuotaRequestPage{Items: mock.requests}, nil
 }
 
+func (mock *managedQuotaMock) WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error) {
+	mock.withdrawnIDs = append(mock.withdrawnIDs, requestID)
+	if mock.withdrawError != nil {
+		return nil, mock.withdrawError
+	}
+	return &client.AnkraCloudQuotaRequest{ID: requestID, State: client.AnkraCloudQuotaRequestStateWithdrawn,
+		Limits: map[string]int{"cores": 16}, Reason: "production cluster"}, nil
+}
+
 func runManagedQuotaCommand(t *testing.T, mock any, arguments ...string) (string, error) {
+	t.Helper()
+	return runManagedQuotaCommandWithInput(t, mock, "", arguments...)
+}
+
+func runManagedQuotaCommandWithInput(t *testing.T, mock any, input string, arguments ...string) (string, error) {
 	t.Helper()
 	var runError error
 	var cobraOutput string
 	standardOutput := captureStdout(t, func() {
-		cobraOutput, runError = runConfirmCommand(t, mock, "", []*cobra.Command{
-			managedCmd, managedQuotaCmd, managedQuotaRequestCmd, managedQuotaRequestsCmd,
+		cobraOutput, runError = runConfirmCommand(t, mock, input, []*cobra.Command{
+			managedCmd, managedQuotaCmd, managedQuotaRequestCmd, managedQuotaRequestsCmd, managedQuotaRequestWithdrawCmd,
 		}, append([]string{"cluster", "managed", "quota"}, arguments...)...)
 	})
 	return standardOutput + cobraOutput, runError
@@ -172,5 +189,57 @@ func TestManagedQuotaRequestsListsStateAndDecision(t *testing.T) {
 		if !strings.Contains(output, fragment) {
 			t.Fatalf("output must carry %q, got:\n%s", fragment, output)
 		}
+	}
+}
+
+func TestManagedQuotaRequestWithdrawAsksFirst(t *testing.T) {
+	mock := &managedQuotaMock{}
+	output, runError := runManagedQuotaCommandWithInput(t, mock, "y\n", "request", "withdraw", "request-1")
+	if runError != nil {
+		t.Fatalf("withdraw: %v\n%s", runError, output)
+	}
+	if len(mock.withdrawnIDs) != 1 || mock.withdrawnIDs[0] != "request-1" {
+		t.Fatalf("withdrawn = %v, want request-1", mock.withdrawnIDs)
+	}
+	for _, fragment := range []string{"Withdraw Ankra Cloud quota request request-1? [y/N]", "request-1 is withdrawn"} {
+		if !strings.Contains(output, fragment) {
+			t.Fatalf("output must carry %q, got:\n%s", fragment, output)
+		}
+	}
+}
+
+func TestManagedQuotaRequestWithdrawDeclinedSendsNothing(t *testing.T) {
+	mock := &managedQuotaMock{}
+	_, runError := runManagedQuotaCommandWithInput(t, mock, "n\n", "request", "withdraw", "request-1")
+	if !errors.Is(runError, errCancelled) || exitCodeFor(runError) != exitCancelled || len(mock.withdrawnIDs) != 0 {
+		t.Fatalf("error = %v, withdrawn = %v; want errCancelled and nothing sent", runError, mock.withdrawnIDs)
+	}
+}
+
+func TestManagedQuotaRequestWithdrawYesSkipsThePrompt(t *testing.T) {
+	mock := &managedQuotaMock{}
+	output, runError := runManagedQuotaCommand(t, mock, "request", "withdraw", "request-1", "--yes", "-o", "json")
+	if runError != nil {
+		t.Fatalf("withdraw --yes: %v\n%s", runError, output)
+	}
+	var decoded client.AnkraCloudQuotaRequest
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil || decoded.State != "withdrawn" {
+		t.Fatalf("stdout must be the withdrawn request as JSON: %v\n%s", decodeError, output)
+	}
+}
+
+func TestManagedQuotaRequestWithdrawUnknownRequestIsNotFound(t *testing.T) {
+	mock := &managedQuotaMock{withdrawError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Quota request not found"}}
+	_, runError := runManagedQuotaCommand(t, mock, "request", "withdraw", "request-9", "--yes")
+	if runError == nil || exitCodeFor(runError) != exitNotFound || !strings.Contains(runError.Error(), "ankra cluster managed quota requests") {
+		t.Fatalf("error = %v, want not found pointing at the list", runError)
+	}
+}
+
+func TestManagedQuotaRequestWithdrawKeepsTheConflictSentence(t *testing.T) {
+	mock := &managedQuotaMock{withdrawError: client.NewUnexpectedResponseError(409, "Only a pending quota request can be withdrawn")}
+	_, runError := runManagedQuotaCommand(t, mock, "request", "withdraw", "request-1", "--yes")
+	if runError == nil || !strings.Contains(runError.Error(), "Only a pending quota request can be withdrawn") {
+		t.Fatalf("error = %v, want the platform's conflict sentence", runError)
 	}
 }

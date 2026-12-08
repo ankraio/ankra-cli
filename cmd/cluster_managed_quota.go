@@ -101,7 +101,8 @@ var managedQuotaRequestCmd = &cobra.Command{
 		"with `ankra cluster managed quota requests`.\n\n" +
 		"Filing a request needs credentials.write for the whole organisation.",
 	Example: `  ankra cluster managed quota request --cores 16 --memory-gb 32
-  ankra cluster managed quota request --servers 12 --reason "staging cluster with 6 workers"`,
+  ankra cluster managed quota request --servers 12 --reason "staging cluster with 6 workers"
+  ankra cluster managed quota request withdraw <request-id>`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -134,6 +135,61 @@ var managedQuotaRequestCmd = &cobra.Command{
 		printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *created)
 		return nil
 	},
+}
+
+var managedQuotaRequestWithdrawCmd = &cobra.Command{
+	Use:   "withdraw <request-id>",
+	Short: "Withdraw a pending request for higher limits on the Ankra Cloud account",
+	Long: "Withdraw a pending request for higher limits on the Ankra Cloud account managed ankracloud_k8s " +
+		"clusters are built in, so Ankra Cloud staff no longer decide on it and a new request can be filed. " +
+		"Only a pending request can be withdrawn; find its id with `ankra cluster managed quota requests`.\n\n" +
+		"Asks for confirmation first (--yes skips it). Withdrawing needs credentials.write for the whole organisation.",
+	Example: `  ankra cluster managed quota request withdraw 0b9d6c1e-7f0a-4c55-9d1e-2f1f3b0c9a77
+  ankra cluster managed quota request withdraw 0b9d6c1e-7f0a-4c55-9d1e-2f1f3b0c9a77 --yes`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+			return formatError
+		}
+		if providerError := requireAnkraCloudQuotaProvider(cmd); providerError != nil {
+			return providerError
+		}
+		requestID := strings.TrimSpace(args[0])
+		if requestID == "" {
+			return withExitCode(exitUsage, errors.New("name the quota request to withdraw"))
+		}
+		isConfirmed, _ := cmd.Flags().GetBool("yes")
+		if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Withdraw Ankra Cloud quota request %s? [y/N]: ", requestID), isConfirmed); promptError != nil {
+			return promptError
+		}
+		credentialID, _ := cmd.Flags().GetString("credential-id")
+		withdrawn, withdrawError := apiClient.WithdrawAnkraCloudQuotaRequest(strings.TrimSpace(credentialID), requestID)
+		if withdrawError != nil {
+			return ankraCloudQuotaWithdrawError(requestID, withdrawError)
+		}
+		if handled, renderError := renderStructured(cmd, withdrawn); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+		printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *withdrawn)
+		return nil
+	},
+}
+
+// ankraCloudQuotaWithdrawError explains a failed withdrawal: a request the
+// account does not hold is not found (exit 3), one that is no longer
+// pending keeps the platform's sentence.
+func ankraCloudQuotaWithdrawError(requestID string, withdrawError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if errors.As(withdrawError, &unexpected) && unexpected.StatusCode == http.StatusNotFound &&
+		unexpected.Detail == "Quota request not found" {
+		return withExitCode(exitNotFound, fmt.Errorf(
+			"withdrawing Ankra Cloud quota request %s: the account holds no such request; list them with `ankra cluster managed quota requests`",
+			requestID))
+	}
+	return ankraCloudAccountQuotaError("withdrawing Ankra Cloud quota request "+requestID, withdrawError)
 }
 
 var managedQuotaRequestsCmd = &cobra.Command{
@@ -308,6 +364,9 @@ func init() {
 	addAnkraCloudQuotaCommonFlags(managedQuotaCmd)
 	addAnkraCloudQuotaCommonFlags(managedQuotaRequestCmd)
 	addAnkraCloudQuotaCommonFlags(managedQuotaRequestsCmd)
+	addAnkraCloudQuotaCommonFlags(managedQuotaRequestWithdrawCmd)
+	managedQuotaRequestWithdrawCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
+	managedQuotaRequestCmd.AddCommand(managedQuotaRequestWithdrawCmd)
 	for _, quotaFlag := range ankraCloudQuotaRequestFlags {
 		managedQuotaRequestCmd.Flags().Int(quotaFlag.flag, 0, quotaFlag.help)
 	}

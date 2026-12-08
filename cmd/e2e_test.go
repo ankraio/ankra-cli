@@ -3389,6 +3389,10 @@ func (m baseMock) CreateAnkraCloudQuotaRequestForAccount(request client.CreateAn
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) UpgradeAnkraCloudK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error) {
 	return nil, errors.New("not implemented")
 }

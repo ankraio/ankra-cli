@@ -87,3 +87,22 @@ func TestCreateAnkraCloudQuotaRequestSurfacesTheConflict(t *testing.T) {
 		t.Fatalf("error = %v, want the 409 with its detail", createError)
 	}
 }
+
+func TestWithdrawAnkraCloudQuotaRequestDeletesTheEscapedRequest(t *testing.T) {
+	testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodDelete || request.URL.EscapedPath() != "/api/v1/clusters/ankracloud/quota-requests/request%2F1" ||
+			request.URL.Query().Get("credential_id") != "credential-1" {
+			t.Errorf("request = %s %s?%s", request.Method, request.URL.EscapedPath(), request.URL.RawQuery)
+		}
+		jsonResponse(t, responseWriter, http.StatusOK, map[string]any{
+			"request": map[string]any{"id": "request/1", "state": "withdrawn", "limits": map[string]int{"cores": 16}, "reason": "x"},
+		})
+	})
+	withdrawn, withdrawError := testClient.WithdrawAnkraCloudQuotaRequest("credential-1", "request/1")
+	if withdrawError != nil {
+		t.Fatalf("withdraw: %v", withdrawError)
+	}
+	if withdrawn.State != AnkraCloudQuotaRequestStateWithdrawn {
+		t.Fatalf("withdrawn = %+v", withdrawn)
+	}
+}
