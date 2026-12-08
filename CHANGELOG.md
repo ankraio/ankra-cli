@@ -11,6 +11,7 @@
 ### Changed
 
 - **`ankra cluster logs` prints the log once and exits unless you pass `-f`/`--follow`.** It used to follow by default, so `ankra cluster logs <pod> -n <namespace>` never returned on its own, and on a pod whose container had finished, such as a completed Job, it printed the whole log again every few seconds. Now it prints the whole log, or the last N lines with `--tail N`, and exits, like `kubectl logs`. `-f` keeps the stream open as before. `--follow=false` still works and changes nothing.
+- **Help no longer says platform builds are off by default or that you must ask Ankra for them.** Ankra platform builders are granted to every organisation unless Ankra has switched them off for yours, but `ankra org ci-settings set --help` ended with "Ask Ankra to enable it" and `ankra application build --help` and the `ankra-applications` skill said the `platform_builds` flag is off by default. They now say it is on unless switched off, and `ankra org ci-settings get --help` explains its `Platform builds enabled` line, says to open a support ticket when it reads no, and links the Ankra platform builders section of the pipelines guide.
 
 ## v0.104.0 - 2026-12-07
 
