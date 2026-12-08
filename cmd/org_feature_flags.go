@@ -133,7 +133,7 @@ unassigned. The change, your staff identity and --reason are written to the
 organisation's audit log.
 
 Examples:
-  ankra org feature-flags assign ankra_cloud_quota_management --org 3f6c1d2e-8a4b-4c5d-9e0f-1a2b3c4d5e6f --reason "quota management trial agreed in ticket PLA-123"`,
+  ankra org feature-flags assign ankra_cloud_quota_management --org 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --reason "quota management trial agreed in ticket PLA-123"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flagKey, organisationID, reason, inputError := staffAssignmentInput(cmd, args[0])
@@ -172,7 +172,7 @@ registry default again. The change, your staff identity and --reason are
 written to the organisation's audit log.
 
 Examples:
-  ankra org feature-flags unassign ankra_cloud_quota_management --org 3f6c1d2e-8a4b-4c5d-9e0f-1a2b3c4d5e6f --reason "trial over"`,
+  ankra org feature-flags unassign ankra_cloud_quota_management --org 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --reason "trial over"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flagKey, organisationID, reason, inputError := staffAssignmentInput(cmd, args[0])
