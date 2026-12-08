@@ -9514,6 +9514,14 @@ func (m mockClientAdapter) TakeHeldPlatformUpdate(a0 context.Context, a1 string,
 	}
 	return baseMock{}.TakeHeldPlatformUpdate(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) TakeOverApplicationCustomDomainDNS(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		TakeOverApplicationCustomDomainDNS(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error)
+	}); ok {
+		return target.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
+	}
+	return baseMock{}.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error) {
 	if target, ok := m.target.(interface {
 		TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error)
@@ -11167,6 +11175,12 @@ var _ interface {
 var _ interface {
 	GetApplicationDemos(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationDemoMock)(nil)
+var _ interface {
+	GetApplicationEnvironments(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*applicationDomainsMock)(nil)
+var _ interface {
+	TakeOverApplicationCustomDomainDNS(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error)
+} = (*applicationDomainsMock)(nil)
 var _ interface {
 	GetApplicationAutoDeploy(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationEnvironmentsMock)(nil)
