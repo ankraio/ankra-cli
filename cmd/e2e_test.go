@@ -411,6 +411,10 @@ func (m baseMock) GetApplicationEnvironments(requestContext context.Context, app
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) PreviewApplicationPromotion(requestContext context.Context, applicationID string, query url.Values) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
@@ -592,6 +596,10 @@ func (m baseMock) ListApplicationsRaw(requestContext context.Context, page int, 
 }
 
 func (m baseMock) GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -1169,6 +1177,38 @@ func (m baseMock) DeleteCloudflareRecord(ctx context.Context, credentialName, do
 	return errors.New("not implemented")
 }
 
+func (m baseMock) ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetOrganisationDnsZone(ctx context.Context) (*client.DnsZone, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1289,6 +1329,10 @@ func (m baseMock) ListPagesSites(ctx context.Context) (*client.PagesSiteList, er
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesUsage(ctx context.Context) (*client.PagesUsage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1318,6 +1362,30 @@ func (m baseMock) FinalizePagesDeployment(ctx context.Context, siteName string, 
 }
 
 func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConnectPagesGitSource(ctx context.Context, siteName string, request client.PagesGitSourceRequest) (*client.PagesGitSource, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DisconnectPagesGitSource(ctx context.Context, siteName string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3317,6 +3385,22 @@ func (m baseMock) GetAnkraCloudQuotas(clusterID string) (*client.ClusterQuotaRep
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAnkraCloudQuotaRequestForAccount(request client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) UpgradeAnkraCloudK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4114,6 +4198,14 @@ func (m baseMock) GetAISpendCap() (*client.AISpendCap, error) {
 }
 
 func (m baseMock) UpdateAISpendCap(client.AISpendCapUpdate) (*client.AISpendCap, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetHostedLogsBilling(context.Context) (*client.HostedLogsBilling, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateHostedLogsBilling(context.Context, client.HostedLogsBillingUpdate) (*client.HostedLogsBilling, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -5155,6 +5247,31 @@ func TestClusterOperationsListIncludeInternalFlag(t *testing.T) {
 	}
 }
 
+// TestClusterOperationsListIncludePipelineStepsFlag pins that
+// --include-pipeline-steps reaches the client as IncludePipelineSteps and
+// that the default listing leaves it off, so a CI cluster's operations list
+// only the changes made to the cluster unless its pipeline steps are asked
+// for.
+func TestClusterOperationsListIncludePipelineStepsFlag(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	mock := &clusterOperationsListMock{}
+	setMockClient(t, mock)
+
+	_ = captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list")
+	})
+	if mock.lastOptions.IncludePipelineSteps {
+		t.Fatalf("default listing must not include pipeline steps, got options %+v", mock.lastOptions)
+	}
+
+	_ = captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list", "--include-pipeline-steps")
+	})
+	if !mock.lastOptions.IncludePipelineSteps {
+		t.Fatalf("--include-pipeline-steps did not reach the client, got options %+v", mock.lastOptions)
+	}
+}
+
 func TestClusterOperationsListCommand(t *testing.T) {
 	writeSelectedClusterJSON(t)
 	createdAt := "2024-04-01T10:00:00Z"
@@ -6015,7 +6132,11 @@ func (m baseMock) ListIntegratedRegistryProjects(requestContext context.Context,
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error) {
+func (m baseMock) CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error) {
 	return nil, errors.New("not implemented")
 }
 

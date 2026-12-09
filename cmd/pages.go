@@ -35,6 +35,7 @@ https://<site>.<pages domain>, and manage the sites of your organisation.
   ankra pages deploy report.html
   ankra pages deployments docs
   ankra pages rollback docs
+  ankra pages access docs organisation
 
 Every deploy is kept. An alias names the deployment it serves: production
 answers at the site's own address, any other alias at
@@ -42,12 +43,16 @@ https://<alias>--<site>.<pages domain>. Deploy with --alias preview to try a
 change, then 'ankra pages promote docs --from preview' to put it live, and
 'ankra pages rollback docs' to go back.
 
-Set the audience on a Pages edge with access controls by including a root
-_access file in the deployed folder. Use organisation for members of the owning
-organisation through Ankra SSO, or public for anyone with the URL. A private
-production site also restricts its previews. Without a marker the managed edge
-requires organisation sign-in. A self-hosted edge uses its configured default,
-which can be public.`,
+Who can open a site is the site's own setting: everyone, people in your
+organisation after Ankra sign-in, or anyone with the site's password. 'ankra
+pages access <site>' shows and changes it, and 'ankra pages deploy --access'
+sets it for a new site before its first version goes live. A site with no
+setting of its own yet is decided by a root _access file in the version
+production serves (organisation or public), or by the platform's default:
+organisation sign-in on the managed edge. Its first production deploy records
+a setting from them, and after that a deployment's _access file is ignored.
+On a platform older than site access settings, the _access file of each
+deploy decides.`,
 }
 
 var pagesDeployCmd = &cobra.Command{
@@ -71,11 +76,25 @@ Each file is hashed before anything is sent. A small site goes in one request;
 a larger one declares its files by hash and uploads only those your
 organisation does not hold yet, a few at a time, straight to storage.
 
+Once the deployment is live the deploy says who can open it, and prints any
+notice the platform has, such as an _access file it ignored because the site
+has a setting of its own.
+
+--access public|organisation|password sets who can open a site that has no
+setting of its own yet (a new one is created first), before a single file is
+sent, so its first version never goes live more open than asked. A site whose
+own setting is that already deploys as usual. A site whose own setting is
+another one is refused with exit code 8 and nothing is deployed: a deploy
+never changes an audience someone set, so change it with 'ankra pages access'.
+In password mode Ankra mints the password and the deploy does not print it;
+'ankra pages access <site> --reveal' does.
+
 The address is printed last, on its own line, so scripts can take the final
 line of output; with -o json the deployment is printed as a JSON document
 instead.`,
 	Example: `  ankra pages deploy ./dist --site docs
   ankra pages deploy ./dist --site docs --alias preview
+  ankra pages deploy ./dist --site handbook --access organisation
   ankra pages deploy report.html
   URL=$(ankra pages deploy site.zip --site handbook | tail -n 1)`,
 	Args: cobra.ExactArgs(1),
@@ -141,8 +160,8 @@ where it is live.`,
 			return formatError
 		}
 		limit, _ := cmd.Flags().GetInt("limit")
-		if limit < 0 || limit > pages.RollbackListLimit {
-			return withExitCode(exitUsage, fmt.Errorf("--limit must be between 1 and %d", pages.RollbackListLimit))
+		if limit < 0 || limit > pages.DeploymentListLimit {
+			return withExitCode(exitUsage, fmt.Errorf("--limit must be between 1 and %d", pages.DeploymentListLimit))
 		}
 		siteName := args[0]
 		ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
@@ -169,12 +188,11 @@ var pagesRollbackCmd = &cobra.Command{
 	Long: `Point the site's production alias back at an earlier deployment and print
 the address.
 
-Without --to it returns to the newest ready deployment made for production
-before the one production serves now, which after deploys alone is what
-production served before. The platform records where each deployment was
-made, not every place an alias has pointed, so a second rollback steps back
-once more, and a deployment that reached production only by 'promote' is
-not chosen: name it with --to.`,
+Without --to it undoes production's last move exactly: production serves the
+deployment it served before that move, whether the move was a deploy, a
+'promote', a --to or another rollback. So a second rollback undoes the first.
+--to names any ready deployment of the site instead ('ankra pages
+deployments' lists them).`,
 	Example: `  ankra pages rollback docs
   ankra pages rollback docs --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(1),
@@ -191,23 +209,22 @@ not chosen: name it with --to.`,
 			return pagesError("roll back", siteName, getError)
 		}
 		production, hasProduction := site.Alias(client.PagesDefaultAlias)
+		var deployment *client.PagesDeployment
+		var moveError error
 		if targetID == "" {
-			list, listError := apiClient.ListPagesDeployments(ctx, siteName, pages.RollbackListLimit)
-			if listError != nil {
-				return pagesError("roll back", siteName, listError)
+			if !hasProduction {
+				return fmt.Errorf("site %s has no production deployment to roll back", siteName)
 			}
-			target, rollbackError := pages.RollbackTarget(*site, list.Items)
-			if rollbackError != nil {
-				return rollbackError
+			deployment, moveError = apiClient.RollbackPagesAlias(ctx, siteName, client.PagesDefaultAlias,
+				production.DeploymentID)
+		} else {
+			if hasProduction && production.DeploymentID == targetID {
+				return withExitCode(exitUsage, fmt.Errorf("production of %s already serves deployment %s", siteName, targetID))
 			}
-			targetID = target.ID
+			deployment, moveError = apiClient.SetPagesAlias(ctx, siteName, client.PagesDefaultAlias, targetID)
 		}
-		if hasProduction && production.DeploymentID == targetID {
-			return withExitCode(exitUsage, fmt.Errorf("production of %s already serves deployment %s", siteName, targetID))
-		}
-		deployment, setError := apiClient.SetPagesAlias(ctx, siteName, client.PagesDefaultAlias, targetID)
-		if setError != nil {
-			return pagesError("roll back", siteName, setError)
+		if moveError != nil {
+			return pagesError("roll back", siteName, moveError)
 		}
 		if written, renderError := renderStructured(cmd, deployment); written || renderError != nil {
 			return renderError
@@ -316,6 +333,15 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 	if validationError := pages.ValidateAliasName(alias); validationError != nil {
 		return withExitCode(exitUsage, validationError)
 	}
+	accessMode := ""
+	if cmd.Flags().Changed("access") {
+		requested, _ := cmd.Flags().GetString("access")
+		parsed, parseError := pages.ParseAccessMode(requested)
+		if parseError != nil {
+			return withExitCode(exitUsage, fmt.Errorf("--access: %w", parseError))
+		}
+		accessMode = parsed
+	}
 
 	bundle, collectError := pages.Collect(source, pages.Limits{})
 	if collectError != nil {
@@ -334,12 +360,21 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 		_, _ = fmt.Fprintf(notes, "Left out %s.\n", describeSkipped(bundle.Skipped))
 	}
 
+	if accessMode != "" {
+		if settleError := settlePagesAccess(cmd, siteName, accessMode, notes); settleError != nil {
+			return settleError
+		}
+	}
+
 	uploader := client.NewPagesUploader(pages.DefaultUploadConcurrency)
 	result, deployError := pages.Deploy(cmd.Context(), apiClient, uploader, bundle, pages.Options{
 		Site: siteName, Alias: alias, Progress: notes,
 	})
 	if deployError != nil {
 		return pagesError("deploy site "+siteName, siteName, deployError)
+	}
+	for _, notice := range result.Deployment.Notices {
+		_, _ = fmt.Fprintln(notes, notice)
 	}
 	if out != outputDefault {
 		_, renderError := renderStructured(cmd, &result.Deployment)
@@ -352,7 +387,44 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 			humanize.IBytes(uint64(result.UploadedBytes)))
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s. Deployment %s.\n", summary, result.Deployment.ID)
+	if audience := pagesAudienceSentence(result.Deployment.SiteAccess, result.Deployment.Alias); audience != "" {
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), audience)
+	}
 	printPagesAddress(cmd, result.Deployment.URL, bundle.EntryPath)
+	return nil
+}
+
+// settlePagesAccess gives the site the audience --access asks for before a
+// deploy sends anything, and says on stderr what it did. A refusal says that
+// nothing was deployed.
+func settlePagesAccess(cmd *cobra.Command, siteName string, mode string, notes io.Writer) error {
+	ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancel()
+	action := "deploy site " + siteName
+	settled, settleError := pages.SettleAccess(ctx, apiClient, siteName, mode, notes)
+	if settleError != nil {
+		var conflict *pages.AccessConflictError
+		if errors.As(settleError, &conflict) {
+			return withExitCode(exitBlocked, fmt.Errorf("%s: %w. Nothing was deployed", action, conflict))
+		}
+		if client.IsPagesError(settleError, client.PagesCodeAccessNotAvailable) {
+			created := ""
+			if settled != nil && settled.CreatedSite {
+				created = fmt.Sprintf(" Site %s was created and holds nothing yet.", siteName)
+			}
+			return fmt.Errorf("%s: this Ankra platform cannot set who can open a site yet, so nothing was deployed.%s "+
+				"Deploy without --access, with a root _access file (organisation or public) in the folder", action, created)
+		}
+		return pagesError(action+" with --access "+mode, siteName, settleError)
+	}
+	if settled.Set {
+		_, _ = fmt.Fprintf(notes, "Site %s is set to %s: open to %s, before anything was uploaded.\n", siteName, mode,
+			pages.DescribeAudience(mode))
+	}
+	if settled.MintedPassword {
+		_, _ = fmt.Fprintf(notes, "Ankra minted a password for site %s; 'ankra pages access %s --reveal' prints it.\n",
+			siteName, siteName)
+	}
 	return nil
 }
 
@@ -423,8 +495,43 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: Ankra Pages storage is unavailable right now; try again in a minute", action)
 	case client.PagesCodeStorageLimitReached:
 		return fmt.Errorf("%s: your organisation's Pages storage is full; delete a site it no longer needs with 'ankra pages delete <site>'", action)
+	case client.PagesCodeAliasNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s has no such alias", action, siteName))
+	case client.PagesCodeAliasMoved:
+		return fmt.Errorf("%s: production of %s moved while this ran; check it with 'ankra pages get %s' and run the rollback again if you still want it", action, siteName, siteName)
+	case client.PagesCodeNoEarlierDeployment:
+		return fmt.Errorf("%s: production of %s has no earlier deployment recorded to return to; name one with --to (see 'ankra pages deployments %s')", action, siteName, siteName)
+	case client.PagesCodeEarlierDeploymentGone:
+		return fmt.Errorf("%s: the deployment production of %s served before is no longer ready; name another with --to (see 'ankra pages deployments %s')", action, siteName, siteName)
 	case client.PagesCodeOpenUploadsLimit:
 		return fmt.Errorf("%s: your organisation has as many deploys uploading at once as it may; wait for one to finish, or up to an hour for an abandoned one to expire", action)
+	case client.PagesCodeGitNotConnected:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %q deploys from no repository; connect one with 'ankra pages git connect %s --repository <owner>/<name>'", action, siteName, siteName))
+	case client.PagesCodeGitProviderUnsupported, client.PagesCodeGitRepositoryInvalid, client.PagesCodeGitBranchInvalid,
+		client.PagesCodeGitRootDirectoryInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeGitConnectorNotPermitted:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
+	case client.PagesCodeAccessNotAvailable:
+		return fmt.Errorf("%s: this Ankra platform cannot show or set who can open a site yet; it needs the platform update that adds site access settings. Until then the _access file of each deploy decides", action)
+	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid:
+		if message == "" {
+			message = pagesRefusal.Code
+		}
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodePipelineCredentialScope:
+		if message == "" {
+			message = "the pipeline's credential may not change this site"
+		}
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodePasswordStoreUnavailable:
+		return fmt.Errorf("%s: Ankra's secret store is unavailable right now, so a site password can be neither set nor read, and nothing was changed; try again in a minute", action)
+	case client.PagesCodeSiteNotPasswordProtected:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %q is not password protected, so it has no password; protect it with 'ankra pages access %s password'", action, siteName, siteName))
+	case client.PagesCodePasswordNotRetrievable:
+		return fmt.Errorf("%s: Ankra holds no copy of the password that opens site %q; set a new one with 'ankra pages access %s password --rotate'", action, siteName, siteName)
+	case client.PagesCodeUsageOrganisationOnly:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
 	if message == "" {
 		return fmt.Errorf("%s: %w", action, err)
@@ -437,14 +544,41 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 		_, _ = fmt.Fprintln(out, "No sites yet. Deploy one with 'ankra pages deploy <folder>'.")
 		return
 	}
+	reportsAccess := false
+	for _, site := range sites {
+		reportsAccess = reportsAccess || site.Access != nil
+	}
 	writer := table.NewWriter()
 	writer.SetOutputMirror(out)
 	writer.SetStyle(table.StyleRounded)
-	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "CREATED"})
+	if !reportsAccess {
+		writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "CREATED"})
+		for _, site := range sites {
+			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), site.CreatedAt})
+		}
+		writer.Render()
+		return
+	}
+	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "ACCESS", "CREATED"})
 	for _, site := range sites {
-		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), site.CreatedAt})
+		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesAccessSummary(site.Access), site.CreatedAt})
 	}
 	writer.Render()
+}
+
+// pagesAccessSummary is a site's access in a word or two: its mode, unknown
+// when the platform could not read it, and a marker when previews are kept
+// to the organisation on a site that is not.
+func pagesAccessSummary(access *client.PagesSiteAccess) string {
+	switch {
+	case access == nil:
+		return "-"
+	case access.Mode == "":
+		return "unknown"
+	case access.PreviewsOrganisationOnly && access.Mode != client.PagesAccessOrganisation:
+		return access.Mode + " (previews: organisation)"
+	}
+	return access.Mode
 }
 
 func pagesSiteStatus(site client.PagesSite) string {
@@ -461,6 +595,9 @@ func renderPagesSite(out io.Writer, site *client.PagesSiteDetail) {
 	_, _ = fmt.Fprintf(out, "Status:  %s\n", pagesSiteStatus(site.PagesSite))
 	if site.IsTakenDown && site.TakenDownReason != "" {
 		_, _ = fmt.Fprintf(out, "Reason:  %s\n", site.TakenDownReason)
+	}
+	if site.Access != nil {
+		_, _ = fmt.Fprintf(out, "Access:  %s (%s)\n", pagesAccessSummary(site.Access), pagesAccessDecidedBy(site.Access.DecidedBy))
 	}
 	_, _ = fmt.Fprintf(out, "Created: %s\n", site.CreatedAt)
 	if len(site.Aliases) == 0 {
@@ -504,8 +641,10 @@ func init() {
 		pagesPromoteCmd)
 	pagesDeployCmd.Flags().String("site", "", "Site to deploy to, created when it does not exist (default: the folder or file name)")
 	pagesDeployCmd.Flags().String("alias", client.PagesDefaultAlias, "Alias the deployment goes live under")
-	pagesDeploymentsCmd.Flags().Int("limit", 0, fmt.Sprintf("Number of deployments to list, at most %d (default: the platform's page size)", pages.RollbackListLimit))
-	pagesRollbackCmd.Flags().String("to", "", "Deployment id to return production to (default: the production deployment before the current one)")
+	pagesDeployCmd.Flags().String("access", "",
+		"Who can open a site with no access setting of its own: public, organisation or password, set before anything is uploaded")
+	pagesDeploymentsCmd.Flags().Int("limit", 0, fmt.Sprintf("Number of deployments to list, at most %d (default: the platform's page size)", pages.DeploymentListLimit))
+	pagesRollbackCmd.Flags().String("to", "", "Deployment id to return production to (default: the one production served before its last move)")
 	pagesPromoteCmd.Flags().String("from", "", "Alias whose deployment goes live in production")
 	_ = pagesPromoteCmd.MarkFlagRequired("from")
 	pagesDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")

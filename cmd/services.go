@@ -300,6 +300,7 @@ type APIClient interface {
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
+	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error
@@ -308,6 +309,12 @@ type APIClient interface {
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error)
+	GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error)
+	ConnectPagesGitSource(ctx context.Context, siteName string, request client.PagesGitSourceRequest) (*client.PagesGitSource, error)
+	DisconnectPagesGitSource(ctx context.Context, siteName string) error
+	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
+	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -317,6 +324,14 @@ type APIClient interface {
 	CreateCloudflareRecord(ctx context.Context, credentialName, domainID string, input client.CreateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	UpdateCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string, input client.UpdateCloudflareRecordInput) (*client.CloudflareRecord, error)
 	DeleteCloudflareRecord(ctx context.Context, credentialName, domainID, recordID string) error
+	ListDNSDomains(ctx context.Context) (*client.DNSDomainsResult, error)
+	ListClusterDNSZoneRecords(ctx context.Context, clusterID, cursor string) (*client.ClusterDNSZoneRecordsPage, error)
+	ListAvuraDomains(ctx context.Context) (*client.AvuraDomainsResult, error)
+	ListAvuraRecords(ctx context.Context, domainID string) (*client.AvuraRecordsResult, error)
+	CreateAvuraRecord(ctx context.Context, domainID string, input client.CreateAvuraRecordInput) (*client.AvuraRecord, error)
+	UpdateAvuraRecord(ctx context.Context, domainID, recordID, content string, ttl *int) (*client.AvuraRecord, error)
+	DeleteAvuraRecord(ctx context.Context, domainID, recordID string) error
+	VerifyOrganisationCustomDNSZones(ctx context.Context) (*client.CustomDNSZoneVerificationResult, error)
 	ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error)
 	GetOrganisationDomain(ctx context.Context) (*client.OrganisationDomain, error)
 	GetOrganisationPreviewSettings(ctx context.Context) (*client.OrganisationPreviewSettings, error)
@@ -442,6 +457,7 @@ type APIClient interface {
 	ImportClaudeDesignApplication(requestContext context.Context, importRequest client.ImportClaudeDesignRequest) (*client.ImportClaudeDesignResponse, error)
 	ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error)
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
 	RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
@@ -493,7 +509,8 @@ type APIClient interface {
 	ListRegistryProjects(requestContext context.Context) (*client.RegistryProjectList, error)
 	ListIntegratedRegistryProjects(requestContext context.Context, registryName string,
 		adminCredentialName string) (*client.RegistryProjectList, error)
-	CreateRegistryProject(requestContext context.Context, projectName string) (*client.RegistryProject, error)
+	CreateRegistryProject(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
+	SetRegistryProjectVisibility(requestContext context.Context, projectName string, isPublic bool) (*client.RegistryProject, error)
 	DeleteRegistryProject(requestContext context.Context, projectName string) error
 	GetRegistryStorage(requestContext context.Context) (*client.RegistryStorage, error)
 	ListRegistryStorageRepositories(requestContext context.Context) (*client.RegistryStorageRepositories, error)
@@ -506,6 +523,7 @@ type APIClient interface {
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)
 	PreviewApplicationPromotion(requestContext context.Context, applicationID string, query url.Values) (json.RawMessage, error)
 	StartApplicationPromotion(requestContext context.Context, applicationID string, promotion map[string]string) (json.RawMessage, error)
 	GetApplicationRollbackTargets(requestContext context.Context, applicationID string, clusterID string) (json.RawMessage, error)
@@ -1060,6 +1078,10 @@ type APIClient interface {
 	ScaleAnkraCloudWorkers(clusterID string, workerCount int, drainOptions client.DrainOptions) (*client.ScaleWorkersResult, error)
 	GetAnkraCloudK8sVersion(clusterID string) (*client.K8sVersionInfo, error)
 	GetAnkraCloudQuotas(clusterID string) (*client.ClusterQuotaReport, error)
+	GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error)
+	ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error)
+	CreateAnkraCloudQuotaRequestForAccount(request client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
+	WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error)
 	UpgradeAnkraCloudK8sVersion(clusterID, targetVersion string, force bool) (*client.UpgradeK8sVersionResult, error)
 	ListAnkraCloudNodeGroups(clusterID string) (*client.NodeGroupListResult, error)
 	AddAnkraCloudNodeGroup(ctx context.Context, clusterID string, request client.AddNodeGroupRequest, wait bool) (*client.AddNodeGroupResult, bool, error)
@@ -1275,6 +1297,8 @@ type APIClient interface {
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)
+	GetHostedLogsBilling(ctx context.Context) (*client.HostedLogsBilling, error)
+	UpdateHostedLogsBilling(ctx context.Context, update client.HostedLogsBillingUpdate) (*client.HostedLogsBilling, error)
 	ListAuditLogs(ctx context.Context, filters client.AuditLogFilters) (*client.AuditLogTrail, error)
 	ExportAuditLogs(ctx context.Context, filters client.AuditLogFilters, format string, destination io.Writer) (*client.AuditLogExportResult, error)
 	TestAlertDestination(destinationID string) (*client.AlertDestinationTestResult, error)
