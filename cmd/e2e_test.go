@@ -814,6 +814,35 @@ func (m baseMock) ListBackupVaults() (*client.BackupVaultListResult, error) {
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListDisasterRecoveryPairs(clusterID string) (*client.DisasterRecoveryPairList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetDisasterRecoveryPair(pairID string) (*client.DisasterRecoveryPair, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateDisasterRecoveryPair(request client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteDisasterRecoveryPair(pairID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) SyncDisasterRecoveryStandby(pairID string) (*client.DisasterRecoverySync, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) FailOverDisasterRecoveryPair(pairID string,
+	request client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListDisasterRecoveryFailovers(pairID string) (*client.DisasterRecoveryFailoverList, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetBackupVault(vaultID string) (*client.BackupVault, error) {
 	return nil, errors.New("not implemented")
 }
