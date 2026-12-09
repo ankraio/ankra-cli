@@ -341,11 +341,82 @@ func (c *Client) GetOrganisationCICapacity(ctx context.Context) (*OrganisationCI
 	return &capacity, nil
 }
 
-// The two paths of the organisation CI settings surface.
+// The paths of the organisation CI settings surface.
 const (
-	ciSettingsPath = "/api/v1/org/ci-settings"
-	ciCapacityPath = "/api/v1/org/ci-settings/capacity"
+	ciSettingsPath  = "/api/v1/org/ci-settings"
+	ciCapacityPath  = "/api/v1/org/ci-settings/capacity"
+	ciResourcesPath = "/api/v1/org/ci-settings/capacity/resources"
 )
+
+// OrganisationCIMemberGPUs is the GPUs one CI cluster offers pipeline steps
+// that ask for them (resources.gpu): the nodes advertising nvidia.com/gpu
+// devices that a step with the GPU toleration can be scheduled on. State is
+// "known" or "unknown"; the figures are nil while it is unknown, so a cluster
+// whose nodes could not be read is not shown as one with none. Allocatable is
+// the devices the kubelets hand out, Capacity the devices the machines have,
+// PendingNodes the GPU nodes whose device plugin has not registered yet.
+type OrganisationCIMemberGPUs struct {
+	ClusterID    string   `json:"cluster_id" yaml:"cluster_id"`
+	ClusterName  string   `json:"cluster_name" yaml:"cluster_name"`
+	State        string   `json:"state" yaml:"state"`
+	Nodes        *int     `json:"nodes" yaml:"nodes"`
+	Allocatable  *int     `json:"allocatable" yaml:"allocatable"`
+	Capacity     *int     `json:"capacity" yaml:"capacity"`
+	PendingNodes *int     `json:"pending_nodes" yaml:"pending_nodes"`
+	Types        []string `json:"types" yaml:"types"`
+}
+
+// ErrCIGPUsUnavailable is a platform that does not serve the resources read: it
+// predates it. A member with no gpu_state is not that: the platform answered
+// without observing it, so it is reported as unknown.
+var ErrCIGPUsUnavailable = errors.New("the platform does not report CI GPU capacity")
+
+// GetOrganisationCIGPUs reads the GPUs each member of the organisation's CI
+// pool offers, from the resources read the portal's CI page uses. A platform
+// that predates the read, or the GPU figures, answers ErrCIGPUsUnavailable.
+func (c *Client) GetOrganisationCIGPUs(ctx context.Context) ([]OrganisationCIMemberGPUs, error) {
+	body, requestError := c.doCISettingsRequestAt(ctx, http.MethodGet, ciResourcesPath, nil)
+	if requestError != nil {
+		var unexpected *UnexpectedResponseError
+		if errors.As(requestError, &unexpected) && unexpected.StatusCode == http.StatusNotFound {
+			return nil, ErrCIGPUsUnavailable
+		}
+		return nil, requestError
+	}
+	var response struct {
+		Members []struct {
+			ClusterID   string `json:"cluster_id"`
+			ClusterName string `json:"cluster_name"`
+			Resources   struct {
+				GPUState        string   `json:"gpu_state"`
+				GPUNodes        *int     `json:"gpu_nodes"`
+				GPUAllocatable  *int     `json:"gpu_allocatable"`
+				GPUCapacity     *int     `json:"gpu_capacity"`
+				GPUPendingNodes *int     `json:"gpu_pending_nodes"`
+				GPUTypes        []string `json:"gpu_types"`
+			} `json:"resources"`
+		} `json:"members"`
+	}
+	if unmarshalError := json.Unmarshal(body, &response); unmarshalError != nil {
+		return nil, fmt.Errorf("parse response: %w", unmarshalError)
+	}
+	members := make([]OrganisationCIMemberGPUs, 0, len(response.Members))
+	for _, member := range response.Members {
+		if member.Resources.GPUState == "" {
+			members = append(members, OrganisationCIMemberGPUs{
+				ClusterID: member.ClusterID, ClusterName: member.ClusterName, State: "unknown",
+			})
+			continue
+		}
+		members = append(members, OrganisationCIMemberGPUs{
+			ClusterID: member.ClusterID, ClusterName: member.ClusterName,
+			State: member.Resources.GPUState, Nodes: member.Resources.GPUNodes,
+			Allocatable: member.Resources.GPUAllocatable, Capacity: member.Resources.GPUCapacity,
+			PendingNodes: member.Resources.GPUPendingNodes, Types: member.Resources.GPUTypes,
+		})
+	}
+	return members, nil
+}
 
 func decodeOrganisationCISettings(body []byte) (*OrganisationCISettings, error) {
 	var settings OrganisationCISettings

@@ -1458,6 +1458,11 @@ func (m baseMock) GetOrganisationCICapacity(ctx context.Context) (*client.Organi
 	return nil, client.ErrCICapacityUnavailable
 }
 
+// GetOrganisationCIGPUs answers as a platform that predates the GPU figures.
+func (m baseMock) GetOrganisationCIGPUs(ctx context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	return nil, client.ErrCIGPUsUnavailable
+}
+
 func (m baseMock) ListOIDCTrustPolicies(context.Context) ([]client.OIDCTrustPolicy, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4045,6 +4050,18 @@ func (m baseMock) StartManagedCluster(provider client.ManagedK8sProvider, cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListManagedClusterNodes(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterNodesResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestartManagedClusterNode(provider client.ManagedK8sProvider, clusterID string, nodeName string) (*client.ManagedClusterNodeRestartResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetManagedClusterNodeConsole(provider client.ManagedK8sProvider, clusterID string, nodeName string) (*client.ManagedClusterNodeConsoleResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DiscoverManagedClusters(provider client.ManagedK8sProvider, credentialID string) (*client.DiscoverManagedClustersResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4423,6 +4440,14 @@ func (m baseMock) GetApplicationSetupAutoMerge(ctx context.Context, applicationI
 }
 
 func (m baseMock) SetApplicationSetupAutoMerge(ctx context.Context, applicationID string, enabled *bool) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -6249,6 +6274,10 @@ func (m baseMock) DetachTicket(ticketID string, reason string) (*client.Ticket, 
 }
 
 func (m baseMock) CloseTicket(ticketID string, request client.TicketCloseRequest) (*client.Ticket, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) StartTicketCodingAgent(ticketID string, request client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error) {
 	return nil, errors.New("not implemented")
 }
 

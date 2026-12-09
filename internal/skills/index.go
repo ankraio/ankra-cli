@@ -7,13 +7,8 @@ import (
 	"strings"
 )
 
-// A skill is only offered to an agent whose runtime knows how to discover it.
-// Claude Code and Cursor read a skills directory; Codex, Copilot, Gemini,
-// Windsurf and everything behind AGENTS.md do not. For those, the managed
-// block written into the always-loaded instructions file is the discovery
-// mechanism: it names each installed skill, what it covers, and the path to
-// open. The same block carries the routing rule, so one upsert configures
-// both.
+// The managed index also exposes installed skills in layouts that an assistant
+// does not scan natively, including the shared project library.
 
 // InstructionsBlock renders the managed block for a target: the Ankra routing
 // rule, then the index of the skills installed for that client. Clients that
@@ -25,6 +20,12 @@ func InstructionsBlock(target Target, installed []Skill) string {
 	builder.WriteString("\n\n")
 	builder.WriteString(ruleBody)
 	builder.WriteString("\n")
+	for _, skill := range installed {
+		if skill.Name == "ankra-page-handoff" {
+			builder.WriteString("## Storyboard delivery\n\nFor each new or revised storyboard or static design preview, use `ankra-page-handoff` to publish an organisation-only Ankra Page and return the verified URL. Honour an explicit local-only request, audience or destination.\n\n")
+			break
+		}
+	}
 	builder.WriteString(skillIndex(target, installed))
 	builder.WriteString(managedBlockEnd)
 	return builder.String()
