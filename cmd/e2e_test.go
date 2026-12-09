@@ -1458,6 +1458,11 @@ func (m baseMock) GetOrganisationCICapacity(ctx context.Context) (*client.Organi
 	return nil, client.ErrCICapacityUnavailable
 }
 
+// GetOrganisationCIGPUs answers as a platform that predates the GPU figures.
+func (m baseMock) GetOrganisationCIGPUs(ctx context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	return nil, client.ErrCIGPUsUnavailable
+}
+
 func (m baseMock) ListOIDCTrustPolicies(context.Context) ([]client.OIDCTrustPolicy, error) {
 	return nil, errors.New("not implemented")
 }

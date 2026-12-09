@@ -344,6 +344,7 @@ type APIClient interface {
 	UpdateOrganisationCISettings(ctx context.Context,
 		changes map[string]any) (*client.OrganisationCISettings, error)
 	GetOrganisationCICapacity(ctx context.Context) (*client.OrganisationCICapacity, error)
+	GetOrganisationCIGPUs(ctx context.Context) ([]client.OrganisationCIMemberGPUs, error)
 	GetOrganisationCIPool(ctx context.Context) (*client.OrganisationCIPool, error)
 	ListOIDCTrustPolicies(ctx context.Context) ([]client.OIDCTrustPolicy, error)
 	CreateOIDCTrustPolicy(ctx context.Context, request client.OIDCTrustPolicyRequest) (*client.OIDCTrustPolicy, error)

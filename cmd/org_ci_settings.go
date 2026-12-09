@@ -31,7 +31,9 @@ var orgCISettingsCmd = &cobra.Command{
   ankra org ci-settings set --build-fallback platform_builders
 
 'get' also shows the pipeline cluster's capacity: how many of its CI slots
-are in use, and how many of this organisation's runs and steps are waiting.
+are in use, and how many of this organisation's runs and steps are waiting. It
+also lists the GPUs each CI cluster offers, which a stage that sets
+resources.gpu needs.
 
 The two that decide whether a run can start at all:
 
@@ -77,12 +79,15 @@ See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
 			return fmt.Errorf("get organisation CI settings: %w", requestError)
 		}
 		capacity := readOrganisationCICapacity(ctx, cmd)
-		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity}
+		gpus, gpusReadError := readOrganisationCIGPUs(ctx, cmd)
+		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity, GPUs: gpus,
+			GPUsError: gpusReadError}
 		if rendered, renderError := renderStructured(cmd, view); rendered || renderError != nil {
 			return renderError
 		}
 		renderOrganisationCISettings(cmd, settings)
 		renderOrganisationCICapacity(cmd, capacity)
+		renderOrganisationCIGPUs(cmd.OutOrStdout(), gpus)
 		return nil
 	},
 }
@@ -94,7 +99,9 @@ See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
 // block of zeros that would say the cluster is idle.
 type organisationCISettingsView struct {
 	client.OrganisationCISettings `yaml:",inline"`
-	Capacity                      *client.OrganisationCICapacity `json:"capacity,omitempty" yaml:"capacity,omitempty"`
+	Capacity                      *client.OrganisationCICapacity    `json:"capacity,omitempty" yaml:"capacity,omitempty"`
+	GPUs                          []client.OrganisationCIMemberGPUs `json:"gpus,omitempty" yaml:"gpus,omitempty"`
+	GPUsError                     string                            `json:"gpus_error,omitempty" yaml:"gpus_error,omitempty"`
 }
 
 // readOrganisationCICapacity reads the capacity block for `get`. The settings
@@ -112,6 +119,56 @@ func readOrganisationCICapacity(ctx context.Context, cmd *cobra.Command) *client
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Pipeline capacity could not be read: %v\n", capacityError)
 	}
 	return nil
+}
+
+// readOrganisationCIGPUs reads the GPUs of each CI cluster for `get`, on the
+// same terms as the capacity: context for the settings, so a read that fails
+// costs the block and says so on stderr, and a platform that predates it
+// leaves the block out silently. A read that failed also returns its message,
+// which -o json and -o yaml carry as gpus_error, so a script can tell a failed
+// read from a platform that reports no GPU data.
+func readOrganisationCIGPUs(ctx context.Context, cmd *cobra.Command) ([]client.OrganisationCIMemberGPUs, string) {
+	gpus, gpusError := apiClient.GetOrganisationCIGPUs(ctx)
+	if gpusError == nil {
+		return gpus, ""
+	}
+	if errors.Is(gpusError, client.ErrCIGPUsUnavailable) {
+		return nil, ""
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "CI GPU capacity could not be read: %v\n", gpusError)
+	return nil, gpusError.Error()
+}
+
+// renderOrganisationCIGPUs prints the GPUs each CI cluster offers. A stage that
+// sets resources.gpu is only ever run on a cluster that has some, so an
+// administrator whose GPU stage is refused reads here which clusters have none.
+func renderOrganisationCIGPUs(out io.Writer, members []client.OrganisationCIMemberGPUs) {
+	if len(members) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nGPUs (for stages that set resources.gpu):")
+	for _, member := range members {
+		_, _ = fmt.Fprintf(out, "  %-22s %s\n", member.ClusterName, describeCIMemberGPUs(member))
+	}
+}
+
+// describeCIMemberGPUs says what one cluster offers in one line.
+func describeCIMemberGPUs(member client.OrganisationCIMemberGPUs) string {
+	if member.State != "known" || member.Allocatable == nil || member.Nodes == nil {
+		return "unknown (its nodes could not be read)"
+	}
+	pending := ""
+	if member.PendingNodes != nil && *member.PendingNodes > 0 {
+		pending = fmt.Sprintf("; %d GPU node(s) waiting for their device plugin", *member.PendingNodes)
+	}
+	if *member.Allocatable == 0 {
+		return "none" + pending + " (a GPU stage cannot run here)"
+	}
+	models := ""
+	if len(member.Types) > 0 {
+		models = ", " + strings.Join(member.Types, ", ")
+	}
+	return fmt.Sprintf("%d across %d node(s)%s%s", *member.Allocatable, *member.Nodes, models, pending)
 }
 
 // renderOrganisationCICapacity prints how full the pipeline cluster is and how
