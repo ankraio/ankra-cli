@@ -14065,6 +14065,9 @@ var _ interface {
 	SetTicketProjectChannels(a0 string, a1 client.SetTicketProjectChannelsRequest) (*client.SetTicketProjectChannelsResult, error)
 } = (*ticketProjectChannelsMock)(nil)
 var _ interface {
+	StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error)
+} = (*ticketsCodeMock)(nil)
+var _ interface {
 	AddTicketLink(a0 string, a1 client.TicketLinkRequest) (*client.TicketLink, error)
 } = (*ticketsMock)(nil)
 var _ interface {
