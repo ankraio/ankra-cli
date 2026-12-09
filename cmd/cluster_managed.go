@@ -124,7 +124,12 @@ var managedCreateCmd = &cobra.Command{
 var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "delete <cluster_id|name>",
 	Short: "Delete a managed Kubernetes cluster",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a managed Kubernetes cluster: its control plane, node pools and
+workloads are destroyed at the provider, and the cluster leaves Ankra.
+
+To take the cluster out of Ankra and keep it running at the provider, use
+` + "`ankra cluster managed disconnect`" + `.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider, err := parseManagedProviderFlag(cmd)
 		if err != nil {
@@ -171,6 +176,69 @@ var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		}
 		if result.ResourcesMarked > 0 {
 			fmt.Printf("  Resources queued for deletion: %d\n", result.ResourcesMarked)
+		}
+		if len(result.Errors) > 0 {
+			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
+			for _, warning := range result.Errors {
+				fmt.Printf("    - %s\n", warning)
+			}
+		}
+		return nil
+	},
+})
+
+var managedDisconnectCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
+	Use:   "disconnect <cluster_id|name>",
+	Short: "Remove a managed cluster from Ankra and keep it running at the provider",
+	Long: `Remove a managed Kubernetes cluster from Ankra and leave it running at the
+provider, which keeps charging for it. It works for a cluster Ankra created and
+for an imported one, and the cluster can be imported again with
+` + "`ankra cluster managed import`" + `.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		provider, providerError := parseManagedProviderFlag(cmd)
+		if providerError != nil {
+			return providerError
+		}
+		// Refuse a bad -o before anything is disconnected, not after.
+		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+			return formatError
+		}
+
+		clusterID, resolveError := resolveClusterArg(args[0])
+		if resolveError != nil {
+			return resolveError
+		}
+		force, _ := cmd.Flags().GetBool("force")
+		yes, _ := cmd.Flags().GetBool("yes")
+
+		warnDeprovisionOrganisationRoles(cmd, clusterID, clusterTarget(args[0], clusterID))
+		if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Disconnect managed %s cluster %s from Ankra? It keeps running at the provider, which keeps charging for it. [y/N]: ",
+				provider, clusterTarget(args[0], clusterID)),
+			yes); promptError != nil {
+			return promptError
+		}
+
+		result, disconnectError := apiClient.DisconnectManagedCluster(provider, clusterID, force)
+		if disconnectError != nil {
+			return fmt.Errorf("disconnecting managed cluster: %w", disconnectError)
+		}
+
+		if handled, renderError := renderStructured(cmd, result); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+
+		if result.Success {
+			fmt.Println(text.FgGreen.Sprint("Managed cluster disconnect started. It keeps running at the provider."))
+		} else {
+			fmt.Println("Managed cluster disconnect requested with issues.")
+		}
+		fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
+		if result.OperationID != nil {
+			fmt.Printf("  Operation ID: %s\n", *result.OperationID)
 		}
 		if len(result.Errors) > 0 {
 			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
@@ -975,7 +1043,7 @@ func init() {
 	managedCreateCmd.Flags().String("gitops-repository", "", "GitOps repository URL (optional)")
 	managedCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch (optional)")
 	managedCreateCmd.Flags().String("private-network-id", "", "Private network ID: required with --provider kapsule; optional with --provider ankracloud_k8s (default: Ankra creates ankra-<name>)")
-	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.100.0.0/24)")
+	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.0.0.0/24)")
 	managedCreateCmd.Flags().Bool("public-ipv4", true, "Ankra Cloud Kubernetes: give the API endpoint a public IPv4 address")
 	managedCreateCmd.Flags().Bool("dev-cluster", false, "Ankra Cloud Kubernetes: create a dev cluster, one server that is control plane, node, load balancer and gateway, sized by --node-pool-size (development only, no control-plane fee)")
 	managedCreateCmd.Flags().String("control-plane", "", "Control plane tier for an Ankra Cloud managed cluster: development (one replica, no control plane fee, you pay for the nodes only, not for production) or production (three replicas, the default)")
@@ -1000,6 +1068,11 @@ func init() {
 	managedDeleteCmd.Flags().Bool("force", false, "Force delete even when cluster is in a non-idle state")
 	managedDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 	_ = managedDeleteCmd.MarkFlagRequired("provider")
+
+	managedDisconnectCmd.Flags().String("provider", "", managedProviderFlagHelp)
+	managedDisconnectCmd.Flags().Bool("force", false, "Disconnect even when the cluster is in a non-idle state")
+	managedDisconnectCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
+	_ = managedDisconnectCmd.MarkFlagRequired("provider")
 
 	managedNodePoolAddCmd.Flags().String("provider", "", managedProviderFlagHelp)
 	managedNodePoolAddCmd.Flags().String("name", "", "Node pool name")
@@ -1062,8 +1135,8 @@ func init() {
 	_ = managedImportCmd.MarkFlagRequired("provider-cluster-id")
 
 	managedNodePoolCmd.AddCommand(managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd)
-	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 	clusterCmd.AddCommand(managedCmd)
 
-	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 }

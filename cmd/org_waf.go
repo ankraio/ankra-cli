@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -51,6 +52,9 @@ func printWAFSettings(command *cobra.Command, settings *client.WAFSettings) erro
 	from := "the default"
 	if settings.Effective.SourceZone != nil {
 		from = *settings.Effective.SourceZone
+	}
+	if settings.Effective.SourceProject != nil {
+		from = "project " + *settings.Effective.SourceProject
 	}
 	if _, writeError := fmt.Fprintf(output, "Zone: %s\nOwn policy: %s\nIn effect: %s/%s (from %s)\n", settings.ZoneName, own,
 		settings.Effective.Mode, settings.Effective.Sensitivity, from); writeError != nil {
@@ -257,8 +261,28 @@ func printWAFRule(command *cobra.Command, rule *client.WAFRule, verb string) err
 	if rendered, renderError := renderStructured(command, rule); rendered || renderError != nil {
 		return renderError
 	}
-	_, writeError := fmt.Fprintf(command.OutOrStdout(), "Rule %s %s at %s: %s\n", rule.ID, verb, rule.SetAtZone, describeWAFRule(*rule))
+	_, writeError := fmt.Fprintf(command.OutOrStdout(), "Rule %s %s at %s: %s\n", rule.ID, verb, wafRuleSetAt(*rule), describeWAFRule(*rule))
 	return writeError
+}
+
+// wafRuleSetAt names where a rule was set: its zone, or its project.
+func wafRuleSetAt(rule client.WAFRule) string {
+	if rule.ProjectID != nil {
+		return "project " + *rule.ProjectID
+	}
+	return rule.SetAtZone
+}
+
+func printWAFRules(command *cobra.Command, rules *client.WAFRules) error {
+	if rendered, renderError := renderStructured(command, rules); rendered || renderError != nil {
+		return renderError
+	}
+	for _, rule := range rules.Rules {
+		if _, writeError := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", rule.ID, wafRuleSetAt(rule), describeWAFRule(rule), rule.Description); writeError != nil {
+			return writeError
+		}
+	}
+	return nil
 }
 
 func newWAFRulesCommand() *cobra.Command {
@@ -267,7 +291,7 @@ func newWAFRulesCommand() *cobra.Command {
 			"uninspected; the rules of every matching skip_rules are left out of inspection together. A rule set at the organisation zone reaches every cluster zone."}
 	list := &cobra.Command{
 		Use:     "list <zone>",
-		Short:   "List the rules that apply at or below a zone, broadest zone first",
+		Short:   "List the rules that apply at or below a zone: broadest zone first, then the zone's project, then the zone's own",
 		Example: "  ankra org waf rules list prod.acme.ankra.cc",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -277,15 +301,7 @@ func newWAFRulesCommand() *cobra.Command {
 			if listError != nil {
 				return fmt.Errorf("list the WAF rules of %s: %w", args[0], listError)
 			}
-			if rendered, renderError := renderStructured(command, rules); rendered || renderError != nil {
-				return renderError
-			}
-			for _, rule := range rules.Rules {
-				if _, writeError := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\n", rule.ID, rule.SetAtZone, describeWAFRule(rule), rule.Description); writeError != nil {
-					return writeError
-				}
-			}
-			return nil
+			return printWAFRules(command, rules)
 		},
 	}
 	registerStructuredOutputFlags(list)
@@ -409,13 +425,170 @@ func newWAFEventsCommand() *cobra.Command {
 	return command
 }
 
+var wafHistoryActionWords = map[string]string{
+	"zone_set":         "zone set",
+	"zone_inherit":     "zone inherits",
+	"hostname_set":     "hostname set",
+	"hostname_removed": "hostname removed",
+	"rule_added":       "rule added",
+	"rule_changed":     "rule changed",
+	"rule_removed":     "rule removed",
+}
+
+func wafHistoryActionWord(action string) string {
+	if word, isKnown := wafHistoryActionWords[action]; isKnown {
+		return word
+	}
+	return action
+}
+
+func wafHistoryActorWord(actor client.WAFHistoryActor) string {
+	if actor.Name != nil && strings.TrimSpace(*actor.Name) != "" {
+		return *actor.Name
+	}
+	if actor.Email != nil && strings.TrimSpace(*actor.Email) != "" {
+		return *actor.Email
+	}
+	switch actor.Kind {
+	case "ankra":
+		return "Ankra"
+	case "platform_user":
+		return "a member"
+	case "cloud_user":
+		return "an Ankra Cloud user"
+	}
+	return "unknown"
+}
+
+func wafHistorySubject(entry client.WAFHistoryEntry) string {
+	if entry.Rule != nil {
+		if entry.Rule.Summary != "" {
+			return entry.Rule.Summary
+		}
+		return "rule " + entry.Rule.ID
+	}
+	if entry.Hostname != nil && *entry.Hostname != "" {
+		return *entry.Hostname
+	}
+	return "zone"
+}
+
+func wafHistoryStateWord(state *client.WAFHistoryState, absent string) string {
+	if state == nil {
+		return absent
+	}
+	if state.Action == "" {
+		return state.Mode + "/" + state.Sensitivity
+	}
+	parts := []string{state.Action}
+	if state.PathPrefix != nil && *state.PathPrefix != "" {
+		parts = append(parts, *state.PathPrefix)
+	}
+	if len(state.Methods) > 0 {
+		parts = append(parts, strings.Join(state.Methods, ","))
+	}
+	if len(state.Sources) > 0 {
+		parts = append(parts, "from "+strings.Join(state.Sources, ","))
+	}
+	if len(state.RuleIDs) > 0 {
+		identifiers := make([]string, 0, len(state.RuleIDs))
+		for _, identifier := range state.RuleIDs {
+			identifiers = append(identifiers, strconv.Itoa(identifier))
+		}
+		parts = append(parts, "rule ids "+strings.Join(identifiers, ","))
+	}
+	if state.Enabled != nil && !*state.Enabled {
+		parts = append(parts, "disabled")
+	}
+	return strings.Join(parts, " ")
+}
+
+// wafHistoryAbsentWords are the sides an action may leave without a state, and the word for that: a rule that did
+// not exist before it was added, a hostname that had no policy of its own, a policy or rule that is gone. Any other
+// missing side is an entry too old to say, which reads "unknown" rather than a "none" that may not be true.
+var wafHistoryAbsentWords = map[string][2]string{
+	"zone_inherit":     {"", "inherited"},
+	"hostname_set":     {"none", ""},
+	"hostname_removed": {"", "inherited"},
+	"rule_added":       {"none", ""},
+	"rule_removed":     {"", "none"},
+}
+
+func wafHistoryChange(entry client.WAFHistoryEntry) string {
+	if entry.Before == nil && entry.After == nil && entry.Action != "zone_inherit" && entry.Action != "hostname_removed" {
+		return "-"
+	}
+	words := wafHistoryAbsentWords[entry.Action]
+	for index, word := range words {
+		if word == "" {
+			words[index] = "unknown"
+		}
+	}
+	return wafHistoryStateWord(entry.Before, words[0]) + " -> " + wafHistoryStateWord(entry.After, words[1])
+}
+
+func newWAFHistoryCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "history <zone>",
+		Short: "Show who changed a zone's edge WAF and when, newest first",
+		Long: "Show the changes to a zone's edge WAF, newest first: the zone's own policy or its inheriting, a hostname's own policy, and rules and exceptions added, changed or removed, " +
+			"each with who made it (a member of your organisation, an Ankra Cloud user, or Ankra) and the setting before and after.",
+		Example: "  ankra org waf history prod.acme.ankra.cc --limit 20",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, args []string) error {
+			cursor, _ := command.Flags().GetString("cursor")
+			limit, _ := command.Flags().GetInt("limit")
+			if limit < 1 || limit > 200 {
+				return withExitCode(exitUsage, fmt.Errorf("--limit must be between 1 and 200"))
+			}
+			ctx, cancel := wafContext(command)
+			defer cancel()
+			page, listError := apiClient.ListZoneWAFHistory(ctx, args[0], client.WAFHistoryQuery{Cursor: cursor, Limit: limit})
+			if listError != nil {
+				return fmt.Errorf("list the WAF history of %s: %w", args[0], listError)
+			}
+			if rendered, renderError := renderStructured(command, page); rendered || renderError != nil {
+				return renderError
+			}
+			output := command.OutOrStdout()
+			if len(page.Entries) == 0 {
+				_, writeError := fmt.Fprintf(output, "No changes to the edge WAF of %s.\n", args[0])
+				return writeError
+			}
+			table := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+			if _, writeError := fmt.Fprintln(table, "WHEN\tWHO\tACTION\tSUBJECT\tCHANGE"); writeError != nil {
+				return writeError
+			}
+			for _, entry := range page.Entries {
+				if _, writeError := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", entry.OccurredAt.Local().Format(time.DateTime), wafHistoryActorWord(entry.Actor),
+					wafHistoryActionWord(entry.Action), wafHistorySubject(entry), wafHistoryChange(entry)); writeError != nil {
+					return writeError
+				}
+			}
+			if flushError := table.Flush(); flushError != nil {
+				return flushError
+			}
+			if page.NextCursor != nil {
+				_, writeError := fmt.Fprintf(output, "More: --cursor %s\n", *page.NextCursor)
+				return writeError
+			}
+			return nil
+		},
+	}
+	command.Flags().String("cursor", "", "Continue from the cursor a previous page printed")
+	command.Flags().Int("limit", 50, "Changes per page, 1 to 200")
+	registerStructuredOutputFlags(command)
+	return command
+}
+
 func init() {
 	group := &cobra.Command{
 		Use:   "waf",
 		Short: "Manage the edge WAF of your ankra.cc and hosted DNS zones",
 		Long: "Manage the edge WAF in front of your proxied hostnames: the policy for the organisation zone, each cluster zone and single hostnames " +
-			"(the most specific wins), rules and exceptions, and the review log of what it blocked.",
+			"(the most specific wins), a policy and rules per project, rules and exceptions, the review log of what it blocked, and the history of who changed it.",
 	}
-	group.AddCommand(newWAFGetCommand(), newWAFSetCommand(), newWAFInheritCommand(), newWAFHostnameCommand(), newWAFRulesCommand(), newWAFEventsCommand())
+	group.AddCommand(newWAFGetCommand(), newWAFSetCommand(), newWAFInheritCommand(), newWAFHostnameCommand(), newWAFRulesCommand(), newWAFEventsCommand(),
+		newWAFHistoryCommand(), newWAFProjectCommand())
 	orgCmd.AddCommand(group)
 }

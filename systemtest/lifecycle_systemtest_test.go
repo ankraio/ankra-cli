@@ -241,6 +241,29 @@ func TestLanePlan(t *testing.T) {
 			wantOutput:  []string{"runnable: none / managed: doks"},
 			wantOutputs: []string{"requested_lanes=1", "runnable_lanes=1"},
 		},
+		{
+			name: "the transip lane runs on its own credential",
+			env: map[string]string{
+				"ANKRA_API_TOKEN":                    "token",
+				"TRANSIP_CREDENTIAL_ID":              "transip-id",
+				"ANKRA_SYSTEMTEST_PROVIDERS":         "none",
+				"ANKRA_SYSTEMTEST_MANAGED_PROVIDERS": "transip eks",
+			},
+			wantExit:    0,
+			wantOutput:  []string{"SKIP: managed/eks lane: missing EKS_CREDENTIAL_ID", "runnable: none / managed: transip"},
+			wantOutputs: []string{"requested_lanes=2", "runnable_lanes=1"},
+		},
+		{
+			name: "the transip lane without its credential is skipped by name",
+			env: map[string]string{
+				"ANKRA_API_TOKEN":                      "token",
+				"ANKRA_SYSTEMTEST_PROVIDERS":           "none",
+				"ANKRA_SYSTEMTEST_MANAGED_PROVIDERS":   "transip",
+				"ANKRA_SYSTEMTEST_FAIL_IF_ALL_SKIPPED": "0",
+			},
+			wantExit:   0,
+			wantOutput: []string{"SKIP: managed/transip lane: missing TRANSIP_CREDENTIAL_ID"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

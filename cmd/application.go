@@ -18,15 +18,23 @@ import (
 )
 
 type localApplicationRepository struct {
-	Owner  string
-	Name   string
-	Branch string
+	// Provider is the repository's host in the platform's vocabulary:
+	// repositoryProviderGitHub, or repositoryProviderBitbucket for a
+	// Bitbucket Cloud repository, whose Owner is the workspace and whose Name
+	// is the repository slug.
+	Provider string
+	Owner    string
+	Name     string
+	Branch   string
 }
 
 type applicationAddOutput struct {
-	ID             string `json:"id" yaml:"id"`
-	Name           string `json:"name" yaml:"name"`
-	Repository     string `json:"repository" yaml:"repository"`
+	ID         string `json:"id" yaml:"id"`
+	Name       string `json:"name" yaml:"name"`
+	Repository string `json:"repository" yaml:"repository"`
+	// Provider is reported for a Bitbucket Cloud repository only; a GitHub
+	// one leaves it out, as the platform does, so its output is unchanged.
+	Provider       string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Branch         string `json:"branch" yaml:"branch"`
 	CredentialName string `json:"credential_name" yaml:"credential_name"`
 	// RegistryURL is reported only when the application declared a registry
@@ -57,13 +65,22 @@ func newApplicationCommand() *cobra.Command {
 func newApplicationAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
 		Use:   "add <path>",
-		Short: "Add an application from a local GitHub checkout",
+		Short: "Add an application from a local GitHub or Bitbucket Cloud checkout",
 		Long: `Add an application by reading a local Git checkout.
 
-The command detects the GitHub repository from the selected remote, uses the
+The command detects the repository from the selected remote, uses the
 remote's default branch when available, and falls back to the current branch.
-It selects an available GitHub credential automatically when the choice is
-unambiguous.
+A github.com remote registers a GitHub repository, and the command selects an
+available GitHub credential automatically when the choice is unambiguous.
+
+A bitbucket.org remote, https or ssh, registers a Bitbucket Cloud repository:
+the workspace is its owner and the repository slug its name. Ankra reads it
+through a Bitbucket Cloud credential of the organisation, selected the same
+way or named with --credential; connect Bitbucket Cloud under Integrations &
+alerts → Credentials first. A Bitbucket Cloud application always builds on
+Ankra Pipelines, so the flags that name GitHub Actions secrets
+(--registry-username-secret, --registry-password-secret and
+--registry-manage-actions-secrets) do not apply to it.
 
 Without --registry-url the application publishes to the organisation's own
 Ankra registry project, and the command says so on success. Pass it to publish
@@ -76,12 +93,20 @@ those registries before the analysis finishes.`,
 		Example: `  ankra application add .
   ankra application add ./services/payments --name payments
   ankra application add . --credential github-acme --branch main
+  ankra application add . --remote bitbucket --credential bitbucket-acme
   ankra application add . --registry-url oci://artifact.example.com/commerce \
     --registry-credential example-harbor`,
 		Args: cobra.ExactArgs(1),
 		RunE: runApplicationAdd,
 	}
 	registerApplicationAddFlags(addCommand)
+	// `application ship` registers the same flags and still takes a GitHub
+	// repository only, so the two that name the host are worded for add here
+	// rather than in the shared helper.
+	addCommand.Flags().Lookup("credential").Usage =
+		"GitHub or Bitbucket Cloud credential name or ID, matching the remote's host (auto-detected when omitted)"
+	addCommand.Flags().Lookup("remote").Usage =
+		"Git remote used to identify the repository, on github.com or bitbucket.org"
 	// --timeout is registered here rather than in registerApplicationAddFlags
 	// because `application ship` shares that helper and already carries a
 	// --timeout of its own, which --wait reads there instead; pflag panics on
@@ -190,9 +215,74 @@ func applicationAddImageRegistry(command *cobra.Command) (*client.ApplicationIma
 	}, nil
 }
 
+// applicationAddActionsSecretFlags are the registry flags that name GitHub
+// Actions secrets. A Bitbucket Cloud application builds on Ankra Pipelines,
+// which hands the registry login to the build step itself, so the platform
+// would accept them and do nothing with them.
+var applicationAddActionsSecretFlags = []string{
+	"registry-username-secret",
+	"registry-password-secret",
+	"registry-manage-actions-secrets",
+}
+
+// refuseActionsSecretFlagsOffGitHub refuses an explicitly passed Actions
+// secret flag for a repository that is not on GitHub, rather than letting it
+// be accepted and ignored.
+func refuseActionsSecretFlagsOffGitHub(command *cobra.Command, repository localApplicationRepository) error {
+	if repository.Provider != repositoryProviderBitbucket {
+		return nil
+	}
+	for _, flagName := range applicationAddActionsSecretFlags {
+		if command.Flags().Changed(flagName) {
+			return withExitCode(exitUsage, fmt.Errorf(
+				"--%s configures a GitHub Actions secret, and %s/%s is a Bitbucket Cloud repository: "+
+					"its application builds on Ankra Pipelines, which hands the registry login to the build itself; "+
+					"drop the flag",
+				flagName, repository.Owner, repository.Name))
+		}
+	}
+	return nil
+}
+
+// applicationRepositoryHost is what the add flow needs to know about the host
+// a repository lives on: the provider its credentials are listed under and the
+// create request names, the words a person reads, and the fix when the
+// organisation has no credential for it.
+type applicationRepositoryHost struct {
+	provider        string
+	label           string
+	ownerNoun       string
+	noCredentialFix string
+}
+
+var (
+	gitHubApplicationHost = applicationRepositoryHost{
+		provider:        repositoryProviderGitHub,
+		label:           "GitHub",
+		ownerNoun:       "repository owner",
+		noCredentialFix: "install the Ankra GitHub App, then run this command again",
+	}
+	bitbucketCloudApplicationHost = applicationRepositoryHost{
+		provider:  repositoryProviderBitbucket,
+		label:     "Bitbucket Cloud",
+		ownerNoun: "workspace",
+		noCredentialFix: "connect Bitbucket Cloud under Integrations & alerts → Credentials in the Ankra portal, " +
+			"then run this command again",
+	}
+)
+
+// applicationRepositoryHostFor answers the host of a repository's provider.
+// Anything that is not Bitbucket Cloud is GitHub, the platform's default.
+func applicationRepositoryHostFor(provider string) applicationRepositoryHost {
+	if provider == repositoryProviderBitbucket {
+		return bitbucketCloudApplicationHost
+	}
+	return gitHubApplicationHost
+}
+
 // applicationAddPlan is everything the add flow resolves before it calls the
-// platform: the repository identity, the application name, the GitHub
-// credential, and the optional registry declaration.
+// platform: the repository identity and host, the application name, the
+// repository credential, and the optional registry declaration.
 type applicationAddPlan struct {
 	repository    localApplicationRepository
 	name          string
@@ -216,14 +306,18 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 	if command.Flags().Changed("branch") && branchOverride == "" {
 		return applicationAddPlan{}, withExitCode(exitUsage, errors.New("branch cannot be empty"))
 	}
-	repository, repositoryError := inspectLocalApplicationRepository(
+	repository, repositoryError := inspectLocalApplicationCheckout(
 		command.Context(),
 		repositoryPath,
 		strings.TrimSpace(remoteName),
 		branchOverride,
+		parseApplicationRepositoryRemote,
 	)
 	if repositoryError != nil {
 		return applicationAddPlan{}, repositoryError
+	}
+	if flagError := refuseActionsSecretFlagsOffGitHub(command, repository); flagError != nil {
+		return applicationAddPlan{}, flagError
 	}
 
 	applicationName, _ := command.Flags().GetString("name")
@@ -240,12 +334,14 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 	if command.Flags().Changed("credential") && requestedCredential == "" {
 		return applicationAddPlan{}, withExitCode(exitUsage, errors.New("credential cannot be empty"))
 	}
-	githubProvider := "github"
-	credentials, credentialsError := apiClient.ListCredentials(&githubProvider)
+	repositoryHost := applicationRepositoryHostFor(repository.Provider)
+	credentialProvider := repositoryHost.provider
+	credentials, credentialsError := apiClient.ListCredentials(&credentialProvider)
 	if credentialsError != nil {
-		return applicationAddPlan{}, fmt.Errorf("listing GitHub credentials: %w", credentialsError)
+		return applicationAddPlan{}, fmt.Errorf("listing %s credentials: %w", repositoryHost.label, credentialsError)
 	}
-	selectedCredential, selectionError := selectApplicationCredential(
+	selectedCredential, selectionError := selectApplicationCredentialFor(
+		repositoryHost,
 		credentials,
 		repository.Owner,
 		requestedCredential,
@@ -253,9 +349,17 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 	if selectionError != nil {
 		return applicationAddPlan{}, selectionError
 	}
-	if reachabilityError := credentialReachesRepository(
-		command, selectedCredential, repository.Owner, repository.Name); reachabilityError != nil {
-		return applicationAddPlan{}, reachabilityError
+	// Repository coverage is a GitHub App installation concept: no other
+	// provider answers the route credentialReachesRepository reads. A
+	// Bitbucket Cloud credential that cannot see the repository is refused by
+	// the platform's create run instead, which today reports Bitbucket's 404
+	// on the application's setup without naming the credential
+	// (ankra-gzosku.1).
+	if repositoryHost.provider == repositoryProviderGitHub {
+		if reachabilityError := credentialReachesRepository(
+			command, selectedCredential, repository.Owner, repository.Name); reachabilityError != nil {
+			return applicationAddPlan{}, reachabilityError
+		}
 	}
 
 	return applicationAddPlan{
@@ -269,8 +373,16 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 // createApplicationFromPlan registers the planned application on the platform
 // and returns the created identity.
 func createApplicationFromPlan(requestContext context.Context, plan applicationAddPlan) (applicationAddOutput, error) {
+	// The provider is named for Bitbucket Cloud only: the platform reads an
+	// absent app_repo_provider as GitHub, so a GitHub request stays the body
+	// every platform version accepts.
+	repositoryProvider := ""
+	if plan.repository.Provider == repositoryProviderBitbucket {
+		repositoryProvider = repositoryProviderBitbucket
+	}
 	applicationResponse, createError := apiClient.CreateApplication(requestContext, client.CreateApplicationRequest{
 		Name:                     plan.name,
+		RepositoryProvider:       repositoryProvider,
 		RepositoryCredentialName: plan.credential.Name,
 		RepositoryOwner:          plan.repository.Owner,
 		RepositoryName:           plan.repository.Name,
@@ -294,6 +406,7 @@ func createApplicationFromPlan(requestContext context.Context, plan applicationA
 		ID:             *applicationResponse.ID,
 		Name:           plan.name,
 		Repository:     plan.repository.Owner + "/" + plan.repository.Name,
+		Provider:       repositoryProvider,
 		Branch:         plan.repository.Branch,
 		CredentialName: plan.credential.Name,
 	}
@@ -327,6 +440,9 @@ func runApplicationAdd(command *cobra.Command, arguments []string) error {
 	_, _ = fmt.Fprintf(output, "  ID:         %s\n", result.ID)
 	_, _ = fmt.Fprintf(output, "  Name:       %s\n", result.Name)
 	_, _ = fmt.Fprintf(output, "  Repository: %s\n", result.Repository)
+	if result.Provider == repositoryProviderBitbucket {
+		_, _ = fmt.Fprintln(output, "  Provider:   Bitbucket Cloud (builds on Ankra Pipelines)")
+	}
 	_, _ = fmt.Fprintf(output, "  Branch:     %s\n", result.Branch)
 	_, _ = fmt.Fprintf(output, "  Credential: %s\n", result.CredentialName)
 	if result.RegistryURL != "" {
@@ -437,11 +553,28 @@ func applicationAnalysisTimeout(applicationID string, timeout time.Duration) err
 			"check it with 'ankra application get %s'", applicationID, timeout, applicationID)
 }
 
+// inspectLocalApplicationRepository reads the GitHub repository a local
+// checkout's remote names, with its branch. `application ship` and the
+// checkout lookups take a GitHub repository only; `application add` also takes
+// a Bitbucket Cloud one, through inspectLocalApplicationCheckout.
 func inspectLocalApplicationRepository(
 	requestContext context.Context,
 	repositoryPath string,
 	remoteName string,
 	branchOverride string,
+) (localApplicationRepository, error) {
+	return inspectLocalApplicationCheckout(
+		requestContext, repositoryPath, remoteName, branchOverride, parseGitHubApplicationRemote)
+}
+
+// inspectLocalApplicationCheckout reads the repository a local checkout's
+// remote names, as readRemote parses it, and the branch to register.
+func inspectLocalApplicationCheckout(
+	requestContext context.Context,
+	repositoryPath string,
+	remoteName string,
+	branchOverride string,
+	readRemote func(remoteURL string) (repositoryRemote, error),
 ) (localApplicationRepository, error) {
 	if remoteName == "" {
 		return localApplicationRepository{}, withExitCode(
@@ -502,7 +635,7 @@ func inspectLocalApplicationRepository(
 		}
 		return localApplicationRepository{}, fmt.Errorf("read git remote %q: %w", remoteName, remoteError)
 	}
-	repositoryOwner, repositoryName, parseError := parseGitHubRepositoryRemote(remoteURL)
+	remote, parseError := readRemote(remoteURL)
 	if parseError != nil {
 		return localApplicationRepository{}, withExitCode(
 			exitUsage,
@@ -545,9 +678,10 @@ func inspectLocalApplicationRepository(
 	}
 
 	return localApplicationRepository{
-		Owner:  repositoryOwner,
-		Name:   repositoryName,
-		Branch: branchName,
+		Provider: remote.Provider,
+		Owner:    remote.Owner,
+		Name:     remote.Name,
+		Branch:   branchName,
 	}, nil
 }
 
@@ -668,46 +802,123 @@ func parseGitHubRepositoryRemote(remoteURL string) (string, string, error) {
 	return remote.Owner, remote.Name, nil
 }
 
+// parseGitHubApplicationRemote is parseGitHubRepositoryRemote answering the
+// repositoryRemote the checkout inspection reads.
+func parseGitHubApplicationRemote(remoteURL string) (repositoryRemote, error) {
+	owner, name, parseError := parseGitHubRepositoryRemote(remoteURL)
+	if parseError != nil {
+		return repositoryRemote{}, parseError
+	}
+	return repositoryRemote{
+		Provider: repositoryProviderGitHub,
+		Host:     "github.com",
+		Owner:    owner,
+		Name:     name,
+	}, nil
+}
+
+// errApplicationRemoteHostUnsupported refuses a remote on any host
+// `application add` does not register from, GitLab included.
+var errApplicationRemoteHostUnsupported = errors.New("remote is not a github.com or bitbucket.org repository")
+
+// parseApplicationRepositoryRemote reads the repository `application add`
+// registers off a git remote: a github.com one, read exactly as
+// parseGitHubRepositoryRemote reads it, or a bitbucket.org one, a Bitbucket
+// Cloud repository whose owner is the workspace and whose name is the
+// repository slug. parseRepositoryRemote is the provider-neutral reading both
+// narrow.
+func parseApplicationRepositoryRemote(remoteURL string) (repositoryRemote, error) {
+	host, _, splitError := splitRemoteURL(remoteURL)
+	switch {
+	case errors.Is(splitError, errRemoteURLEmpty), errors.Is(splitError, errRemoteSchemeUnsupported):
+		return repositoryRemote{}, splitError
+	case splitError != nil:
+		return repositoryRemote{}, errApplicationRemoteHostUnsupported
+	}
+	if repositoryProviderForHost(host) == repositoryProviderBitbucket {
+		remote, parseError := parseRepositoryRemote(remoteURL)
+		if parseError != nil {
+			return repositoryRemote{}, errors.New(
+				"remote must identify a Bitbucket Cloud repository as workspace/repository")
+		}
+		return remote, nil
+	}
+	if !strings.EqualFold(host, "github.com") {
+		return repositoryRemote{}, errApplicationRemoteHostUnsupported
+	}
+	return parseGitHubApplicationRemote(remoteURL)
+}
+
+// selectApplicationCredential selects the GitHub credential a GitHub
+// repository is registered with.
 func selectApplicationCredential(
 	credentials []client.Credential,
 	repositoryOwner string,
 	requestedCredential string,
 ) (client.Credential, error) {
-	githubCredentials := make([]client.Credential, 0, len(credentials))
+	return selectApplicationCredentialFor(gitHubApplicationHost, credentials, repositoryOwner, requestedCredential)
+}
+
+// selectApplicationCredentialFor selects the credential of the repository's
+// host: the one --credential names by id or name, else the one whose account
+// is the repository's owner, else the only one there is.
+func selectApplicationCredentialFor(
+	repositoryHost applicationRepositoryHost,
+	credentials []client.Credential,
+	repositoryOwner string,
+	requestedCredential string,
+) (client.Credential, error) {
+	hostCredentials := make([]client.Credential, 0, len(credentials))
 	for _, credential := range credentials {
-		if strings.EqualFold(credential.Provider, "github") {
-			githubCredentials = append(githubCredentials, credential)
+		if strings.EqualFold(credential.Provider, repositoryHost.provider) {
+			hostCredentials = append(hostCredentials, credential)
 		}
 	}
 
 	if requestedCredential != "" {
-		for _, credential := range githubCredentials {
+		for _, credential := range hostCredentials {
 			if credential.ID == requestedCredential {
 				return credential, nil
 			}
 		}
 		nameMatches := make([]client.Credential, 0, 1)
-		for _, credential := range githubCredentials {
+		for _, credential := range hostCredentials {
 			if credential.Name == requestedCredential {
 				nameMatches = append(nameMatches, credential)
 			}
 		}
-		switch len(nameMatches) {
-		case 0:
+		switch {
+		case len(nameMatches) == 0 && len(hostCredentials) == 0:
+			// Listing the credentials would show nothing: name what to
+			// connect instead.
 			return client.Credential{}, withExitCode(
 				exitNotFound,
 				fmt.Errorf(
-					"GitHub credential %q was not found; run `ankra credentials list --provider github`",
+					"%s credential %q was not found: this organisation has no %s credential; %s",
+					repositoryHost.label,
 					requestedCredential,
+					repositoryHost.label,
+					repositoryHost.noCredentialFix,
 				),
 			)
-		case 1:
+		case len(nameMatches) == 0:
+			return client.Credential{}, withExitCode(
+				exitNotFound,
+				fmt.Errorf(
+					"%s credential %q was not found; run `ankra credentials list --provider %s`",
+					repositoryHost.label,
+					requestedCredential,
+					repositoryHost.provider,
+				),
+			)
+		case len(nameMatches) == 1:
 			return nameMatches[0], nil
 		default:
 			return client.Credential{}, withExitCode(
 				exitUsage,
 				fmt.Errorf(
-					"multiple GitHub credentials are named %q; pass the credential ID instead",
+					"multiple %s credentials are named %q; pass the credential ID instead",
+					repositoryHost.label,
 					requestedCredential,
 				),
 			)
@@ -723,9 +934,9 @@ func selectApplicationCredential(
 	// repository, by credentialReachesRepository: can this installation read
 	// the repository being added. Availability only ranks the candidates, so
 	// a healthy credential still wins a tie.
-	availableCredentials := make([]client.Credential, 0, len(githubCredentials))
+	availableCredentials := make([]client.Credential, 0, len(hostCredentials))
 	ownerMatches := make([]client.Credential, 0, 1)
-	for _, credential := range githubCredentials {
+	for _, credential := range hostCredentials {
 		availableCredentials = append(availableCredentials, credential)
 		if credential.AccountLogin != nil &&
 			strings.EqualFold(strings.TrimSpace(*credential.AccountLogin), repositoryOwner) {
@@ -743,17 +954,19 @@ func selectApplicationCredential(
 		return ownerMatches[0], nil
 	}
 	if len(ownerMatches) > 1 {
-		return client.Credential{}, ambiguousApplicationCredentialError(ownerMatches, repositoryOwner)
+		return client.Credential{}, ambiguousApplicationCredentialError(repositoryHost, ownerMatches, repositoryOwner)
 	}
 	if len(availableCredentials) == 1 {
 		return availableCredentials[0], nil
 	}
 	if len(availableCredentials) == 0 {
-		return client.Credential{}, errors.New(
-			"this organisation has no GitHub credential; install the Ankra GitHub App, then run this command again",
+		return client.Credential{}, fmt.Errorf(
+			"this organisation has no %s credential; %s",
+			repositoryHost.label,
+			repositoryHost.noCredentialFix,
 		)
 	}
-	return client.Credential{}, ambiguousApplicationCredentialError(availableCredentials, repositoryOwner)
+	return client.Credential{}, ambiguousApplicationCredentialError(repositoryHost, availableCredentials, repositoryOwner)
 }
 
 func applicationCredentialAvailable(credential client.Credential) bool {
@@ -843,6 +1056,7 @@ func installationSettingsURL(credential client.Credential) string {
 }
 
 func ambiguousApplicationCredentialError(
+	repositoryHost applicationRepositoryHost,
 	credentials []client.Credential,
 	repositoryOwner string,
 ) error {
@@ -854,7 +1068,9 @@ func ambiguousApplicationCredentialError(
 	return withExitCode(
 		exitUsage,
 		fmt.Errorf(
-			"multiple GitHub credentials are available for repository owner %q (%s); pass --credential <name-or-id>",
+			"multiple %s credentials are available for %s %q (%s); pass --credential <name-or-id>",
+			repositoryHost.label,
+			repositoryHost.ownerNoun,
 			repositoryOwner,
 			strings.Join(credentialNames, ", "),
 		),

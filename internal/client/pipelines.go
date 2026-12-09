@@ -56,6 +56,9 @@ type PipelineStepCache struct {
 	DurationMilliseconds int64  `json:"duration_ms"`
 	Saved                bool   `json:"saved"`
 	SavedBytes           int64  `json:"saved_bytes"`
+	// SaveDurationMilliseconds is how long packing and uploading the step's
+	// archive took, 0 when no save ran or the platform predates the field.
+	SaveDurationMilliseconds int64 `json:"save_duration_ms"`
 }
 
 // PipelineSelector addresses one pipeline: either the repository directly, or
@@ -205,6 +208,12 @@ type PipelineRun struct {
 	FullRunMessage     string `json:"full_run_message,omitempty"`
 }
 
+// PipelineStepCarProof is the planner's car proof decision for one step.
+type PipelineStepCarProof struct {
+	Eligible bool    `json:"eligible"`
+	Reason   *string `json:"reason"`
+}
+
 // PipelineStep is the wire shape of a `pipeline_run_steps` row.
 type PipelineStep struct {
 	ID              string          `json:"id"`
@@ -287,10 +296,25 @@ type PipelineStep struct {
 	// (ankra-q573dh.9.10). Nil for every step the quarantine did not rescue,
 	// and on platforms older than the quarantine; the run's test summary
 	// lists the tests.
-	QuarantinedTestFailures *int    `json:"quarantined_test_failures,omitempty"`
-	FinishedAt              *string `json:"finished_at"`
-	CreatedAt               string  `json:"created_at"`
-	UpdatedAt               string  `json:"updated_at"`
+	QuarantinedTestFailures *int `json:"quarantined_test_failures,omitempty"`
+	// ReusedFromRunID, ReusedFromRunNumber and ReusedFromStepKey name the
+	// earlier result the platform's action cache or a merge train car's proof
+	// answered this step from (error_class "reused_from"): the step did not
+	// run. MinutesSaved is how long the step that produced it ran. All are
+	// nil for a step that ran and on platforms older than the fields, and
+	// MinutesSaved is also nil when that duration is not recorded.
+	ReusedFromRunID     *string  `json:"reused_from_run_id,omitempty"`
+	ReusedFromRunNumber *int64   `json:"reused_from_run_number,omitempty"`
+	ReusedFromStepKey   *string  `json:"reused_from_step_key,omitempty"`
+	MinutesSaved        *float64 `json:"minutes_saved,omitempty"`
+	// CarProof is what the planner decided for the step on a merge train car
+	// or main's push run: whether a car's passing result may answer it, and
+	// why not when it may not. Nil for any other run and on platforms older
+	// than the field.
+	CarProof   *PipelineStepCarProof `json:"car_proof,omitempty"`
+	FinishedAt *string               `json:"finished_at"`
+	CreatedAt  string                `json:"created_at"`
+	UpdatedAt  string                `json:"updated_at"`
 }
 
 // PipelineRunList is the GET …/pipeline-runs body.
@@ -779,6 +803,13 @@ type PipelineRepository struct {
 	// unknown, which every such repository was in practice an ordinary
 	// pipeline repository.
 	WorkspacesOnly *bool `json:"workspaces_only,omitempty"`
+	// AutomaticInfrastructureRerun reports whether Ankra re-runs, by itself,
+	// the failed steps of a push run of the default branch that ended without
+	// a verdict on the code (a step Ankra failed, one never placed on a CI
+	// node, a timeout on a starved CI pool), at most twice per commit (cluster
+	// ankra-borw5d.1). Off by default. Nil when the platform predates the
+	// setting: unknown, not off.
+	AutomaticInfrastructureRerun *bool `json:"automatic_infrastructure_rerun,omitempty"`
 }
 
 // PipelineRepositoryDefinitionOutcome is what a connect did with the
@@ -1560,6 +1591,24 @@ func (c *Client) SetPipelineRepositoryWorkspacesOnly(ctx context.Context, reposi
 	var result PipelineRepository
 	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
 	request := map[string]any{"workspaces_only": isWorkspacesOnly}
+	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
+		return nil, requestError
+	}
+	return &result, nil
+}
+
+// SetPipelineRepositoryAutomaticInfrastructureRerun turns a connected
+// repository's automatic infrastructure re-run on or off (PATCH
+// /org/pipelines/repositories/{repository_id} naming only
+// automatic_infrastructure_rerun), leaving its CI cluster override and mode
+// alone. Switching it changes no run already concluded. A platform that
+// predates the setting answers 422 for the missing cluster_id, because the
+// body names nothing it knows.
+func (c *Client) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string,
+	isOn bool) (*PipelineRepository, error) {
+	var result PipelineRepository
+	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
+	request := map[string]any{"automatic_infrastructure_rerun": isOn}
 	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
 		return nil, requestError
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -535,6 +536,10 @@ var clusterNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Co
 
 A scale-down picks the nodes to remove. ` + guardedDrainHelp + `
 
+On a group with autoscaling enabled, <count> must be inside its autoscaling
+min and max: a count outside them changes nothing and exits 8, naming the
+bound and the 'ankra cluster node-group autoscaling set' command that moves it.
+
 Examples:
   ankra cluster node-group scale <cluster_id> workers 2
   ankra cluster node-group scale <cluster_id> workers 2 --force-drain`,
@@ -552,6 +557,10 @@ Examples:
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
+		}
+		if boundsRefusal := refuseScaleOutsideAutoscalingBounds(cmd.ErrOrStderr(), nodeGroupCallsFor(kind), clusterID,
+			args[0], groupName, count); boundsRefusal != nil {
+			return boundsRefusal
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -578,10 +587,57 @@ Examples:
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
+
+// refuseScaleOutsideAutoscalingBounds refuses, before anything is sent, a
+// scale of an autoscaling node group to a count outside its autoscaling
+// bounds, naming the bound and the command that moves it. The platform held
+// such a count to the bound and answered "nothing to change" with exit 0, so
+// a scale to 10 of a group with max 6 said nothing about the max
+// (ankra-ojcig.27.2); a newer platform refuses it too, but only a waited-for
+// write shows that refusal. A kind without autoscaling leaves the decision
+// to the platform. So does a bounds read that fails, with a warning on
+// errorOutput: the bounds are unknown, not inside the count, and an older
+// platform may still hold the count to one without saying so.
+func refuseScaleOutsideAutoscalingBounds(errorOutput io.Writer, calls nodeGroupCalls, clusterID, clusterReference,
+	groupName string, count int) error {
+	if calls.autoscalingGet == nil {
+		return nil
+	}
+	settings, readError := calls.autoscalingGet(clusterID, groupName)
+	if readError == nil && settings == nil {
+		readError = errors.New("the platform answered no settings")
+	}
+	if readError != nil {
+		_, _ = fmt.Fprintf(errorOutput, "Warning: could not read the autoscaling bounds of node group '%s' (%v), "+
+			"so the scale is sent unchecked. If the result says nothing changed, check them with "+
+			"'ankra cluster node-group autoscaling get %s %s'.\n", groupName, readError, clusterReference, groupName)
+		return nil
+	}
+	if !settings.Enabled {
+		return nil
+	}
+	if count > settings.MaxCount {
+		return withExitCode(exitBlocked, fmt.Errorf(
+			"node group '%s' autoscales between %d and %d node(s), so it cannot be scaled to %d: its autoscaling max is %d. "+
+				"Raise the max first with 'ankra cluster node-group autoscaling set %s %s --enabled --max %d', "+
+				"or turn autoscaling off with --enabled=false. Nothing was changed",
+			groupName, settings.MinCount, settings.MaxCount, count, settings.MaxCount,
+			clusterReference, groupName, count))
+	}
+	if count < settings.MinCount {
+		return withExitCode(exitBlocked, fmt.Errorf(
+			"node group '%s' autoscales between %d and %d node(s), so it cannot be scaled to %d: its autoscaling min is %d. "+
+				"Lower the min first with 'ankra cluster node-group autoscaling set %s %s --enabled --min %d', "+
+				"or turn autoscaling off with --enabled=false. Nothing was changed",
+			groupName, settings.MinCount, settings.MaxCount, count, settings.MinCount,
+			clusterReference, groupName, count))
+	}
+	return nil
+}
 
 var clusterNodeGroupUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "upgrade <cluster_id|name> <group_name> <instance_type>",
@@ -716,7 +772,8 @@ var clusterNodeGroupAutoscalingCmd = &cobra.Command{
 
 When autoscaling is enabled, the Ankra-managed Cluster Autoscaler keeps the
 group's node count within [min, max] based on pod demand. Manual scaling
-stays allowed but is clamped into the same bounds.`,
+stays allowed inside the same bounds; 'node-group scale' to a count outside
+them is refused with exit 8 and names the bound to change.`,
 }
 
 var clusterNodeGroupAutoscalingGetCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -1017,7 +1074,7 @@ func init() {
 	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required)")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes")
 	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
-	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. The nodes have no public address: their internet traffic and the load balancer still go through the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
+	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
 	clusterNodeGroupAddCmd.Flags().String("user-data-file", "", "Path to a cloud-init user-data file for the group (OVH clusters only). Applied verbatim at first boot by every instance the group ever creates, replacements included; Ankra sends no cloud-init of its own, so the document is not merged with anything. Max 65535 bytes. Use for provision-time disk layouts, e.g. carving a partition for LUKS before growpart runs")
 	clusterNodeGroupAddCmd.Flags().String("labels", "",
 		"Comma-separated key=value labels every node of the group carries, from its first boot")

@@ -277,6 +277,9 @@ rendered away by the next upgrade, the second replaces the tolerations the insta
 ankra cluster logs-ship status                   # on/off, platform availability, whether the agent follows it
 ankra cluster logs-ship enable --yes             # opt in: ship every running container's log lines to Ankra (kept 7 days)
 ankra cluster logs-ship disable                  # opt out; no confirmation needed
+ankra org hosted-logs show                       # this month's log text against the free 5 GB, paused or not, paid logs setting
+ankra org hosted-logs set --paid --limit 20      # paid logs up to EUR 20 a month (agrees to a charge: asks; --yes in scripts)
+ankra org hosted-logs set --paid=false           # paid logs off: sending pauses at the free 5 GB; no confirmation
 ```
 
 Ankra restarts a NotReady control plane node through the cloud provider when the other control
@@ -342,6 +345,15 @@ before passing `--yes`. `status` names an agent that does not follow the switch 
 with `ankra cluster agent upgrade`; or opted out locally with `logs_ship.enabled: false` in its Helm
 values) and a platform where hosted logging is not live yet (the switch is stored, nothing ships
 until it is).
+
+Hosted logs are included until 31 December 2026. From 1 January 2027, 5 GB of log text a month is
+free per organisation, then EUR 0.25 per GB, kept 7 days; at the free 5 GB sending pauses for the
+rest of the month unless someone with `billing.manage` turns on paid logs with a monthly limit, and
+a notice goes out at 80% and 100%. `logs-ship status` and `org hosted-logs show` say when the organisation is paused and
+why. Turning paid logs on agrees to a charge (log text the month already sent above the free 5 GB
+counts toward it) and needs `billing.manage`: never pass `--yes` to `org hosted-logs set --paid`
+without the user's explicit go-ahead and the limit they chose. Built-in metrics are included in
+every plan.
 
 ## Migrating a Docker deployment
 
@@ -436,8 +448,9 @@ flagged request anyway. Attach the evidence (operations output, logs) rather tha
 ankra cost summary                       # fleet rollup: projected month end, month to date, run rate, by provider, costliest clusters
 ankra cost savings                       # savings levers per cluster (right-size idle, reduce unallocated, off-hours schedule) with their monthly saving, the total counting each cluster once at its best; unpriced and stale clusters; waste summary
 ankra cost cluster prod-eu               # one cluster: breakdown by component, namespace allocation, daily trend
-ankra cost settings get                  # display currency, effective discount, network egress estimate
-ankra cost settings set --currency eur --discount 12.5   # admins only; only the flags you pass change
+ankra cost settings get                  # display currency, the discount of each provider account and Everything else, network egress estimate
+ankra cost settings set --account-discount "hetzner main=20"   # admins only; one account's discount ("<account>=none" clears it); only the flags you pass change
+ankra cost settings set --currency eur --discount 12.5   # --discount is Everything else: clusters priced through no provider account
 ankra cost namespaces prod-eu            # cost per namespace; `cost object` for one stack, application or credential
 ankra cost trend                         # how the run rate moved, with `cost events` for why
 ankra cost budgets list                  # monthly budgets (set, delete)

@@ -96,7 +96,7 @@ type KapsuleClusterOptions struct {
 
 // AnkraCloudK8sClusterOptions carries the optional Ankra Cloud Kubernetes
 // create options: adopt an existing private network, or size the ankra-<name>
-// network the platform creates (server default 10.100.0.0/24), and whether
+// network the platform creates (server default 10.0.0.0/24), and whether
 // the API endpoint takes a public IPv4 address (server default true).
 // DevCluster asks for a dev cluster instead: one Ankra Cloud server that is
 // the control plane, the only node, the load balancer and its own gateway,
@@ -378,6 +378,20 @@ func (c *Client) DeprovisionManagedCluster(provider ManagedK8sProvider, clusterI
 	}
 	if deleteError := c.deleteCSRFJSON(requestURL, &response, "deprovision managed cluster"); deleteError != nil {
 		return nil, deleteError
+	}
+	return &response, nil
+}
+
+// DisconnectManagedCluster removes the cluster from Ankra and leaves it
+// running at the provider, whether Ankra created it or imported it.
+func (c *Client) DisconnectManagedCluster(provider ManagedK8sProvider, clusterID string, force bool) (*DeprovisionManagedClusterResponse, error) {
+	requestURL := fmt.Sprintf("%s/%s/disconnect", c.managedClusterBasePath(provider), url.PathEscape(clusterID))
+	if force {
+		requestURL += "?force=true"
+	}
+	var response DeprovisionManagedClusterResponse
+	if disconnectError := c.postCSRFJSON(requestURL, nil, &response, "disconnect managed cluster"); disconnectError != nil {
+		return nil, disconnectError
 	}
 	return &response, nil
 }

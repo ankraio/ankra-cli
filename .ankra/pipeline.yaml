@@ -11,6 +11,9 @@
 #   release-tag  on a push to master, after everything above passed: tags the
 #            newest CHANGELOG.md version heading when it has no tag yet, which
 #            starts the release workflow (scripts/release-tag.sh)
+#   systemtest-watch  once a day, not on a change: fails when the scheduled
+#            lifecycle system test was red or stopped running
+#            (scripts/check-systemtest.sh)
 # Test JSON/coverage are retained as Ankra artifacts. Release, docs-sync and
 # lifecycle workflows have separate purposes and remain in place.
 #
@@ -26,7 +29,7 @@
 # checks (4Gi) runs beside lint. Each stage reports separately; test retains
 # its lint dependency. Memory requirements and large-node restrictions remain.
 #
-# runs_on, resources, timeout, cache and credentials are protected sections:
+# runs_on, resources, timeout, cache, permissions and credentials are protected sections:
 # they apply only once an organisation administrator has approved master's
 # definition. Until then every step runs at the 1Gi default, which lint, test
 # and checks refuse by name (see the memory guard) instead of being OOM-killed.
@@ -41,11 +44,23 @@ on:
   pull_request:
     fork_policy: "read_only"
   manual: {}
+  # The lifecycle system test runs on GitHub's schedule and tells nobody when
+  # it fails. A failed scheduled run of this pipeline on master does: the
+  # organisation's pipeline_run_failed route posts it to #cicd-notify. 16:41
+  # UTC, because GitHub has started the 03:00 system test in the afternoon. The
+  # cron also needs its schedule row (ankra pipeline schedules create).
+  schedule:
+    - cron: "41 16 * * *"
+      branch: "master"
+      stages:
+        - "checkout"
+        - "systemtest-watch"
 concurrency:
   # A pull request run's ankra.ref is its base branch, so pull requests are
   # keyed by commit; keyed by ref, every open pull request would share one
-  # group and cancel each other's runs.
-  group: "${{ event.kind == 'pull_request' ? format('ankra-cli-pr-{0}', ankra.sha) : format('ankra-cli-{0}', ankra.ref) }}"
+  # group and cancel each other's runs. The scheduled run is keyed the same
+  # way: keyed by ref, it would cancel master's push run, which tags releases.
+  group: "${{ event.kind == 'pull_request' || event.kind == 'schedule' ? format('ankra-cli-{0}-{1}', event.kind, ankra.sha) : format('ankra-cli-{0}', ankra.ref) }}"
   cancel_in_progress: true
 workspace:
   # The CI pool advertises step workspaces and has them enabled. The ready
@@ -78,16 +93,36 @@ defaults:
     # Only a push to master writes the Go caches; every other run reads
     # master's and saves nothing.
     GO_CACHE_WRITER: "${{ event.kind == 'push' && ankra.ref == 'refs/heads/master' }}"
+# The ceiling for the git credentials below: release-tag writes this
+# repository's tags, so contents goes to write and nothing else is granted.
 permissions:
-  contents: "read"
-# The cluster repository's route census (routes.json) is private; the test
-# stage reads it with the organisation's GitHub App login, an installation
-# token minted per step. A fork's pull request gets no credential and the
-# route test skips visibly, as in the workflow.
+  contents: "write"
+# Two tokens of the organisation's GitHub App login, each minted per step. A
+# fork's pull request gets neither, and the route test skips visibly.
+#
+# cluster_routes_git reads the cluster repository's private route census
+# (routes.json) in the test stage, and lists the system test's runs
+# (systemtest-watch, a public list read for its rate limit, which needs no
+# permission of its own). It reaches this repository and ankraio/cluster with
+# contents: read, the default, and nothing else.
+#
+# release_tag_git tags releases (release-tag). It names no repositories, so
+# it reaches only this repository, with contents: write.
+#
+# Before cluster#7317 served, one binding carried both, with write on
+# ankraio/cluster too, because the platform refused a second binding of the
+# same credential (ankra-ejx56.3).
 credentials:
   - name: "github-app-ankraio"
     from: "git"
     as: "cluster_routes_git"
+    repositories:
+      - "ankraio/cluster"
+  - name: "github-app-ankraio"
+    from: "git"
+    as: "release_tag_git"
+    permissions:
+      contents: "write"
 stages:
   - name: "checkout"
     kind: "checkout"
@@ -196,6 +231,8 @@ stages:
       TMPDIR="$GOTMPDIR" TEST_INSTALL_REQUIRE_DASH=1 sh tools/test-install-sh.sh || status=1
       echo "--- scripts/release-tag.sh"
       TMPDIR="$GOTMPDIR" sh scripts/test-release-tag.sh || status=1
+      echo "--- scripts/check-systemtest.sh"
+      TMPDIR="$GOTMPDIR" sh scripts/test-check-systemtest.sh || status=1
       echo "--- govulncheck ./..."
       go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./... || status=1
       rm -rf "$GOCACHE"
@@ -307,7 +344,7 @@ stages:
     needs: ["checkout"]
     image: "koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002"
     network: "none"
-    run: shellcheck -s sh install.sh tools/test-install-sh.sh scripts/release-tag.sh scripts/test-release-tag.sh
+    run: shellcheck -s sh install.sh tools/test-install-sh.sh scripts/release-tag.sh scripts/test-release-tag.sh scripts/check-systemtest.sh scripts/test-check-systemtest.sh
 
   - name: "installer-powershell"
     kind: "run"
@@ -332,12 +369,10 @@ stages:
   # 404 fails the stage and tags nothing; a heading not newer than every
   # existing v* tag is refused; an existing tag is never moved.
   #
-  # It writes with the organisation's GitHub App installation token, the
-  # same login the test stage reads the route census with (credentials
-  # above, delivered to every step as cluster_routes_git), so it declares no
-  # protected section of its own and needs no new authority approval. A tag
-  # made with the App's token starts workflows; one made with a workflow's
-  # GITHUB_TOKEN would not.
+  # It writes with a token of the organisation's GitHub App login,
+  # release_tag_git (credentials above): this repository only, contents:
+  # write. A tag made with the App's token starts workflows; one made with a
+  # workflow's GITHUB_TOKEN would not.
   - name: "release-tag"
     kind: "run"
     image: *golang_image
@@ -363,5 +398,22 @@ stages:
       RELEASE_TAG_REF: "${{ ankra.ref }}"
       RELEASE_TAG_COMMIT: "${{ ankra.sha }}"
       RELEASE_TAG_REPOSITORY: "${{ format('{0}/{1}', ankra.repository.owner, ankra.repository.name) }}"
-      RELEASE_TAG_CREDENTIAL_FILE: "/run/agent-secrets/cluster_routes_git"
+      RELEASE_TAG_CREDENTIAL_FILE: "/run/agent-secrets/release_tag_git"
     run: sh scripts/release-tag.sh
+
+  # Reads GitHub's list of the lifecycle system test's scheduled runs and fails
+  # when the last one was not a success or is too old. It signs in with the
+  # organisation's GitHub App login (credentials above), for its rate limit:
+  # the list itself is public.
+  - name: "systemtest-watch"
+    kind: "run"
+    image: *golang_image
+    needs:
+      - "checkout"
+    when:
+      events:
+        - "schedule"
+    env:
+      SYSTEMTEST_WATCH_REPOSITORY: "${{ format('{0}/{1}', ankra.repository.owner, ankra.repository.name) }}"
+      SYSTEMTEST_WATCH_CREDENTIAL_FILE: "/run/agent-secrets/cluster_routes_git"
+    run: sh scripts/check-systemtest.sh

@@ -18,12 +18,14 @@ type WAFPolicy struct {
 	Sensitivity string `json:"sensitivity"`
 }
 
-// WAFEffectivePolicy is the policy a zone's hostnames without one of their own get, and where it was set.
+// WAFEffectivePolicy is the policy a zone's hostnames without one of their own get, and where it was set: a zone
+// (SourceZone), the zone's project (SourceProject), or the default.
 type WAFEffectivePolicy struct {
-	Mode        string  `json:"mode"`
-	Sensitivity string  `json:"sensitivity"`
-	Source      string  `json:"source"`
-	SourceZone  *string `json:"source_zone"`
+	Mode          string  `json:"mode"`
+	Sensitivity   string  `json:"sensitivity"`
+	Source        string  `json:"source"`
+	SourceZone    *string `json:"source_zone"`
+	SourceProject *string `json:"source_project"`
 }
 
 // WAFHostnamePolicy is one hostname's own policy, and the zone it was set at.
@@ -44,11 +46,12 @@ type WAFSettings struct {
 	Hostnames []WAFHostnamePolicy `json:"hostnames"`
 }
 
-// WAFRule is a customer WAF rule.
+// WAFRule is a customer WAF rule, set at a zone (ZoneID, SetAtZone) or at a project (ProjectID).
 type WAFRule struct {
 	ID          string    `json:"id"`
 	ZoneID      string    `json:"zone_id"`
 	SetAtZone   string    `json:"set_at_zone"`
+	ProjectID   *string   `json:"project_id"`
 	Hostname    *string   `json:"hostname"`
 	Description string    `json:"description"`
 	Action      string    `json:"action"`
@@ -71,6 +74,15 @@ type WAFRuleInput struct {
 	Sources     []string `json:"sources,omitempty"`
 	RuleIDs     []int    `json:"rule_ids,omitempty"`
 	Enabled     *bool    `json:"enabled,omitempty"`
+}
+
+// ProjectWAFSettings is a project's edge WAF: the policy every zone of the project without one of its own follows, or
+// none (WAF nil, Inherits true), in which case those zones follow the zones above them.
+type ProjectWAFSettings struct {
+	ProjectID string     `json:"project_id"`
+	WAF       *WAFPolicy `json:"waf"`
+	Inherits  bool       `json:"inherits"`
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
 // WAFRules is the rules that apply at or below a zone, broadest zone first.
@@ -105,6 +117,59 @@ type WAFEventQuery struct {
 	Hostname string
 	Cursor   string
 	Limit    int
+}
+
+// WAFHistoryRule names the rule a history entry concerns and summarises it.
+type WAFHistoryRule struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+}
+
+// WAFHistoryState is a zone's or hostname's policy (mode and sensitivity), or a rule, before or after a change; the
+// keys that do not apply to the entry are absent.
+type WAFHistoryState struct {
+	Mode        string   `json:"mode,omitempty"`
+	Sensitivity string   `json:"sensitivity,omitempty"`
+	Action      string   `json:"action,omitempty"`
+	Hostname    *string  `json:"hostname,omitempty"`
+	Description string   `json:"description,omitempty"`
+	PathPrefix  *string  `json:"path_prefix,omitempty"`
+	Methods     []string `json:"methods,omitempty"`
+	Sources     []string `json:"sources,omitempty"`
+	RuleIDs     []int    `json:"rule_ids,omitempty"`
+	Enabled     *bool    `json:"enabled,omitempty"`
+}
+
+// WAFHistoryActor is who made a change: a platform member (platform_user), an Ankra Cloud user (cloud_user), or Ankra.
+type WAFHistoryActor struct {
+	Kind  string  `json:"kind"`
+	Name  *string `json:"name"`
+	Email *string `json:"email"`
+}
+
+// WAFHistoryEntry is one change to a zone's edge WAF: its policy, a hostname's own policy, or a rule.
+type WAFHistoryEntry struct {
+	ID         string           `json:"id"`
+	OccurredAt time.Time        `json:"occurred_at"`
+	Action     string           `json:"action"`
+	Hostname   *string          `json:"hostname"`
+	Rule       *WAFHistoryRule  `json:"rule"`
+	Before     *WAFHistoryState `json:"before"`
+	After      *WAFHistoryState `json:"after"`
+	Actor      WAFHistoryActor  `json:"actor"`
+	Detail     string           `json:"detail"`
+}
+
+// WAFHistoryPage is a page of changes, newest first, and the cursor of the next, nil after the last.
+type WAFHistoryPage struct {
+	Entries    []WAFHistoryEntry `json:"entries"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// WAFHistoryQuery pages the change history.
+type WAFHistoryQuery struct {
+	Cursor string
+	Limit  int
 }
 
 // ErrWAFNotFound reports a zone the organisation does not host, or a hostname policy or rule the zone does not hold.
@@ -309,4 +374,104 @@ func (c *Client) ListZoneWAFEvents(ctx context.Context, zone string, query WAFEv
 		return nil, errMissingWAFDocument("events")
 	}
 	return &WAFEventPage{Events: *envelope.Events, NextCursor: envelope.NextCursor}, nil
+}
+
+// ListZoneWAFHistory reads who changed the edge WAF of a zone and when, newest first.
+func (c *Client) ListZoneWAFHistory(ctx context.Context, zone string, query WAFHistoryQuery) (*WAFHistoryPage, error) {
+	values := url.Values{}
+	if query.Cursor != "" {
+		values.Set("cursor", query.Cursor)
+	}
+	if query.Limit > 0 {
+		values.Set("limit", strconv.Itoa(query.Limit))
+	}
+	path := c.wafPath(zone, "/history")
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var envelope struct {
+		Entries    *[]WAFHistoryEntry `json:"entries"`
+		NextCursor *string            `json:"next_cursor"`
+	}
+	if requestError := c.wafRequest(ctx, http.MethodGet, path, nil, &envelope); requestError != nil {
+		return nil, requestError
+	}
+	if envelope.Entries == nil {
+		return nil, errMissingWAFDocument("entries")
+	}
+	return &WAFHistoryPage{Entries: *envelope.Entries, NextCursor: envelope.NextCursor}, nil
+}
+
+func (c *Client) projectWAFPath(project string, suffix string) string {
+	return c.BaseURL + fmt.Sprintf("/api/v1/org/projects/%s/waf", url.PathEscape(project)) + suffix
+}
+
+func (c *Client) projectWAFSettings(ctx context.Context, method string, path string, payload any) (*ProjectWAFSettings, error) {
+	var envelope struct {
+		WAFSettings *ProjectWAFSettings `json:"waf_settings"`
+	}
+	if requestError := c.wafRequest(ctx, method, path, payload, &envelope); requestError != nil {
+		return nil, requestError
+	}
+	if envelope.WAFSettings == nil {
+		return nil, errMissingWAFDocument("waf_settings")
+	}
+	return envelope.WAFSettings, nil
+}
+
+// GetProjectWAF reads a project's edge WAF policy; the project is named by id or slug.
+func (c *Client) GetProjectWAF(ctx context.Context, project string) (*ProjectWAFSettings, error) {
+	return c.projectWAFSettings(ctx, http.MethodGet, c.projectWAFPath(project, ""), nil)
+}
+
+// SetProjectWAF gives a project a policy, which every zone of the project without one of its own follows.
+func (c *Client) SetProjectWAF(ctx context.Context, project string, policy WAFPolicy) (*ProjectWAFSettings, error) {
+	return c.projectWAFSettings(ctx, http.MethodPut, c.projectWAFPath(project, ""), policy)
+}
+
+// InheritProjectWAF drops a project's policy, so its zones follow the zones above them again.
+func (c *Client) InheritProjectWAF(ctx context.Context, project string) (*ProjectWAFSettings, error) {
+	return c.projectWAFSettings(ctx, http.MethodDelete, c.projectWAFPath(project, ""), nil)
+}
+
+// ListProjectWAFRules lists the rules set at a project, oldest first.
+func (c *Client) ListProjectWAFRules(ctx context.Context, project string) (*WAFRules, error) {
+	var envelope struct {
+		Rules *[]WAFRule `json:"rules"`
+	}
+	if requestError := c.wafRequest(ctx, http.MethodGet, c.projectWAFPath(project, "/rules"), nil, &envelope); requestError != nil {
+		return nil, requestError
+	}
+	if envelope.Rules == nil {
+		return nil, errMissingWAFDocument("rules")
+	}
+	return &WAFRules{Rules: *envelope.Rules}, nil
+}
+
+func (c *Client) writeProjectWAFRule(ctx context.Context, method string, path string, input WAFRuleInput) (*WAFRule, error) {
+	var envelope struct {
+		Rule *WAFRule `json:"rule"`
+	}
+	if requestError := c.wafRequest(ctx, method, path, input, &envelope); requestError != nil {
+		return nil, requestError
+	}
+	if envelope.Rule == nil {
+		return nil, errMissingWAFDocument("rule")
+	}
+	return envelope.Rule, nil
+}
+
+// CreateProjectWAFRule adds a rule at a project, for every hostname of its zones or one.
+func (c *Client) CreateProjectWAFRule(ctx context.Context, project string, input WAFRuleInput) (*WAFRule, error) {
+	return c.writeProjectWAFRule(ctx, http.MethodPost, c.projectWAFPath(project, "/rules"), input)
+}
+
+// UpdateProjectWAFRule replaces a rule set at a project.
+func (c *Client) UpdateProjectWAFRule(ctx context.Context, project string, ruleID string, input WAFRuleInput) (*WAFRule, error) {
+	return c.writeProjectWAFRule(ctx, http.MethodPut, c.projectWAFPath(project, "/rules/"+url.PathEscape(ruleID)), input)
+}
+
+// DeleteProjectWAFRule removes a rule set at a project.
+func (c *Client) DeleteProjectWAFRule(ctx context.Context, project string, ruleID string) error {
+	return c.wafRequest(ctx, http.MethodDelete, c.projectWAFPath(project, "/rules/"+url.PathEscape(ruleID)), nil, nil)
 }
