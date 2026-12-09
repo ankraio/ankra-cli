@@ -1043,7 +1043,7 @@ func init() {
 	managedCreateCmd.Flags().String("gitops-repository", "", "GitOps repository URL (optional)")
 	managedCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch (optional)")
 	managedCreateCmd.Flags().String("private-network-id", "", "Private network ID: required with --provider kapsule; optional with --provider ankracloud_k8s (default: Ankra creates ankra-<name>)")
-	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.100.0.0/24)")
+	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.0.0.0/24)")
 	managedCreateCmd.Flags().Bool("public-ipv4", true, "Ankra Cloud Kubernetes: give the API endpoint a public IPv4 address")
 	managedCreateCmd.Flags().Bool("dev-cluster", false, "Ankra Cloud Kubernetes: create a dev cluster, one server that is control plane, node, load balancer and gateway, sized by --node-pool-size (development only, no control-plane fee)")
 	managedCreateCmd.Flags().String("control-plane", "", "Control plane tier for an Ankra Cloud managed cluster: development (one replica, no control plane fee, you pay for the nodes only, not for production) or production (three replicas, the default)")
