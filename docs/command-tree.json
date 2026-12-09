@@ -1320,6 +1320,7 @@
     "ankra targets revoke",
     "ankra tickets assign",
     "ankra tickets close",
+    "ankra tickets code",
     "ankra tickets comment",
     "ankra tickets create",
     "ankra tickets decide",
