@@ -2030,6 +2030,14 @@ func (m mockClientAdapter) DeleteStackProfileLogo(a0 context.Context, a1 string)
 	}
 	return baseMock{}.DeleteStackProfileLogo(a0, a1)
 }
+func (m mockClientAdapter) DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.DeleteStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.DeleteStackProfilePlacement(a0, a1)
+}
 func (m mockClientAdapter) DeleteStackProfileShare(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		DeleteStackProfileShare(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -5030,6 +5038,14 @@ func (m mockClientAdapter) GetStackProfileLogo(a0 context.Context, a1 string) (*
 	}
 	return baseMock{}.GetStackProfileLogo(a0, a1)
 }
+func (m mockClientAdapter) GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.GetStackProfilePlacement(a0, a1)
+}
 func (m mockClientAdapter) GetStackProfileSuggestion(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetStackProfileSuggestion(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -7532,6 +7548,14 @@ func (m mockClientAdapter) PlanOSPatches(a0 context.Context, a1 string, a2 strin
 	}
 	return baseMock{}.PlanOSPatches(a0, a1, a2)
 }
+func (m mockClientAdapter) PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.PlanStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.PlanStackProfilePlacement(a0, a1)
+}
 func (m mockClientAdapter) PreflightAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.AnkraCloudPreflightResult, error) {
 	if target, ok := m.target.(interface {
 		PreflightAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.AnkraCloudPreflightResult, error)
@@ -9169,6 +9193,14 @@ func (m mockClientAdapter) SetStackProfileCurrentVersion(a0 context.Context, a1 
 		return target.SetStackProfileCurrentVersion(a0, a1, a2)
 	}
 	return baseMock{}.SetStackProfileCurrentVersion(a0, a1, a2)
+}
+func (m mockClientAdapter) SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error)
+	}); ok {
+		return target.SetStackProfilePlacement(a0, a1, a2)
+	}
+	return baseMock{}.SetStackProfilePlacement(a0, a1, a2)
 }
 func (m mockClientAdapter) SetStateSnapshotRetention(a0 context.Context, a1 string, a2 int) (*client.StateSnapshotRetention, error) {
 	if target, ok := m.target.(interface {
@@ -13295,6 +13327,18 @@ var _ interface {
 var _ interface {
 	SetPipelineMergeTrainSettings(a0 context.Context, a1 client.PipelineSelector, a2 client.SetPipelineMergeTrainSettingsRequest) (*client.PipelineMergeTrainSettings, error)
 } = (*pipelineTrainMock)(nil)
+var _ interface {
+	DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error)
+} = (*placementMock)(nil)
 var _ interface {
 	CreatePlayground(a0 string) (*client.CreatePlaygroundResult, error)
 } = (*playgroundMock)(nil)
