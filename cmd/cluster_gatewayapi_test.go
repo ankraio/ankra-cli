@@ -50,14 +50,17 @@ func TestResolveGatewayAPI(t *testing.T) {
 	}
 }
 
-// Every create command that can install the networking stack must offer the
-// Gateway API option on it, off by default, so the option cannot quietly go
-// missing from one provider.
+// Every self-managed create command that can install the networking stack
+// must offer the Gateway API option on it, off by default, so the option
+// cannot quietly go missing from one provider. `ankra cluster managed create`
+// is left out: a provider-managed cluster gets the managed networking stack
+// (ankra-sicwzb.4.2), which the platform builds without a Gateway API option.
 func TestEveryCreateCommandWithNetworkingOffersGatewayAPI(t *testing.T) {
+	withoutGatewayAPI := map[string]bool{managedCreateCmd.CommandPath(): true}
 	var withNetworking []string
 	var walk func(command *cobra.Command)
 	walk = func(command *cobra.Command) {
-		if command.Flags().Lookup("include-networking") != nil {
+		if command.Flags().Lookup("include-networking") != nil && !withoutGatewayAPI[command.CommandPath()] {
 			withNetworking = append(withNetworking, command.CommandPath())
 			gatewayAPI := command.Flags().Lookup("gateway-api")
 			if gatewayAPI == nil {
