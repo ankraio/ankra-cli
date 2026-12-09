@@ -7864,6 +7864,14 @@ func (m mockClientAdapter) QueryPrometheusRange(a0 string, a1 client.PrometheusR
 	}
 	return baseMock{}.QueryPrometheusRange(a0, a1)
 }
+func (m mockClientAdapter) ReadPagesPage(a0 context.Context, a1 string) (*client.PagesPage, error) {
+	if target, ok := m.target.(interface {
+		ReadPagesPage(a0 context.Context, a1 string) (*client.PagesPage, error)
+	}); ok {
+		return target.ReadPagesPage(a0, a1)
+	}
+	return baseMock{}.ReadPagesPage(a0, a1)
+}
 func (m mockClientAdapter) ReapplyAITaskTemplate(a0 context.Context, a1 string, a2 bool) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ReapplyAITaskTemplate(a0 context.Context, a1 string, a2 bool) (json.RawMessage, error)

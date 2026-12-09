@@ -1047,6 +1047,7 @@
     "ankra pages git show",
     "ankra pages list",
     "ankra pages promote",
+    "ankra pages read",
     "ankra pages rollback",
     "ankra pages usage",
     "ankra pipeline artifacts",
