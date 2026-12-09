@@ -15,6 +15,10 @@ Deliver a new or revised storyboard with a verified organisation-only Page by de
 
 Put a plain text file named `_access` beside `index.html`. Use `organisation` for team material or an unspecified audience. Only use `public` when the user wants anyone to be able to open the link. Include the marker on every deployment for older platforms. On platforms with site access settings, the site policy takes precedence. Check the target site and alias before updating an existing publication. Private Pages use Ankra SSO and check membership of the organisation that owns the site, including requests for images and downloads.
 
+## Change who can open an existing site
+
+Who can open a site is a setting of the site, applied to every address it has. `ankra pages access "$site_name" --org "$organisation"` shows it, says whether the site's own setting or the live version's `_access` file decides it, and says whether previews stay organisation-only. `ankra pages access "$site_name" organisation|public|password --org "$organisation"` changes it within seconds, with nothing published again; opening a site or its previews to everyone asks first (`--yes` answers it, and a run with no terminal needs it). Change an audience only when the user asks for that site. In password mode Ankra makes the password and prints it once; `--reveal` prints it again and `--rotate` replaces it. Once a site has a setting of its own, an `_access` file in a later deployment no longer changes it, and the deploy says so. The site's page in the Ankra web app has the same setting under "Who can open it".
+
 ## Publish through Ankra MCP
 
 Call `pages_deploy` with inline files. This example publishes an organisation-only report. For a public newsletter, change the marker content to `public`. The MCP server uses the organisation of the authenticated connection.
