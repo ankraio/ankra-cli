@@ -351,6 +351,22 @@ func (m baseMock) CreateStackProfileShare(requestContext context.Context, profil
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetStackProfilePlacement(requestContext context.Context, profileID string, setRequest client.SetStackProfilePlacementRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PlanStackProfilePlacement(requestContext context.Context, profileID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeleteStackProfileShare(requestContext context.Context, profileID string, shareID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
@@ -795,6 +811,35 @@ func (m baseMock) GetPowerScheduleNodeLocalStorage(clusterID string) (*client.Po
 }
 
 func (m baseMock) ListBackupVaults() (*client.BackupVaultListResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListDisasterRecoveryPairs(clusterID string) (*client.DisasterRecoveryPairList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetDisasterRecoveryPair(pairID string) (*client.DisasterRecoveryPair, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateDisasterRecoveryPair(request client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteDisasterRecoveryPair(pairID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) SyncDisasterRecoveryStandby(pairID string) (*client.DisasterRecoverySync, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) FailOverDisasterRecoveryPair(pairID string,
+	request client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListDisasterRecoveryFailovers(pairID string) (*client.DisasterRecoveryFailoverList, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -2527,6 +2572,14 @@ func (m baseMock) GetHetznerK8sVersion(clusterID string) (*client.K8sVersionInfo
 }
 
 func (m baseMock) GetUpgradePreflight(kind, clusterID, targetVersion string) (*client.UpgradePreflightReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetUpdateChannel(kind, clusterID, channel string) (*client.UpdateChannelResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetUpgradeRecommendation(kind, clusterID string) (*client.UpgradeRecommendation, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -6274,6 +6327,10 @@ func (m baseMock) DetachTicket(ticketID string, reason string) (*client.Ticket, 
 }
 
 func (m baseMock) CloseTicket(ticketID string, request client.TicketCloseRequest) (*client.Ticket, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) StartTicketCodingAgent(ticketID string, request client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error) {
 	return nil, errors.New("not implemented")
 }
 
