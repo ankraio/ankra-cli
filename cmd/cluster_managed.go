@@ -96,6 +96,7 @@ var managedCreateCmd = &cobra.Command{
 		}
 		request.Environment = environment
 		request.Criticality = criticality
+		applyManagedBatteryFlags(cmd, &request)
 
 		result, err := apiClient.CreateManagedCluster(provider, request)
 		if err != nil {
@@ -729,6 +730,21 @@ var ankraCloudK8sControlPlanes = []string{"development", "production"}
 // devClusterPoolName is the one node pool an Ankra Cloud dev cluster has.
 const devClusterPoolName = "dev"
 
+// applyManagedBatteryFlags sends --include-networking and --include-dns only
+// when the user set them. The platform defaults both on, so an unset flag
+// leaves the choice to it, and an older platform that predates the options
+// receives exactly the request it always did.
+func applyManagedBatteryFlags(cmd *cobra.Command, request *client.CreateManagedClusterRequest) {
+	if cmd.Flags().Changed("include-networking") {
+		includeNetworking, _ := cmd.Flags().GetBool("include-networking")
+		request.IncludeNetworking = &includeNetworking
+	}
+	if cmd.Flags().Changed("include-dns") {
+		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		request.IncludeDNS = &includeDNS
+	}
+}
+
 // applyDevClusterFlags shapes the request for an Ankra Cloud dev cluster:
 // one node pool of exactly one node (named dev unless --node-pool-name says
 // otherwise), no autoscaling and no network range, since the one server is
@@ -1047,6 +1063,8 @@ func init() {
 	managedCreateCmd.Flags().Bool("public-ipv4", true, "Ankra Cloud Kubernetes: give the API endpoint a public IPv4 address")
 	managedCreateCmd.Flags().Bool("dev-cluster", false, "Ankra Cloud Kubernetes: create a dev cluster, one server that is control plane, node, load balancer and gateway, sized by --node-pool-size (development only, no control-plane fee)")
 	managedCreateCmd.Flags().String("control-plane", "", "Control plane tier for an Ankra Cloud managed cluster: development (one replica, no control plane fee, you pay for the nodes only, not for production) or production (three replicas, the default)")
+	managedCreateCmd.Flags().Bool("include-networking", true, "Install the networking stack once the cluster's agent is online: Traefik behind the provider's load balancer, cert-manager and the letsencrypt-prod ClusterIssuer on the traefik class, so an ingress gets an HTTPS certificate with no stack of your own. An Ankra Cloud dev cluster keeps its bundled Traefik and gets cert-manager and the issuer only (default on; pass --include-networking=false to skip)")
+	registerIncludeDNSFlag(managedCreateCmd)
 	managedCreateCmd.Flags().Bool("autoscaling", false, "Enable autoscaling for the initial node pool")
 	managedCreateCmd.Flags().Int("autoscaling-min", 0, "Minimum node count while autoscaling (requires --autoscaling)")
 	managedCreateCmd.Flags().Int("autoscaling-max", 0, "Maximum node count while autoscaling (requires --autoscaling)")

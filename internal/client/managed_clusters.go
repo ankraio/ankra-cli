@@ -124,8 +124,13 @@ type CreateManagedClusterRequest struct {
 	Kapsule              *KapsuleClusterOptions          `json:"kapsule,omitempty"`
 	AnkraCloudK8s        *AnkraCloudK8sClusterOptions    `json:"ankracloud_k8s,omitempty"`
 	Aks                  *AksClusterOptions              `json:"aks,omitempty"`
-	Environment          *string                         `json:"environment,omitempty"`
-	Criticality          *string                         `json:"criticality,omitempty"`
+	// IncludeNetworking and IncludeDNS are sent only when the caller set
+	// them: the platform defaults both on, and an older platform that does
+	// not know them would otherwise read a value it never asked for.
+	IncludeNetworking *bool   `json:"include_networking,omitempty"`
+	IncludeDNS        *bool   `json:"include_dns,omitempty"`
+	Environment       *string `json:"environment,omitempty"`
+	Criticality       *string `json:"criticality,omitempty"`
 }
 
 type CreateManagedClusterResponse struct {
