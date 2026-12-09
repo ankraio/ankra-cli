@@ -599,6 +599,10 @@ func (m baseMock) GetApplicationRaw(requestContext context.Context, applicationI
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3378,6 +3382,22 @@ func (m baseMock) GetAnkraCloudK8sVersion(clusterID string) (*client.K8sVersionI
 }
 
 func (m baseMock) GetAnkraCloudQuotas(clusterID string) (*client.ClusterQuotaReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAnkraCloudQuotaRequestForAccount(request client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error) {
 	return nil, errors.New("not implemented")
 }
 

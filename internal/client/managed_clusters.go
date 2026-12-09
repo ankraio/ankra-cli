@@ -96,7 +96,7 @@ type KapsuleClusterOptions struct {
 
 // AnkraCloudK8sClusterOptions carries the optional Ankra Cloud Kubernetes
 // create options: adopt an existing private network, or size the ankra-<name>
-// network the platform creates (server default 10.100.0.0/24), and whether
+// network the platform creates (server default 10.0.0.0/24), and whether
 // the API endpoint takes a public IPv4 address (server default true).
 // DevCluster asks for a dev cluster instead: one Ankra Cloud server that is
 // the control plane, the only node, the load balancer and its own gateway,

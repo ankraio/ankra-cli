@@ -802,6 +802,14 @@ func (m mockClientAdapter) CreateAnkraCloudCredential(a0 client.CreateAnkraCloud
 	}
 	return baseMock{}.CreateAnkraCloudCredential(a0)
 }
+func (m mockClientAdapter) CreateAnkraCloudQuotaRequestForAccount(a0 client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error) {
+	if target, ok := m.target.(interface {
+		CreateAnkraCloudQuotaRequestForAccount(a0 client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
+	}); ok {
+		return target.CreateAnkraCloudQuotaRequestForAccount(a0)
+	}
+	return baseMock{}.CreateAnkraCloudQuotaRequestForAccount(a0)
+}
 func (m mockClientAdapter) CreateApplication(a0 context.Context, a1 client.CreateApplicationRequest) (*client.CreateApplicationResponse, error) {
 	if target, ok := m.target.(interface {
 		CreateApplication(a0 context.Context, a1 client.CreateApplicationRequest) (*client.CreateApplicationResponse, error)
@@ -2782,6 +2790,14 @@ func (m mockClientAdapter) GetAlertRule(a0 string) (*client.AlertRuleDetail, err
 	}
 	return baseMock{}.GetAlertRule(a0)
 }
+func (m mockClientAdapter) GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error) {
+	if target, ok := m.target.(interface {
+		GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
+	}); ok {
+		return target.GetAnkraCloudAccountQuotas(a0)
+	}
+	return baseMock{}.GetAnkraCloudAccountQuotas(a0)
+}
 func (m mockClientAdapter) GetAnkraCloudBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetAnkraCloudBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -3037,6 +3053,14 @@ func (m mockClientAdapter) GetApplicationLaunchPlan(a0 context.Context, a1 strin
 		return target.GetApplicationLaunchPlan(a0, a1, a2)
 	}
 	return baseMock{}.GetApplicationLaunchPlan(a0, a1, a2)
+}
+func (m mockClientAdapter) GetApplicationOnboardingStop(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationOnboardingStop(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationOnboardingStop(a0, a1)
+	}
+	return baseMock{}.GetApplicationOnboardingStop(a0, a1)
 }
 func (m mockClientAdapter) GetApplicationOverviewLayout(a0 context.Context, a1 string) (*client.ApplicationOverviewLayout, error) {
 	if target, ok := m.target.(interface {
@@ -5589,6 +5613,14 @@ func (m mockClientAdapter) ListAnkraCloudPricing(a0 string) (*client.AnkraCloudC
 		return target.ListAnkraCloudPricing(a0)
 	}
 	return baseMock{}.ListAnkraCloudPricing(a0)
+}
+func (m mockClientAdapter) ListAnkraCloudQuotaRequests(a0 string, a1 int) (*client.AnkraCloudQuotaRequestPage, error) {
+	if target, ok := m.target.(interface {
+		ListAnkraCloudQuotaRequests(a0 string, a1 int) (*client.AnkraCloudQuotaRequestPage, error)
+	}); ok {
+		return target.ListAnkraCloudQuotaRequests(a0, a1)
+	}
+	return baseMock{}.ListAnkraCloudQuotaRequests(a0, a1)
 }
 func (m mockClientAdapter) ListAnkraCloudTemplates(a0 string) (*client.AnkraCloudCatalogResult, error) {
 	if target, ok := m.target.(interface {
@@ -10746,6 +10778,14 @@ func (m mockClientAdapter) VerifyRegistryConnection(a0 context.Context, a1 strin
 	}
 	return baseMock{}.VerifyRegistryConnection(a0, a1, a2)
 }
+func (m mockClientAdapter) WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error) {
+	if target, ok := m.target.(interface {
+		WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error)
+	}); ok {
+		return target.WithdrawAnkraCloudQuotaRequest(a0, a1)
+	}
+	return baseMock{}.WithdrawAnkraCloudQuotaRequest(a0, a1)
+}
 func (m mockClientAdapter) WithdrawProfileSummary(a0 context.Context, a1 string, a2 int, a3 client.ProfileSummaryWithdrawalRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		WithdrawProfileSummary(a0 context.Context, a1 string, a2 int, a3 client.ProfileSummaryWithdrawalRequest) (json.RawMessage, error)
@@ -12568,6 +12608,9 @@ var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*imageReadsMock)(nil)
 var _ interface {
+	ImportStackProfile(a0 client.ImportStackProfileRequest) (*client.CreateStackProfileResult, error)
+} = (*importRecordingMock)(nil)
+var _ interface {
 	UpdateHetznerNodeGroupAutoscaling(a0 context.Context, a1 string, a2 string, a3 client.NodeGroupAutoscalingRequest, a4 bool) (*client.NodeGroupAutoscalingResult, bool, error)
 } = (*inBoundsAutoscalingMock)(nil)
 var _ interface {
@@ -12619,6 +12662,18 @@ var _ interface {
 var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
+var _ interface {
+	CreateAnkraCloudQuotaRequestForAccount(a0 client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
+} = (*managedQuotaMock)(nil)
+var _ interface {
+	GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
+} = (*managedQuotaMock)(nil)
+var _ interface {
+	ListAnkraCloudQuotaRequests(a0 string, a1 int) (*client.AnkraCloudQuotaRequestPage, error)
+} = (*managedQuotaMock)(nil)
+var _ interface {
+	WithdrawAnkraCloudQuotaRequest(a0 string, a1 string) (*client.AnkraCloudQuotaRequest, error)
+} = (*managedQuotaMock)(nil)
 var _ interface {
 	ChangeManagedControlPlane(a0 client.ManagedK8sProvider, a1 string, a2 client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
 } = (*managedTierMock)(nil)
@@ -13873,6 +13928,9 @@ var _ interface {
 var _ interface {
 	InstantiateStackProfile(a0 context.Context, a1 string, a2 client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error)
 } = (*stackProfileMock)(nil)
+var _ interface {
+	ListSecretSlots(a0 context.Context) (*client.SecretSlotListResult, error)
+} = (*stackProfileSecretBindingMock)(nil)
 var _ interface {
 	DeleteStack(a0 context.Context, a1 string, a2 string) (*client.DeleteStackResult, error)
 } = (*stacksDeleteMock)(nil)

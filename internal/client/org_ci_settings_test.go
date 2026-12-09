@@ -109,6 +109,8 @@ func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 		"ci_build_fallback": "platform_builders",
 		"ci_max_parallel_runs": 4,
 		"ci_max_parallel_steps": 8,
+		"ci_max_parallel_steps_auto": true,
+		"ci_max_parallel_steps_reason": "12 slots over 3 runs",
 		"ci_allowed_image_prefixes": ["ghcr.io/ankraio"],
 		"ci_artifact_retention_days": 30,
 		"ci_cache_retention_days": 14,
@@ -140,6 +142,12 @@ func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 	}
 	if settings.MaxParallelRuns != 4 || settings.MaxParallelSteps != 8 {
 		t.Errorf("parallelism = %d/%d", settings.MaxParallelRuns, settings.MaxParallelSteps)
+	}
+	if settings.MaxParallelStepsAuto == nil || !*settings.MaxParallelStepsAuto {
+		t.Errorf("MaxParallelStepsAuto = %v", settings.MaxParallelStepsAuto)
+	}
+	if settings.MaxParallelStepsReason == nil || *settings.MaxParallelStepsReason != "12 slots over 3 runs" {
+		t.Errorf("MaxParallelStepsReason = %v", settings.MaxParallelStepsReason)
 	}
 	if len(settings.AllowedImagePrefixes) != 1 || settings.AllowedImagePrefixes[0] != "ghcr.io/ankraio" {
 		t.Errorf("AllowedImagePrefixes = %v", settings.AllowedImagePrefixes)

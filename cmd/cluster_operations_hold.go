@@ -52,17 +52,27 @@ var newStaffRecoveryClient = func(baseURL string, sessionToken string) staffReco
 }
 
 // staffRecoveryClientFor resolves the staff session and the platform URL
-// (--base-url, then ANKRA_BASE_URL, then the saved login's, then the
-// default) and validates the cluster id.
+// (staffSessionCredentials) and validates the cluster id.
 func staffRecoveryClientFor(cmd *cobra.Command, clusterArgument string) (staffRecoveryClient, string, error) {
 	clusterID := strings.TrimSpace(clusterArgument)
 	if _, parseError := uuid.Parse(clusterID); parseError != nil {
 		return nil, "", withExitCode(exitUsage, fmt.Errorf(
 			"%q is not a cluster id: staff recovery commands take the cluster's UUID, not its name", clusterArgument))
 	}
+	sessionToken, baseURL, credentialsError := staffSessionCredentials(cmd)
+	if credentialsError != nil {
+		return nil, "", credentialsError
+	}
+	return newStaffRecoveryClient(baseURL, sessionToken), clusterID, nil
+}
+
+// staffSessionCredentials reads the staff session from ANKRA_STAFF_SESSION
+// and resolves the platform URL (--base-url, then ANKRA_BASE_URL, then the
+// saved login's, then the default) for a staff-only command.
+func staffSessionCredentials(cmd *cobra.Command) (string, string, error) {
 	sessionToken := strings.TrimSpace(os.Getenv(envAnkraStaffSession))
 	if sessionToken == "" {
-		return nil, "", withExitCode(exitAuth, fmt.Errorf(
+		return "", "", withExitCode(exitAuth, fmt.Errorf(
 			"%s is not set: this is an Ankra staff operation and needs a signed-in staff session "+
 				"(the ankra_session cookie of your admin-portal sign-in); an API token cannot call it", envAnkraStaffSession))
 	}
@@ -78,9 +88,9 @@ func staffRecoveryClientFor(cmd *cobra.Command, clusterArgument string) (staffRe
 	}
 	normalized, normalizeError := client.NormalizeBaseURL(rawBaseURL, os.Getenv(envAllowInsecureHTTP) == "1")
 	if normalizeError != nil {
-		return nil, "", withExitCode(exitUsage, fmt.Errorf("invalid Ankra base URL: %w", normalizeError))
+		return "", "", withExitCode(exitUsage, fmt.Errorf("invalid Ankra base URL: %w", normalizeError))
 	}
-	return newStaffRecoveryClient(normalized, sessionToken), clusterID, nil
+	return sessionToken, normalized, nil
 }
 
 // staffRecoveryError classifies a refusal: a 422 (a bad duration, version
