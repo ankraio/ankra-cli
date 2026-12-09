@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,7 +60,16 @@ change another organisation you administer.`,
 var orgCISettingsGetCmd = &cobra.Command{
 	Use:   "get",
 	Short: "Show the organisation's pipeline settings and capacity",
-	Args:  cobra.NoArgs,
+	Long: `Show the organisation's pipeline settings and the pipeline cluster's
+capacity.
+
+The "Platform builds enabled" line reports Ankra's grant of the platform
+builders to this organisation. It is not a setting, so no 'set' flag changes
+it, and it is on for every organisation unless Ankra has switched it off for
+yours. If it reads no, open a support ticket naming the organisation and the
+pipeline cluster. A platform that predates the grant leaves the line out.
+See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 		defer cancel()
@@ -311,6 +321,8 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --allowed-image-prefix ""
   ankra org ci-settings set --egress-allowed-cidr 10.0.0.0/8 --egress-allowed-cidr 192.168.10.0/24
   ankra org ci-settings set --run-retention-days 180
+  ankra org ci-settings set --max-parallel-steps auto
+  ankra org ci-settings set --max-parallel-steps 12
   ankra org ci-settings set --ignore-unfixed=false
   ankra org ci-settings set --always-run-stage security-scan --always-run-stage lint
   ankra org ci-settings set --full-run-on-default-branch --skip-markers never
@@ -327,6 +339,16 @@ sets the filters aside for every push there; --skip-markers decides where a
 [skip ci] marker in a pushed commit skips the run: everywhere,
 except_default_branch (Ankra's default) or never. A merge train car and a tag
 push never honour a marker.
+
+--max-parallel-steps is how many steps one run may have in flight at once.
+auto lets Ankra work each run's cap out on every pass: its share of the CI
+pool's slots among the runs in flight and queued, with default-branch pushes
+and merge train cars served first. A run keeps every step it holds when its
+share falls. A number from 1 to 256 holds every run to that number and
+switches auto off; auto keeps the stored number for when it is switched off
+again. 'get' prints the cap in force now with "(auto: <reason>)" while it is
+auto, and -o json carries ci_max_parallel_steps_auto and
+ci_max_parallel_steps_reason.
 
 --run-admission decides when a queued run starts. fixed (Ankra's default)
 starts it whenever the organisation is under --max-parallel-runs. capacity
@@ -374,7 +396,9 @@ grant of the platform-builders capability to this organisation, not a setting
 of it - a read-only report of a decision only Ankra can take. The endpoint
 refuses a body that names it with HTTP 422 ("platform_builds_enabled is
 Ankra's grant, not a setting of this organisation"), so writing back a 'get'
-payload wholesale is refused rather than half-applied. Ask Ankra to enable it.
+payload wholesale is refused rather than half-applied. The grant is on for
+every organisation unless Ankra has switched it off for yours; 'get --help'
+says what to do when it reads no.
 
 Requires organisation admin. A member's attempt is refused with exit code 7.`,
 	Args: cobra.NoArgs,
@@ -490,6 +514,15 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 				client.CIImageGateApplicationDependencies, client.CIImageGateAllFindings,
 				client.CIImageGateNothing))
 		}
+	}
+
+	if cmd.Flags().Changed("max-parallel-steps") {
+		rawMaxParallelSteps, _ := cmd.Flags().GetString("max-parallel-steps")
+		maxParallelSteps, parseError := organisationCIMaxParallelSteps(rawMaxParallelSteps)
+		if parseError != nil {
+			return nil, parseError
+		}
+		changes["ci_max_parallel_steps"] = maxParallelSteps
 	}
 
 	for flagName, field := range organisationCISettingsIntFields {
@@ -627,7 +660,6 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 // become a no-op that cobra accepts and the change loop never matches.
 var organisationCISettingsIntFields = map[string]string{
 	"max-parallel-runs":       "ci_max_parallel_runs",
-	"max-parallel-steps":      "ci_max_parallel_steps",
 	"artifact-retention-days": "ci_artifact_retention_days",
 	"cache-retention-days":    "ci_cache_retention_days",
 	"run-retention-days":      "ci_run_retention_days",
@@ -638,10 +670,42 @@ var organisationCISettingsIntFields = map[string]string{
 // added without one rather than registering no flag at all.
 var organisationCISettingsIntUsage = map[string]string{
 	"max-parallel-runs":       "How many of this organisation's pipeline runs may be in flight at once",
-	"max-parallel-steps":      "How many steps of one run may be in flight at once",
 	"artifact-retention-days": "How long a run's artifacts survive",
 	"cache-retention-days":    "How long a run's caches survive",
 	"run-retention-days":      "How long a repository's concluded run history survives (7-365)",
+}
+
+// organisationCIMaxParallelSteps reads --max-parallel-steps into the value
+// the endpoint takes: the word auto, or a number between the platform's
+// bounds, which switches auto off.
+func organisationCIMaxParallelSteps(rawValue string) (any, error) {
+	value := strings.ToLower(strings.TrimSpace(rawValue))
+	if value == client.CIMaxParallelStepsAuto {
+		return client.CIMaxParallelStepsAuto, nil
+	}
+	number, parseError := strconv.Atoi(value)
+	if parseError != nil || number < client.CIMaxParallelStepsMin || number > client.CIMaxParallelStepsMax {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--max-parallel-steps must be between %d and %d or %s, got %q",
+			client.CIMaxParallelStepsMin, client.CIMaxParallelStepsMax, client.CIMaxParallelStepsAuto, rawValue))
+	}
+	return number, nil
+}
+
+// maxParallelStepsAutoSuffix is " (auto: <reason>)" beside a step cap the
+// platform works out itself, " (auto)" when it gave no reason, and empty for
+// a number or a platform that predates auto.
+func maxParallelStepsAutoSuffix(settings *client.OrganisationCISettings) string {
+	if settings.MaxParallelStepsAuto == nil || !*settings.MaxParallelStepsAuto {
+		return ""
+	}
+	if settings.MaxParallelStepsReason == nil {
+		return " (auto)"
+	}
+	reason := strings.TrimSuffix(strings.TrimSpace(*settings.MaxParallelStepsReason), ".")
+	if reason == "" {
+		return " (auto)"
+	}
+	return fmt.Sprintf(" (auto: %s)", reason)
 }
 
 func renderOrganisationCISettings(cmd *cobra.Command, settings *client.OrganisationCISettings) {
@@ -671,7 +735,8 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 		_, _ = fmt.Fprintf(out, "Playground idle time:    %d minutes\n", *settings.PlaygroundIdleMinutes)
 	}
 	_, _ = fmt.Fprintf(out, "Max parallel runs:       %d\n", settings.MaxParallelRuns)
-	_, _ = fmt.Fprintf(out, "Max parallel steps:      %d\n", settings.MaxParallelSteps)
+	_, _ = fmt.Fprintf(out, "Max parallel steps:      %d%s\n", settings.MaxParallelSteps,
+		maxParallelStepsAutoSuffix(settings))
 	// Absent from a platform that predates the setting, which then prints no
 	// line rather than an empty value.
 	if settings.RunAdmission != "" {
@@ -851,6 +916,9 @@ func init() {
 	orgCISettingsSetCmd.Flags().Int("playground-idle-minutes", client.CIPlaygroundIdleMinutesDefault,
 		"How many minutes an idle CI playground on a paid plan is kept before it is torn down (0-1440); "+
 			"it is billed for as long as it is kept")
+	orgCISettingsSetCmd.Flags().String("max-parallel-steps", "",
+		"How many steps of one run may be in flight at once: auto (each run's share of the CI pool, "+
+			"worked out on every pass) or a number from 1 to 256, which switches auto off")
 	// Both directions of drift are fatal: walking the field map catches a
 	// field with no usage string, the count check catches a usage string
 	// naming a flag that writes nothing.

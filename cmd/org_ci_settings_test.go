@@ -1401,6 +1401,164 @@ func TestOrgCISettingsSetHelp_ExplainsTheAgeingAndTheRunBudgetStart(t *testing.T
 	}
 }
 
+func TestRunOrgCISettingsSet_SendsAutoForTheStepCapAsTheWord(t *testing.T) {
+	for _, typed := range []string{"auto", " AUTO "} {
+		t.Run(typed, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--max-parallel-steps", typed)
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 || len(mock.updateSeen[0]) != 1 {
+				t.Fatalf("expected one write naming one setting, got %v", mock.updateSeen)
+			}
+			encoded, encodeError := json.Marshal(mock.updateSeen[0])
+			if encodeError != nil {
+				t.Fatalf("encode the request body: %v", encodeError)
+			}
+			if string(encoded) != `{"ci_max_parallel_steps":"auto"}` {
+				t.Errorf("request body = %s, want the word auto", encoded)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_SendsANumberForTheStepCapAsANumber(t *testing.T) {
+	for typed, wantBody := range map[string]string{
+		"1":   `{"ci_max_parallel_steps":1}`,
+		"12":  `{"ci_max_parallel_steps":12}`,
+		"256": `{"ci_max_parallel_steps":256}`,
+	} {
+		t.Run(typed, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--max-parallel-steps", typed)
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			encoded, encodeError := json.Marshal(mock.updateSeen[0])
+			if encodeError != nil {
+				t.Fatalf("encode the request body: %v", encodeError)
+			}
+			if string(encoded) != wantBody {
+				t.Errorf("request body = %s, want %s", encoded, wantBody)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_RefusesAStepCapThatIsNeitherAutoNorInBounds(t *testing.T) {
+	for _, typed := range []string{"automatic", "", "0", "-1", "257", "4.5"} {
+		t.Run(typed, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--max-parallel-steps="+typed)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(), "--max-parallel-steps must be between 1 and 256 or auto") {
+				t.Errorf("error = %v, want the bounds and auto named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteTheStepCapWhenUntouched(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "8")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if len(mock.updateSeen) != 1 {
+		t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+	}
+	if _, isNamed := mock.updateSeen[0]["ci_max_parallel_steps"]; isNamed {
+		t.Errorf("an untouched step cap must not be written, got %v", mock.updateSeen[0])
+	}
+	if mock.updateSeen[0]["ci_max_parallel_runs"] != 8 {
+		t.Errorf("expected ci_max_parallel_runs 8, got %v", mock.updateSeen[0])
+	}
+}
+
+func TestRunOrgCISettingsGet_ShowsAnAutomaticStepCapWithTheNumberInForce(t *testing.T) {
+	isAuto := true
+	isNumber := false
+	reason := "12 slots over 3 runs; default-branch work gets 24."
+	emptyReason := " "
+	for name, testCase := range map[string]struct {
+		auto     *bool
+		reason   *string
+		wantLine string
+	}{
+		"auto with a reason":     {&isAuto, &reason, "Max parallel steps:      4 (auto: 12 slots over 3 runs; default-branch work gets 24)\n"},
+		"auto without a reason":  {&isAuto, nil, "Max parallel steps:      4 (auto)\n"},
+		"auto with an empty one": {&isAuto, &emptyReason, "Max parallel steps:      4 (auto)\n"},
+		"a number":               {&isNumber, nil, "Max parallel steps:      4\n"},
+		"a platform before auto": {nil, nil, "Max parallel steps:      4\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := defaultCISettings()
+			settings.MaxParallelSteps = 4
+			settings.MaxParallelStepsAuto = testCase.auto
+			settings.MaxParallelStepsReason = testCase.reason
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, testCase.wantLine) {
+				t.Errorf("want the line %q, got %s", testCase.wantLine, output)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsGet_JSONCarriesTheAutomaticStepCap(t *testing.T) {
+	isAuto := true
+	reason := "12 slots over 3 runs; default-branch work gets 24."
+	settings := defaultCISettings()
+	settings.MaxParallelSteps = 4
+	settings.MaxParallelStepsAuto = &isAuto
+	settings.MaxParallelStepsReason = &reason
+	mock := &orgCISettingsMock{settings: settings}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("stdout is not parseable JSON (%v):\n%s", decodeError, output)
+	}
+	if decoded["ci_max_parallel_steps"] != float64(4) || decoded["ci_max_parallel_steps_auto"] != true ||
+		decoded["ci_max_parallel_steps_reason"] != reason {
+		t.Errorf("the cap, its auto flag and its reason must pass through unchanged, got %s", output)
+	}
+}
+
+func TestOrgCISettingsSetHelp_SaysTheStepCapTakesAuto(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "set", "--help")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	for _, want := range []string{
+		"ankra org ci-settings set --max-parallel-steps auto",
+		"or a number from 1 to 256, which switches auto off",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("help must say %q, got %s", want, output)
+		}
+	}
+}
+
 // A stage that sets resources.gpu is only run on a cluster that has a GPU, so
 // the administrator whose GPU stage was refused reads here which clusters
 // have none.
