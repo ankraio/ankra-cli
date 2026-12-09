@@ -55,7 +55,7 @@ func resetStackProfileApplyFlags(t *testing.T) {
 	} {
 		_ = flags.Set(name, value)
 	}
-	for _, name := range []string{"cluster", "set", "set-file", "set-env"} {
+	for _, name := range []string{"cluster", "set", "set-file", "set-env", "set-secret"} {
 		if sliceValue, ok := flags.Lookup(name).Value.(pflag.SliceValue); ok {
 			_ = sliceValue.Replace([]string{})
 		}

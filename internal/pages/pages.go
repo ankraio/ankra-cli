@@ -4,7 +4,7 @@
 // (Collect), hashes each one, and deploys them (Deploy): in one request as a
 // gzipped tar when the site fits the platform's one-request limits, otherwise
 // through a manifest, uploading only the files the organisation does not hold
-// yet straight to the object store, a few at a time.
+// yet straight to the object store, DefaultUploadConcurrency at a time.
 //
 // Nothing here prints for a person: the command layer (cmd/pages.go) owns the
 // output. Progress lines a person may wait on go to Options.Progress.

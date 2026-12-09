@@ -34,8 +34,14 @@ const (
 )
 
 // DefaultUploadConcurrency is how many files a manifest deploy uploads at
-// once.
-const DefaultUploadConcurrency = 4
+// once, and how many connections the uploader keeps open to the object
+// store. Each presigned PUT waits about 0.2 to 0.3 s on the store whatever its
+// size, so a site of many small files is bound by these rounds: 291 new files
+// took 13 to 16 s to upload 4 at a time and about 6 s 16 at a time
+// (ankra-pwj130.73). At 32 the store answered each PUT slower and the
+// uploads took no less, so the bound stays here; it also matches the reads
+// the platform's finalize runs at once.
+const DefaultUploadConcurrency = 16
 
 // Options says where a bundle goes.
 type Options struct {

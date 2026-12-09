@@ -248,7 +248,7 @@ See `ankra-stack-profiles`. Either way you build once and promote; you never for
 | Deploy succeeded, service unreachable | Container port, ingress path, or health probe path does not match what the code serves. |
 | Auto-deploy did not fire | Auto-deploy is off, or the build was not on the tracked branch. Check `auto-deploy get`. |
 | Demo has no image | The branch has no demo-ready build — `ankra application demo build`, then `demo fix-build`. |
-| `ankra application build` 404s on an application you can read | The `platform_builds` flag is off for the organisation. It is off by default; the routes 404 rather than 403 so the surface stays invisible while the lane rolls out. |
+| `ankra application build` 404s on an application you can read | The `platform_builds` flag is off for the organisation. It is on unless Ankra has switched it off for yours (`ankra org ci-settings get` prints `Platform builds enabled: no`); the routes 404 rather than 403 so the surface stays invisible where it is off. |
 | `build start` refuses the commit as 422 | The sha was abbreviated. The queue deduplicates on the string it is given, so it takes full 40- or 64-character shas only. |
 | `build start` reports `already_requested` | A live request for that commit already existed and this ask joined it. That is the queue converging, not a refusal — one commit is one build. |
 | `build list` is empty right after `build start` | A request is not yet a build: the build row is created when the scheduler claims the request. Read `build request <request-id>` to see the ask itself. |

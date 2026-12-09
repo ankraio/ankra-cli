@@ -33,12 +33,19 @@ type OrganisationCISettings struct {
 	// its own, and the command that changes that. Only a write can carry it.
 	WorkspaceSandboxWarning string `json:"workspace_sandbox_warning,omitempty" yaml:"workspace_sandbox_warning,omitempty"`
 
-	ClusterID            *string  `json:"ci_cluster_id" yaml:"ci_cluster_id"`
-	ClusterName          *string  `json:"ci_cluster_name" yaml:"ci_cluster_name"`
-	BuildFallback        string   `json:"ci_build_fallback" yaml:"ci_build_fallback"`
-	MaxParallelRuns      int      `json:"ci_max_parallel_runs" yaml:"ci_max_parallel_runs"`
-	MaxParallelSteps     int      `json:"ci_max_parallel_steps" yaml:"ci_max_parallel_steps"`
-	AllowedImagePrefixes []string `json:"ci_allowed_image_prefixes" yaml:"ci_allowed_image_prefixes"`
+	ClusterID        *string `json:"ci_cluster_id" yaml:"ci_cluster_id"`
+	ClusterName      *string `json:"ci_cluster_name" yaml:"ci_cluster_name"`
+	BuildFallback    string  `json:"ci_build_fallback" yaml:"ci_build_fallback"`
+	MaxParallelRuns  int     `json:"ci_max_parallel_runs" yaml:"ci_max_parallel_runs"`
+	MaxParallelSteps int     `json:"ci_max_parallel_steps" yaml:"ci_max_parallel_steps"`
+	// MaxParallelStepsAuto says the step cap is auto: MaxParallelSteps is then
+	// the cap a run that is not default-branch work is held to now, its share
+	// of the CI pool, and MaxParallelStepsReason says how it was worked out
+	// and what default-branch work gets. Both are absent from a platform that
+	// predates auto, and the reason is absent while the cap is a number.
+	MaxParallelStepsAuto   *bool    `json:"ci_max_parallel_steps_auto,omitempty" yaml:"ci_max_parallel_steps_auto,omitempty"`
+	MaxParallelStepsReason *string  `json:"ci_max_parallel_steps_reason,omitempty" yaml:"ci_max_parallel_steps_reason,omitempty"`
+	AllowedImagePrefixes   []string `json:"ci_allowed_image_prefixes" yaml:"ci_allowed_image_prefixes"`
 	// EgressAllowedCIDRs are the private networks every pipeline step may
 	// reach on top of the public internet; each becomes a peer on the step's
 	// NetworkPolicy, so the platform bounds the list and refuses anything
@@ -120,6 +127,19 @@ const (
 	// CIBuildFallbackNone refuses the build instead, for organisations whose
 	// source may not leave their own infrastructure.
 	CIBuildFallbackNone = "none"
+)
+
+// The step cap of one run, mirroring enginekit/cisettings: auto, or a number
+// between the two bounds.
+const (
+	// CIMaxParallelStepsAuto lets the platform work each run's step cap out
+	// from the CI pool's slots and the runs in flight and queued. The stored
+	// number is kept for when auto is switched off again.
+	CIMaxParallelStepsAuto = "auto"
+	// CIMaxParallelStepsMin is the smallest step cap the platform stores.
+	CIMaxParallelStepsMin = 1
+	// CIMaxParallelStepsMax is the largest step cap the platform stores.
+	CIMaxParallelStepsMax = 256
 )
 
 // The skip-marker vocabulary, mirroring enginekit/cisettings: where a
