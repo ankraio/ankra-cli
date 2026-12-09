@@ -86,7 +86,8 @@ pipeline with either flag and every repository you may see with neither.`,
 		newPipelineCachesCommand(),
 		newPipelineWorkspaceProfilesCommand(),
 	)
-	pipelineCommand.AddCommand(newPipelineReleaseQueueCommand(), newPipelineResourceSuggestionsCommand())
+	pipelineCommand.AddCommand(newPipelineReleaseQueueCommand(), newPipelineResourceSuggestionsCommand(),
+		newPipelineRunnersCommand())
 	return pipelineCommand
 }
 
