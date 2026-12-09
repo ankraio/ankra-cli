@@ -419,7 +419,7 @@ func TestSkillsInstallIndexedClientWritesSkillIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AGENTS.md not written: %v", err)
 	}
-	for _, want := range []string{"ANKRA MANAGED BLOCK", "Ankra skills installed here", ".ankra/skills", "`ankra-cli`"} {
+	for _, want := range []string{"ANKRA MANAGED BLOCK", "Ankra skills installed here", ".ankra/skills", "`ankra-cli`", "## Storyboard delivery", "`ankra-page-handoff`"} {
 		if !strings.Contains(string(agents), want) {
 			t.Errorf("AGENTS.md missing %q:\n%s", want, agents)
 		}

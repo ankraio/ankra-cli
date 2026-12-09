@@ -3182,6 +3182,14 @@ func (m mockClientAdapter) GetApplicationSetupAutoMerge(a0 context.Context, a1 s
 	}
 	return baseMock{}.GetApplicationSetupAutoMerge(a0, a1)
 }
+func (m mockClientAdapter) GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.GetApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error)
@@ -3974,6 +3982,14 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
 }
+func (m mockClientAdapter) GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+	}); ok {
+		return target.GetManagedClusterNodeConsole(a0, a1, a2)
+	}
+	return baseMock{}.GetManagedClusterNodeConsole(a0, a1, a2)
+}
 func (m mockClientAdapter) GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error) {
 	if target, ok := m.target.(interface {
 		GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
@@ -4109,6 +4125,14 @@ func (m mockClientAdapter) GetOrganisationCICapacity(a0 context.Context) (*clien
 		return target.GetOrganisationCICapacity(a0)
 	}
 	return baseMock{}.GetOrganisationCICapacity(a0)
+}
+func (m mockClientAdapter) GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
+	}); ok {
+		return target.GetOrganisationCIGPUs(a0)
+	}
+	return baseMock{}.GetOrganisationCIGPUs(a0)
 }
 func (m mockClientAdapter) GetOrganisationCIPool(a0 context.Context) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
@@ -6358,6 +6382,14 @@ func (m mockClientAdapter) ListMCPToolGrants(a0 context.Context, a1 string) ([]c
 	}
 	return baseMock{}.ListMCPToolGrants(a0, a1)
 }
+func (m mockClientAdapter) ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error) {
+	if target, ok := m.target.(interface {
+		ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+	}); ok {
+		return target.ListManagedClusterNodes(a0, a1)
+	}
+	return baseMock{}.ListManagedClusterNodes(a0, a1)
+}
 func (m mockClientAdapter) ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error)
@@ -7398,6 +7430,14 @@ func (m mockClientAdapter) MakeClusterMeshReady(a0 string, a1 string, a2 string)
 	}
 	return baseMock{}.MakeClusterMeshReady(a0, a1, a2)
 }
+func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.MergeApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
 		MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
@@ -8109,6 +8149,14 @@ func (m mockClientAdapter) RestartHetznerClusterNode(a0 string, a1 string) (*cli
 		return target.RestartHetznerClusterNode(a0, a1)
 	}
 	return baseMock{}.RestartHetznerClusterNode(a0, a1)
+}
+func (m mockClientAdapter) RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error) {
+	if target, ok := m.target.(interface {
+		RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+	}); ok {
+		return target.RestartManagedClusterNode(a0, a1, a2)
+	}
+	return baseMock{}.RestartManagedClusterNode(a0, a1, a2)
 }
 func (m mockClientAdapter) RestartOvhClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error) {
 	if target, ok := m.target.(interface {
@@ -12663,6 +12711,15 @@ var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
 var _ interface {
+	GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
 	CreateAnkraCloudQuotaRequestForAccount(a0 client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
 } = (*managedQuotaMock)(nil)
 var _ interface {
@@ -12944,6 +13001,9 @@ var _ interface {
 } = (*orgCIPoolMock)(nil)
 var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
+} = (*orgCISettingsMock)(nil)
+var _ interface {
+	GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
 } = (*orgCISettingsMock)(nil)
 var _ interface {
 	GetOrganisationCISettings(a0 context.Context) (*client.OrganisationCISettings, error)
