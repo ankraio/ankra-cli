@@ -137,6 +137,39 @@ type AgentCISettings struct {
 	CIStorageClassEffective  *string `json:"ci_storage_class_effective,omitempty" yaml:"ci_storage_class_effective,omitempty"`
 	CINodeLocalStorage       *string `json:"ci_node_local_storage,omitempty" yaml:"ci_node_local_storage,omitempty"`
 	SupportsNodeLocalStorage *bool   `json:"supports_node_local_storage,omitempty" yaml:"supports_node_local_storage,omitempty"`
+	// CIWorkerMode says whether CIWorkerCount is the number set for the
+	// cluster (fixed) or one Ankra derives from the cluster's CI nodes and
+	// keeps current as nodes come and go (auto). CIAutoWorkers is what the
+	// newest derivation was computed from, served in auto mode once one ran.
+	// Both are nil on a platform older than the setting, which is "not
+	// reported", never "fixed".
+	CIWorkerMode  *string             `json:"ci_worker_mode,omitempty" yaml:"ci_worker_mode,omitempty"`
+	CIAutoWorkers *AgentCIAutoWorkers `json:"ci_auto_workers,omitempty" yaml:"ci_auto_workers,omitempty"`
+}
+
+// The CI worker modes (AgentCISettings.CIWorkerMode).
+const (
+	AgentCIWorkerModeFixed = "fixed"
+	AgentCIWorkerModeAuto  = "auto"
+)
+
+// AgentCIAutoWorkers is what an automatic derivation of a cluster's CI worker
+// count was computed from: what one step was taken to request (the mean of
+// the step pods running on the CI nodes when IsStepRequestMeasured), the CPU
+// and memory the steps were divided into (the CI nodes' room plus the nodes
+// the autoscaler may still add), how many nodes were counted, and which bound
+// decided the count (cpu, memory, ceiling or floor).
+type AgentCIAutoWorkers struct {
+	WorkerCount           int    `json:"worker_count" yaml:"worker_count"`
+	StepCPUMillicores     int64  `json:"step_cpu_millicores" yaml:"step_cpu_millicores"`
+	StepMemoryBytes       int64  `json:"step_memory_bytes" yaml:"step_memory_bytes"`
+	IsStepRequestMeasured bool   `json:"is_step_request_measured" yaml:"is_step_request_measured"`
+	CPUMillicores         int64  `json:"cpu_millicores" yaml:"cpu_millicores"`
+	MemoryBytes           int64  `json:"memory_bytes" yaml:"memory_bytes"`
+	Nodes                 int    `json:"nodes" yaml:"nodes"`
+	GrowthNodes           int    `json:"growth_nodes" yaml:"growth_nodes"`
+	LimitedBy             string `json:"limited_by" yaml:"limited_by"`
+	DerivedAt             string `json:"derived_at" yaml:"derived_at"`
 }
 
 // The verdicts of ci_node_local_storage: why a new run's workspace is kept
@@ -284,6 +317,12 @@ type AgentCIPlacementToleration struct {
 // returns the cluster's Ankra Workspaces to inheriting the CI storage class. No
 // pipeline step and no release carries it: an Ankra Workspace reads it at its
 // next use.
+//
+// CIWorkerMode is sent only when named. auto has the platform derive the
+// worker count from the cluster's CI nodes; the platform refuses it beside a
+// worker count, and a write that names only a count stores fixed. It is not
+// rendered into the release: the agent takes each derived count off its job
+// pull.
 type AgentCISettingsUpdate struct {
 	CIWorkerCount    *int
 	CIStorageClass   *string
@@ -297,6 +336,8 @@ type AgentCISettingsUpdate struct {
 	CIStepWorkspaces *string
 	// AnkraWorkspaceStorageClass is documented on the type.
 	AnkraWorkspaceStorageClass *string
+	// CIWorkerMode is documented on the type.
+	CIWorkerMode *string
 }
 
 // NamesChartSetting reports whether the write names a setting rendered into
@@ -346,6 +387,9 @@ func (update AgentCISettingsUpdate) MarshalJSON() ([]byte, error) {
 	}
 	if update.AnkraWorkspaceStorageClass != nil {
 		body["ankra_workspace_storage_class"] = *update.AnkraWorkspaceStorageClass
+	}
+	if update.CIWorkerMode != nil {
+		body["ci_worker_mode"] = *update.CIWorkerMode
 	}
 	return json.Marshal(body)
 }
