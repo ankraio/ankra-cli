@@ -44,8 +44,8 @@ image to the registry the application publishes to - without the repository's
 CI running at all.
 
 The routes answer 404 for organisations without the platform_builds feature
-flag, which is off by default while the lane rolls out. Ask Ankra support to
-enable it for your organisation.`,
+flag. It is on for every organisation unless Ankra has switched it off for
+yours; 'ankra org ci-settings get' prints it as "Platform builds enabled".`,
 	}
 	buildCommand.AddCommand(
 		newApplicationBuildStartCommand(),
