@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- **`ankra cluster agent resources --help` no longer says a hand-run `helm upgrade --set resources.*` is rendered away by the next agent upgrade.** The agent carries a sizing value set by hand across its platform-driven upgrades until Ankra holds a value for that member, which then wins; the help text said the opposite, and the CLI reference on docs.ankra.ai, generated from it, repeated it. `ankra cluster agent resources set` remains the way to size the agent, because a value Ankra holds is rendered on every install and upgrade and wins over a hand-set one. The `ci` help is unchanged: a `ci_worker_count` set by hand is rendered from the platform's value or the chart default on the next upgrade, as it says.
 - **`ankra cluster managed create --help` gives the right default for `--network-cidr`.** It said Ankra creates the cluster's network as 10.100.0.0/24 when you leave the flag out. Ankra creates 10.0.0.0/24, outside the 10.100.0.0/20 range Ankra Cloud keeps for public addresses.
 - **`ankra org ci-settings get` lists the GPUs each CI cluster offers.** A stage that sets `resources.gpu` only runs on a cluster with a GPU node a step can use; the new "GPUs" block shows, per cluster, how many devices, on how many nodes and of which models, or that the cluster has none. `-o json` and `-o yaml` carry it under `gpus`. Nothing is printed on a platform older than the field.
 
