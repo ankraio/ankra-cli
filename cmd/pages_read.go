@@ -130,6 +130,11 @@ func readPasswordPage(ctx context.Context, cmd *cobra.Command, pageURL string) (
 // another organisation opens, and anything else is not found here.
 func readOtherOrganisationPage(ctx context.Context, cmd *cobra.Command, pageURL string) (*client.PagesPage, error) {
 	page, fetchError := client.FetchPagesPageFromEdge(ctx, pagesEdgeHTTPClient, pageURL, "")
+	if fetchError != nil && !errors.Is(fetchError, client.ErrPagesEdgeRefused) {
+		// A transport failure or an unexpected edge answer says nothing
+		// about whether the page is public, so it is not reported as private.
+		return nil, fmt.Errorf("read page: could not read %s from the Pages edge: %w", pageURL, fetchError)
+	}
 	if fetchError != nil {
 		return nil, withExitCode(exitNotFound, fmt.Errorf("read page: no site of the organisation this runs in "+
 			"answers %s, and it is not public. If it belongs to another organisation you are a member of, run "+

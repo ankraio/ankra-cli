@@ -124,6 +124,9 @@ func FetchPagesPageFromEdge(ctx context.Context, httpClient *http.Client, pageUR
 	if httpClient != nil {
 		edgeClient = *httpClient
 	}
+	// CheckRedirect is installed only when a password is sent: the anonymous
+	// path carries no secret, so it needs no https enforcement. Code that
+	// reuses this path to send credentials must not assume it is set.
 	if password != "" {
 		if request.URL.Scheme != "https" {
 			return nil, ErrPagesPasswordNeedsHTTPS
