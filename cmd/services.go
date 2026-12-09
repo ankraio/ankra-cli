@@ -191,6 +191,8 @@ type APIClient interface {
 	SetApplicationAutoFixBuilds(ctx context.Context, applicationID string, enabled bool) (json.RawMessage, error)
 	GetApplicationSetupAutoMerge(ctx context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationSetupAutoMerge(ctx context.Context, applicationID string, enabled *bool) (json.RawMessage, error)
+	GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error)
+	MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationDatabaseBackup(ctx context.Context, applicationID string, enabled bool) (json.RawMessage, error)
 	EstimateApplicationCost(ctx context.Context, applicationID string, change map[string]any) (json.RawMessage, error)
 	ProtectApplicationDeployment(applicationID string, deploymentID string, request client.ProtectApplicationDeploymentRequest) (*client.StackProtection, error)
@@ -342,6 +344,7 @@ type APIClient interface {
 	UpdateOrganisationCISettings(ctx context.Context,
 		changes map[string]any) (*client.OrganisationCISettings, error)
 	GetOrganisationCICapacity(ctx context.Context) (*client.OrganisationCICapacity, error)
+	GetOrganisationCIGPUs(ctx context.Context) ([]client.OrganisationCIMemberGPUs, error)
 	GetOrganisationCIPool(ctx context.Context) (*client.OrganisationCIPool, error)
 	ListOIDCTrustPolicies(ctx context.Context) ([]client.OIDCTrustPolicy, error)
 	CreateOIDCTrustPolicy(ctx context.Context, request client.OIDCTrustPolicyRequest) (*client.OIDCTrustPolicy, error)

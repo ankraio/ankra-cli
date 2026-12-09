@@ -22,6 +22,7 @@ import (
 	"io"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -223,6 +224,15 @@ once. A slot is not a node; the nodes steps run on come from the cluster's
 node group autoscaler. Agents that support live resize accept up to 128
 workers, older agents up to 32.
 
+--workers auto has Ankra size the slots instead: from the CPU and memory the
+cluster's CI nodes have left for pipelines, and the nodes its node groups'
+autoscaling may still add, against what its pipeline steps request. The count
+grows as the autoscaler's room grows and shrinks as nodes leave, up to 128,
+and the agent takes each new count without restarting, so it needs an agent
+that supports live resize and workers already switched on. 'get' shows the
+count and what it was worked out from. Pass a number to go back to a fixed
+count.
+
 The write always stores the values. Whether they reach the agent now depends
 on the agent: an agent that supports live resize takes a new worker count on
 its next job pull without restarting, an online agent new enough to accept
@@ -305,6 +315,7 @@ Pass an empty value to turn it off: the agent removes its loader and builds
 go back to the runtime's default.`,
 		Example: `  ankra cluster agent ci set
   ankra cluster agent ci set --workers 50 --storage-class proxmox-csi
+  ankra cluster agent ci set --workers auto --cluster ci-01
   ankra cluster agent ci set --workers 0 --cluster edge-01
   ankra cluster agent ci set --ankra-workspace-storage-class ankra-ci-disposable --cluster ci-01
   ankra cluster agent ci set --node-group pipelines
@@ -321,9 +332,10 @@ go back to the runtime's default.`,
 			return runClusterAgentCISet(command)
 		},
 	}
-	setCommand.Flags().Int("workers", 0,
+	setCommand.Flags().String("workers", "",
 		"CI slots: pipeline steps the agent watches at once, not nodes (nodes come from the node group "+
 			"autoscaler); up to 128 on agents that support live resize, 32 otherwise; 0 disables the scheduler; "+
+			"auto has Ankra size them from the CI nodes and the autoscaler's room and keep them current; "+
 			"omitted with no other flag on a cluster with pipeline steps off, 50")
 	setCommand.Flags().String("storage-class", "",
 		"Storage class for pipeline step workspaces: pipeline steps take it at the next agent re-render, and "+
@@ -524,6 +536,27 @@ func agentCIBuildAppArmorProfileFromFlag(command *cobra.Command) (*string, error
 	return &profile, nil
 }
 
+// agentCIWorkersFromFlag reads --workers: a worker count, or auto, which
+// answers the worker mode instead. Both are nil when the flag is not named.
+// Anything else is refused here before anything is sent; the platform
+// validates the count's bounds and auto's conditions again.
+func agentCIWorkersFromFlag(command *cobra.Command) (*int, *string, error) {
+	if !command.Flags().Changed("workers") {
+		return nil, nil, nil
+	}
+	value := strings.TrimSpace(mustFlagString(command, "workers"))
+	if strings.EqualFold(value, client.AgentCIWorkerModeAuto) {
+		mode := client.AgentCIWorkerModeAuto
+		return nil, &mode, nil
+	}
+	workerCount, parseError := strconv.Atoi(value)
+	if parseError != nil || workerCount < 0 {
+		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--workers must be a number of workers or auto, "+
+			"got %q", value))
+	}
+	return &workerCount, nil, nil
+}
+
 func runClusterAgentCISet(command *cobra.Command) error {
 	format, formatError := structuredFormatFromFlags(command)
 	if formatError != nil {
@@ -557,8 +590,13 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
 	}
+	workerCount, workerMode, workersError := agentCIWorkersFromFlag(command)
+	if workersError != nil {
+		return workersError
+	}
 	update := client.AgentCISettingsUpdate{
-		CIWorkerCount:          changedIntFlag(command, "workers"),
+		CIWorkerCount:          workerCount,
+		CIWorkerMode:           workerMode,
 		CIStorageClass:         changedStringFlag(command, "storage-class"),
 		CIPlacement:            placement,
 		ClearPlacement:         isClearingPlacement,
@@ -570,7 +608,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
 	isNamingNothing := !update.NamesChartSetting() && !update.NamesStepPayloadSetting() &&
-		update.AnkraWorkspaceStorageClass == nil
+		update.AnkraWorkspaceStorageClass == nil && update.CIWorkerMode == nil
 	if isNamingNothing {
 		current, getError := apiClient.GetAgentCISettings(command.Context(), cluster.ID)
 		if getError != nil {
@@ -601,7 +639,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	// the caller a mode is in force that the platform never stored.
 	unstoredError := errors.Join(agentCIRunReservationNotStored(update, settings),
 		agentCIImagePrepullNotStored(update, settings), agentCIStepWorkspacesNotStored(update, settings),
-		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings))
+		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings),
+		agentCIWorkerModeNotStored(update, settings))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -639,6 +678,17 @@ func agentCIRunReservationNotStored(update client.AgentCISettingsUpdate, setting
 	}
 	return fmt.Errorf("the platform did not store --run-reservation %s: it predates the run reservation "+
 		"setting; the other settings shown were stored", *update.CIRunReservation)
+}
+
+// agentCIWorkerModeNotStored is the error for a write that asked for auto
+// workers and got an answer not in auto mode: a platform older than the
+// setting stored whatever else the write named and not the mode.
+func agentCIWorkerModeNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWorkerMode == nil || (settings.CIWorkerMode != nil && *settings.CIWorkerMode == *update.CIWorkerMode) {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --workers %s: it predates auto workers; the other "+
+		"settings shown were stored", *update.CIWorkerMode)
 }
 
 // agentCIImagePrepullNotStored is the error for a write that named an image
@@ -700,10 +750,19 @@ func agentCIWriteOutcomeSentence(update client.AgentCISettingsUpdate, settings *
 		return agentCIApplyStateSentence(settings)
 	case update.NamesStepPayloadSetting():
 		return agentCIPayloadOnlySentence
+	case update.CIWorkerMode != nil && *update.CIWorkerMode == client.AgentCIWorkerModeAuto:
+		return agentCIAutoWorkersSentence
 	default:
 		return ""
 	}
 }
+
+// agentCIAutoWorkersSentence reports a write that switched the workers to auto:
+// the count changes later, each time Ankra works it out again, and the agent
+// takes it without restarting.
+const agentCIAutoWorkersSentence = "Stored; Ankra now sizes the pipeline-step workers from the cluster's CI " +
+	"nodes and its node groups' room to grow, and the agent takes each new count on its next job pull, with " +
+	"no restart."
 
 // agentCIPayloadOnlySentence reports a write that named only settings the
 // platform carries on each step's payload (the placement, the run
@@ -726,11 +785,54 @@ const agentCIStepWorkspacesFirstStepSentence = "A run takes its workspace mode a
 const agentCIAnkraWorkspaceStorageClassSentence = "An Ankra Workspace reads this class at its next use, with no " +
 	"agent restart. One already on a different class is replaced then, and whatever runs in it stops."
 
+// agentCIWorkerCountLabel renders the worker count, marked when Ankra derives
+// it (auto mode).
+func agentCIWorkerCountLabel(settings *client.AgentCISettings) string {
+	if isAgentCIWorkerModeAuto(settings) {
+		return fmt.Sprintf("%d (auto)", settings.CIWorkerCount)
+	}
+	return strconv.Itoa(settings.CIWorkerCount)
+}
+
+// isAgentCIWorkerModeAuto reports whether the platform answered auto mode.
+func isAgentCIWorkerModeAuto(settings *client.AgentCISettings) bool {
+	return settings.CIWorkerMode != nil && *settings.CIWorkerMode == client.AgentCIWorkerModeAuto
+}
+
+// agentCIAutoWorkersLine says what an auto count was worked out from, empty in
+// fixed mode.
+func agentCIAutoWorkersLine(settings *client.AgentCISettings) string {
+	if !isAgentCIWorkerModeAuto(settings) {
+		return ""
+	}
+	derivation := settings.CIAutoWorkers
+	if derivation == nil {
+		return "not worked out yet; the count shown is the one the cluster had"
+	}
+	nodes := fmt.Sprintf("%d CI nodes", derivation.Nodes)
+	if derivation.GrowthNodes > 0 {
+		nodes += fmt.Sprintf(" + %d the autoscaler may add", derivation.GrowthNodes)
+	}
+	stepSource := "measured"
+	if !derivation.IsStepRequestMeasured {
+		stepSource = "default"
+	}
+	line := fmt.Sprintf("limited by %s; %s; %.1f CPU / %.1f GiB a step (%s)", derivation.LimitedBy, nodes,
+		float64(derivation.StepCPUMillicores)/1000, float64(derivation.StepMemoryBytes)/(1<<30), stepSource)
+	if derivation.DerivedAt != "" {
+		line += "; worked out " + formatTimeAgo(derivation.DerivedAt)
+	}
+	return line
+}
+
 // printAgentCISettings renders the settings block. outcomeSentence says how the
 // values landed: the apply state on a read (agentCIApplyStateSentence), and on a
 // write what agentCIWriteOutcomeSentence answers. Empty prints none.
 func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outcomeSentence string) {
-	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %d\n", settings.CIWorkerCount)
+	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %s\n", agentCIWorkerCountLabel(settings))
+	if line := agentCIAutoWorkersLine(settings); line != "" {
+		_, _ = fmt.Fprintf(out, "  Auto workers:          %s\n", line)
+	}
 	_, _ = fmt.Fprintf(out, "  Storage class:         %s\n", agentCIStorageClassLabel(settings.CIStorageClass))
 	printAgentCIAnkraWorkspaceStorageClass(out, settings)
 	printAgentCIRunWorkspaces(out, settings)

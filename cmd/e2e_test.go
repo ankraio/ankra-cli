@@ -1458,6 +1458,11 @@ func (m baseMock) GetOrganisationCICapacity(ctx context.Context) (*client.Organi
 	return nil, client.ErrCICapacityUnavailable
 }
 
+// GetOrganisationCIGPUs answers as a platform that predates the GPU figures.
+func (m baseMock) GetOrganisationCIGPUs(ctx context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	return nil, client.ErrCIGPUsUnavailable
+}
+
 func (m baseMock) ListOIDCTrustPolicies(context.Context) ([]client.OIDCTrustPolicy, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4435,6 +4440,14 @@ func (m baseMock) GetApplicationSetupAutoMerge(ctx context.Context, applicationI
 }
 
 func (m baseMock) SetApplicationSetupAutoMerge(ctx context.Context, applicationID string, enabled *bool) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 

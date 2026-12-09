@@ -3182,6 +3182,14 @@ func (m mockClientAdapter) GetApplicationSetupAutoMerge(a0 context.Context, a1 s
 	}
 	return baseMock{}.GetApplicationSetupAutoMerge(a0, a1)
 }
+func (m mockClientAdapter) GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.GetApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error)
@@ -4117,6 +4125,14 @@ func (m mockClientAdapter) GetOrganisationCICapacity(a0 context.Context) (*clien
 		return target.GetOrganisationCICapacity(a0)
 	}
 	return baseMock{}.GetOrganisationCICapacity(a0)
+}
+func (m mockClientAdapter) GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
+	}); ok {
+		return target.GetOrganisationCIGPUs(a0)
+	}
+	return baseMock{}.GetOrganisationCIGPUs(a0)
 }
 func (m mockClientAdapter) GetOrganisationCIPool(a0 context.Context) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
@@ -7413,6 +7429,14 @@ func (m mockClientAdapter) MakeClusterMeshReady(a0 string, a1 string, a2 string)
 		return target.MakeClusterMeshReady(a0, a1, a2)
 	}
 	return baseMock{}.MakeClusterMeshReady(a0, a1, a2)
+}
+func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.MergeApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
 }
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
@@ -12977,6 +13001,9 @@ var _ interface {
 } = (*orgCIPoolMock)(nil)
 var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
+} = (*orgCISettingsMock)(nil)
+var _ interface {
+	GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
 } = (*orgCISettingsMock)(nil)
 var _ interface {
 	GetOrganisationCISettings(a0 context.Context) (*client.OrganisationCISettings, error)
