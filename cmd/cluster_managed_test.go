@@ -13,8 +13,6 @@ import (
 )
 
 type managedClusterMock struct {
-	baseMock
-
 	createProvider client.ManagedK8sProvider
 	createRequests []client.CreateManagedClusterRequest
 	createError    error
@@ -102,6 +100,8 @@ func TestParseManagedProviderFlag_AcceptsAllProviders(t *testing.T) {
 		{input: "KAPSULE", want: client.ManagedK8sProviderKapsule},
 		{input: "ankracloud_k8s", want: client.ManagedK8sProviderAnkraCloudK8s},
 		{input: "ankra-cloud-k8s", want: client.ManagedK8sProviderAnkraCloudK8s},
+		{input: "transip", want: client.ManagedK8sProviderTransIP},
+		{input: "TransIP", want: client.ManagedK8sProviderTransIP},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.input, func(t *testing.T) {

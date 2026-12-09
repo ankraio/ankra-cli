@@ -72,8 +72,8 @@ func (mock *pipelineTrainMock) SetPipelineMergeTrainSettings(_ context.Context, 
 		return mock.settingsAnswer, nil
 	}
 	maxCars := 1
-	if request.MaxCars != nil {
-		maxCars = *request.MaxCars
+	if request.MaxCars != nil && !request.MaxCars.IsAuto {
+		maxCars = request.MaxCars.Number
 	}
 	autoAdmit := "off"
 	if request.AutoAdmit != nil {
@@ -107,8 +107,8 @@ func (mock *pipelineTrainMock) MovePipelineMergeTrainToFront(_ context.Context, 
 func runPipelineTrainCommand(t *testing.T, mock *pipelineTrainMock, arguments ...string) (string, error) {
 	t.Helper()
 	previous := apiClient
-	apiClient = mock
-	t.Cleanup(func() { apiClient = previous })
+	apiClient = adaptMockClient(mock)
+	t.Cleanup(func() { apiClient = adaptMockClient(previous) })
 	command := newPipelineTrainCommand()
 	output := &bytes.Buffer{}
 	command.SetOut(output)
@@ -137,6 +137,21 @@ func TestPipelineTrainAddPinsTheHeadAndAcceptsAHashPrefix(t *testing.T) {
 	}
 }
 
+func TestPipelineTrainAddSendsTheReaddReasonOnlyWhenGiven(t *testing.T) {
+	mock := &pipelineTrainMock{}
+	if _, runError := runPipelineTrainCommand(t, mock, "add", "7226", "--repository", testPipelineRepositoryID,
+		"--readd-reason", "  main fixed the coverage gate in cluster#7380 "); runError != nil {
+		t.Fatalf("add: %v", runError)
+	}
+	if mock.enqueueRequest == nil || mock.enqueueRequest.ReaddReason != "main fixed the coverage gate in cluster#7380" {
+		t.Fatalf("the trimmed reason is sent: %+v", mock.enqueueRequest)
+	}
+	encoded, marshalError := json.Marshal(client.EnqueuePipelineMergeTrainRequest{PullRequestNumber: 7226})
+	if marshalError != nil || strings.Contains(string(encoded), "readd_reason") {
+		t.Fatalf("an add without a reason sends no readd_reason: %s %v", encoded, marshalError)
+	}
+}
+
 func TestPipelineTrainAddRefusesANonNumber(t *testing.T) {
 	mock := &pipelineTrainMock{}
 	if _, runError := runPipelineTrainCommand(t, mock, "add", "feature-branch", "--repository",
@@ -160,7 +175,7 @@ func TestPipelineTrainEnableSendsMaxCarsOnlyWhenGiven(t *testing.T) {
 		testPipelineRepositoryID); runError != nil {
 		t.Fatalf("enable --max-cars: %v", runError)
 	}
-	if mock.settingsRequest.MaxCars == nil || *mock.settingsRequest.MaxCars != 3 {
+	if mock.settingsRequest.MaxCars == nil || *mock.settingsRequest.MaxCars != *client.PipelineMergeTrainNumber(3) {
 		t.Fatalf("settings request = %+v", mock.settingsRequest)
 	}
 	if _, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", "9", "--repository",
@@ -365,9 +380,9 @@ func TestPipelineTrainFrontFindsThePullRequestsEntryByNumber(t *testing.T) {
 
 func TestPipelineTrainFrontPassesAnEntryIDThrough(t *testing.T) {
 	mock := &pipelineTrainMock{}
-	if _, runError := runPipelineTrainCommand(t, mock, "front", "59a73935-a162-4c30-8a17-616a1cfcedee",
+	if _, runError := runPipelineTrainCommand(t, mock, "front", "0b7c4d1f-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
 		"--repository", testPipelineRepositoryID); runError != nil ||
-		mock.movedEntryID != "59a73935-a162-4c30-8a17-616a1cfcedee" {
+		mock.movedEntryID != "0b7c4d1f-5f6a-4b8c-9d0e-1f2a3b4c5d6e" {
 		t.Fatalf("front = %q %v", mock.movedEntryID, runError)
 	}
 }

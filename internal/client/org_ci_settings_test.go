@@ -104,11 +104,13 @@ func TestOrganisationCISettingsLaneParity(t *testing.T) {
 // that catches the omission is one that asserts the whole record.
 func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 	const productionShape = `{
-		"ci_cluster_id": "858f9fb3-b2d1-4568-86e4-600de3944130",
+		"ci_cluster_id": "0b7c4d27-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
 		"ci_cluster_name": "launch-week-2026",
 		"ci_build_fallback": "platform_builders",
 		"ci_max_parallel_runs": 4,
 		"ci_max_parallel_steps": 8,
+		"ci_max_parallel_steps_auto": true,
+		"ci_max_parallel_steps_reason": "12 slots over 3 runs",
 		"ci_allowed_image_prefixes": ["ghcr.io/ankraio"],
 		"ci_artifact_retention_days": 30,
 		"ci_cache_retention_days": 14,
@@ -129,7 +131,7 @@ func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 	if getError != nil {
 		t.Fatalf("GetOrganisationCISettings error = %v", getError)
 	}
-	if settings.ClusterID == nil || *settings.ClusterID != "858f9fb3-b2d1-4568-86e4-600de3944130" {
+	if settings.ClusterID == nil || *settings.ClusterID != "0b7c4d27-5f6a-4b8c-9d0e-1f2a3b4c5d6e" {
 		t.Errorf("ClusterID = %v", settings.ClusterID)
 	}
 	if settings.ClusterName == nil || *settings.ClusterName != "launch-week-2026" {
@@ -140,6 +142,12 @@ func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 	}
 	if settings.MaxParallelRuns != 4 || settings.MaxParallelSteps != 8 {
 		t.Errorf("parallelism = %d/%d", settings.MaxParallelRuns, settings.MaxParallelSteps)
+	}
+	if settings.MaxParallelStepsAuto == nil || !*settings.MaxParallelStepsAuto {
+		t.Errorf("MaxParallelStepsAuto = %v", settings.MaxParallelStepsAuto)
+	}
+	if settings.MaxParallelStepsReason == nil || *settings.MaxParallelStepsReason != "12 slots over 3 runs" {
+		t.Errorf("MaxParallelStepsReason = %v", settings.MaxParallelStepsReason)
 	}
 	if len(settings.AllowedImagePrefixes) != 1 || settings.AllowedImagePrefixes[0] != "ghcr.io/ankraio" {
 		t.Errorf("AllowedImagePrefixes = %v", settings.AllowedImagePrefixes)
@@ -162,6 +170,123 @@ func TestGetOrganisationCISettingsDecodesEveryField(t *testing.T) {
 	}
 	if settings.UpdatedAt == nil {
 		t.Errorf("UpdatedAt was dropped")
+	}
+}
+
+// The CI playground settings decode as the platform sends them, a false and a
+// zero included: "off" and "tear it down at once" are real answers, and a
+// field that decoded them as absent would hide a setting that can cost money.
+// A platform that predates them leaves both nil, and they stay out of the
+// re-encoded record instead of reading as false and zero.
+func TestGetOrganisationCISettingsDecodesTheCIPlaygroundSettings(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		body        string
+		wantAuto    *bool
+		wantMinutes *int
+	}{
+		"current platform, playgrounds off": {
+			body:        `{"ci_build_fallback": "none", "ci_auto_playground": false, "ci_playground_idle_minutes": 0}`,
+			wantAuto:    new(bool),
+			wantMinutes: new(int),
+		},
+		"older platform": {
+			body: `{"ci_build_fallback": "none"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(testCase.body))
+			})
+			settings, getError := testClient.GetOrganisationCISettings(context.Background())
+			if getError != nil {
+				t.Fatalf("GetOrganisationCISettings error = %v", getError)
+			}
+			if !reflect.DeepEqual(settings.AutoPlayground, testCase.wantAuto) {
+				t.Errorf("AutoPlayground = %v, want %v", settings.AutoPlayground, testCase.wantAuto)
+			}
+			if !reflect.DeepEqual(settings.PlaygroundIdleMinutes, testCase.wantMinutes) {
+				t.Errorf("PlaygroundIdleMinutes = %v, want %v", settings.PlaygroundIdleMinutes, testCase.wantMinutes)
+			}
+
+			encoded, encodeError := json.Marshal(settings)
+			if encodeError != nil {
+				t.Fatalf("encode: %v", encodeError)
+			}
+			var reencoded map[string]any
+			if decodeError := json.Unmarshal(encoded, &reencoded); decodeError != nil {
+				t.Fatalf("decode: %v", decodeError)
+			}
+			for _, key := range []string{"ci_auto_playground", "ci_playground_idle_minutes"} {
+				_, isPresent := reencoded[key]
+				if wantPresent := testCase.wantAuto != nil; isPresent != wantPresent {
+					t.Errorf("%s present = %v, want %v: %s", key, isPresent, wantPresent, encoded)
+				}
+			}
+		})
+	}
+}
+
+// The pull request ageing and the run budget start decode as the platform
+// sends them, a zero and a false included: "ageing off" and "count from
+// creation" are real answers. A platform that predates them leaves both nil,
+// and they stay out of the re-encoded record instead of reading as off.
+func TestGetOrganisationCISettingsDecodesTheAgeingAndTheRunBudgetStart(t *testing.T) {
+	zeroMinutes, twoHours := 0, 120
+	isFalse, isTrue := false, true
+	for name, testCase := range map[string]struct {
+		body        string
+		wantMinutes *int
+		wantBudget  *bool
+	}{
+		"current platform, both off": {
+			body:        `{"ci_build_fallback": "none", "ci_pull_request_ageing_minutes": 0, "ci_run_budget_from_first_dispatch": false}`,
+			wantMinutes: &zeroMinutes,
+			wantBudget:  &isFalse,
+		},
+		"current platform, both on": {
+			body:        `{"ci_build_fallback": "none", "ci_pull_request_ageing_minutes": 120, "ci_run_budget_from_first_dispatch": true}`,
+			wantMinutes: &twoHours,
+			wantBudget:  &isTrue,
+		},
+		"older platform": {
+			body: `{"ci_build_fallback": "none"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(testCase.body))
+			})
+			settings, getError := testClient.GetOrganisationCISettings(context.Background())
+			if getError != nil {
+				t.Fatalf("GetOrganisationCISettings error = %v", getError)
+			}
+			if !reflect.DeepEqual(settings.PullRequestAgeingMinutes, testCase.wantMinutes) {
+				t.Errorf("PullRequestAgeingMinutes = %v, want %v", settings.PullRequestAgeingMinutes, testCase.wantMinutes)
+			}
+			if !reflect.DeepEqual(settings.RunBudgetFromFirstDispatch, testCase.wantBudget) {
+				t.Errorf("RunBudgetFromFirstDispatch = %v, want %v",
+					settings.RunBudgetFromFirstDispatch, testCase.wantBudget)
+			}
+
+			encoded, encodeError := json.Marshal(settings)
+			if encodeError != nil {
+				t.Fatalf("encode: %v", encodeError)
+			}
+			var reencoded map[string]any
+			if decodeError := json.Unmarshal(encoded, &reencoded); decodeError != nil {
+				t.Fatalf("decode: %v", decodeError)
+			}
+			for _, key := range []string{"ci_pull_request_ageing_minutes", "ci_run_budget_from_first_dispatch"} {
+				_, isPresent := reencoded[key]
+				if wantPresent := testCase.wantMinutes != nil; isPresent != wantPresent {
+					t.Errorf("%s present = %v, want %v: %s", key, isPresent, wantPresent, encoded)
+				}
+			}
+		})
 	}
 }
 
@@ -259,7 +384,7 @@ func TestOrganisationCISettingsRelaysBothRefusalShapes(t *testing.T) {
 // whole record is asserted.
 func TestGetOrganisationCICapacityDecodesEveryField(t *testing.T) {
 	const platformShape = `{
-		"cluster_id": "858f9fb3-b2d1-4568-86e4-600de3944130",
+		"cluster_id": "0b7c4d27-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
 		"cluster_name": "build-01",
 		"ci_worker_count": 32,
 		"is_live_resize_supported": true,
@@ -286,7 +411,7 @@ func TestGetOrganisationCICapacityDecodesEveryField(t *testing.T) {
 	if seenMethod != http.MethodGet || seenPath != "/api/v1/org/ci-settings/capacity" {
 		t.Errorf("request = %s %s", seenMethod, seenPath)
 	}
-	clusterID := "858f9fb3-b2d1-4568-86e4-600de3944130"
+	clusterID := "0b7c4d27-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
 	clusterName := "build-01"
 	expected := OrganisationCICapacity{
 		ClusterID:                       &clusterID,

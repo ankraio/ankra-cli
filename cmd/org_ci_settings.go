@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,7 +58,16 @@ change another organisation you administer.`,
 var orgCISettingsGetCmd = &cobra.Command{
 	Use:   "get",
 	Short: "Show the organisation's pipeline settings and capacity",
-	Args:  cobra.NoArgs,
+	Long: `Show the organisation's pipeline settings and the pipeline cluster's
+capacity.
+
+The "Platform builds enabled" line reports Ankra's grant of the platform
+builders to this organisation. It is not a setting, so no 'set' flag changes
+it, and it is on for every organisation unless Ankra has switched it off for
+yours. If it reads no, open a support ticket naming the organisation and the
+pipeline cluster. A platform that predates the grant leaves the line out.
+See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 		defer cancel()
@@ -144,7 +154,11 @@ func renderOrganisationCICapacity(cmd *cobra.Command, capacity *client.Organisat
 // renderOrganisationCIPoolCapacity prints one line per CI pool member: how
 // many of its slots are in use, and why it takes no runs when it cannot.
 func renderOrganisationCIPoolCapacity(out io.Writer, members []client.OrganisationCICapacityMember) {
-	_, _ = fmt.Fprintf(out, "  CI pool:                 %d clusters, runs go to the least loaded\n", len(members))
+	placement := "runs go to the least loaded"
+	if hasTieredCapacityMembers(members) {
+		placement = "runs go to the least loaded of the highest priority with a free worker"
+	}
+	_, _ = fmt.Fprintf(out, "  CI pool:                 %d clusters, %s\n", len(members), placement)
 	for _, member := range members {
 		state := ""
 		switch {
@@ -157,9 +171,29 @@ func renderOrganisationCIPoolCapacity(out io.Writer, members []client.Organisati
 		if member.IsPrimary {
 			role = ", primary"
 		}
-		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s\n", member.ClusterName,
-			member.StepsInFlight, member.CIWorkerCount, member.Weight, role, state)
+		priority := ""
+		if member.Priority != nil {
+			priority = fmt.Sprintf(", priority %d", *member.Priority)
+		}
+		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s%s\n", member.ClusterName,
+			member.StepsInFlight, member.CIWorkerCount, member.Weight, priority, role, state)
 	}
+}
+
+// hasTieredCapacityMembers says the members differ in priority, so the pool
+// fills the highest priority first rather than choosing among them all.
+func hasTieredCapacityMembers(members []client.OrganisationCICapacityMember) bool {
+	var first *int
+	for _, member := range members {
+		if member.Priority == nil {
+			continue
+		}
+		if first != nil && *first != *member.Priority {
+			return true
+		}
+		first = member.Priority
+	}
+	return false
 }
 
 // scaleUpBlockersUnreadable is said for a cluster with waiting steps whose
@@ -230,9 +264,16 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --allowed-image-prefix ""
   ankra org ci-settings set --egress-allowed-cidr 10.0.0.0/8 --egress-allowed-cidr 192.168.10.0/24
   ankra org ci-settings set --run-retention-days 180
+  ankra org ci-settings set --max-parallel-steps auto
+  ankra org ci-settings set --max-parallel-steps 12
   ankra org ci-settings set --ignore-unfixed=false
   ankra org ci-settings set --always-run-stage security-scan --always-run-stage lint
   ankra org ci-settings set --full-run-on-default-branch --skip-markers never
+  ankra org ci-settings set --auto-playground=false
+  ankra org ci-settings set --playground-idle-minutes 30
+  ankra org ci-settings set --run-admission capacity
+  ankra org ci-settings set --pull-request-ageing-minutes 120
+  ankra org ci-settings set --run-budget-from-first-dispatch
 
 --always-run-stage, --full-run-on-default-branch and --skip-markers are the
 safety net around path filters. An always-run stage (and every stage it
@@ -241,6 +282,39 @@ sets the filters aside for every push there; --skip-markers decides where a
 [skip ci] marker in a pushed commit skips the run: everywhere,
 except_default_branch (Ankra's default) or never. A merge train car and a tag
 push never honour a marker.
+
+--max-parallel-steps is how many steps one run may have in flight at once.
+auto lets Ankra work each run's cap out on every pass: its share of the CI
+pool's slots among the runs in flight and queued, with default-branch pushes
+and merge train cars served first. A run keeps every step it holds when its
+share falls. A number from 1 to 256 holds every run to that number and
+switches auto off; auto keeps the stored number for when it is switched off
+again. 'get' prints the cap in force now with "(auto: <reason>)" while it is
+auto, and -o json carries ci_max_parallel_steps_auto and
+ci_max_parallel_steps_reason.
+
+--run-admission decides when a queued run starts. fixed (Ankra's default)
+starts it whenever the organisation is under --max-parallel-runs. capacity
+keeps that number as a ceiling and also holds a queued run while the
+organisation's CI clusters have no step capacity left beside the runs already
+started, so started runs finish before new ones start. A push to a
+repository's default branch and a merge train car are never held by it.
+shadow starts runs as fixed does and counts what capacity would have decided,
+so you can see how often it would hold a run before you turn it on.
+
+--pull-request-ageing-minutes decides how long any other run waits behind
+default-branch work. A push to a repository's default branch and a merge
+train car go first in run admission, in the step claim and in the agent's job
+priority; a run that has waited this many minutes since it was queued goes
+first with them, the oldest ahead. 0 (Ankra's default) never ages a run; the
+most is 1440. It only reorders: under capacity an aged run still waits for
+room like any other.
+
+--run-budget-from-first-dispatch starts the clock of a run's overall time
+budget, after which a step still pending is concluded step_stranded, at the
+run's first dispatched step instead of at its creation, so time spent queued
+spends none of it. A run nothing ever started still ends 24 hours after it
+was created. It is off by default; =false counts from creation again.
 
 --allowed-image-prefix and --egress-allowed-cidr replace their whole list
 rather than adding to it, because a list you can only grow is one you cannot
@@ -252,13 +326,22 @@ default, letting a gate stage leave findings with no available fix out of its
 verdict; set it to false and every unfixed finding blocks, whatever any
 pipeline asks for.
 
+--auto-playground is true by default: a run whose largest step no node of the
+pipeline cluster can hold moves to a short-lived CI playground on Ankra Cloud
+instead of failing. A CI playground on a paid plan is billed for the time it
+exists and is torn down once it has been idle for --playground-idle-minutes
+(5 by default, 0 to 1440). Set --auto-playground=false to keep every run on
+the pipeline cluster.
+
 One thing 'get' shows has no flag here and never will:
 platform_builds_enabled, printed as "Platform builds enabled". It is Ankra's
 grant of the platform-builders capability to this organisation, not a setting
 of it - a read-only report of a decision only Ankra can take. The endpoint
 refuses a body that names it with HTTP 422 ("platform_builds_enabled is
 Ankra's grant, not a setting of this organisation"), so writing back a 'get'
-payload wholesale is refused rather than half-applied. Ask Ankra to enable it.
+payload wholesale is refused rather than half-applied. The grant is on for
+every organisation unless Ankra has switched it off for yours; 'get --help'
+says what to do when it reads no.
 
 Requires organisation admin. A member's attempt is refused with exit code 7.`,
 	Args: cobra.NoArgs,
@@ -273,7 +356,9 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 					"--max-parallel-runs, --max-parallel-steps, --allowed-image-prefix, "+
 					"--egress-allowed-cidr, --artifact-retention-days, --cache-retention-days, "+
 					"--run-retention-days, --image-gate, --ignore-unfixed, --always-run-stage, "+
-					"--full-run-on-default-branch or --skip-markers"))
+					"--full-run-on-default-branch, --skip-markers, --auto-playground, "+
+					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes "+
+					"or --run-budget-from-first-dispatch"))
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
@@ -283,12 +368,45 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 		if requestError != nil {
 			return fmt.Errorf("set organisation CI settings: %w", requestError)
 		}
+		// A platform that predates a setting ignores its member when another
+		// setting is named, stores the rest and answers without it. Exiting 0
+		// would say a rule is in force that the platform never stored.
+		unstoredError := organisationCISettingsNotStored(changes, settings)
 		if rendered, renderError := renderStructured(cmd, settings); rendered || renderError != nil {
-			return renderError
+			return errors.Join(renderError, unstoredError)
 		}
 		renderOrganisationCISettings(cmd, settings)
-		return nil
+		return unstoredError
 	},
+}
+
+// organisationCISettingsNotStored is the error for a write that named a
+// setting the platform's answer does not carry: the platform predates that
+// setting, so whatever else the write named is stored and it is not. Only the
+// settings newer than the endpoint itself can be missing from an answer.
+func organisationCISettingsNotStored(changes map[string]any, settings *client.OrganisationCISettings) error {
+	checks := []struct {
+		field     string
+		flagName  string
+		setting   string
+		isCarried bool
+	}{
+		{"ci_run_admission", "run-admission", "run admission", settings.RunAdmission != ""},
+		{"ci_pull_request_ageing_minutes", "pull-request-ageing-minutes", "pull request ageing",
+			settings.PullRequestAgeingMinutes != nil},
+		{"ci_run_budget_from_first_dispatch", "run-budget-from-first-dispatch", "run budget",
+			settings.RunBudgetFromFirstDispatch != nil},
+	}
+	var unstored []error
+	for _, check := range checks {
+		value, isNamed := changes[check.field]
+		if !isNamed || check.isCarried {
+			continue
+		}
+		unstored = append(unstored, fmt.Errorf("the platform did not store --%s %v: it predates the %s "+
+			"setting; the other settings shown were stored", check.flagName, value, check.setting))
+	}
+	return errors.Join(unstored...)
 }
 
 // organisationCISettingsChanges turns the flags the caller actually passed
@@ -339,6 +457,15 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 				client.CIImageGateApplicationDependencies, client.CIImageGateAllFindings,
 				client.CIImageGateNothing))
 		}
+	}
+
+	if cmd.Flags().Changed("max-parallel-steps") {
+		rawMaxParallelSteps, _ := cmd.Flags().GetString("max-parallel-steps")
+		maxParallelSteps, parseError := organisationCIMaxParallelSteps(rawMaxParallelSteps)
+		if parseError != nil {
+			return nil, parseError
+		}
+		changes["ci_max_parallel_steps"] = maxParallelSteps
 	}
 
 	for flagName, field := range organisationCISettingsIntFields {
@@ -418,6 +545,56 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 		}
 	}
 
+	if cmd.Flags().Changed("run-admission") {
+		runAdmission, _ := cmd.Flags().GetString("run-admission")
+		runAdmission = strings.TrimSpace(runAdmission)
+		switch runAdmission {
+		case client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity:
+			changes["ci_run_admission"] = runAdmission
+		default:
+			return nil, withExitCode(exitUsage, fmt.Errorf("--run-admission must be %s, %s or %s",
+				client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity))
+		}
+	}
+
+	if cmd.Flags().Changed("pull-request-ageing-minutes") {
+		ageingMinutes, _ := cmd.Flags().GetInt("pull-request-ageing-minutes")
+		// Checked here as well as on the platform, as for
+		// --playground-idle-minutes. Zero is a real value (ageing off), so it
+		// is sent, not dropped.
+		if ageingMinutes < client.CIPullRequestAgeingMinutesMin || ageingMinutes > client.CIPullRequestAgeingMinutesMax {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"--pull-request-ageing-minutes must be between %d (off) and %d",
+				client.CIPullRequestAgeingMinutesMin, client.CIPullRequestAgeingMinutesMax))
+		}
+		changes["ci_pull_request_ageing_minutes"] = ageingMinutes
+	}
+
+	if cmd.Flags().Changed("run-budget-from-first-dispatch") {
+		// Presence from Changed, as for --ignore-unfixed: =false is a write.
+		runBudgetFromFirstDispatch, _ := cmd.Flags().GetBool("run-budget-from-first-dispatch")
+		changes["ci_run_budget_from_first_dispatch"] = runBudgetFromFirstDispatch
+	}
+
+	if cmd.Flags().Changed("auto-playground") {
+		// Presence from Changed, as for --ignore-unfixed: =false is a write.
+		autoPlayground, _ := cmd.Flags().GetBool("auto-playground")
+		changes["ci_auto_playground"] = autoPlayground
+	}
+
+	if cmd.Flags().Changed("playground-idle-minutes") {
+		idleMinutes, _ := cmd.Flags().GetInt("playground-idle-minutes")
+		// Checked here as well as on the platform so an out-of-range value is
+		// a usage error that names the bounds before anything is sent. Zero
+		// is a real value (tear the playground down as soon as it is idle),
+		// so it is sent, not dropped.
+		if idleMinutes < client.CIPlaygroundIdleMinutesMin || idleMinutes > client.CIPlaygroundIdleMinutesMax {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--playground-idle-minutes must be between %d and %d",
+				client.CIPlaygroundIdleMinutesMin, client.CIPlaygroundIdleMinutesMax))
+		}
+		changes["ci_playground_idle_minutes"] = idleMinutes
+	}
+
 	return changes, nil
 }
 
@@ -426,7 +603,6 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 // become a no-op that cobra accepts and the change loop never matches.
 var organisationCISettingsIntFields = map[string]string{
 	"max-parallel-runs":       "ci_max_parallel_runs",
-	"max-parallel-steps":      "ci_max_parallel_steps",
 	"artifact-retention-days": "ci_artifact_retention_days",
 	"cache-retention-days":    "ci_cache_retention_days",
 	"run-retention-days":      "ci_run_retention_days",
@@ -437,10 +613,42 @@ var organisationCISettingsIntFields = map[string]string{
 // added without one rather than registering no flag at all.
 var organisationCISettingsIntUsage = map[string]string{
 	"max-parallel-runs":       "How many of this organisation's pipeline runs may be in flight at once",
-	"max-parallel-steps":      "How many steps of one run may be in flight at once",
 	"artifact-retention-days": "How long a run's artifacts survive",
 	"cache-retention-days":    "How long a run's caches survive",
 	"run-retention-days":      "How long a repository's concluded run history survives (7-365)",
+}
+
+// organisationCIMaxParallelSteps reads --max-parallel-steps into the value
+// the endpoint takes: the word auto, or a number between the platform's
+// bounds, which switches auto off.
+func organisationCIMaxParallelSteps(rawValue string) (any, error) {
+	value := strings.ToLower(strings.TrimSpace(rawValue))
+	if value == client.CIMaxParallelStepsAuto {
+		return client.CIMaxParallelStepsAuto, nil
+	}
+	number, parseError := strconv.Atoi(value)
+	if parseError != nil || number < client.CIMaxParallelStepsMin || number > client.CIMaxParallelStepsMax {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--max-parallel-steps must be between %d and %d or %s, got %q",
+			client.CIMaxParallelStepsMin, client.CIMaxParallelStepsMax, client.CIMaxParallelStepsAuto, rawValue))
+	}
+	return number, nil
+}
+
+// maxParallelStepsAutoSuffix is " (auto: <reason>)" beside a step cap the
+// platform works out itself, " (auto)" when it gave no reason, and empty for
+// a number or a platform that predates auto.
+func maxParallelStepsAutoSuffix(settings *client.OrganisationCISettings) string {
+	if settings.MaxParallelStepsAuto == nil || !*settings.MaxParallelStepsAuto {
+		return ""
+	}
+	if settings.MaxParallelStepsReason == nil {
+		return " (auto)"
+	}
+	reason := strings.TrimSuffix(strings.TrimSpace(*settings.MaxParallelStepsReason), ".")
+	if reason == "" {
+		return " (auto)"
+	}
+	return fmt.Sprintf(" (auto: %s)", reason)
 }
 
 func renderOrganisationCISettings(cmd *cobra.Command, settings *client.OrganisationCISettings) {
@@ -461,8 +669,32 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 	}
 
 	_, _ = fmt.Fprintf(out, "Build fallback:          %s\n", settings.BuildFallback)
+	// Absent from a platform that predates CI playgrounds, which then prints
+	// no line rather than a "no" it never said.
+	if settings.AutoPlayground != nil {
+		_, _ = fmt.Fprintf(out, "CI playground:           %s\n", yesNo(*settings.AutoPlayground))
+	}
+	if settings.PlaygroundIdleMinutes != nil {
+		_, _ = fmt.Fprintf(out, "Playground idle time:    %d minutes\n", *settings.PlaygroundIdleMinutes)
+	}
 	_, _ = fmt.Fprintf(out, "Max parallel runs:       %d\n", settings.MaxParallelRuns)
-	_, _ = fmt.Fprintf(out, "Max parallel steps:      %d\n", settings.MaxParallelSteps)
+	_, _ = fmt.Fprintf(out, "Max parallel steps:      %d%s\n", settings.MaxParallelSteps,
+		maxParallelStepsAutoSuffix(settings))
+	// Absent from a platform that predates the setting, which then prints no
+	// line rather than an empty value.
+	if settings.RunAdmission != "" {
+		_, _ = fmt.Fprintf(out, "Run admission:           %s\n", runAdmissionLabel(settings.RunAdmission))
+	}
+	// Both absent from a platform that predates them, which then prints no
+	// line rather than an "off" it never said.
+	if settings.PullRequestAgeingMinutes != nil {
+		_, _ = fmt.Fprintf(out, "Pull request ageing:     %s\n",
+			pullRequestAgeingLabel(*settings.PullRequestAgeingMinutes))
+	}
+	if settings.RunBudgetFromFirstDispatch != nil {
+		_, _ = fmt.Fprintf(out, "Run budget counts from:  %s\n",
+			runBudgetStartLabel(*settings.RunBudgetFromFirstDispatch))
+	}
 	if len(settings.AllowedImagePrefixes) == 0 {
 		_, _ = fmt.Fprintln(out, "Allowed image prefixes:  (any)")
 	} else {
@@ -504,6 +736,40 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 	if settings.WorkspaceSandboxWarning != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", settings.WorkspaceSandboxWarning)
 	}
+}
+
+// runAdmissionLabel says beside a run-admission value what it does to a
+// queued run. A value this build does not know is printed as the platform
+// sent it.
+func runAdmissionLabel(runAdmission string) string {
+	switch runAdmission {
+	case client.CIRunAdmissionFixed:
+		return "fixed (a queued run starts under max parallel runs)"
+	case client.CIRunAdmissionShadow:
+		return "shadow (as fixed; what capacity would decide is counted)"
+	case client.CIRunAdmissionCapacity:
+		return "capacity (max parallel runs is a ceiling; a queued run also waits for free CI step capacity)"
+	default:
+		return runAdmission
+	}
+}
+
+// pullRequestAgeingLabel says what the ageing threshold does to a run that is
+// not default-branch work.
+func pullRequestAgeingLabel(minutes int) string {
+	if minutes == 0 {
+		return "off (default-branch pushes and merge train cars always go first)"
+	}
+	return fmt.Sprintf("%d minutes (a run queued this long goes first with default-branch work)", minutes)
+}
+
+// runBudgetStartLabel says when a run's overall time budget starts counting,
+// and so whether time spent queued spends it.
+func runBudgetStartLabel(isFromFirstDispatch bool) string {
+	if isFromFirstDispatch {
+		return "first dispatched step (time queued before it spends none of the budget)"
+	}
+	return "run creation (time queued spends the budget)"
 }
 
 // renderPlatformBuildsNote says what platform_builders cannot promise on its
@@ -574,6 +840,28 @@ func init() {
 		"Run every stage on a push to a repository's default branch, setting path filters aside; =false applies them")
 	orgCISettingsSetCmd.Flags().String("skip-markers", "",
 		"Where a [skip ci] marker in a pushed commit skips the run: everywhere, except_default_branch (default) or never")
+	orgCISettingsSetCmd.Flags().String("run-admission", "",
+		"When a queued run starts: fixed (default; whenever the organisation is under max parallel runs), "+
+			"shadow (as fixed; what capacity would decide is counted) or capacity (max parallel runs is a "+
+			"ceiling; a queued run also waits for free CI step capacity)")
+	// Ankra's defaults again (off for both), sent only when the flag is passed.
+	orgCISettingsSetCmd.Flags().Int("pull-request-ageing-minutes", 0,
+		"Minutes a run that is not default-branch work waits, counted from when it was queued, before it goes "+
+			"first with default-branch pushes and merge train cars (0-1440; 0 never ages a run)")
+	orgCISettingsSetCmd.Flags().Bool("run-budget-from-first-dispatch", false,
+		"Count a run's overall time budget from its first dispatched step instead of its creation, so time "+
+			"queued spends none of it; =false counts from creation")
+	// The defaults shown are Ankra's own, as for --ignore-unfixed; neither is
+	// sent unless the flag is passed.
+	orgCISettingsSetCmd.Flags().Bool("auto-playground", true,
+		"Move a run whose largest step no node of the pipeline cluster can hold to a short-lived CI playground "+
+			"on Ankra Cloud, which can be billed for the time it exists; =false keeps every run on the pipeline cluster")
+	orgCISettingsSetCmd.Flags().Int("playground-idle-minutes", client.CIPlaygroundIdleMinutesDefault,
+		"How many minutes an idle CI playground on a paid plan is kept before it is torn down (0-1440); "+
+			"it is billed for as long as it is kept")
+	orgCISettingsSetCmd.Flags().String("max-parallel-steps", "",
+		"How many steps of one run may be in flight at once: auto (each run's share of the CI pool, "+
+			"worked out on every pass) or a number from 1 to 256, which switches auto off")
 	// Both directions of drift are fatal: walking the field map catches a
 	// field with no usage string, the count check catches a usage string
 	// naming a flag that writes nothing.

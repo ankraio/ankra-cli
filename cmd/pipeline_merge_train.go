@@ -51,6 +51,11 @@ waits for a pull request's own run to pass, and ready adds it when it is marked
 ready, before that run has passed. 'ankra pipeline train enable --help' has the
 details and the protected paths that keep the green rule at ready.
 
+Auto-admit never adds a pull request that changes an excluded path, carries an
+excluded label, or changes more files than the bound a repository set: add it
+yourself with 'ankra pipeline train add'. 'ankra pipeline train enable --help'
+lists the flags that set them.
+
 The train merges under the Ankra GitHub App's identity, so adding or removing
 a pull request needs pipelines.operate and, on top of it, one of: you are an
 organisation administrator, you opened the pull request, or you have write
@@ -210,8 +215,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	if train.Settings.Enabled {
 		state = "on"
 	}
-	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once.\n", state, train.Settings.MaxCars)
-	printPipelineTrainAutoAdmit(output, train.Settings)
+	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once%s.\n", state, train.Settings.MaxCars,
+		pipelineTrainAutoSuffix(train.Settings.MaxCars, train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
+	printPipelineTrainAutoAdmit(output, train.Settings, nil)
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
 	} else {
@@ -322,12 +328,31 @@ func pipelineTrainAutoAdmitSentence(settings client.PipelineMergeTrainSettings) 
 }
 
 // printPipelineTrainAutoAdmit prints what auto-admit does in settings, leaving
-// out whatever the platform did not report.
-func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMergeTrainSettings) {
+// out whatever the platform did not report. The exclusions and the stale green
+// rule are left out at their unset value too, which keeps a read short, unless
+// request named them: a write that cleared a list or set hold says so. A read
+// passes a nil request.
+func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMergeTrainSettings,
+	request *client.SetPipelineMergeTrainSettingsRequest) {
+	named := client.SetPipelineMergeTrainSettingsRequest{}
+	if request != nil {
+		named = *request
+	}
 	for _, sentence := range []string{
 		pipelineTrainAutoAdmitSentence(settings),
 		pipelineTrainCriterionSentence(settings),
 		pipelineTrainProtectedPathsSentence(settings),
+		pipelineTrainExcludedPathsSentence(settings, named.AutoAdmitExcludedPaths != nil),
+		pipelineTrainExcludedLabelsSentence(settings, named.AutoAdmitExcludedLabels != nil),
+		pipelineTrainMaxChangedFilesSentence(settings, named.AutoAdmitMaxChangedFiles != nil),
+		pipelineTrainMaxChangedLinesSentence(settings,
+			named.AutoAdmitMaxChangedLines != nil && *named.AutoAdmitMaxChangedLines == nil),
+		pipelineTrainStaleGreenSentence(settings, named.AutoAdmitStaleGreen != nil),
+		pipelineTrainInfrastructureRecoverySentence(settings),
+		pipelineTrainTrustedHeadRunSentence(settings),
+		pipelineTrainTreeVerifiedCarsSentence(settings),
+		pipelineTrainSideLanesSentence(settings),
+		pipelineTrainParallelCarsSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -381,6 +406,419 @@ func pipelineTrainProtectedPathsSentence(settings client.PipelineMergeTrainSetti
 		label = "Protected paths (the default list)"
 	}
 	return label + ": " + strings.Join(patterns, ", ")
+}
+
+// pipelineTrainExcludedPathsSentence names the paths whose pull requests
+// auto-admit never takes. It is empty for a platform that sent no list, which
+// predates the exclusions, and for an empty list unless a write named it. The
+// patterns end the line, with no full stop that could read as part of the last
+// one.
+func pipelineTrainExcludedPathsSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	if settings.AutoAdmitExcludedPaths == nil {
+		return ""
+	}
+	patterns := *settings.AutoAdmitExcludedPaths
+	if len(patterns) == 0 {
+		if !isNamed {
+			return ""
+		}
+		return "Excluded paths: none."
+	}
+	return "Excluded paths (auto-admit never adds a pull request that changes one): " + strings.Join(patterns, ", ")
+}
+
+// pipelineTrainExcludedLabelsSentence is pipelineTrainExcludedPathsSentence for
+// the labels whose pull requests auto-admit never takes.
+func pipelineTrainExcludedLabelsSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	if settings.AutoAdmitExcludedLabels == nil {
+		return ""
+	}
+	labels := *settings.AutoAdmitExcludedLabels
+	if len(labels) == 0 {
+		if !isNamed {
+			return ""
+		}
+		return "Excluded labels: none."
+	}
+	return "Excluded labels (auto-admit never adds a pull request that carries one): " + strings.Join(labels, ", ")
+}
+
+// pipelineTrainHasExclusions reports whether the platform's answer carries
+// auto-admit's exclusions. A platform that has them always answers both lists,
+// so a bound that reads nil beside them is "no bound", and one that reads nil
+// without them is "not reported".
+func pipelineTrainHasExclusions(settings client.PipelineMergeTrainSettings) bool {
+	return settings.AutoAdmitExcludedPaths != nil || settings.AutoAdmitExcludedLabels != nil ||
+		settings.AutoAdmitMaxChangedFiles != nil
+}
+
+// pipelineTrainMaxChangedFilesSentence says how many changed files auto-admit
+// takes at most. It is empty for a platform that predates the exclusions, and
+// with no bound unless a write named it.
+func pipelineTrainMaxChangedFilesSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	if settings.AutoAdmitMaxChangedFiles == nil {
+		if !isNamed || !pipelineTrainHasExclusions(settings) {
+			return ""
+		}
+		return "Changed files bound: none; auto-admit takes a pull request of any size."
+	}
+	return fmt.Sprintf("Changed files bound: %d; auto-admit never adds a pull request that changes more files.",
+		*settings.AutoAdmitMaxChangedFiles)
+}
+
+// pipelineTrainMaxChangedLinesSentence says how many changed lines auto-admit
+// takes at most. With no bound it is empty unless the write removed the bound,
+// and then only when the platform answers the exclusions at all: a bound the
+// write set that reads back null was not stored, which
+// pipelineTrainMaxChangedLinesNotStored reports instead.
+func pipelineTrainMaxChangedLinesSentence(settings client.PipelineMergeTrainSettings, isRemoved bool) string {
+	if settings.AutoAdmitMaxChangedLines == nil {
+		if !isRemoved || !pipelineTrainHasExclusions(settings) {
+			return ""
+		}
+		return "Changed lines bound: none; auto-admit takes a pull request of any number of changed lines."
+	}
+	return fmt.Sprintf("Changed lines bound: %d; auto-admit never adds a pull request whose additions plus "+
+		"deletions are more.", *settings.AutoAdmitMaxChangedLines)
+}
+
+// pipelineTrainStaleGreenSentence says what auto-admit does with a pull request
+// whose own run passed more than 24 hours ago. It is empty for a platform that
+// sent no rule, which predates it, and at hold, the default, unless a write
+// named it.
+func pipelineTrainStaleGreenSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	switch settings.AutoAdmitStaleGreen {
+	case "":
+		return ""
+	case client.PipelineMergeTrainStaleGreenHold:
+		if !isNamed {
+			return ""
+		}
+		return "Stale green: hold; a pull request whose own run passed more than 24 hours ago stays out until a " +
+			"newer run passes."
+	case client.PipelineMergeTrainStaleGreenAdmit:
+		return "Stale green: admit; a pull request whose own run passed more than 24 hours ago is added anyway " +
+			"when every other rule holds, and its car tests it merged onto the base branch."
+	}
+	return "Stale green: " + settings.AutoAdmitStaleGreen + "."
+}
+
+// pipelineTrainInfrastructureRecoverySentence says whether the train recovers
+// from infrastructure outcomes itself. It is empty for a platform that sent no
+// value, which predates the setting.
+func pipelineTrainInfrastructureRecoverySentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.InfrastructureRecovery == nil {
+		return ""
+	}
+	if !*settings.InfrastructureRecovery {
+		return "Infrastructure recovery: off; a passed car whose own required check timed out or was cancelled " +
+			"waits at the front until someone re-runs it."
+	}
+	return "Infrastructure recovery: on; a passed car whose own required check timed out, was cancelled or never " +
+		"got a CI node is set aside (queued, waiting_for_head_check) while that check is re-run once, a car whose " +
+		"run gave no verdict is rebuilt (three times at once, then every 10 minutes for up to 12 hours) instead of " +
+		"failing, and no new car is built while the organisation's pipeline runs keep ending untested."
+}
+
+// pipelineTrainInfrastructureRecoveryFromFlag reads --infrastructure-recovery,
+// nil when it is not named.
+func pipelineTrainInfrastructureRecoveryFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("infrastructure-recovery") == nil ||
+		!command.Flags().Changed("infrastructure-recovery") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("infrastructure-recovery")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--infrastructure-recovery must be on or off, got %q", named))
+}
+
+// pipelineTrainInfrastructureRecoveryNotStored is
+// pipelineTrainCriterionNotStored for --infrastructure-recovery.
+func pipelineTrainInfrastructureRecoveryNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.InfrastructureRecovery == nil || settings.InfrastructureRecovery != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --infrastructure-recovery: it predates infrastructure recovery; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainTrustedHeadRunSentence says whether the front car may merge on
+// its pull request's own run. It is empty for a platform that sent no value,
+// which predates the setting.
+func pipelineTrainTrustedHeadRunSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.TrustedHeadRun == nil {
+		return ""
+	}
+	if !*settings.TrustedHeadRun {
+		return "Trusted head runs: off; every car is tested by a run of its own."
+	}
+	return "Trusted head runs: on; the first car, when it is exactly its pull request's head and that head's own " +
+		"run passed in the last 24 hours under the same pipeline definition, merges on that run (head_run_reused)."
+}
+
+// pipelineTrainTrustedHeadRunFromFlag reads --trusted-head-run, nil when it is
+// not named.
+func pipelineTrainTrustedHeadRunFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("trusted-head-run") == nil || !command.Flags().Changed("trusted-head-run") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("trusted-head-run")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--trusted-head-run must be on or off, got %q", named))
+}
+
+// pipelineTrainTrustedHeadRunNotStored is pipelineTrainCriterionNotStored for
+// --trusted-head-run.
+func pipelineTrainTrustedHeadRunNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.TrustedHeadRun == nil || settings.TrustedHeadRun != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --trusted-head-run: it predates trusted head runs; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainTreeVerifiedCarsSentence says whether a car's run counts on a
+// pull request's own run only when that run tested exactly the car's tree. It
+// is empty for a platform that sent no value, which predates the setting.
+func pipelineTrainTreeVerifiedCarsSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.TreeVerifiedCars == nil {
+		return ""
+	}
+	if !*settings.TreeVerifiedCars {
+		return "Tree-verified cars: off; a car skips the stages its pipeline skips for verified pull requests when " +
+			"every pull request in it passed its own run at its head."
+	}
+	return "Tree-verified cars: on; a car skips those stages only when it carries one pull request whose own run " +
+		"tested exactly the car's tree; every batch, and a car whose base moved since, runs them in full."
+}
+
+// pipelineTrainTreeVerifiedCarsFromFlag reads --tree-verified-cars, nil when
+// it is not named.
+func pipelineTrainTreeVerifiedCarsFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("tree-verified-cars") == nil || !command.Flags().Changed("tree-verified-cars") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("tree-verified-cars")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--tree-verified-cars must be on or off, got %q", named))
+}
+
+// pipelineTrainTreeVerifiedCarsNotStored is pipelineTrainCriterionNotStored
+// for --tree-verified-cars.
+func pipelineTrainTreeVerifiedCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.TreeVerifiedCars == nil || settings.TreeVerifiedCars != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --tree-verified-cars: it predates tree-verified cars; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainSideLanesSentence says how many suspects of a failed car run
+// the train tests alone at once. It is empty for a platform that sent no
+// value, which predates the setting.
+func pipelineTrainSideLanesSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.SideLanes == nil {
+		return ""
+	}
+	isAuto := settings.SideLanesAuto != nil && *settings.SideLanesAuto
+	if *settings.SideLanes <= 0 && !isAuto {
+		return "Side lanes: off; a car whose run failed on its own work leaves the train, and a failed batch is " +
+			"split in two and tested again half by half."
+	}
+	return fmt.Sprintf("Side lanes: %d%s; the pull requests a failed car run can be are set aside and tested alone "+
+		"on the base branch head, up to %d at once, while the others are rebuilt and the train goes on.",
+		*settings.SideLanes, pipelineTrainAutoSuffix(*settings.SideLanes, settings.SideLanesAuto, settings.SideLanesReason),
+		*settings.SideLanes)
+}
+
+// pipelineTrainAutoSuffix is " (auto: <reason>)" for a setting the train picks
+// itself, " (auto)" when the platform gave no reason, and empty for a number.
+// The platform's reason opens with the number, "8: 2 of the last 30 …", which
+// the sentence already says, so that opening is left out.
+func pipelineTrainAutoSuffix(number int, isAuto *bool, reason *string) string {
+	if isAuto == nil || !*isAuto {
+		return ""
+	}
+	if reason == nil {
+		return " (auto)"
+	}
+	explanation := strings.TrimSpace(*reason)
+	explanation = strings.TrimSpace(strings.TrimPrefix(explanation, fmt.Sprintf("%d:", number)))
+	explanation = strings.TrimSuffix(explanation, ".")
+	if explanation == "" {
+		return " (auto)"
+	}
+	return fmt.Sprintf(" (auto: %s)", explanation)
+}
+
+// pipelineTrainCountFromFlag reads --max-cars or --side-lanes: auto, or a
+// number from minimum to maximum. It is nil when the flag is not named, so a
+// setting in auto stays in auto unless the user names a number.
+func pipelineTrainCountFromFlag(command *cobra.Command, flagName string, minimum int,
+	maximum int) (*client.PipelineMergeTrainCount, error) {
+	if command.Flags().Lookup(flagName) == nil || !command.Flags().Changed(flagName) {
+		return nil, nil
+	}
+	value, _ := command.Flags().GetString(flagName)
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == client.PipelineMergeTrainAuto {
+		return client.PipelineMergeTrainAutoCount(), nil
+	}
+	number, parseError := strconv.Atoi(value)
+	if parseError != nil || number < minimum || number > maximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be between %d and %d or auto, got %q",
+			flagName, minimum, maximum, value))
+	}
+	return client.PipelineMergeTrainNumber(number), nil
+}
+
+// pipelineTrainSideLanesNotStored is pipelineTrainCriterionNotStored for
+// --side-lanes.
+func pipelineTrainSideLanesNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.SideLanes == nil {
+		return nil
+	}
+	if settings.SideLanes == nil {
+		return errors.New("the platform did not store --side-lanes: it predates side lanes; " +
+			"the other settings shown were stored")
+	}
+	return pipelineTrainAutoNotStored("side-lanes", request.SideLanes, settings.SideLanesAuto)
+}
+
+// pipelineTrainMaxCarsNotStored says when --max-cars auto was not stored.
+func pipelineTrainMaxCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	return pipelineTrainAutoNotStored("max-cars", request.MaxCars, settings.MaxCarsAuto)
+}
+
+// pipelineTrainAutoNotStored reports a write of auto that did not read back
+// as auto: a platform that predates auto sends no auto flag at all.
+func pipelineTrainAutoNotStored(flagName string, requested *client.PipelineMergeTrainCount, isAuto *bool) error {
+	if requested == nil || !requested.IsAuto || (isAuto != nil && *isAuto) {
+		return nil
+	}
+	if isAuto == nil {
+		return fmt.Errorf("the platform did not store --%s auto: it predates auto; "+
+			"the other settings shown were stored", flagName)
+	}
+	return fmt.Errorf("the platform did not store --%s auto; the other settings shown were stored", flagName)
+}
+
+// The platform's bounds on max_cars and side_lanes.
+const (
+	pipelineTrainMinCars      = 1
+	pipelineTrainMaxCars      = 8
+	pipelineTrainMaxSideLanes = 8
+)
+
+// pipelineTrainMaxParallelCars is the most batches a fixed --parallel-cars
+// sets, and pipelineTrainMaxParallelCarsCeiling the highest
+// --parallel-cars-ceiling, the most batches auto may choose.
+const (
+	pipelineTrainMaxParallelCars        = 4
+	pipelineTrainMaxParallelCarsCeiling = 8
+)
+
+// pipelineTrainParallelCarsSentence says how many batches the train tests at
+// once, and in auto the ceiling and the number it last chose with its
+// reason. It is empty for a platform that sent no value, which predates the
+// setting.
+func pipelineTrainParallelCarsSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.ParallelCarsAuto != nil && *settings.ParallelCarsAuto {
+		ceiling := "the platform's ceiling"
+		if settings.ParallelCarsCeiling != nil {
+			ceiling = fmt.Sprintf("%d", *settings.ParallelCarsCeiling)
+		}
+		if settings.ParallelCarsDecision == nil {
+			return fmt.Sprintf("Parallel cars: auto, up to %s batches at once as free CI allows; "+
+				"not decided yet.", ceiling)
+		}
+		return fmt.Sprintf("Parallel cars: auto, up to %s batches at once as free CI allows; now %d (%s).",
+			ceiling, settings.ParallelCarsDecision.ParallelCars, settings.ParallelCarsDecision.Reason)
+	}
+	if settings.ParallelCars == nil {
+		return ""
+	}
+	if *settings.ParallelCars <= 1 {
+		return "Parallel cars: 1; one batch is tested at a time."
+	}
+	return fmt.Sprintf("Parallel cars: %d; up to %d batches are tested at once, each built on the one ahead.",
+		*settings.ParallelCars, *settings.ParallelCars)
+}
+
+// pipelineTrainParallelCarsFromFlags reads --parallel-cars (a number from 1
+// to pipelineTrainMaxParallelCars, or auto) and --parallel-cars-ceiling, each
+// nil when it is not named.
+func pipelineTrainParallelCarsFromFlags(command *cobra.Command) (any, *int, error) {
+	var parallelCars any
+	if command.Flags().Lookup("parallel-cars") != nil && command.Flags().Changed("parallel-cars") {
+		value, _ := command.Flags().GetString("parallel-cars")
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value == client.PipelineMergeTrainParallelCarsAuto {
+			parallelCars = value
+		} else {
+			number, parseError := strconv.Atoi(value)
+			if parseError != nil || number < 1 || number > pipelineTrainMaxParallelCars {
+				return nil, nil, withExitCode(exitUsage, fmt.Errorf(
+					"--parallel-cars must be a number from 1 to %d or auto, got %q",
+					pipelineTrainMaxParallelCars, value))
+			}
+			parallelCars = number
+		}
+	}
+	if command.Flags().Lookup("parallel-cars-ceiling") == nil || !command.Flags().Changed("parallel-cars-ceiling") {
+		return parallelCars, nil, nil
+	}
+	ceiling, _ := command.Flags().GetInt("parallel-cars-ceiling")
+	if ceiling < 1 || ceiling > pipelineTrainMaxParallelCarsCeiling {
+		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--parallel-cars-ceiling must be between 1 and %d, got %d",
+			pipelineTrainMaxParallelCarsCeiling, ceiling))
+	}
+	return parallelCars, &ceiling, nil
+}
+
+// pipelineTrainParallelCarsNotStored is pipelineTrainCriterionNotStored for
+// --parallel-cars and --parallel-cars-ceiling: a platform that predates
+// parallel cars reports no parallel_cars, and one that predates auto no
+// parallel_cars_auto.
+func pipelineTrainParallelCarsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.ParallelCars != nil && settings.ParallelCars == nil {
+		return errors.New("the platform did not store --parallel-cars: it predates parallel cars; " +
+			"the other settings shown were stored")
+	}
+	isAutoNamed := request.ParallelCars == client.PipelineMergeTrainParallelCarsAuto ||
+		request.ParallelCarsCeiling != nil
+	if isAutoNamed && settings.ParallelCarsAuto == nil {
+		return errors.New("the platform did not store --parallel-cars auto or --parallel-cars-ceiling: it " +
+			"predates parallel cars in auto; the other settings shown were stored")
+	}
+	return nil
 }
 
 // pipelineTrainReadyCarSentence qualifies a write that named ready: the sentence
@@ -452,6 +890,163 @@ func pipelineTrainProtectedPathsFromFlags(command *cobra.Command) (*[]string, er
 	return &patterns, nil
 }
 
+// pipelineTrainExclusionList is one of auto-admit's exclusion lists as
+// 'ankra pipeline train enable' takes it: the flag that names the list, the flag
+// that clears it, what one entry is called, and the platform's bounds.
+type pipelineTrainExclusionList struct {
+	flag        string
+	noneFlag    string
+	noun        string
+	limit       int
+	lengthLimit int
+}
+
+var (
+	pipelineTrainExcludedPathsList = pipelineTrainExclusionList{flag: "auto-admit-excluded-paths",
+		noneFlag: "auto-admit-excluded-paths-none", noun: "pattern",
+		limit:       client.PipelineMergeTrainExcludedPathsLimit,
+		lengthLimit: client.PipelineMergeTrainExcludedPathLengthLimit}
+	pipelineTrainExcludedLabelsList = pipelineTrainExclusionList{flag: "auto-admit-excluded-labels",
+		noneFlag: "auto-admit-excluded-labels-none", noun: "label",
+		limit:       client.PipelineMergeTrainExcludedLabelsLimit,
+		lengthLimit: client.PipelineMergeTrainExcludedLabelLengthLimit}
+)
+
+// pipelineTrainExclusionListFromFlags reads one exclusion list's two flags into
+// what the platform takes: nil when neither is named, a pointer to an empty
+// list to exclude nothing by that class, and a pointer to the list otherwise.
+//
+// An empty list flag is refused rather than sent as []. Clearing the list lets
+// pull requests a person was meant to add into the train by themselves, and a
+// script whose variable came out empty must not choose that, so excluding
+// nothing takes its own flag. A bare ! is refused as the platform refuses it.
+func pipelineTrainExclusionListFromFlags(command *cobra.Command, list pipelineTrainExclusionList) (*[]string, error) {
+	if isNone, _ := command.Flags().GetBool(list.noneFlag); isNone {
+		nothing := []string{}
+		return &nothing, nil
+	}
+	if !command.Flags().Changed(list.flag) {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetStringSlice(list.flag)
+	if len(named) == 0 {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s names no %s: name at least one, or pass --%s to "+
+			"exclude nothing", list.flag, list.noun, list.noneFlag))
+	}
+	if len(named) > list.limit {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s takes at most %d %ss, got %d", list.flag, list.limit,
+			list.noun, len(named)))
+	}
+	entries := make([]string, 0, len(named))
+	for _, entry := range named {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" || trimmed == "!" {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--%s has an empty %s: %q", list.flag, list.noun,
+				strings.Join(named, ",")))
+		}
+		if len(trimmed) > list.lengthLimit {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--%s takes %ss of at most %d characters, one has %d",
+				list.flag, list.noun, list.lengthLimit, len(trimmed)))
+		}
+		entries = append(entries, trimmed)
+	}
+	return &entries, nil
+}
+
+// pipelineTrainExclusionBound is one of auto-admit's size bounds as flags: the
+// flag that sets it (flag-none removes it) and the largest value the platform
+// takes.
+type pipelineTrainExclusionBound struct {
+	flag  string
+	limit int
+}
+
+var (
+	pipelineTrainMaxChangedFilesBound = pipelineTrainExclusionBound{flag: "auto-admit-max-changed-files",
+		limit: client.PipelineMergeTrainMaxChangedFilesLimit}
+	pipelineTrainMaxChangedLinesBound = pipelineTrainExclusionBound{flag: "auto-admit-max-changed-lines",
+		limit: client.PipelineMergeTrainMaxChangedLinesLimit}
+)
+
+// pipelineTrainBoundFromFlags reads a size bound's two flags into the three
+// things the platform takes: nil when neither is named, a pointer to a nil
+// bound to remove it, which is sent as null because the platform refuses 0,
+// and a pointer to the bound otherwise.
+func pipelineTrainBoundFromFlags(command *cobra.Command, bound pipelineTrainExclusionBound) (**int, error) {
+	if isNone, _ := command.Flags().GetBool(bound.flag + "-none"); isNone {
+		var noBound *int
+		return &noBound, nil
+	}
+	if !command.Flags().Changed(bound.flag) {
+		return nil, nil
+	}
+	value, _ := command.Flags().GetInt(bound.flag)
+	if value < 1 || value > bound.limit {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be between 1 and %d, got %d; pass --%s-none "+
+			"to remove the bound", bound.flag, bound.limit, value, bound.flag))
+	}
+	stored := &value
+	return &stored, nil
+}
+
+// pipelineTrainStaleGreenFromFlag reads --auto-admit-stale-green, nil when it
+// is not named. The vocabulary is closed, so a misspelling is refused here
+// before anything is sent; the platform validates it again.
+func pipelineTrainStaleGreenFromFlag(command *cobra.Command) (*string, error) {
+	if !command.Flags().Changed("auto-admit-stale-green") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("auto-admit-stale-green")
+	rule := strings.ToLower(strings.TrimSpace(named))
+	if !slices.Contains(client.PipelineMergeTrainStaleGreenRules, rule) {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--auto-admit-stale-green must be %s, got %q",
+			strings.Join(client.PipelineMergeTrainStaleGreenRules, " or "), named))
+	}
+	return &rule, nil
+}
+
+// pipelineTrainExclusionsNotStored is pipelineTrainCriterionNotStored for the
+// exclusions, whichever flag named one. A platform that has them answers both
+// lists on every write, so an answer carrying none of the three predates them;
+// that also tells a bound the write removed, which reads null, from one the
+// platform never stored.
+func pipelineTrainExclusionsNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	isNamed := request.AutoAdmitExcludedPaths != nil || request.AutoAdmitExcludedLabels != nil ||
+		request.AutoAdmitMaxChangedFiles != nil
+	if !isNamed || pipelineTrainHasExclusions(*settings) {
+		return nil
+	}
+	return errors.New("the platform did not store the auto-admit exclusions: it predates them; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainMaxChangedLinesNotStored is pipelineTrainCriterionNotStored for
+// --auto-admit-max-changed-lines. The line bound arrived after the other
+// exclusions, so a platform that answers them may still predate it: a bound
+// the write set that reads back null was not stored. A removed bound reads null
+// either way, so it says nothing.
+func pipelineTrainMaxChangedLinesNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.AutoAdmitMaxChangedLines == nil || *request.AutoAdmitMaxChangedLines == nil ||
+		settings.AutoAdmitMaxChangedLines != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --auto-admit-max-changed-lines %d: it predates the changed-line "+
+		"bound; the other settings shown were stored", **request.AutoAdmitMaxChangedLines)
+}
+
+// pipelineTrainStaleGreenNotStored is pipelineTrainCriterionNotStored for
+// --auto-admit-stale-green.
+func pipelineTrainStaleGreenNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.AutoAdmitStaleGreen == nil || settings.AutoAdmitStaleGreen != "" {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --auto-admit-stale-green %s: it predates the stale green rule; "+
+		"the other settings shown were stored", *request.AutoAdmitStaleGreen)
+}
+
 // pipelineTrainCriterionNotStored is the error for a write that named a
 // criterion the platform's answer does not carry: the platform predates it, so
 // whatever else the write named is stored and the criterion is not.
@@ -478,12 +1073,19 @@ func pipelineTrainProtectedPathsNotStored(request client.SetPipelineMergeTrainSe
 const pipelineTrainEnableLong = `Switch the merge train on and set how it runs. A flag you leave out keeps its
 current value.
 
+--max-cars <n>|auto sets how many pull requests are tested at once, each
+stacked on the ones ahead of it, from 1 to 8. auto has the train pick it on
+every pass as the batch size that merges the most per car run, from the share
+of the last 30 pull requests to leave the train that failed on their own work;
+with fewer than 10 of them it keeps the number last set. A number takes it out
+of auto. enable and list print the number in use with "(auto: <reason>)".
+
 --auto-admit off|shadow|on decides whether the train adds pull requests by
 itself. shadow only records which ones it would add.
 
 --auto-admit-criterion green|ready_shadow|ready says what auto-admit waits for
 once it is on. Every other auto-admit rule applies under all three: a draft, an
-ankra:hold label or a blocked review keeps a pull request out.
+ankra:hold label, a blocked review or an exclusion keeps a pull request out.
 
   green         A pull request enters once its own run has passed. Every
                 repository's default.
@@ -511,15 +1113,130 @@ deploy/charts/*/values.yaml and deploy/charts/*/values.schema.json.
 --auto-admit-protected-paths-none protects nothing, so migrations and deploy
 values enter at ready too. An empty --auto-admit-protected-paths is refused.
 
-A service account token may set green or ready_shadow. It may not set ready or
-change the protected paths: those need a human member, and the platform refuses
-the token with its reason.`
+Exclusions are the pull requests auto-admit leaves to a person under every
+criterion. Auto-admit never adds a pull request that changes an excluded path,
+carries an excluded label, or changes more files or lines than a bound; add it
+yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
+as excluded_path, excluded_label or excluded_size, with the reason. A pull
+request whose list of changes could not be read in full is left out the same
+way while a path or the file bound is set, and one whose line count GitHub did
+not answer while the line bound is set. A repository excludes nothing until you
+set an exclusion.
+
+--auto-admit-excluded-paths <glob,...> sets the excluded paths: at most 50
+patterns of at most 256 characters, in the syntax of the protected paths.
+--auto-admit-excluded-labels <label,...> sets the excluded labels: at most 20
+labels of at most 50 characters, compared without regard to case.
+--auto-admit-max-changed-files <n> sets the file bound, from 1 to 100000
+changed files.
+--auto-admit-max-changed-lines <n> sets the line bound, from 1 to 10000000
+changed lines: additions plus deletions, as GitHub shows them.
+--auto-admit-excluded-paths-none, --auto-admit-excluded-labels-none,
+--auto-admit-max-changed-files-none and --auto-admit-max-changed-lines-none
+each clear one of the four. An empty --auto-admit-excluded-paths or
+--auto-admit-excluded-labels is refused.
+
+--auto-admit-stale-green hold|admit says what auto-admit does with a pull
+request whose own run passed more than 24 hours ago. hold, the default, keeps
+it out as stale_green until a newer run passes. admit adds it anyway when every
+other rule holds, and the train's car tests it merged onto the base branch.
+
+A service account token may set green or ready_shadow. It may not set ready,
+change the protected paths, change an exclusion or set stale green to admit:
+those need a human member, and the platform refuses the token with its reason.
+
+--infrastructure-recovery on|off decides whether the train recovers from
+infrastructure outcomes itself. Off by default. On:
+
+  - A car that passed but that GitHub will not merge because the pull
+    request's own required check timed out, was cancelled or never got a CI
+    node is set aside (queued, reason waiting_for_head_check) so the pull
+    requests behind it go on merging. The train re-runs that check once and
+    puts the pull request back at its place when the check passes. A check
+    that failed on the change takes it out (head_check_failed).
+  - A car left with no run for 15 minutes is rebuilt (car_without_run).
+  - A car whose run gave no verdict, because it tested nothing or timed out
+    while the CI pool could not place its other steps, is never taken out as
+    failed and never splits its batch. It is rebuilt three times at once, then
+    every 10 minutes (run_unplaced, or run_infrastructure, with both times in
+    the detail), until such runs have gone on for 12 hours, when it leaves as
+    run_untested, which says nothing against the pull request.
+  - While at least 3 of the organisation's pipeline runs that concluded in the
+    last 15 minutes, and at least half of them, ended without testing their
+    change, the train builds no new car. The entry it would have built stays
+    queued and its check reads Waiting for the CI pool; cars already being
+    tested keep their runs and a passed first car still merges. It resumes by
+    itself once those runs are older than 15 minutes or outnumbered.
+
+--trusted-head-run on|off decides whether the first car may merge on its pull
+request's own run instead of a run of its own. Off by default. On, a car built
+on the base branch head whose tree is exactly its pull request's head, where
+that head's newest pull request run passed in the last 24 hours under the same
+pipeline definition and authority and every other check on the head passed,
+merges on that run: the entry reads passed (head_run_reused) and its run is the
+pull request's. Only the first car can, never one behind another car. Switch
+it on only for a repository whose cars run nothing its pull request runs do
+not. A service account token may switch it off but not on.
+
+--tree-verified-cars on|off decides when a car counts on its pull request's own
+run. A pipeline can skip stages on a car whose pull requests already passed them
+(ankra.merge_train.members_verified). Off by default: that holds whenever every
+pull request in the car passed its own run at its head, whatever tree that run
+tested. On, it holds only for a car of one pull request whose own run checked
+out a commit with exactly the car's tree, under the authority a car run would
+get; every batch, and a car whose base branch moved since that run, runs those
+stages in full. The car's check says why. A service account token may switch
+it on but not off.
+
+--side-lanes <n> sets how many suspects of a failed car run the train tests
+alone at once, beside the train, from 0 to 8. 0, the default, is no side lane:
+a car whose run failed on its own work leaves the train, and a failed batch is
+split in two and tested again half by half. Above 0, the train names the pull
+requests the failure can be (those whose changed files match the paths of a
+stage that failed; every pull request in the batch when a failed stage has no
+paths or its paths cannot be read), sets them aside (suspect_set_aside) and
+rebuilds the others at once as one batch, and tests each suspect alone on the
+base branch head, up to n at once. A suspect that passes alone goes back in the
+train behind its cars (suspect_cleared); one that fails alone leaves as
+run_failed. When every suspect of a failed run had already passed alone, the
+last of them leaves as run_failed, failing only together with the others. A run
+that gave no verdict sets nobody aside. Setting it back to 0 puts every suspect
+back in the train (side_lane_closed). --side-lanes auto has the train pick it on
+every pass: one lane for each suspect set aside, bounded by the organisation's
+free pipeline run slots less one kept for the train's own car, from 1 to 8. A
+number takes it out of auto.
+
+--parallel-cars <n> tests n batches of --max-cars pull requests at once, from 1
+to 4: each batch is built on the last car of the batch ahead of it and its run
+starts at once, and batches still merge in order. --parallel-cars auto lets the
+train choose n itself on every pass: the batches already holding a car, plus as
+many more as the CI pool's free step slots hold at the repository's measured
+peak steps per car run, beside a tenth of the pool kept for pull request runs,
+up to --parallel-cars-ceiling (1 to 8, 4 by default). It adds no batch while a
+step waits on a CI slot, while the CI pool is losing runs or while the pool
+cannot be read, and it never cuts a batch already testing, so a full pool only
+stops new batches. 'ankra pipeline train list' shows the number it chose and
+why; a number for --parallel-cars takes the train out of auto.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
+  ankra pipeline train enable --max-cars auto --side-lanes auto
   ankra pipeline train enable --auto-admit on --auto-admit-criterion ready_shadow
   ankra pipeline train enable --auto-admit-criterion ready
   ankra pipeline train enable --auto-admit-protected-paths 'alembic/**,deploy/**'
-  ankra pipeline train enable --auto-admit-protected-paths-default`
+  ankra pipeline train enable --auto-admit-protected-paths-default
+  ankra pipeline train enable --auto-admit-excluded-paths 'src/signIn/**,deploy/**'
+  ankra pipeline train enable --auto-admit-excluded-labels security,needs-review
+  ankra pipeline train enable --auto-admit-max-changed-files 40
+  ankra pipeline train enable --auto-admit-max-changed-files-none
+  ankra pipeline train enable --auto-admit-max-changed-lines 1500
+  ankra pipeline train enable --auto-admit-max-changed-lines-none
+  ankra pipeline train enable --auto-admit-stale-green admit
+  ankra pipeline train enable --infrastructure-recovery on
+  ankra pipeline train enable --trusted-head-run on
+  ankra pipeline train enable --tree-verified-cars on
+  ankra pipeline train enable --side-lanes 3
+  ankra pipeline train enable --parallel-cars 2
+  ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -531,6 +1248,14 @@ The train tests the pull request's head as it is now: pass --head-sha to pin
 the commit you reviewed. A push to the pull request after it entered takes it
 out of the train again. A pull request already in the train is answered with
 its entry.
+
+A head that already left the train as stale_against_main or merge_conflict, or
+whose car failed there twice, is refused with the departure named: the same
+head would only leave again. Merge the base branch, fix and push instead. A
+rerun of the pull request's own run replays the base it was created on, so it
+passes without proving anything. When the cause is gone without a push (the
+base branch was fixed since, the runs died on infrastructure), say so with
+--readd-reason and the head goes back in; the audit log records the reason.
 
 You must be an organisation administrator, the pull request's author, or have
 write access to the repository on GitHub (through the GitHub identity you
@@ -546,8 +1271,10 @@ linked from the Ankra portal), as well as pipelines.operate.`,
 				return withExitCode(exitUsage, fmt.Errorf("%q is not a pull request number", arguments[0]))
 			}
 			headSHA, _ := command.Flags().GetString("head-sha")
+			readdReason, _ := command.Flags().GetString("readd-reason")
 			entry, enqueueError := apiClient.EnqueuePipelineMergeTrain(command.Context(), selector,
-				client.EnqueuePipelineMergeTrainRequest{PullRequestNumber: number, HeadSHA: strings.TrimSpace(headSHA)})
+				client.EnqueuePipelineMergeTrainRequest{PullRequestNumber: number, HeadSHA: strings.TrimSpace(headSHA),
+					ReaddReason: strings.TrimSpace(readdReason)})
 			if enqueueError != nil {
 				return enqueueError
 			}
@@ -561,6 +1288,8 @@ linked from the Ankra portal), as well as pipelines.operate.`,
 	}
 	registerPipelineSelectorFlags(addCommand)
 	addCommand.Flags().String("head-sha", "", "Full commit sha to pin as the head the train tests and merges")
+	addCommand.Flags().String("readd-reason", "",
+		"Why a head that already left the train for a reason the same head meets again will pass now (10 to 500 characters)")
 	registerStructuredOutputFlags(addCommand)
 	return addCommand
 }
@@ -619,7 +1348,7 @@ You must be an organisation administrator, as well as hold pipelines.operate.
 Being the pull request's author or having write access is not enough, because
 moving it delays pull requests other people added.`,
 		Example: `  ankra pipeline train front 776
-  ankra pipeline train front 59a73935-a162-4c30-8a17-616a1cfcedee`,
+  ankra pipeline train front 0b7c4d1f-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			selector, selectorError := resolvePipelineTrainSelector(command)
@@ -691,19 +1420,67 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if protectedPathsError != nil {
 				return protectedPathsError
 			}
+			infrastructureRecovery, recoveryError := pipelineTrainInfrastructureRecoveryFromFlag(command)
+			if recoveryError != nil {
+				return recoveryError
+			}
+			trustedHeadRun, trustedHeadRunError := pipelineTrainTrustedHeadRunFromFlag(command)
+			if trustedHeadRunError != nil {
+				return trustedHeadRunError
+			}
+			treeVerifiedCars, treeVerifiedCarsError := pipelineTrainTreeVerifiedCarsFromFlag(command)
+			if treeVerifiedCarsError != nil {
+				return treeVerifiedCarsError
+			}
+			maxCars, maxCarsError := pipelineTrainCountFromFlag(command, "max-cars", pipelineTrainMinCars,
+				pipelineTrainMaxCars)
+			if maxCarsError != nil {
+				return maxCarsError
+			}
+			sideLanes, sideLanesError := pipelineTrainCountFromFlag(command, "side-lanes", 0,
+				pipelineTrainMaxSideLanes)
+			if sideLanesError != nil {
+				return sideLanesError
+			}
+			parallelCars, parallelCarsCeiling, parallelCarsError := pipelineTrainParallelCarsFromFlags(command)
+			if parallelCarsError != nil {
+				return parallelCarsError
+			}
+			excludedPaths, excludedPathsError := pipelineTrainExclusionListFromFlags(command,
+				pipelineTrainExcludedPathsList)
+			if excludedPathsError != nil {
+				return excludedPathsError
+			}
+			excludedLabels, excludedLabelsError := pipelineTrainExclusionListFromFlags(command,
+				pipelineTrainExcludedLabelsList)
+			if excludedLabelsError != nil {
+				return excludedLabelsError
+			}
+			maxChangedFiles, maxChangedFilesError := pipelineTrainBoundFromFlags(command,
+				pipelineTrainMaxChangedFilesBound)
+			if maxChangedFilesError != nil {
+				return maxChangedFilesError
+			}
+			maxChangedLines, maxChangedLinesError := pipelineTrainBoundFromFlags(command,
+				pipelineTrainMaxChangedLinesBound)
+			if maxChangedLinesError != nil {
+				return maxChangedLinesError
+			}
+			staleGreen, staleGreenError := pipelineTrainStaleGreenFromFlag(command)
+			if staleGreenError != nil {
+				return staleGreenError
+			}
 			selector, selectorError := resolvePipelineTrainSelector(command)
 			if selectorError != nil {
 				return selectorError
 			}
 			request := client.SetPipelineMergeTrainSettingsRequest{Enabled: isEnabled, AutoAdmitCriterion: criterion,
-				AutoAdmitProtectedPaths: protectedPaths}
-			if command.Flags().Lookup("max-cars") != nil && command.Flags().Changed("max-cars") {
-				maxCars, _ := command.Flags().GetInt("max-cars")
-				if maxCars < 1 || maxCars > 8 {
-					return withExitCode(exitUsage, fmt.Errorf("--max-cars must be between 1 and 8"))
-				}
-				request.MaxCars = &maxCars
-			}
+				AutoAdmitProtectedPaths: protectedPaths, InfrastructureRecovery: infrastructureRecovery,
+				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
+				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
+				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
+				TreeVerifiedCars: treeVerifiedCars, MaxCars: maxCars, SideLanes: sideLanes,
+				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -720,7 +1497,16 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			// without them. Saying nothing and exiting 0 would tell the caller a
 			// rule is in force that the platform never stored.
 			unstoredError := errors.Join(pipelineTrainCriterionNotStored(request, settings),
-				pipelineTrainProtectedPathsNotStored(request, settings))
+				pipelineTrainProtectedPathsNotStored(request, settings),
+				pipelineTrainInfrastructureRecoveryNotStored(request, settings),
+				pipelineTrainTrustedHeadRunNotStored(request, settings),
+				pipelineTrainExclusionsNotStored(request, settings),
+				pipelineTrainMaxChangedLinesNotStored(request, settings),
+				pipelineTrainStaleGreenNotStored(request, settings),
+				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
+				pipelineTrainSideLanesNotStored(request, settings),
+				pipelineTrainMaxCarsNotStored(request, settings),
+				pipelineTrainParallelCarsNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -729,9 +1515,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				return unstoredError
 			}
 			if settings.Enabled {
-				_, _ = fmt.Fprintf(command.OutOrStdout(), "The merge train is on, testing %d car(s) at once.\n",
-					settings.MaxCars)
-				printPipelineTrainAutoAdmit(command.OutOrStdout(), *settings)
+				_, _ = fmt.Fprintf(command.OutOrStdout(), "The merge train is on, testing %d car(s) at once%s.\n",
+					settings.MaxCars, pipelineTrainAutoSuffix(settings.MaxCars, settings.MaxCarsAuto, settings.MaxCarsReason))
+				printPipelineTrainAutoAdmit(command.OutOrStdout(), *settings, &request)
 				if criterion != nil && *criterion == client.PipelineMergeTrainCriterionReady &&
 					settings.AutoAdmitCriterion == client.PipelineMergeTrainCriterionReady {
 					_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineTrainReadyCarSentence)
@@ -745,8 +1531,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 	}
 	registerPipelineSelectorFlags(settingsCommand)
 	if isEnabled {
-		settingsCommand.Flags().Int("max-cars", 1,
-			"How many pull requests are tested at once (1-8), each stacked on the ones ahead of it")
+		settingsCommand.Flags().String("max-cars", "",
+			"How many pull requests are tested at once, each stacked on the ones ahead of it: 1-8, or auto for "+
+				"the train to pick it on every pass from how often recent pull requests failed; omitted keeps "+
+				"the current value")
 		settingsCommand.Flags().String("auto-admit", "",
 			"Whether the train puts pull requests in by itself: off, shadow (only records what it "+
 				"would admit) or on; omitted keeps the current mode")
@@ -763,6 +1551,54 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			"Protect no path, so migrations and deploy values enter at ready too")
 		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-protected-paths", "auto-admit-protected-paths-default",
 			"auto-admit-protected-paths-none")
+		settingsCommand.Flags().StringSlice("auto-admit-excluded-paths", nil,
+			"Glob patterns, comma-separated, whose pull requests auto-admit never adds; omitted keeps the "+
+				"current list")
+		settingsCommand.Flags().Bool("auto-admit-excluded-paths-none", false,
+			"Exclude no path from auto-admit")
+		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-excluded-paths", "auto-admit-excluded-paths-none")
+		settingsCommand.Flags().StringSlice("auto-admit-excluded-labels", nil,
+			"Labels, comma-separated, whose pull requests auto-admit never adds; omitted keeps the current list")
+		settingsCommand.Flags().Bool("auto-admit-excluded-labels-none", false,
+			"Exclude no label from auto-admit")
+		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-excluded-labels",
+			"auto-admit-excluded-labels-none")
+		settingsCommand.Flags().Int("auto-admit-max-changed-files", 0,
+			"The most files a pull request may change for auto-admit to add it (1-100000); omitted keeps the "+
+				"current bound")
+		settingsCommand.Flags().Bool("auto-admit-max-changed-files-none", false,
+			"Remove the changed-file bound, so auto-admit takes a pull request of any size")
+		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-max-changed-files",
+			"auto-admit-max-changed-files-none")
+		settingsCommand.Flags().Int("auto-admit-max-changed-lines", 0,
+			"The most lines (additions plus deletions) a pull request may change for auto-admit to add it "+
+				"(1-10000000); omitted keeps the current bound")
+		settingsCommand.Flags().Bool("auto-admit-max-changed-lines-none", false,
+			"Remove the changed-line bound, so auto-admit takes a pull request of any number of changed lines")
+		settingsCommand.MarkFlagsMutuallyExclusive("auto-admit-max-changed-lines",
+			"auto-admit-max-changed-lines-none")
+		settingsCommand.Flags().String("auto-admit-stale-green", "",
+			"What auto-admit does with a pull request whose own run passed more than 24 hours ago: hold (it "+
+				"waits for a newer run) or admit (it enters and its car tests it); omitted keeps the current rule")
+		settingsCommand.Flags().String("infrastructure-recovery", "",
+			"Whether the train recovers from CI infrastructure outcomes itself (parks a passed car whose own "+
+				"check did not finish, rebuilds a car whose run gave no verdict, holds new cars while the CI pool "+
+				"loses runs): on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("trusted-head-run", "",
+			"Whether the first car may merge on its pull request's own run when it is exactly that head: on or "+
+				"off; omitted keeps the current value")
+		settingsCommand.Flags().String("tree-verified-cars", "",
+			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
+				"tree: on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("side-lanes", "",
+			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
+				"train goes on: 0-8 (0 for no side lane), or auto for the train to pick it on every pass from the "+
+				"suspects and free run slots; omitted keeps the current value")
+		settingsCommand.Flags().String("parallel-cars", "",
+			"How many batches of --max-cars pull requests are tested at once, each built on the one ahead (1-4), "+
+				"or auto to let the train choose from free CI capacity; omitted keeps the current value")
+		settingsCommand.Flags().Int("parallel-cars-ceiling", 0,
+			"The most batches --parallel-cars auto may choose (1-8); omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand
@@ -785,6 +1621,9 @@ func pipelineTrainPullRequestLabel(entry client.PipelineMergeTrainEntry) string 
 func pipelineTrainStatusLabel(entry client.PipelineMergeTrainEntry) string {
 	if entry.Status == "queued" && entry.Reason != nil && *entry.Reason != "" {
 		return "queued (" + *entry.Reason + ")"
+	}
+	if entry.Status == "passed" && entry.Reason != nil && *entry.Reason == "head_run_reused" {
+		return "passed (head_run_reused)"
 	}
 	return entry.Status
 }

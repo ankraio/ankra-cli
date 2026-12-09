@@ -14,12 +14,14 @@ import (
 )
 
 type applicationAddMock struct {
-	baseMock
 	credentials         []client.Credential
 	applicationResponse *client.CreateApplicationResponse
 	applicationRequest  client.CreateApplicationRequest
 	createError         error
 	createCalls         int
+	// listedProviders records the provider filter of every credential
+	// listing, "" for an unfiltered one.
+	listedProviders []string
 }
 
 // newApplicationAddMock is an add mock that succeeds: one available GitHub
@@ -44,16 +46,21 @@ func newApplicationAddMock() *applicationAddMock {
 	}
 }
 
-func withApplicationAPIClient(t *testing.T, mockClient APIClient) {
+func withApplicationAPIClient(t *testing.T, mockClient any) {
 	t.Helper()
 	previousClient := apiClient
-	apiClient = mockClient
+	apiClient = adaptMockClient(mockClient)
 	t.Cleanup(func() {
-		apiClient = previousClient
+		apiClient = adaptMockClient(previousClient)
 	})
 }
 
 func (mock *applicationAddMock) ListCredentials(provider *string) ([]client.Credential, error) {
+	listedProvider := ""
+	if provider != nil {
+		listedProvider = *provider
+	}
+	mock.listedProviders = append(mock.listedProviders, listedProvider)
 	return mock.credentials, nil
 }
 
@@ -434,9 +441,9 @@ func TestApplicationAddCommand(t *testing.T) {
 		},
 	}
 	previousClient := apiClient
-	apiClient = mockClient
+	apiClient = adaptMockClient(mockClient)
 	t.Cleanup(func() {
-		apiClient = previousClient
+		apiClient = adaptMockClient(previousClient)
 	})
 
 	applicationCommand := newApplicationCommand()
@@ -499,9 +506,9 @@ func TestApplicationAddCommandStructuredOutput(t *testing.T) {
 		},
 	}
 	previousClient := apiClient
-	apiClient = mockClient
+	apiClient = adaptMockClient(mockClient)
 	t.Cleanup(func() {
-		apiClient = previousClient
+		apiClient = adaptMockClient(previousClient)
 	})
 
 	applicationCommand := newApplicationCommand()
@@ -528,9 +535,9 @@ func TestApplicationAddCommandStructuredOutput(t *testing.T) {
 func TestApplicationAddCommandRejectsInvalidOutputBeforeCreating(t *testing.T) {
 	mockClient := &applicationAddMock{}
 	previousClient := apiClient
-	apiClient = mockClient
+	apiClient = adaptMockClient(mockClient)
 	t.Cleanup(func() {
-		apiClient = previousClient
+		apiClient = adaptMockClient(previousClient)
 	})
 
 	applicationCommand := newApplicationCommand()

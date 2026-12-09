@@ -75,6 +75,7 @@ its own repository automatically.`,
 		newPipelineRepositoriesDisconnectCommand(),
 		newPipelineRepositoriesSetClusterCommand(),
 		newPipelineRepositoriesSetModeCommand(),
+		newPipelineRepositoriesSetAutomaticRerunCommand(),
 	)
 	return repositoriesCommand
 }
@@ -199,6 +200,7 @@ func printPipelineRepository(out io.Writer, repository *client.PipelineRepositor
 	_, _ = fmt.Fprintf(out, "  Credential:     %s\n", credentialName)
 	_, _ = fmt.Fprintf(out, "  Default branch: %s\n", repository.DefaultBranch)
 	_, _ = fmt.Fprintf(out, "  Mode:           %s\n", pipelineRepositoryMode(repository.WorkspacesOnly))
+	_, _ = fmt.Fprintf(out, "  Auto re-run:    %s\n", pipelineRepositoryAutomaticRerun(repository.AutomaticInfrastructureRerun))
 	_, _ = fmt.Fprintf(out, "  Application:    %s\n", pipelineOptionalString(repository.ApplicationID))
 	_, _ = fmt.Fprintf(out, "  CI cluster:     %s\n", pipelineOptionalString(repository.ClusterID))
 	_, _ = fmt.Fprintf(out, "  Created:        %s\n", formatTimeAgo(repository.CreatedAt))
@@ -219,6 +221,20 @@ func pipelineRepositoryMode(isWorkspacesOnly *bool) string {
 	}
 }
 
+// pipelineRepositoryAutomaticRerun names a repository's automatic
+// infrastructure re-run: "on", "off", or "-" when the platform predates the
+// setting.
+func pipelineRepositoryAutomaticRerun(isOn *bool) string {
+	switch {
+	case isOn == nil:
+		return "-"
+	case *isOn:
+		return "on"
+	default:
+		return "off"
+	}
+}
+
 func newPipelineRepositoriesConnectCommand() *cobra.Command {
 	connectCommand := &cobra.Command{
 		Use:   "connect",
@@ -234,10 +250,11 @@ unconditionally can still learn the id it has either way.
 --application links the repository to an application already in this
 organisation (by id) without changing that application's own pipeline
 source - it is refused (422) for an application outside the organisation.
---cluster overrides the organisation's declared CI cluster
-('ankra ci-settings' / GET /org/ci-settings) for just this repository's
-pipelines - it is refused (422) for a cluster outside the organisation, or
-one whose agent has not advertised it can run pipeline steps.
+--cluster (a cluster name or id, the same as 'set-cluster' takes) overrides
+the organisation's declared CI cluster ('ankra ci-settings' /
+GET /org/ci-settings) for just this repository's pipelines - it is refused
+(422) for a cluster outside the organisation, or one whose agent has not
+advertised it can run pipeline steps.
 
 For a GitHub repository, the committed .ankra/pipeline.yaml on the default
 branch (read through --credential) is recorded as the definition of record in
@@ -266,7 +283,7 @@ already-connected repository with 'ankra pipeline repositories set-mode'.`,
 		"Organisation Git credential used to read the repository; omit to connect without reading the committed pipeline file")
 	connectCommand.Flags().String("default-branch", "", "Branch the pipeline file is read from (default: main)")
 	connectCommand.Flags().String("application", "", "Application id to link this repository to (optional; must belong to this organisation)")
-	connectCommand.Flags().String("cluster", "", "Cluster id to run this repository's pipelines on, overriding the organisation default (optional; its agent must support pipeline steps)")
+	connectCommand.Flags().String("cluster", "", "Cluster name or id to run this repository's pipelines on, overriding the organisation default (optional; its agent must support pipeline steps)")
 	connectCommand.Flags().Bool("workspaces-only", false,
 		"Connect for Ankra Workspaces only: no pipeline runs, commit statuses or check runs, and the pipeline file is not read")
 	_ = connectCommand.MarkFlagRequired("provider")
@@ -287,8 +304,19 @@ func runPipelineRepositoriesConnect(command *cobra.Command) error {
 	credentialName, _ := command.Flags().GetString("credential")
 	defaultBranch, _ := command.Flags().GetString("default-branch")
 	applicationID, _ := command.Flags().GetString("application")
-	clusterID, _ := command.Flags().GetString("cluster")
+	clusterNameOrID, _ := command.Flags().GetString("cluster")
 	isWorkspacesOnly, _ := command.Flags().GetBool("workspaces-only")
+	// The platform takes only a cluster id here, so a name is resolved the
+	// way 'set-cluster' resolves it; sent raw, a name came back as "Cluster
+	// not found in this organisation".
+	clusterID := ""
+	if trimmed := strings.TrimSpace(clusterNameOrID); trimmed != "" {
+		resolved, resolveError := resolveClusterID(trimmed)
+		if resolveError != nil {
+			return resolveError
+		}
+		clusterID = resolved
+	}
 
 	result, connectError := apiClient.ConnectPipelineRepository(command.Context(), client.ConnectPipelineRepositoryRequest{
 		Provider:       normalisePipelineRepositoryProvider(strings.TrimSpace(provider)),
@@ -297,7 +325,7 @@ func runPipelineRepositoriesConnect(command *cobra.Command) error {
 		CredentialName: strings.TrimSpace(credentialName),
 		DefaultBranch:  strings.TrimSpace(defaultBranch),
 		ApplicationID:  strings.TrimSpace(applicationID),
-		ClusterID:      strings.TrimSpace(clusterID),
+		ClusterID:      clusterID,
 		WorkspacesOnly: isWorkspacesOnly,
 	})
 	if connectError != nil {
@@ -526,5 +554,83 @@ func runPipelineRepositoriesSetMode(command *cobra.Command, repositoryID string,
 		return encodeStructured(command.OutOrStdout(), format, repository)
 	}
 	printPipelineRepository(command.OutOrStdout(), repository)
+	return nil
+}
+
+// pipelineAutomaticRerunOnSentence says what an automatic infrastructure
+// re-run that is on does, once a change turned it on.
+const pipelineAutomaticRerunOnSentence = "Ankra now re-runs the failed steps of a push run of the default " +
+	"branch that ended without a verdict on the code, at most twice per commit. A run that failed on its own " +
+	"work, a cancelled run and a commit with a newer push are left alone."
+
+func newPipelineRepositoriesSetAutomaticRerunCommand() *cobra.Command {
+	setAutomaticRerunCommand := &cobra.Command{
+		Use:     "set-automatic-rerun <repository-id> <on|off>",
+		Aliases: []string{"set-automatic-infrastructure-rerun"},
+		Short:   "Re-run a default-branch push run that ended without a verdict on the code",
+		Long: `Turn a connected repository's automatic infrastructure re-run on or off.
+
+  ankra pipeline repositories set-automatic-rerun <repository-id> on
+  ankra pipeline repositories set-automatic-rerun <repository-id> off
+
+On, when a push run of the repository's default branch ends without a verdict
+on the code (Ankra failed a step, a step was never placed on a CI node, or a
+step timed out on a starved CI pool, and no step failed on its own work), Ankra
+re-runs the failed steps by itself, as 'ankra pipeline rerun --failed-only'
+would, at most twice per commit. The run's check says the re-run follows, so
+anything waiting on that check, such as a production deploy gate, keeps
+waiting instead of reading a failure.
+
+It never re-runs a run that failed on its own work, a cancelled or superseded
+run, a pull request's or a fork's run, or a commit whose branch has a newer
+push. Off by default. Switching it changes no run that already ended.
+'ankra pipeline repositories get' prints it on the 'Auto re-run' line and
+-o json carries automatic_infrastructure_rerun. Requires the pipelines.manage
+permission.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			return runPipelineRepositoriesSetAutomaticRerun(command, arguments[0], arguments[1])
+		},
+	}
+	registerStructuredOutputFlags(setAutomaticRerunCommand)
+	return setAutomaticRerunCommand
+}
+
+func runPipelineRepositoriesSetAutomaticRerun(command *cobra.Command, repositoryID string, value string) error {
+	format, formatError := structuredFormatFromFlags(command)
+	if formatError != nil {
+		return formatError
+	}
+	repositoryID = strings.TrimSpace(repositoryID)
+	if !looksLikeUUID(repositoryID) {
+		return withExitCode(exitUsage, fmt.Errorf(
+			"%q is not a repository id - there is no lookup by owner/name yet, "+
+				"run 'ankra pipeline repositories list' to find it", repositoryID))
+	}
+	var isOn bool
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on":
+		isOn = true
+	case "off":
+		isOn = false
+	default:
+		return withExitCode(exitUsage, fmt.Errorf("%q is not one of on, off", value))
+	}
+	repository, setError := apiClient.SetPipelineRepositoryAutomaticInfrastructureRerun(command.Context(),
+		repositoryID, isOn)
+	if setError != nil {
+		return setError
+	}
+	if repository.AutomaticInfrastructureRerun == nil || *repository.AutomaticInfrastructureRerun != isOn {
+		return fmt.Errorf("the platform answered without storing the automatic re-run (it reads %s); it may "+
+			"predate the setting", pipelineRepositoryAutomaticRerun(repository.AutomaticInfrastructureRerun))
+	}
+	if format != outputDefault {
+		return encodeStructured(command.OutOrStdout(), format, repository)
+	}
+	printPipelineRepository(command.OutOrStdout(), repository)
+	if isOn {
+		_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineAutomaticRerunOnSentence)
+	}
 	return nil
 }

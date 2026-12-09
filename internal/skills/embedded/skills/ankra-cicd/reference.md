@@ -249,6 +249,25 @@ publishes again but never becomes the push-to-deploy candidate; a re-run of a pu
 not publish. A push whose tree matches a passed pull request run re-tags that digest instead of
 building, when `publish` declares `promote_from: pull_request` (SKILL.md §7b).
 
+**Publishing to a public registry project (bare repositories only).** `publish.registry_project`
+names one of the organisation's extra registry projects to publish into instead of its own
+(`default`, the same as leaving it out). The build still stages in the organisation's own
+project and the gate still judges that digest; `publish` copies it to
+`<host>/org-<uuid>-<project>/<repository>/<component>:sha-<7>`. A project made public with
+`ankra registry projects create <name> --public` (or `set-visibility <name> public`) is pullable by
+anyone without credentials, which is what a public stack profile's images need. The dry run
+refuses a project the organisation does not have, and any project on a repository bound to an
+application, whose deploys read its own project. It is a protected section, so an administrator
+approves it.
+
+```yaml
+  - name: "publish"
+    kind: "publish"
+    needs: ["gate"]
+    publish:
+      registry_project: "public"
+```
+
 What the two stages hand downstream, as `${{ needs.<stage>.outputs.<key> }}`:
 
 | Stage | Output | Value |
@@ -405,7 +424,7 @@ on: [failure, timeout, infra_error]}`.
 
 Kind blocks: `build {component, dockerfile, context, target, platforms, build_args, provenance,
 sbom, cache_to, bundle {path, manifest}}` · `scan {scanners, fail_on}` · `gate {approval_roles, require_stages}` · `publish {tags,
-promote_from: pull_request}` · `preview`,
+promote_from: pull_request, registry_project}` · `preview`,
 `verify`, `agent`, `approval`, `webhook`, `external` (validate, not yet executed). `environment`: one ephemeral
 cluster per `matrix` leg, the build deployed and tested on it, the result recorded and the cluster
 torn down; read with `ankra pipeline environments <run-id>`.
@@ -425,8 +444,9 @@ Resolution order: stage `network` → `defaults.network` → kind default.
 
 Protected sections (the hash a human approves): `permissions`, `secrets`, `credentials`,
 `on.pull_request.fork_policy`, `defaults.network` above `egress-https`, the `services` catalog, and
-per stage: `network` above `egress-https`, `runs_on.*`, `resources.*`, `timeout`, `cache`, `with`,
-`gate.approval_roles`/`require_stages`, `publish.promote_from`, `approval.roles`/`min_approvals`, `agent.mode: agent` and
+per stage: `network` above `egress-https`, `runs_on.cluster|node_selector|tolerations|runtime_class`
+(not `runs_on.arch`: a build target, so a pull request may change it), `resources.*`, `timeout`, `cache`, `with`,
+`gate.approval_roles`/`require_stages`, `publish.promote_from`, `publish.registry_project`, `approval.roles`/`min_approvals`, `agent.mode: agent` and
 its tool profile, `kind: external`. Everything else is logic and runs as the head says.
 
 Expression roots in `${{ … }}`: `ankra.ref`, `ankra.sha`, `ankra.repository.{provider,owner,name}`,

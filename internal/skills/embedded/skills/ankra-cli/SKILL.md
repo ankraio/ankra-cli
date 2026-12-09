@@ -19,9 +19,11 @@ reads and operational fixes. If the CLI has no command for something, report the
 
 ## Install and verify
 
+Install the CLI with the official installer for macOS, Linux or Windows, described at
+https://docs.ankra.ai/integrations/ankra-cli#installation. It needs no prompts or `sudo`, verifies
+the download's checksum, and then runs `ankra onboard`.
+
 ```bash
-curl -fsSL https://ankra.ai/install | sh   # installs, then runs `ankra onboard`; no prompts, no sudo
-irm https://ankra.ai/install.ps1 | iex     # Windows PowerShell
 ankra --version
 ankra completion install            # once per machine
 ankra upgrade                       # later, to update
@@ -62,6 +64,7 @@ exits 3 saying so and everything else works as before.
 
 | Area | Entry point | Skill |
 |------|-------------|-------|
+| Connect a cluster you already run (nothing declared on it) | `ankra cluster connect <name> [--environment ...]` prints the agent install command | `ankra-getting-started`, `ankra-import-cluster` |
 | Clusters, stacks, addons, manifests, variables | `ankra cluster apply\|draft\|stacks\|addons\|manifests\|variables ...` | `ankra-import-cluster`, `ankra-stacks-addons` |
 | GitOps sync state and merge conflicts | `ankra cluster gitops status\|conflicts list\|resolve` | `ankra-gitops` |
 | Shipping code end to end | `ankra application ship\|add\|deploy\|deployments\|promote\|previews\|auto-deploy\|env-secrets\|demo ...` | `ankra-ship`, `ankra-applications` |
@@ -70,7 +73,7 @@ exits 3 saying so and everything else works as before.
 | Managed services, image registry | `ankra services ...`, `ankra registry projects\|robots\|storage ...` | `ankra-app-integrations`, `ankra-applications` |
 | Reusable parameterised stacks | `ankra stack-profiles ...` | `ankra-stack-profiles` |
 | Cloud clusters Ankra provisions | `ankra cluster hetzner\|ovh\|upcloud\|digitalocean\|scaleway\|ankracloud\|aws\|proxmox\|morpheus ...` (incl. `etcd members\|remove`, `os-patches status\|plan\|run\|policy\|node-policy`), `ankra cluster scale\|upgrade\|node-group\|power-schedules\|mesh ...` | `ankra-cloud-clusters` |
-| Provider-managed Kubernetes | `ankra cluster managed ...` | `ankra-managed-kubernetes` |
+| Provider-managed Kubernetes | `ankra cluster managed ... --provider doks\|uks\|gke\|ovh_mks\|aks\|eks\|kapsule\|ankracloud_k8s\|transip` (`transip` is a closed beta behind the `transip_provider` feature flag; until it is on for your organisation the commands answer not found) | `ankra-managed-kubernetes` |
 | A playground cluster to try things | `ankra cluster playground create\|status\|destroy` | `ankra-getting-started` |
 | Domains and DNS | `ankra cluster domain`, `ankra org domain\|dns\|custom-dns-zones\|cloudflare ...`, `ankra cluster custom-dns-zones` | `ankra-domains-dns` |
 | Helm chart sources | `ankra helm registries\|credentials ...`, `ankra charts` | `ankra-helm-registries` |
@@ -84,7 +87,7 @@ exits 3 saying so and everything else works as before.
 | AI provider, your own AI keys, tools, runs, board, memories | `ankra ai ...`, `ankra ai keys ...`, `ankra org mcp-servers ...`, `ankra agents ...`, `ankra tickets ...`, `ankra chat` | `ankra-ai-agents` |
 | Tokens, roles, cluster access | `ankra tokens create\|list\|rotate\|revoke\|delete` (`--service` for service accounts, `--project` to pin one to a project), `ankra org members\|roles\|invite`, `ankra cluster access grant\|list\|revoke\|elevate`, `ankra org access-policy get`, `ankra org oidc-trust` | `ankra-security` |
 | Projects (scope beneath the organisation) | `ankra project list\|current\|switch\|create\|get\|rename\|delete\|members\|move`, global `--project`, `ankra cost ... --all-projects`, `ankra cost object project`, `ankra org usage --group-by project` | `ankra-security`, `ankra-platform-principles` |
-| Credentials | `ankra credentials ...` | `ankra-security` |
+| Credentials | `ankra credentials ...` (`ankra credentials transip create\|list` takes the private key from `--private-key-file` or `--private-key-stdin`, never a flag value; closed beta like `--provider transip`) | `ankra-security`, `ankra-managed-kubernetes` |
 | Audit trail (who did what, agents included) | `ankra org audit-logs list\|export`, `ankra cluster audit-logs [cluster]` (CLI v0.73.0) | `ankra-security` |
 | Connecting an AI client or Slack | `ankra mcp connect --client claude-code\|cursor\|codex`, `ankra mcp token`, `ankra slack connect\|status` | below |
 | Vulnerabilities, CVEs, compliance | `ankra security overview\|findings\|clusters\|compliance\|dispositions ...` | `ankra-security` |
@@ -251,12 +254,32 @@ away, while the stored one rides every install and upgrade Ankra generates. The 
 platform's sentence saying whether the agent took the change now, at its next upgrade, or when it
 reconnects.
 
+## Agent tolerations
+
+```bash
+ankra cluster agent tolerations get                                             # stored list and what Ankra knows of it
+ankra cluster agent tolerations set --toleration purpose=db:NoSchedule          # key[=value]:Effect; repeat for more
+ankra cluster agent tolerations clear --yes                                     # back to what its Helm release lists
+```
+
+For an agent that has to run on a tainted node. The list is stored on the platform and added to the
+tolerations the agent's Helm release lists, in every install, upgrade and re-render; `set` replaces
+the stored list as a whole. A toleration lets the agent run on a node, it does not make it prefer
+one. Tolerating a NoExecute taint also means the agent is not evicted while the taint is there.
+Node-condition taints (`node.kubernetes.io/...`) and the ones the Cluster Autoscaler, Karpenter,
+Cilium and Ankra put on nodes they remove or prepare are refused. `clear` asks first: an agent left with no node that admits it stays Pending and the cluster shows
+as offline. Never hand-edit the Deployment or run `helm upgrade --set tolerations...`: the first is
+rendered away by the next upgrade, the second replaces the tolerations the install set.
+
 ## Hosted logs
 
 ```bash
 ankra cluster logs-ship status                   # on/off, platform availability, whether the agent follows it
 ankra cluster logs-ship enable --yes             # opt in: ship every running container's log lines to Ankra (kept 7 days)
 ankra cluster logs-ship disable                  # opt out; no confirmation needed
+ankra org hosted-logs show                       # this month's log text against the free 5 GB, paused or not, paid logs setting
+ankra org hosted-logs set --paid --limit 20      # paid logs up to EUR 20 a month (agrees to a charge: asks; --yes in scripts)
+ankra org hosted-logs set --paid=false           # paid logs off: sending pauses at the free 5 GB; no confirmation
 ```
 
 Ankra restarts a NotReady control plane node through the cloud provider when the other control
@@ -322,6 +345,15 @@ before passing `--yes`. `status` names an agent that does not follow the switch 
 with `ankra cluster agent upgrade`; or opted out locally with `logs_ship.enabled: false` in its Helm
 values) and a platform where hosted logging is not live yet (the switch is stored, nothing ships
 until it is).
+
+Hosted logs are included until 31 December 2026. From 1 January 2027, 5 GB of log text a month is
+free per organisation, then EUR 0.25 per GB, kept 7 days; at the free 5 GB sending pauses for the
+rest of the month unless someone with `billing.manage` turns on paid logs with a monthly limit, and
+a notice goes out at 80% and 100%. `logs-ship status` and `org hosted-logs show` say when the organisation is paused and
+why. Turning paid logs on agrees to a charge (log text the month already sent above the free 5 GB
+counts toward it) and needs `billing.manage`: never pass `--yes` to `org hosted-logs set --paid`
+without the user's explicit go-ahead and the limit they chose. Built-in metrics are included in
+every plan.
 
 ## Migrating a Docker deployment
 
@@ -416,8 +448,9 @@ flagged request anyway. Attach the evidence (operations output, logs) rather tha
 ankra cost summary                       # fleet rollup: projected month end, month to date, run rate, by provider, costliest clusters
 ankra cost savings                       # savings levers per cluster (right-size idle, reduce unallocated, off-hours schedule) with their monthly saving, the total counting each cluster once at its best; unpriced and stale clusters; waste summary
 ankra cost cluster prod-eu               # one cluster: breakdown by component, namespace allocation, daily trend
-ankra cost settings get                  # display currency, effective discount, network egress estimate
-ankra cost settings set --currency eur --discount 12.5   # admins only; only the flags you pass change
+ankra cost settings get                  # display currency, the discount of each provider account and Everything else, network egress estimate
+ankra cost settings set --account-discount "hetzner main=20"   # admins only; one account's discount ("<account>=none" clears it); only the flags you pass change
+ankra cost settings set --currency eur --discount 12.5   # --discount is Everything else: clusters priced through no provider account
 ankra cost namespaces prod-eu            # cost per namespace; `cost object` for one stack, application or credential
 ankra cost trend                         # how the run rate moved, with `cost events` for why
 ankra cost budgets list                  # monthly budgets (set, delete)

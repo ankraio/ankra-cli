@@ -58,7 +58,8 @@ wait on or watch it - see 'ankra pipeline get --help'.
 its own id and take neither flag - see 'ankra pipeline definitions --help'.
 'pipeline authority' and 'pipeline policy' act on the organisation: the
 approvals inbox takes the flags only to narrow its listing, and the policy
-takes neither.`,
+takes neither. 'pipeline time-saved' and 'pipeline outcomes' read one
+pipeline with either flag and every repository you may see with neither.`,
 	}
 	pipelineCommand.AddCommand(
 		newPipelineRunCommand(),
@@ -79,6 +80,7 @@ takes neither.`,
 		newPipelineRepositoriesCommand(),
 		newPipelineTrainCommand(),
 		newPipelineTimeSavedCommand(),
+		newPipelineOutcomesCommand(),
 		newPipelineAuthorityCommand(),
 		newPipelinePolicyCommand(),
 		newPipelineCachesCommand(),

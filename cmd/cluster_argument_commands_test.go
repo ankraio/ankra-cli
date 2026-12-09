@@ -14,7 +14,6 @@ import (
 // clusterFlagCommandMock is a Hetzner cluster named "demo" (testClusterID)
 // among others, and records which cluster each command acted on.
 type clusterFlagCommandMock struct {
-	baseMock
 	kind       string
 	scaleError error
 	calls      []string
@@ -72,8 +71,8 @@ func (m *clusterFlagCommandMock) LeaveClusterMesh(meshID string, clusterID strin
 	return nil
 }
 
-func (m *clusterFlagCommandMock) UpdateHetznerBastionAllowedIPs(_ context.Context, clusterID string, allowedIPs []string) (*client.UpdateBastionAllowedIPsResult, error) {
-	m.record("allowed-ips " + clusterID + " " + strings.Join(allowedIPs, ","))
+func (m *clusterFlagCommandMock) UpdateHetznerBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	m.record("allowed-ips " + clusterID + " " + strings.Join(request.BastionAllowedIPs, ","))
 	return &client.UpdateBastionAllowedIPsResult{}, nil
 }
 
@@ -94,7 +93,7 @@ func clusterTreeCommands() []*cobra.Command {
 
 // runClusterFlagCommand runs one command line with testClusterID selected
 // (`ankra cluster select`) and nothing on stdin.
-func runClusterFlagCommand(t *testing.T, mock APIClient, args ...string) error {
+func runClusterFlagCommand(t *testing.T, mock any, args ...string) error {
 	t.Helper()
 	withTempHome(t)
 	writeSelectedClusterJSON(t)

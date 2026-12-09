@@ -52,17 +52,27 @@ var newStaffRecoveryClient = func(baseURL string, sessionToken string) staffReco
 }
 
 // staffRecoveryClientFor resolves the staff session and the platform URL
-// (--base-url, then ANKRA_BASE_URL, then the saved login's, then the
-// default) and validates the cluster id.
+// (staffSessionCredentials) and validates the cluster id.
 func staffRecoveryClientFor(cmd *cobra.Command, clusterArgument string) (staffRecoveryClient, string, error) {
 	clusterID := strings.TrimSpace(clusterArgument)
 	if _, parseError := uuid.Parse(clusterID); parseError != nil {
 		return nil, "", withExitCode(exitUsage, fmt.Errorf(
 			"%q is not a cluster id: staff recovery commands take the cluster's UUID, not its name", clusterArgument))
 	}
+	sessionToken, baseURL, credentialsError := staffSessionCredentials(cmd)
+	if credentialsError != nil {
+		return nil, "", credentialsError
+	}
+	return newStaffRecoveryClient(baseURL, sessionToken), clusterID, nil
+}
+
+// staffSessionCredentials reads the staff session from ANKRA_STAFF_SESSION
+// and resolves the platform URL (--base-url, then ANKRA_BASE_URL, then the
+// saved login's, then the default) for a staff-only command.
+func staffSessionCredentials(cmd *cobra.Command) (string, string, error) {
 	sessionToken := strings.TrimSpace(os.Getenv(envAnkraStaffSession))
 	if sessionToken == "" {
-		return nil, "", withExitCode(exitAuth, fmt.Errorf(
+		return "", "", withExitCode(exitAuth, fmt.Errorf(
 			"%s is not set: this is an Ankra staff operation and needs a signed-in staff session "+
 				"(the ankra_session cookie of your admin-portal sign-in); an API token cannot call it", envAnkraStaffSession))
 	}
@@ -78,9 +88,9 @@ func staffRecoveryClientFor(cmd *cobra.Command, clusterArgument string) (staffRe
 	}
 	normalized, normalizeError := client.NormalizeBaseURL(rawBaseURL, os.Getenv(envAllowInsecureHTTP) == "1")
 	if normalizeError != nil {
-		return nil, "", withExitCode(exitUsage, fmt.Errorf("invalid Ankra base URL: %w", normalizeError))
+		return "", "", withExitCode(exitUsage, fmt.Errorf("invalid Ankra base URL: %w", normalizeError))
 	}
-	return newStaffRecoveryClient(normalized, sessionToken), clusterID, nil
+	return sessionToken, normalized, nil
 }
 
 // staffRecoveryError classifies a refusal: a 422 (a bad duration, version
@@ -187,7 +197,7 @@ var clusterOperationsHoldSetCmd = withClusterArgument(clusterMustBeNamed, &cobra
 or shortens the hold to the new duration; both are audited.
 
 Examples:
-  ankra cluster operations hold set 62f4559a-a44d-46d7-aab3-a57c9dd6b4c6 --for 4h --reason "k3s hop failed, manual rollback"`,
+  ankra cluster operations hold set 0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e --for 4h --reason "k3s hop failed, manual rollback"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		duration, _ := cmd.Flags().GetDuration("for")
@@ -317,7 +327,7 @@ This is an Ankra staff operation: set ANKRA_STAFF_SESSION and pass the cluster
 by id. It asks for confirmation unless --yes is given.
 
 Examples:
-  ankra cluster upgrade rollback-record 62f4559a-a44d-46d7-aab3-a57c9dd6b4c6 v1.34.5+k3s1 --reason "cp-0 rolled back (tier 1)"`,
+  ankra cluster upgrade rollback-record 0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e v1.34.5+k3s1 --reason "cp-0 rolled back (tier 1)"`,
 	Args:        cobra.ExactArgs(2),
 	Annotations: map[string]string{annotationRequiresAuth: "false", annotationClusterIDOnly: staffClusterIDOnlyReason},
 	RunE: func(cmd *cobra.Command, args []string) error {

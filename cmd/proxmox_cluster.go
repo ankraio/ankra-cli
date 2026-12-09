@@ -192,7 +192,7 @@ var proxmoxStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 			fmt.Printf("  Marked to start at: %s\n", result.MarkedToStartAt)
 		}
 		fmt.Printf("  Created operations: %d\n", result.CreatedOperations)
-		printStartStateOutcome(result.StateRestore, result.StateSnapshotID)
+		printStartStateOutcome(result.StateRestore, result.StateSnapshotID, result.StateRestoreMessage)
 		return nil
 	},
 })
@@ -394,19 +394,19 @@ func init() {
 	proxmoxCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	proxmoxCreateCmd.Flags().String("description", "", "Cluster description")
 	proxmoxCreateCmd.Flags().String("credential-id", "", "Proxmox VE API credential ID (required)")
-	proxmoxCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID (required)")
-	proxmoxCreateCmd.Flags().String("node", "", "Proxmox VE host node to deploy on (required; see `ankra cluster proxmox hosts`)")
+	proxmoxCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
+	proxmoxCreateCmd.Flags().String("node", "", "Proxmox VE host node to deploy on (required; see 'ankra cluster proxmox hosts')")
 	proxmoxCreateCmd.Flags().StringSlice("placement-nodes", nil, "Two or more host nodes for host-spread placement (comma-separated or repeated; optional)")
-	proxmoxCreateCmd.Flags().String("bridge", "", "Network bridge for cluster VMs (required; see `ankra cluster proxmox bridges`)")
-	proxmoxCreateCmd.Flags().String("storage", "", "Storage for VM disks (default local-lvm; see `ankra cluster proxmox storages`)")
-	proxmoxCreateCmd.Flags().String("template", "", "VM template name (optional; the first available template on the node is used when omitted)")
+	proxmoxCreateCmd.Flags().String("bridge", "", "Network bridge for cluster VMs (required; see 'ankra cluster proxmox bridges')")
+	proxmoxCreateCmd.Flags().String("storage", "", "Storage for VM disks (default local-lvm; see 'ankra cluster proxmox storages')")
+	proxmoxCreateCmd.Flags().String("template", "", "VM template name (optional). Omitted, Ankra clones its own template, ankra-ubuntu-24-04, which saving the Proxmox credential builds, and refuses the create when that template is not on the node; it never picks one of your own templates unless you name it")
 	proxmoxCreateCmd.Flags().String("bastion-instance-type", "", "Bastion instance-size preset (server default: px-small)")
 	proxmoxCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	proxmoxCreateCmd.Flags().String("control-plane-instance-type", "", "Control plane instance-size preset (server default: px-medium)")
 	proxmoxCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
 	proxmoxCreateCmd.Flags().String("worker-instance-type", "", "Worker instance-size preset (server default: px-medium)")
 	proxmoxCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
-	proxmoxCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see `ankra cluster kubeadm-versions` or `ankra cluster k3s-versions`)")
+	proxmoxCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	proxmoxCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control plane) or external (dedicated VMs)")
 	proxmoxCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
 	proxmoxCreateCmd.Flags().String("etcd-instance-type", "", "Instance-size preset for dedicated etcd nodes when --etcd-topology=external (server default: px-medium)")
@@ -420,7 +420,6 @@ func init() {
 
 	_ = proxmoxCreateCmd.MarkFlagRequired("name")
 	_ = proxmoxCreateCmd.MarkFlagRequired("credential-id")
-	_ = proxmoxCreateCmd.MarkFlagRequired("ssh-key-credential-id")
 	_ = proxmoxCreateCmd.MarkFlagRequired("node")
 	_ = proxmoxCreateCmd.MarkFlagRequired("bridge")
 
@@ -431,7 +430,7 @@ func init() {
 	_ = proxmoxHostsCmd.MarkFlagRequired("credential-id")
 	for _, nodeScopedCatalogCmd := range []*cobra.Command{proxmoxStoragesCmd, proxmoxBridgesCmd, proxmoxTemplatesCmd} {
 		nodeScopedCatalogCmd.Flags().String("credential-id", "", "Proxmox VE API credential ID (required)")
-		nodeScopedCatalogCmd.Flags().String("node", "", "Proxmox VE host node (required; see `ankra cluster proxmox hosts`)")
+		nodeScopedCatalogCmd.Flags().String("node", "", "Proxmox VE host node (required; see 'ankra cluster proxmox hosts')")
 		_ = nodeScopedCatalogCmd.MarkFlagRequired("credential-id")
 		_ = nodeScopedCatalogCmd.MarkFlagRequired("node")
 	}

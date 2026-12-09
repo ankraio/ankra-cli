@@ -33,6 +33,7 @@ var ovhCreateCmd = &cobra.Command{
 		dhcpEnd, _ := cmd.Flags().GetString("dhcp-end")
 		gatewayFlavorID, _ := cmd.Flags().GetString("gateway-flavor-id")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpFlavorID, _ := cmd.Flags().GetString("control-plane-flavor-id")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -67,6 +68,7 @@ var ovhCreateCmd = &cobra.Command{
 			DHCPEnd:               dhcpEnd,
 			GatewayFlavorID:       gatewayFlavorID,
 			BastionAllowedIPs:     bastionAllowedIPs,
+			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
 			ControlPlaneFlavorID:  cpFlavorID,
 			WorkerCount:           workerCount,
@@ -425,7 +427,7 @@ var ovhStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 			fmt.Printf("  Marked to start at: %s\n", result.MarkedToStartAt)
 		}
 		fmt.Printf("  Created operations: %d\n", result.CreatedOperations)
-		printStartStateOutcome(result.StateRestore, result.StateSnapshotID)
+		printStartStateOutcome(result.StateRestore, result.StateSnapshotID, result.StateRestoreMessage)
 		return nil
 	},
 })
@@ -805,7 +807,7 @@ var ovhNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
@@ -960,7 +962,7 @@ const ovhDefaultNodeGroupFlavor = "b3-16"
 func init() {
 	ovhCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	ovhCreateCmd.Flags().String("credential-id", "", "OVH API credential ID (required)")
-	ovhCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID (required)")
+	ovhCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	ovhCreateCmd.Flags().String("region", "", "OVH Cloud region (required)")
 	ovhCreateCmd.Flags().StringSlice("availability-zones", nil, "Availability zones to spread the cluster across, in a 3-AZ region (e.g. eu-west-par-a,eu-west-par-b,eu-west-par-c). See 'ankra cluster ovh regions --with-zones'. Omitted leaves placement to OVH, which puts every node in one zone. More than one zone needs --control-plane-count=3 for etcd quorum")
 	ovhCreateCmd.Flags().Int("network-vlan-id", 0, "Network VLAN ID")
@@ -969,12 +971,13 @@ func init() {
 	ovhCreateCmd.Flags().String("dhcp-end", "10.0.1.200", "DHCP range end")
 	ovhCreateCmd.Flags().String("gateway-flavor-id", "", "Gateway instance flavor (server default: c3-4)")
 	ovhCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	ovhCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	ovhCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	ovhCreateCmd.Flags().String("control-plane-flavor-id", "", "Control plane instance flavor (server default: b3-16)")
 	ovhCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
 	ovhCreateCmd.Flags().String("worker-flavor-id", "", "Worker instance flavor (server default: b3-16)")
 	ovhCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
-	ovhCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see `ankra cluster kubeadm-versions` or `ankra cluster k3s-versions`)")
+	ovhCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	ovhCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control planes) or external (dedicated VMs)")
 	ovhCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
 	ovhCreateCmd.Flags().String("etcd-flavor-id", "", "Instance flavor for dedicated etcd nodes when --etcd-topology=external (server default: b3-16)")
@@ -989,7 +992,6 @@ func init() {
 
 	_ = ovhCreateCmd.MarkFlagRequired("name")
 	_ = ovhCreateCmd.MarkFlagRequired("credential-id")
-	_ = ovhCreateCmd.MarkFlagRequired("ssh-key-credential-id")
 	_ = ovhCreateCmd.MarkFlagRequired("region")
 
 	ovhStartCmd.Flags().String("scope", "all", "Provisioning scope: 'all' or 'control_plane'")

@@ -134,11 +134,21 @@ it admits right now. The run reservation, image pre-pull and step workspaces
 modes are shown with whether the agent advertises each; a platform that
 predates a setting shows neither of its lines. The Ankra Workspace class is
 the storage class the cluster's Ankra Workspaces use, and says when they
-inherit it; a platform that predates it shows no such line.
+inherit it; a platform that predates it shows no such line. Run workspaces
+says where a new run's workspace is kept: the storage class set for
+pipelines, the cluster's default StorageClass, or the disk of each run's
+node on a cluster with no StorageClass that creates volumes.
 
 An agent that has not yet re-rendered its release reports pipeline steps as
 not advertised even with a non-zero worker count stored: the capability is
-what the agent reported on its last check-in, not what the settings ask for.`,
+what the agent reported on its last check-in, not what the settings ask for.
+
+On a cluster that runs pipeline steps, get also lists the CI nodes the
+platform quarantined because they did not start pipeline step pods (the
+ankra.io/ci-quarantined label, for an organisation whose CI node quarantine is
+on), with the reason and since when: steps are kept off them and retried on
+other nodes, and the platform replaces such a node or returns it to rotation
+once pods start there again.`,
 		Example: `  ankra cluster agent ci get
   ankra cluster agent ci get --cluster edge-01 -o json`,
 		Args: cobra.NoArgs,
@@ -177,6 +187,7 @@ func runClusterAgentCIGet(command *cobra.Command) error {
 	out := command.OutOrStdout()
 	_, _ = fmt.Fprintf(out, "Agent CI settings for cluster '%s':\n\n", cluster.Name)
 	printAgentCISettings(out, settings, agentCIApplyStateSentence(settings))
+	printAgentCIQuarantinedNodes(out, settings, cluster.ID)
 	return nil
 }
 
@@ -282,7 +293,16 @@ without it makes the build wait rather than run. The name is a DNS-1123
 subdomain other than unconfined; pass an empty value to go back to the
 runtime's default. It needs an agent that advertises the capability, applies
 to the next build dispatched with no agent restart, and the next build is
-probed in-cluster again even if the cluster was known to confine the builder.`,
+probed in-cluster again even if the cluster was known to confine the builder.
+
+--build-apparmor-profile ankra-managed is the recommended value: Ankra ships
+the profile (ankra-managed-rootless-buildkit), the agent loads it on every
+node builds can run on and keeps builds on the nodes where it is loaded, so
+nothing has to be installed by hand. It needs an agent that advertises
+managed AppArmor support; until it does, builds get no profile at all. get
+shows on how many nodes the profile is loaded and why it is not on the rest.
+Pass an empty value to turn it off: the agent removes its loader and builds
+go back to the runtime's default.`,
 		Example: `  ankra cluster agent ci set
   ankra cluster agent ci set --workers 50 --storage-class proxmox-csi
   ankra cluster agent ci set --workers 0 --cluster edge-01
@@ -293,7 +313,9 @@ probed in-cluster again even if the cluster was known to confine the builder.`,
   ankra cluster agent ci set --run-reservation shadow --cluster ci-01
   ankra cluster agent ci set --image-prepull on --cluster ci-01
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
-  ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01`,
+  ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
+  ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
+  ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			return runClusterAgentCISet(command)
@@ -330,8 +352,9 @@ probed in-cluster again even if the cluster was known to confine the builder.`,
 		"Step workspaces: off (default) runs every pipeline on one shared volume, shadow records the mode each "+
 			"per_step run would take without changing it, on gives each step of a per_step pipeline its own workspace")
 	setCommand.Flags().String("build-apparmor-profile", "",
-		"Node-installed AppArmor profile the rootless image builder runs under (Localhost); pass empty to "+
-			"use the runtime's default (omit the flag to keep the stored value)")
+		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
+			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
+			"nodes; pass empty to use the runtime's default (omit the flag to keep the stored value)")
 	registerStructuredOutputFlags(setCommand)
 	return setCommand
 }
@@ -583,6 +606,16 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
 		}
+		// The human output carries this as a note; structured output keeps
+		// stdout parseable, so a set that stored ankra-managed for an agent
+		// that cannot honour it still hears so, on stderr. It is printed
+		// whether or not unstoredError is nil: a successful write needs it
+		// most.
+		if update.CIBuildAppArmorProfile != nil {
+			if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
+				_, _ = fmt.Fprintf(command.ErrOrStderr(), "Warning: %s\n", note)
+			}
+		}
 		return unstoredError
 	}
 	out := command.OutOrStdout()
@@ -700,6 +733,7 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %d\n", settings.CIWorkerCount)
 	_, _ = fmt.Fprintf(out, "  Storage class:         %s\n", agentCIStorageClassLabel(settings.CIStorageClass))
 	printAgentCIAnkraWorkspaceStorageClass(out, settings)
+	printAgentCIRunWorkspaces(out, settings)
 	_, _ = fmt.Fprintf(out, "  Agent version:         %s\n", agentCIVersionLabel(settings.AgentVersion))
 	_, _ = fmt.Fprintf(out, "  Pipeline steps:        %s\n", agentCICapabilityLabel(settings.SupportsPipelineSteps))
 	if settings.UpdatedAt != nil && *settings.UpdatedAt != "" {
@@ -714,6 +748,9 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", outcomeSentence)
+	}
+	if note := agentCIRunWorkspacesNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIRunReservationNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
@@ -746,6 +783,79 @@ func printAgentCIAnkraWorkspaceStorageClass(out io.Writer, settings *client.Agen
 	_, _ = fmt.Fprintf(out, "  Ankra Workspace class: %s\n", storageClass)
 }
 
+// agentCISetStorageClassSentence is the way to a StorageClass of the person's
+// own choosing, which every answer about a run's workspace ends on.
+const agentCISetStorageClassSentence = "set a StorageClass whose provisioner creates volumes: " +
+	"ankra cluster agent ci set --storage-class <class>"
+
+// printAgentCIRunWorkspaces says where a new run's workspace is kept on the
+// cluster and whether the agent can keep workspaces on its nodes' disks. The
+// stored storage class alone does not say it: with none stored the cluster's
+// default class decides, and a cluster with no class that creates volumes
+// keeps each workspace on the disk of the run's node. A platform that
+// predates the answer, or could not read the cluster's StorageClasses, sends
+// none, and the lines are left out rather than guessed.
+func printAgentCIRunWorkspaces(out io.Writer, settings *client.AgentCISettings) {
+	if settings.CINodeLocalStorage != nil && *settings.CINodeLocalStorage != "" {
+		_, _ = fmt.Fprintf(out, "  Run workspaces:        %s\n", agentCIRunWorkspacesLabel(settings))
+	}
+	if settings.SupportsNodeLocalStorage != nil {
+		_, _ = fmt.Fprintf(out, "  Node-local storage:    %s\n",
+			agentCICapabilityLabel(*settings.SupportsNodeLocalStorage))
+	}
+}
+
+// agentCIRunWorkspacesLabel puts the platform's verdict in plain words. A
+// verdict this build does not know is printed as the platform sent it.
+func agentCIRunWorkspacesLabel(settings *client.AgentCISettings) string {
+	effective := ""
+	if settings.CIStorageClassEffective != nil {
+		effective = *settings.CIStorageClassEffective
+	}
+	switch *settings.CINodeLocalStorage {
+	case client.AgentCINodeLocalStorageInEffect:
+		if effective == "" {
+			return "the disk of each run's node"
+		}
+		return "the disk of each run's node (StorageClass " + effective + ")"
+	case client.AgentCINodeLocalStorageAgentUnsupported:
+		return "no volume: nothing on the cluster creates one"
+	case client.AgentCINodeLocalStorageStorageClassSet:
+		if effective == "" {
+			return "the storage class set for pipelines"
+		}
+		return "StorageClass " + effective
+	case client.AgentCINodeLocalStorageDefaultStorageClass:
+		return "the cluster's default StorageClass"
+	case client.AgentCINodeLocalStorageUnknown:
+		return "not known: the cluster's StorageClasses have not been read yet"
+	default:
+		return *settings.CINodeLocalStorage
+	}
+}
+
+// agentCIRunWorkspacesNote says what the two answers that are not a
+// StorageClass mean and how to leave them: workspaces on the nodes' disks,
+// and a cluster on which a run's workspace gets no volume at all.
+func agentCIRunWorkspacesNote(settings *client.AgentCISettings) string {
+	if settings.CINodeLocalStorage == nil {
+		return ""
+	}
+	switch *settings.CINodeLocalStorage {
+	case client.AgentCINodeLocalStorageInEffect:
+		return "This cluster has no StorageClass Ankra may use that creates volumes, so its agent keeps each " +
+			"run's workspace as a directory on the disk of the node the run is placed on. To keep workspaces " +
+			"off the nodes, " + agentCISetStorageClassSentence + "."
+	case client.AgentCINodeLocalStorageAgentUnsupported:
+		return "This cluster has no StorageClass Ankra may use that creates volumes, and its agent does not " +
+			"keep each run's workspace on the disk of its node instead, so a run's workspace gets no volume " +
+			"and the run fails. Upgrade the agent (ankra cluster agent upgrade), or " +
+			agentCISetStorageClassSentence + "."
+	default:
+		return ""
+	}
+}
+
 // printAgentCIBuildAppArmorProfile renders the profile and whether the agent
 // can render it. A platform that predates the setting sends neither, and the
 // lines are left out rather than printed as "none": nobody chose none there.
@@ -754,8 +864,12 @@ func printAgentCIBuildAppArmorProfile(out io.Writer, settings *client.AgentCISet
 		return
 	}
 	profile := *settings.CIBuildAppArmorProfile
-	if profile == "" {
+	isManaged := profile == client.AgentCIBuildAppArmorManaged
+	switch {
+	case profile == "":
 		profile = "(runtime default)"
+	case isManaged:
+		profile = fmt.Sprintf("%s (%s)", profile, agentCIBuildAppArmorManagedProfileLabel(settings))
 	}
 	_, _ = fmt.Fprintf(out, "  Build AppArmor:        %s\n", profile)
 	switch {
@@ -768,21 +882,142 @@ func printAgentCIBuildAppArmorProfile(out io.Writer, settings *client.AgentCISet
 		// name alone, which reads as a profile builds run under.
 		_, _ = fmt.Fprintln(out, "  AppArmor support:      not reported")
 	}
+	if isManaged {
+		printAgentCIBuildAppArmorManaged(out, settings)
+	}
+}
+
+// agentCIBuildAppArmorManagedProfileLabel names the profile the agent loads
+// for ankra-managed, with the version the last build reported when there is
+// one.
+func agentCIBuildAppArmorManagedProfileLabel(settings *client.AgentCISettings) string {
+	status := settings.BuildAppArmorManagedStatus
+	if status == nil {
+		return client.AgentCIBuildAppArmorManagedProfile
+	}
+	profile := status.Profile
+	if profile == "" {
+		profile = client.AgentCIBuildAppArmorManagedProfile
+	}
+	if status.ProfileVersion == "" {
+		return profile
+	}
+	return profile + " " + status.ProfileVersion
+}
+
+// agentCIBuildAppArmorManagedNodeIndent lines a node up under the value
+// column of the settings block.
+const agentCIBuildAppArmorManagedNodeIndent = "                         "
+
+// printAgentCIBuildAppArmorManaged renders whether the agent advertises the
+// managed profile and on how many nodes the last build found it loaded, then
+// one line per node it is not loaded on, with the agent's reason. The agent
+// caps the node list while the counts stay exact, so the nodes it left out
+// are counted rather than dropped silently.
+func printAgentCIBuildAppArmorManaged(out io.Writer, settings *client.AgentCISettings) {
+	managedSupport := "not reported"
+	if settings.SupportsBuildAppArmorManaged != nil {
+		managedSupport = agentCICapabilityLabel(*settings.SupportsBuildAppArmorManaged)
+	}
+	_, _ = fmt.Fprintf(out, "  Managed AppArmor:      %s\n", managedSupport)
+	status := settings.BuildAppArmorManagedStatus
+	if status == nil {
+		_, _ = fmt.Fprintln(out, "  Profile loaded on:     not reported yet (the next build reports it)")
+		return
+	}
+	// The counts are the last build's finding, not a live read, so the line
+	// says so and when. A report that found no node builds can run on is an
+	// unobserved answer, not "0 of 0", which reads as a clean one.
+	loaded := fmt.Sprintf("%d of %d nodes", status.NodesLoaded, status.NodesDesired)
+	if status.NodesDesired == 0 {
+		loaded = "unknown: the last build found no node builds can run on"
+	}
+	_, _ = fmt.Fprintf(out, "  Profile loaded on:     %s (%s)\n", loaded,
+		agentCIBuildAppArmorManagedReportLabel(status))
+	listedNotLoaded := 0
+	for _, node := range status.Nodes {
+		if node.Loaded {
+			continue
+		}
+		listedNotLoaded++
+		// A node the agent gave no reason for is one it did not confirm,
+		// not one it saw fail, so it is not printed as a verdict.
+		message := node.Message
+		if message == "" {
+			message = "not confirmed loaded (no reason reported)"
+		}
+		_, _ = fmt.Fprintf(out, "%s%s: %s\n", agentCIBuildAppArmorManagedNodeIndent, node.Name, message)
+	}
+	if unlisted := status.NodesDesired - status.NodesLoaded - listedNotLoaded; unlisted > 0 {
+		_, _ = fmt.Fprintf(out, "%sand %d more not confirmed loaded\n", agentCIBuildAppArmorManagedNodeIndent,
+			unlisted)
+	}
 }
 
 // agentCIBuildAppArmorProfileNote says what a named profile means when the
 // agent cannot render it: the builder still runs under the runtime's default
 // profile, and an operator reading the name would otherwise believe it does
-// not.
+// not. For ankra-managed, agentCIBuildAppArmorManagedNote answers instead.
 func agentCIBuildAppArmorProfileNote(settings *client.AgentCISettings) string {
 	if settings.CIBuildAppArmorProfile == nil || *settings.CIBuildAppArmorProfile == "" {
 		return ""
+	}
+	if *settings.CIBuildAppArmorProfile == client.AgentCIBuildAppArmorManaged {
+		return agentCIBuildAppArmorManagedNote(settings)
 	}
 	if settings.SupportsBuildAppArmorProfile == nil || *settings.SupportsBuildAppArmorProfile {
 		return ""
 	}
 	return "A build AppArmor profile is named, but this cluster's agent does not advertise it: builds run " +
 		"under the runtime's default profile until the agent is upgraded."
+}
+
+// agentCIBuildAppArmorManagedNote is the note for ankra-managed. The platform
+// sends it only to an agent that advertises both the build profile and the
+// managed profile, so an agent missing either runs builds under the runtime's
+// default. A platform that reports the build profile capability but not the
+// managed one predates ankra-managed and would send it as the name of a
+// profile installed on the nodes, which no node has. With the profile loaded
+// on no node yet, builds wait for it.
+func agentCIBuildAppArmorManagedNote(settings *client.AgentCISettings) string {
+	isProfileUnsupported := settings.SupportsBuildAppArmorProfile != nil && !*settings.SupportsBuildAppArmorProfile
+	isManagedUnsupported := settings.SupportsBuildAppArmorManaged != nil && !*settings.SupportsBuildAppArmorManaged
+	switch {
+	case isProfileUnsupported || isManagedUnsupported:
+		return "The build AppArmor profile is ankra-managed, but this cluster's agent does not advertise " +
+			"managed AppArmor support, so builds get no profile and run under the runtime's default until " +
+			"the agent is upgraded (ankra cluster agent upgrade)."
+	case settings.SupportsBuildAppArmorProfile != nil && settings.SupportsBuildAppArmorManaged == nil:
+		return "The build AppArmor profile is ankra-managed, but the platform does not report managed " +
+			"AppArmor support: it may send ankra-managed as the name of a profile installed on the nodes, " +
+			"and builds would wait for a profile no node has. Clear it with --build-apparmor-profile '' " +
+			"until the platform reports support."
+	case settings.SupportsBuildAppArmorProfile == nil && settings.SupportsBuildAppArmorManaged == nil:
+		// Neither capability is reported when no agent has checked in, and
+		// by a platform that predates both; managed support is not confirmed
+		// either way, which is what an operator has to hear.
+		return "The build AppArmor profile is ankra-managed, but managed AppArmor support is not confirmed: " +
+			"neither the platform nor an agent reports it. Builds may get no profile, or wait for one no node " +
+			"has, until the cluster's agent advertises it; check with ankra cluster agent ci get once the " +
+			"agent is connected."
+	}
+	status := settings.BuildAppArmorManagedStatus
+	if status != nil && status.NodesDesired > 0 && status.NodesLoaded == 0 {
+		return "The " + agentCIBuildAppArmorManagedReportLabel(status) + " found the managed AppArmor profile " +
+			"loaded on no node: until it is loaded on a node builds can run on, builds wait. The lines under " +
+			"Profile loaded on say why; the next build reports again."
+	}
+	return ""
+}
+
+// agentCIBuildAppArmorManagedReportLabel names where the node counts come
+// from: the last build that carried ankra-managed, and when the platform
+// recorded its report.
+func agentCIBuildAppArmorManagedReportLabel(status *client.AgentCIBuildAppArmorManagedStatus) string {
+	if status.ReportedAt == "" {
+		return "last build's report"
+	}
+	return "last build's report, " + formatTimeAgo(status.ReportedAt)
 }
 
 // printAgentCIImagePrepull renders the mode and whether the agent can honour

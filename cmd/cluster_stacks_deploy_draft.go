@@ -73,9 +73,9 @@ var clusterStacksDeployDraftCmd = &cobra.Command{
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Deploying draft stack '%s' on cluster '%s'...\n",
 					document.Name(), cluster.Name)
 			}
-			deployed, deployError := apiClient.DeployClusterStackDraft(cmd.Context(), cluster.ID, document)
+			deployed, deployError := deployDraftOnlyStack(cmd, cluster.ID, document)
 			if deployError != nil {
-				return fmt.Errorf("deploying the draft: %w", deployError)
+				return deployError
 			}
 			result = deployed
 		} else {
@@ -109,6 +109,14 @@ var errStackWriteRefused = fmt.Errorf("the stack write was refused")
 // draft and a deployed stack holding a draft of edits are both deployable;
 // a deployed stack with no draft has nothing to deploy.
 func selectDeployableDraft(documents []client.ClusterStackDocument, stackName string) (client.ClusterStackDocument, error) {
+	return selectStackDraft(documents, stackName, "deploy")
+}
+
+// selectStackDraft is the stack-name resolution show-draft, deploy-draft and
+// discard-draft share: the named stack, matched case-insensitively, which
+// must hold a draft id. action names what the caller would do with the draft,
+// so a refusal reads in the caller's own words.
+func selectStackDraft(documents []client.ClusterStackDocument, stackName string, action string) (client.ClusterStackDocument, error) {
 	var match client.ClusterStackDocument
 	draftNames := []string{}
 	for _, document := range documents {
@@ -122,17 +130,42 @@ func selectDeployableDraft(documents []client.ClusterStackDocument, stackName st
 	if match == nil {
 		if len(draftNames) == 0 {
 			return nil, withExitCode(exitNotFound, fmt.Errorf(
-				"stack %q not found on the active cluster, and no stack on it has a draft to deploy", stackName))
+				"stack %q not found on the active cluster, and no stack on it has a draft to %s", stackName, action))
 		}
 		return nil, withExitCode(exitNotFound, fmt.Errorf(
 			"stack %q not found on the active cluster. Stacks with a draft: %s",
 			stackName, strings.Join(draftNames, ", ")))
 	}
 	if match.DraftID() == "" {
+		if match.IsDraftOnly() {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"stack %q exists only as a draft, but the listing names no draft id to %s; use the stack builder",
+				match.Name(), action))
+		}
 		return nil, withExitCode(exitUsage, fmt.Errorf(
-			"stack %q has no draft to deploy: it is already deployed and has no edits in flight", match.Name()))
+			"stack %q has no draft to %s: it is already deployed and has no edits in flight", match.Name(), action))
 	}
 	return match, nil
+}
+
+// deployDraftOnlyStack deploys a stack that exists only as a draft
+// (ankra-3g40f8.6). The listing names the draft but renders its members
+// without their bodies: manifest_base64, from_file and an add-on's
+// configuration are null. The create write takes the request as the stack's
+// content, so posting the listing's entry shipped none of those: the platform
+// refused the deploy, or deployed the stack with its files moved to the
+// default paths. The draft is read in full first, as the deployed-stack path
+// reads it, and that read is what is posted.
+func deployDraftOnlyStack(cmd *cobra.Command, clusterID string, listed client.ClusterStackDocument) (*client.StackWriteResult, error) {
+	draft, readError := readListedStackDraft(cmd, clusterID, listed)
+	if readError != nil {
+		return nil, readError
+	}
+	deployed, deployError := apiClient.DeployClusterStackDraft(cmd.Context(), clusterID, draft)
+	if deployError != nil {
+		return nil, fmt.Errorf("deploying the draft: %w", deployError)
+	}
+	return deployed, nil
 }
 
 // promoteDeployedStackDraft deploys the draft bound to an already-deployed

@@ -529,6 +529,14 @@ type CreateImportClusterRequest struct {
 	// nothing - a file saved before those members were added looks the same.
 	Prune                   bool     `json:"prune,omitempty"`
 	ConfirmedMemberRemovals []string `json:"confirmed_member_removals,omitempty"`
+	// CreateOnly holds the import to creating a cluster: the platform refuses
+	// a name a cluster already has with *ClusterAlreadyExistsError and writes
+	// nothing, instead of applying the request to that cluster. Omitted
+	// unless asked for, so an apply keeps the platform's create-or-update. A
+	// platform from before the field ignores it and applies the request as it
+	// always did, so a caller that must never update still reads the name
+	// first.
+	CreateOnly bool `json:"create_only,omitempty"`
 }
 
 type ImportResponseErrorItem struct {
@@ -625,6 +633,29 @@ func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, en
 	var result ClusterEnvironmentResult
 	if err := c.sendJSONContext(ctx, http.MethodPatch, url, payload, &result); err != nil {
 		return nil, err
+	}
+	return &result, nil
+}
+
+// ClusterRenameResult is the platform's answer to a rename: the cluster's
+// name after the write, the name it had before, and the GitOps directory it
+// resolves to, which a rename never moves. Changed is false when the cluster
+// already had the name and nothing was written.
+type ClusterRenameResult struct {
+	ClusterID    string `json:"cluster_id"`
+	Name         string `json:"name"`
+	PreviousName string `json:"previous_name"`
+	IacDirectory string `json:"iac_directory"`
+	Changed      bool   `json:"changed"`
+}
+
+// RenameCluster renames a cluster in place. The cluster id, its servers,
+// node names, DNS zone and every id-keyed binding stay as they are.
+func (c *Client) RenameCluster(ctx context.Context, clusterID string, newName string) (*ClusterRenameResult, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/name", c.BaseURL, neturl.PathEscape(clusterID))
+	var result ClusterRenameResult
+	if sendError := c.sendJSONContext(ctx, http.MethodPatch, url, map[string]any{"name": newName}, &result); sendError != nil {
+		return nil, sendError
 	}
 	return &result, nil
 }

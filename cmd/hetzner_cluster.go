@@ -30,6 +30,7 @@ var hetznerCreateCmd = &cobra.Command{
 		subnetRange, _ := cmd.Flags().GetString("subnet-range")
 		bastionServerType, _ := cmd.Flags().GetString("bastion-server-type")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpServerType, _ := cmd.Flags().GetString("control-plane-server-type")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -63,6 +64,7 @@ var hetznerCreateCmd = &cobra.Command{
 			SubnetRange:            subnetRange,
 			BastionServerType:      bastionServerType,
 			BastionAllowedIPs:      bastionAllowedIPs,
+			BastionSSHRestricted:   isBastionSSHRestricted,
 			ControlPlaneCount:      cpCount,
 			ControlPlaneServerType: cpServerType,
 			WorkerCount:            workerCount,
@@ -367,7 +369,7 @@ var hetznerStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 			fmt.Printf("  Marked to start at: %s\n", result.MarkedToStartAt)
 		}
 		fmt.Printf("  Created operations: %d\n", result.CreatedOperations)
-		printStartStateOutcome(result.StateRestore, result.StateSnapshotID)
+		printStartStateOutcome(result.StateRestore, result.StateSnapshotID, result.StateRestoreMessage)
 		return nil
 	},
 })
@@ -532,7 +534,7 @@ var nodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
@@ -696,12 +698,13 @@ func init() {
 	hetznerCreateCmd.Flags().String("subnet-range", "10.0.1.0/24", "Subnet range")
 	hetznerCreateCmd.Flags().String("bastion-server-type", "", "Bastion server type (server default: the cheapest x86 type the location can provision with at least 2 vCPU and 4 GB; see 'ankra cluster hetzner server-types')")
 	hetznerCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	hetznerCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	hetznerCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	hetznerCreateCmd.Flags().String("control-plane-server-type", "", "Control plane server type (server default: the cheapest x86 type the location can provision with at least 4 vCPU and 8 GB)")
 	hetznerCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
 	hetznerCreateCmd.Flags().String("worker-server-type", "", "Worker server type (server default: the cheapest x86 type the location can provision with at least 2 vCPU and 4 GB)")
 	hetznerCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
-	hetznerCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version for the chosen --distribution (optional): a plain tag such as v1.36.4 for kubeadm (see `ankra cluster kubeadm-versions`), a k3s build such as v1.35.7+k3s1 for k3s (see `ankra cluster k3s-versions`)")
+	hetznerCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version for the chosen --distribution (optional): a plain tag such as v1.36.4 for kubeadm (see 'ankra cluster kubeadm-versions'), a k3s build such as v1.35.7+k3s1 for k3s (see 'ankra cluster k3s-versions')")
 	hetznerCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control planes) or external (dedicated VMs)")
 	hetznerCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
 	hetznerCreateCmd.Flags().String("etcd-server-type", "", "Server type for dedicated etcd nodes when --etcd-topology=external (server default: the cheapest x86 type the location can provision with at least 4 vCPU and 8 GB)")

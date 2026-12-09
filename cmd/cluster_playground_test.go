@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,6 @@ import (
 const playgroundTestClusterID = "8f6a4d2e-1c3b-4a5d-9e7f-0123456789ab"
 
 type playgroundMock struct {
-	baseMock
 
 	// clusters answers ListClusters for the name-resolution tests; nil
 	// keeps the base mock's "not implemented".
@@ -38,11 +38,12 @@ type playgroundMock struct {
 	resizeRequested     string
 	resizeResult        *client.ResizePlaygroundResult
 	resizeError         error
+	diskRequested       string
 }
 
 func (m *playgroundMock) ListClusters(page int, pageSize int) (*client.ClusterListResponse, error) {
 	if m.clusters == nil {
-		return m.baseMock.ListClusters(page, pageSize)
+		return baseMock{}.ListClusters(page, pageSize)
 	}
 	return &client.ClusterListResponse{Result: m.clusters, Pagination: client.Pagination{TotalPages: 1, Page: page, PageSize: pageSize}}, nil
 }
@@ -58,6 +59,11 @@ func (m *playgroundMock) ListPlaygroundPlans() (*client.PlaygroundPlanCatalog, e
 
 func (m *playgroundMock) ResizePlayground(clusterID string, planID string) (*client.ResizePlaygroundResult, error) {
 	m.resizeRequested = clusterID + ":" + planID
+	return m.resizeResult, m.resizeError
+}
+
+func (m *playgroundMock) ResizePlaygroundDisk(clusterID string, diskGB int) (*client.ResizePlaygroundResult, error) {
+	m.diskRequested = clusterID + ":" + strconv.Itoa(diskGB)
 	return m.resizeResult, m.resizeError
 }
 
@@ -82,8 +88,8 @@ func (m *playgroundMock) DestroyPlayground(clusterID string) (*client.DestroyPla
 func withPlaygroundMock(t *testing.T, mock *playgroundMock) {
 	t.Helper()
 	previous := apiClient
-	apiClient = mock
-	t.Cleanup(func() { apiClient = previous })
+	apiClient = adaptMockClient(mock)
+	t.Cleanup(func() { apiClient = adaptMockClient(previous) })
 }
 
 func TestPlaygroundCreatePrintsTheClusterIDAndTheFollowUpCommand(t *testing.T) {
@@ -129,9 +135,11 @@ func TestPlaygroundPlansListsSizesWithPricesAndAvailability(t *testing.T) {
 		plansCatalog: &client.PlaygroundPlanCatalog{
 			DefaultPlanID: "trial",
 			Currency:      "eur",
-			// No paid billing plan: the listing must say so instead of
-			// letting the order fail at the end.
+			// Neither the billing plan nor the memory budget decides what a
+			// playground on Ankra Cloud can be ordered at, so the listing
+			// must not print a line about either.
 			OrganisationHasPaidPlan: false,
+			Quota:                   client.PlaygroundMemoryQuota{LimitMiB: 8192},
 			Plans: []client.PlaygroundPlan{
 				{ID: "trial", DisplayName: "Trial", Vcpus: 1, MemoryGB: 2, StorageGB: 20, PriceMonthlyCents: 0, Currency: "eur", Available: true},
 				{ID: "small", DisplayName: "Small", Vcpus: 2, MemoryGB: 4, StorageGB: 50, PriceMonthlyCents: 1350, Currency: "eur", Available: true},
@@ -147,9 +155,14 @@ func TestPlaygroundPlansListsSizesWithPricesAndAvailability(t *testing.T) {
 	}
 	output := buffer.String()
 	for _, expected := range []string{"trial", "free", "small", "€13.50/mo", "large", "at capacity right now",
-		"create --size", "billing plan"} {
+		"create --size"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected %q in the listing, got: %s", expected, output)
+		}
+	}
+	for _, unexpected := range []string{"billing plan", "Memory budget", "playground-memory"} {
+		if strings.Contains(output, unexpected) {
+			t.Errorf("did not expect %q in the listing, got: %s", unexpected, output)
 		}
 	}
 }
@@ -177,18 +190,148 @@ func TestPlaygroundResizePassesTheSizeAndPrintsTheOutcome(t *testing.T) {
 		t.Errorf("resize call = %q, want "+playgroundTestClusterID+":medium", mock.resizeRequested)
 	}
 	output := buffer.String()
-	for _, expected := range []string{"Medium", "€28.80/mo", "pro-rata"} {
+	for _, expected := range []string{"resize started", "Medium", "€28.80/mo", "bills it to your Ankra Cloud account from the change"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected %q in output, got: %s", expected, output)
 		}
 	}
+	if strings.Contains(output, "pro-rata") {
+		t.Errorf("Ankra Cloud does not bill a resize pro-rata, got: %s", output)
+	}
 }
 
+func TestPlaygroundResizeSaysWhatHappensForEachShape(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		status      *client.PlaygroundStatus
+		statusError error
+		expected    string
+		unexpected  string
+	}{
+		"a dev cluster restarts its server": {
+			status:     &client.PlaygroundStatus{Shape: stringPointer(client.PlaygroundShapeDevCluster)},
+			expected:   "restarts the server",
+			unexpected: "node",
+		},
+		"Ankra Cloud Kubernetes moves its node": {
+			status:     &client.PlaygroundStatus{Shape: stringPointer(client.PlaygroundShapeManaged)},
+			expected:   "moves the playground's node",
+			unexpected: "server",
+		},
+		"a platform that does not say is read as a dev cluster": {
+			status:   &client.PlaygroundStatus{},
+			expected: "restarts the server",
+		},
+		"an unreadable status is read as a dev cluster": {
+			statusError: errors.New("unavailable"),
+			expected:    "restarts the server",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withPlaygroundMock(t, &playgroundMock{
+				status:      testCase.status,
+				statusError: testCase.statusError,
+				resizeResult: &client.ResizePlaygroundResult{
+					ClusterID: playgroundTestClusterID,
+					Plan:      client.PlaygroundOrderedPlan{ID: "medium", DisplayName: "Medium", Vcpus: 4, MemoryGB: 8},
+				},
+			})
+			clusterPlaygroundResizeSize = "medium"
+			t.Cleanup(func() { clusterPlaygroundResizeSize = "" })
+			buffer := &strings.Builder{}
+			clusterPlaygroundResizeCmd.SetOut(buffer)
+			t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+			if runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID}); runError != nil {
+				t.Fatalf("resize failed: %v", runError)
+			}
+			firstLine, _, _ := strings.Cut(buffer.String(), "\n")
+			if !strings.Contains(firstLine, testCase.expected) {
+				t.Errorf("expected %q in %q", testCase.expected, firstLine)
+			}
+			if testCase.unexpected != "" && strings.Contains(firstLine, testCase.unexpected) {
+				t.Errorf("did not expect %q in %q", testCase.unexpected, firstLine)
+			}
+		})
+	}
+}
+
+func TestPlaygroundResizeHelpNamesNoEngine(t *testing.T) {
+	help := strings.ToLower(clusterPlaygroundResizeCmd.Long)
+	for _, engine := range []string{"vcluster", "kamaji", "k3s"} {
+		if strings.Contains(help, engine) {
+			t.Errorf("the resize help names %q", engine)
+		}
+	}
+	if !strings.Contains(clusterPlaygroundResizeCmd.Long, "Ankra Cloud Kubernetes cannot be resized yet") {
+		t.Errorf("the resize help does not say an Ankra Cloud Kubernetes playground cannot be resized yet")
+	}
+}
+
+func TestPlaygroundStatusShowsWhatItRunsOnAndWhenItIsUsuallyReady(t *testing.T) {
+	expectedReadySeconds := 360
+	withPlaygroundMock(t, &playgroundMock{status: &client.PlaygroundStatus{
+		ClusterID:            playgroundTestClusterID,
+		Phase:                "provisioning",
+		ExpiresAt:            "2026-08-14T09:00:00Z",
+		Shape:                stringPointer(client.PlaygroundShapeManaged),
+		ExpectedReadySeconds: &expectedReadySeconds,
+	}})
+	output := captureStdout(t, func() {
+		if runError := clusterPlaygroundStatusCmd.RunE(clusterPlaygroundStatusCmd, []string{playgroundTestClusterID}); runError != nil {
+			t.Fatalf("status failed: %v", runError)
+		}
+	})
+	for _, expected := range []string{"Runs on:    Ankra Cloud Kubernetes", "Ready in:   usually about 6 minutes from order"} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("expected %q in the output, got: %s", expected, output)
+		}
+	}
+}
+
+func TestPlaygroundStatusOmitsTheUsualStartOnceReadyAndAnUnknownShape(t *testing.T) {
+	expectedReadySeconds := 150
+	withPlaygroundMock(t, &playgroundMock{status: &client.PlaygroundStatus{
+		ClusterID:            playgroundTestClusterID,
+		Phase:                "ready",
+		ExpiresAt:            "2026-08-14T09:00:00Z",
+		Shape:                stringPointer("something_new"),
+		ExpectedReadySeconds: &expectedReadySeconds,
+	}})
+	output := captureStdout(t, func() {
+		if runError := clusterPlaygroundStatusCmd.RunE(clusterPlaygroundStatusCmd, []string{playgroundTestClusterID}); runError != nil {
+			t.Fatalf("status failed: %v", runError)
+		}
+	})
+	for _, unexpected := range []string{"Ready in:", "Runs on:"} {
+		if strings.Contains(output, unexpected) {
+			t.Errorf("did not expect %q in the output, got: %s", unexpected, output)
+		}
+	}
+}
+
+func TestFormatUsualStart(t *testing.T) {
+	for seconds, expected := range map[int]string{
+		150: "usually about 2.5 minutes from order",
+		360: "usually about 6 minutes from order",
+		60:  "usually about 1 minute from order",
+		10:  "usually about 1 minute from order",
+	} {
+		if formatted := formatUsualStart(seconds); formatted != expected {
+			t.Errorf("formatUsualStart(%d) = %q, want %q", seconds, formatted, expected)
+		}
+	}
+}
+
+// `plans` lists what a new playground is created at, not the plans an
+// existing one can move to, so the refusal must not send the reader there.
 func TestPlaygroundResizeRequiresTheSizeFlag(t *testing.T) {
 	withPlaygroundMock(t, &playgroundMock{})
 	clusterPlaygroundResizeSize = ""
-	if err := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID}); err == nil {
+	err := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+	if err == nil {
 		t.Fatal("resize without --size must refuse")
+	}
+	if strings.Contains(err.Error(), "playground plans") {
+		t.Errorf("the refusal points at `plans`, which does not list resize sizes: %v", err)
 	}
 }
 
@@ -427,22 +570,20 @@ func TestPlaygroundDestroySurfacesTheServerError(t *testing.T) {
 	}
 }
 
-// A custom plan is invoiced against its agreement rather than collected by
-// Stripe, so the order gate never asks for a card and the listing must not
-// either. Every other plan still says so - including against a server too old
-// to send the field, where an absent answer is not an exemption.
-func TestPlaygroundPlansAsksForACardOnlyWhereStripeCollects(t *testing.T) {
+// A playground on Ankra Cloud is paid for through the organisation's Ankra
+// Cloud account, never through a card on Ankra's own billing page, so the
+// listing asks for no card whatever the billing plan answers.
+func TestPlaygroundPlansNeverAsksForACardOnTheBillingPage(t *testing.T) {
 	requiresCard := true
 	exemptFromCard := false
 
 	for _, testCase := range []struct {
 		name          string
 		requiresField *bool
-		wantCardLine  bool
 	}{
-		{name: "custom plan", requiresField: &exemptFromCard, wantCardLine: false},
-		{name: "Stripe-collected plan", requiresField: &requiresCard, wantCardLine: true},
-		{name: "server predating the field", requiresField: nil, wantCardLine: true},
+		{name: "custom plan", requiresField: &exemptFromCard},
+		{name: "Stripe-collected plan", requiresField: &requiresCard},
+		{name: "server predating the field", requiresField: nil},
 	} {
 		withPlaygroundMock(t, &playgroundMock{
 			plansCatalog: &client.PlaygroundPlanCatalog{
@@ -464,9 +605,8 @@ func TestPlaygroundPlansAsksForACardOnlyWhereStripeCollects(t *testing.T) {
 		}
 		output := buffer.String()
 		clusterPlaygroundPlansCmd.SetOut(nil)
-		if hasCardLine := strings.Contains(output, "payment card on file"); hasCardLine != testCase.wantCardLine {
-			t.Errorf("%s: card line present = %v, want %v; output: %s",
-				testCase.name, hasCardLine, testCase.wantCardLine, output)
+		if strings.Contains(output, "payment card on file") {
+			t.Errorf("%s: the listing asks for a card on the billing page; output: %s", testCase.name, output)
 		}
 	}
 }
@@ -478,7 +618,7 @@ func TestPlaygroundPlansAsksForACardOnlyWhereStripeCollects(t *testing.T) {
 func TestPlaygroundCommandsResolveAClusterName(t *testing.T) {
 	mock := &playgroundMock{
 		clusters: []client.ClusterListItem{
-			{ID: "11111111-2222-4333-8444-555555555555", Name: "other"},
+			{ID: "0b7c4d0c-5f6a-4b8c-9d0e-1f2a3b4c5d6f", Name: "other"},
 			{ID: playgroundTestClusterID, Name: "playground"},
 		},
 		status:        &client.PlaygroundStatus{ClusterID: playgroundTestClusterID, Phase: "ready", ExpiresAt: "2026-08-14T09:00:00Z"},
@@ -579,6 +719,92 @@ func TestFormatPlaygroundDeadline(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			if got := formatPlaygroundDeadline(testCase.timestamp, now); got != testCase.want {
 				t.Errorf("formatPlaygroundDeadline(%q) = %q, want %q", testCase.timestamp, got, testCase.want)
+			}
+		})
+	}
+}
+
+// setPlaygroundResizeDisk sets --disk as the command line would, and
+// clears it after the test so the next one reads no disk.
+func setPlaygroundResizeDisk(t *testing.T, value string) {
+	t.Helper()
+	if setError := clusterPlaygroundResizeCmd.Flags().Set("disk", value); setError != nil {
+		t.Fatalf("set --disk: %v", setError)
+	}
+	t.Cleanup(func() {
+		clusterPlaygroundResizeDisk = 0
+		clusterPlaygroundResizeCmd.Flags().Lookup("disk").Changed = false
+	})
+}
+
+func TestPlaygroundResizeDiskGrowsTheDiskAndSaysTheServerRestarts(t *testing.T) {
+	mock := &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
+		ClusterID: playgroundTestClusterID, RestartsServer: true,
+		Plan: client.PlaygroundOrderedPlan{ID: "starter-8c-16g", DisplayName: "starter-8c-16g", Vcpus: 8, MemoryGB: 16},
+		Disk: &client.PlaygroundDiskGrowth{FromGB: 20, ToGB: 160, OperationID: "op-grow"},
+	}}
+	withPlaygroundMock(t, mock)
+	setPlaygroundResizeDisk(t, "160")
+	buffer := &strings.Builder{}
+	clusterPlaygroundResizeCmd.SetOut(buffer)
+	t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+	if runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID}); runError != nil {
+		t.Fatalf("grow disk failed: %v", runError)
+	}
+	if mock.diskRequested != playgroundTestClusterID+":160" || mock.resizeRequested != "" {
+		t.Fatalf("disk call = %q, plan call = %q; want only the disk growth to 160 GB", mock.diskRequested, mock.resizeRequested)
+	}
+	for _, expected := range []string{"disk growth started", "restarts the server", "20 GB to 160 GB", "op-grow", "beyond what the plan includes"} {
+		if !strings.Contains(buffer.String(), expected) {
+			t.Errorf("expected %q in output, got: %s", expected, buffer.String())
+		}
+	}
+}
+
+func TestPlaygroundResizeDiskRefusesBadAsksBeforeCallingThePlatform(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		disk     string
+		size     string
+		expected string
+	}{
+		"both a size and a disk": {disk: "160", size: "starter-8c-16g", expected: "not both"},
+		"a disk of no size":      {disk: "0", expected: "whole number of GB"},
+		"a negative disk":        {disk: "-20", expected: "whole number of GB"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &playgroundMock{}
+			withPlaygroundMock(t, mock)
+			setPlaygroundResizeDisk(t, testCase.disk)
+			clusterPlaygroundResizeSize = testCase.size
+			t.Cleanup(func() { clusterPlaygroundResizeSize = "" })
+			runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+			if runError == nil || !strings.Contains(runError.Error(), testCase.expected) || exitCodeFor(runError) != exitUsage {
+				t.Fatalf("resize = %v (exit %d), want a usage error saying %q", runError, exitCodeFor(runError), testCase.expected)
+			}
+			if mock.diskRequested != "" || mock.resizeRequested != "" {
+				t.Fatalf("a refused ask reached the platform: disk %q, plan %q", mock.diskRequested, mock.resizeRequested)
+			}
+		})
+	}
+}
+
+func TestPlaygroundResizeDiskRefusesAnAnswerThatDoesNotConfirmTheGrowth(t *testing.T) {
+	for name, disk := range map[string]*client.PlaygroundDiskGrowth{
+		"no growth in the answer":    nil,
+		"a growth to another size":   {FromGB: 20, ToGB: 80, OperationID: "op-grow"},
+		"a growth to no size at all": {FromGB: 20, OperationID: "op-grow"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withPlaygroundMock(t, &playgroundMock{resizeResult: &client.ResizePlaygroundResult{
+				ClusterID: playgroundTestClusterID, Plan: client.PlaygroundOrderedPlan{ID: "starter-1c-2g"}, Disk: disk,
+			}})
+			setPlaygroundResizeDisk(t, "160")
+			buffer := &strings.Builder{}
+			clusterPlaygroundResizeCmd.SetOut(buffer)
+			t.Cleanup(func() { clusterPlaygroundResizeCmd.SetOut(nil) })
+			runError := clusterPlaygroundResizeCmd.RunE(clusterPlaygroundResizeCmd, []string{playgroundTestClusterID})
+			if !errors.Is(runError, errPlaygroundDiskGrowthUnconfirmed) || strings.Contains(buffer.String(), "started") {
+				t.Fatalf("answer = %v, output %q; want it refused and nothing reported as started", runError, buffer.String())
 			}
 		})
 	}

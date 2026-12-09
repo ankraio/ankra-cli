@@ -15,7 +15,7 @@ import (
 var managedCmd = &cobra.Command{
 	Use:   "managed",
 	Short: "Manage cloud-managed Kubernetes clusters",
-	Long:  "Create, delete, stop and start, scale node pools, and upgrade cloud-managed Kubernetes clusters on DOKS, UpCloud UKS, GKE, OVH MKS, AKS, EKS, Scaleway Kapsule, and Ankra Cloud Kubernetes.",
+	Long:  "Create, delete, stop and start, scale node pools, and upgrade cloud-managed Kubernetes clusters on DOKS, UpCloud UKS, GKE, OVH MKS, AKS, EKS, Scaleway Kapsule, Ankra Cloud Kubernetes, and TransIP Kubernetes (closed beta: answers not found until the transip_provider feature flag is on for your organisation).",
 }
 
 var managedCreateCmd = &cobra.Command{
@@ -99,7 +99,7 @@ var managedCreateCmd = &cobra.Command{
 
 		result, err := apiClient.CreateManagedCluster(provider, request)
 		if err != nil {
-			return fmt.Errorf("creating managed cluster: %w", err)
+			return fmt.Errorf("creating managed cluster: %w", withTransIPNotEnabledHint(provider, err))
 		}
 
 		if handled, err := renderStructured(cmd, result); err != nil {
@@ -110,6 +110,12 @@ var managedCreateCmd = &cobra.Command{
 
 		fmt.Printf("Managed %s cluster '%s' created successfully!\n", provider, result.Name)
 		fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
+		if len(result.Warnings) > 0 {
+			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
+			for _, warning := range result.Warnings {
+				fmt.Printf("    - %s\n", warning.Message)
+			}
+		}
 		fmt.Printf("\nView it in the UI:\n  %s\n", portalClusterURLByID(result.ClusterID))
 		return nil
 	},
@@ -118,7 +124,12 @@ var managedCreateCmd = &cobra.Command{
 var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "delete <cluster_id|name>",
 	Short: "Delete a managed Kubernetes cluster",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a managed Kubernetes cluster: its control plane, node pools and
+workloads are destroyed at the provider, and the cluster leaves Ankra.
+
+To take the cluster out of Ankra and keep it running at the provider, use
+` + "`ankra cluster managed disconnect`" + `.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider, err := parseManagedProviderFlag(cmd)
 		if err != nil {
@@ -165,6 +176,69 @@ var managedDeleteCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		}
 		if result.ResourcesMarked > 0 {
 			fmt.Printf("  Resources queued for deletion: %d\n", result.ResourcesMarked)
+		}
+		if len(result.Errors) > 0 {
+			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
+			for _, warning := range result.Errors {
+				fmt.Printf("    - %s\n", warning)
+			}
+		}
+		return nil
+	},
+})
+
+var managedDisconnectCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
+	Use:   "disconnect <cluster_id|name>",
+	Short: "Remove a managed cluster from Ankra and keep it running at the provider",
+	Long: `Remove a managed Kubernetes cluster from Ankra and leave it running at the
+provider, which keeps charging for it. It works for a cluster Ankra created and
+for an imported one, and the cluster can be imported again with
+` + "`ankra cluster managed import`" + `.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		provider, providerError := parseManagedProviderFlag(cmd)
+		if providerError != nil {
+			return providerError
+		}
+		// Refuse a bad -o before anything is disconnected, not after.
+		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+			return formatError
+		}
+
+		clusterID, resolveError := resolveClusterArg(args[0])
+		if resolveError != nil {
+			return resolveError
+		}
+		force, _ := cmd.Flags().GetBool("force")
+		yes, _ := cmd.Flags().GetBool("yes")
+
+		warnDeprovisionOrganisationRoles(cmd, clusterID, clusterTarget(args[0], clusterID))
+		if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Disconnect managed %s cluster %s from Ankra? It keeps running at the provider, which keeps charging for it. [y/N]: ",
+				provider, clusterTarget(args[0], clusterID)),
+			yes); promptError != nil {
+			return promptError
+		}
+
+		result, disconnectError := apiClient.DisconnectManagedCluster(provider, clusterID, force)
+		if disconnectError != nil {
+			return fmt.Errorf("disconnecting managed cluster: %w", disconnectError)
+		}
+
+		if handled, renderError := renderStructured(cmd, result); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+
+		if result.Success {
+			fmt.Println(text.FgGreen.Sprint("Managed cluster disconnect started. It keeps running at the provider."))
+		} else {
+			fmt.Println("Managed cluster disconnect requested with issues.")
+		}
+		fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
+		if result.OperationID != nil {
+			fmt.Printf("  Operation ID: %s\n", *result.OperationID)
 		}
 		if len(result.Errors) > 0 {
 			fmt.Println(text.FgYellow.Sprint("  Warnings:"))
@@ -516,7 +590,7 @@ var managedUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	},
 })
 
-const managedProviderFlagHelp = "Managed Kubernetes provider (doks, uks, gke, ovh_mks, aks, eks, kapsule, ankracloud_k8s)"
+const managedProviderFlagHelp = "Managed Kubernetes provider (doks, uks, gke, ovh_mks, aks, eks, kapsule, ankracloud_k8s, transip)"
 
 var managedDiscoverCmd = &cobra.Command{
 	Use:   "discover",
@@ -531,7 +605,7 @@ var managedDiscoverCmd = &cobra.Command{
 
 		result, err := apiClient.DiscoverManagedClusters(provider, credentialID)
 		if err != nil {
-			return fmt.Errorf("discovering managed clusters: %w", err)
+			return fmt.Errorf("discovering managed clusters: %w", withTransIPNotEnabledHint(provider, err))
 		}
 
 		if handled, err := renderStructured(cmd, result); err != nil {
@@ -600,7 +674,7 @@ var managedImportCmd = &cobra.Command{
 
 		result, err := apiClient.ImportManagedCluster(provider, request)
 		if err != nil {
-			return fmt.Errorf("importing managed cluster: %w", err)
+			return fmt.Errorf("importing managed cluster: %w", withTransIPNotEnabledHint(provider, err))
 		}
 
 		if handled, err := renderStructured(cmd, result); err != nil {
@@ -637,8 +711,10 @@ func parseManagedProviderFlag(cmd *cobra.Command) (client.ManagedK8sProvider, er
 		return client.ManagedK8sProviderKapsule, nil
 	case "ankracloud_k8s", "ankracloud-k8s", "ankra-cloud-k8s":
 		return client.ManagedK8sProviderAnkraCloudK8s, nil
+	case "transip":
+		return client.ManagedK8sProviderTransIP, nil
 	default:
-		return "", fmt.Errorf("invalid provider %q: must be one of doks, uks, gke, ovh_mks, aks, eks, kapsule, ankracloud_k8s", providerValue)
+		return "", fmt.Errorf("invalid provider %q: must be one of doks, uks, gke, ovh_mks, aks, eks, kapsule, ankracloud_k8s, transip", providerValue)
 	}
 }
 
@@ -770,8 +846,22 @@ func parseManagedAutoscalingFlags(cmd *cobra.Command) (*client.ManagedNodePoolAu
 var aksOnlyFlags = []string{"resource-group", "network-plugin", "sku-tier", "private-cluster", "vnet-subnet-id", "maintenance-window"}
 
 // aksPlacementFlags are the pool placement flags the AKS lane accepts on the
-// initial pool (create) and on node-pool add.
+// initial pool (create) and on node-pool add. TransIP takes --zone alone
+// (parseTransIPPoolPlacementFlags).
 var aksPlacementFlags = []string{"zone", "os-disk-type", "os-disk-size-gb", "spot", "spot-max-price"}
+
+// transIPPlacementFlag is the one AKS placement flag TransIP has a
+// counterpart for: the availability zone of a pool.
+const transIPPlacementFlag = "zone"
+
+// transIPRefusedPlacementFlags are the AKS placement flags TransIP has no
+// counterpart for: it sizes the disk by the node size and sells no spot. It
+// is aksPlacementFlags without transIPPlacementFlag, so a placement flag
+// added for AKS is refused for TransIP until TransIP is taught it, rather
+// than sent and ignored.
+var transIPRefusedPlacementFlags = slices.DeleteFunc(slices.Clone(aksPlacementFlags), func(flagName string) bool {
+	return flagName == transIPPlacementFlag
+})
 
 func refuseFlagsForProvider(cmd *cobra.Command, provider client.ManagedK8sProvider, flagNames []string) error {
 	for _, flagName := range flagNames {
@@ -857,7 +947,13 @@ func parseAksMaintenanceWindow(raw string) (*client.AksMaintenanceWindow, error)
 // spot, so create does not register the spot flags.
 func parseManagedPoolPlacementFlags(cmd *cobra.Command, provider client.ManagedK8sProvider, allowSpot bool) (client.ManagedNodePoolPlacement, error) {
 	var placement client.ManagedNodePoolPlacement
+	if provider == client.ManagedK8sProviderTransIP {
+		return parseTransIPPoolPlacementFlags(cmd, provider)
+	}
 	if provider != client.ManagedK8sProviderAks {
+		if cmd.Flags().Changed("zone") {
+			return placement, withExitCode(exitUsage, fmt.Errorf("--zone is only supported with --provider aks or transip, not %q", provider))
+		}
 		return placement, refuseFlagsForProvider(cmd, provider, aksPlacementFlags)
 	}
 	if cmd.Flags().Changed("zone") {
@@ -898,6 +994,28 @@ func parseManagedPoolPlacementFlags(cmd *cobra.Command, provider client.ManagedK
 	return placement, nil
 }
 
+// parseTransIPPoolPlacementFlags reads --zone for a TransIP node pool.
+// TransIP places each node pool in one availability zone; a pool that names
+// none takes the cluster's --location on create, and on node-pool add the
+// zone the cluster's pools share (a cluster whose pools sit in several zones
+// has to be told which).
+func parseTransIPPoolPlacementFlags(cmd *cobra.Command, provider client.ManagedK8sProvider) (client.ManagedNodePoolPlacement, error) {
+	var placement client.ManagedNodePoolPlacement
+	if refusal := refuseFlagsForProvider(cmd, provider, transIPRefusedPlacementFlags); refusal != nil {
+		return placement, refusal
+	}
+	if !cmd.Flags().Changed("zone") {
+		return placement, nil
+	}
+	rawZone, _ := cmd.Flags().GetString("zone")
+	zone := strings.TrimSpace(rawZone)
+	if zone == "" || strings.ContainsAny(zone, ", ") {
+		return placement, withExitCode(exitUsage, fmt.Errorf("--zone with --provider transip names one availability zone, for example ams0, not %q", rawZone))
+	}
+	placement.Zone = &zone
+	return placement, nil
+}
+
 // managedLifecycleError decorates stop/start API refusals: when the backend
 // answers that the provider cannot stop or start clusters, remind the user
 // that only AKS currently supports it.
@@ -916,7 +1034,7 @@ func init() {
 	managedCreateCmd.Flags().String("name", "", "Cluster name")
 	registerClusterClassificationFlags(managedCreateCmd)
 	managedCreateCmd.Flags().String("credential-id", "", "Cloud credential ID (optional with --provider ankracloud_k8s: Ankra uses the organisation's built-in Ankra Cloud credential)")
-	managedCreateCmd.Flags().String("location", "", "Region or zone for the cluster")
+	managedCreateCmd.Flags().String("location", "", "Region or zone for the cluster (transip: the availability zone, e.g. ams0 or rtm0)")
 	managedCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional)")
 	managedCreateCmd.Flags().String("node-pool-name", "workers", "Initial node pool name")
 	managedCreateCmd.Flags().String("node-pool-size", "", "Initial node pool size/plan")
@@ -925,7 +1043,7 @@ func init() {
 	managedCreateCmd.Flags().String("gitops-repository", "", "GitOps repository URL (optional)")
 	managedCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch (optional)")
 	managedCreateCmd.Flags().String("private-network-id", "", "Private network ID: required with --provider kapsule; optional with --provider ankracloud_k8s (default: Ankra creates ankra-<name>)")
-	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.100.0.0/24)")
+	managedCreateCmd.Flags().String("network-cidr", "", "Ankra Cloud Kubernetes: CIDR of the network Ankra creates (server default 10.0.0.0/24)")
 	managedCreateCmd.Flags().Bool("public-ipv4", true, "Ankra Cloud Kubernetes: give the API endpoint a public IPv4 address")
 	managedCreateCmd.Flags().Bool("dev-cluster", false, "Ankra Cloud Kubernetes: create a dev cluster, one server that is control plane, node, load balancer and gateway, sized by --node-pool-size (development only, no control-plane fee)")
 	managedCreateCmd.Flags().String("control-plane", "", "Control plane tier for an Ankra Cloud managed cluster: development (one replica, no control plane fee, you pay for the nodes only, not for production) or production (three replicas, the default)")
@@ -938,7 +1056,7 @@ func init() {
 	managedCreateCmd.Flags().Bool("private-cluster", false, "AKS: private API server endpoint")
 	managedCreateCmd.Flags().String("vnet-subnet-id", "", "AKS: ARM id of the subnet every node pool joins (default: AKS-managed VNet)")
 	managedCreateCmd.Flags().String("maintenance-window", "", "AKS: planned maintenance window as <Weekday>:<start-hour>:<hours> in UTC, e.g. Saturday:22:4")
-	managedCreateCmd.Flags().String("zone", "", "AKS: availability zone(s) for the initial pool, comma-separated (e.g. 1,2,3)")
+	managedCreateCmd.Flags().String("zone", "", "AKS: availability zone(s) for the initial pool, comma-separated (e.g. 1,2,3); TransIP: the one availability zone of the initial pool (default: --location)")
 	managedCreateCmd.Flags().String("os-disk-type", "", "AKS: OS disk type for the initial pool, Managed or Ephemeral")
 	managedCreateCmd.Flags().Int("os-disk-size-gb", 0, "AKS: OS disk size in GB for the initial pool (at least 30)")
 	_ = managedCreateCmd.MarkFlagRequired("provider")
@@ -951,6 +1069,11 @@ func init() {
 	managedDeleteCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 	_ = managedDeleteCmd.MarkFlagRequired("provider")
 
+	managedDisconnectCmd.Flags().String("provider", "", managedProviderFlagHelp)
+	managedDisconnectCmd.Flags().Bool("force", false, "Disconnect even when the cluster is in a non-idle state")
+	managedDisconnectCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
+	_ = managedDisconnectCmd.MarkFlagRequired("provider")
+
 	managedNodePoolAddCmd.Flags().String("provider", "", managedProviderFlagHelp)
 	managedNodePoolAddCmd.Flags().String("name", "", "Node pool name")
 	managedNodePoolAddCmd.Flags().String("size", "", "Node pool size/plan")
@@ -958,7 +1081,7 @@ func init() {
 	managedNodePoolAddCmd.Flags().Bool("autoscaling", false, "Enable autoscaling for the node pool")
 	managedNodePoolAddCmd.Flags().Int("autoscaling-min", 0, "Minimum node count while autoscaling (requires --autoscaling)")
 	managedNodePoolAddCmd.Flags().Int("autoscaling-max", 0, "Maximum node count while autoscaling (requires --autoscaling)")
-	managedNodePoolAddCmd.Flags().String("zone", "", "AKS: availability zone(s), comma-separated (e.g. 1,2,3)")
+	managedNodePoolAddCmd.Flags().String("zone", "", "AKS: availability zone(s), comma-separated (e.g. 1,2,3); TransIP: the pool's one availability zone (default: the zone the cluster's pools share)")
 	managedNodePoolAddCmd.Flags().String("os-disk-type", "", "AKS: OS disk type, Managed or Ephemeral")
 	managedNodePoolAddCmd.Flags().Int("os-disk-size-gb", 0, "AKS: OS disk size in GB (at least 30)")
 	managedNodePoolAddCmd.Flags().Bool("spot", false, "AKS: run the pool on spot capacity (never the cluster's first pool)")
@@ -1012,8 +1135,8 @@ func init() {
 	_ = managedImportCmd.MarkFlagRequired("provider-cluster-id")
 
 	managedNodePoolCmd.AddCommand(managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd)
-	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	managedCmd.AddCommand(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 	clusterCmd.AddCommand(managedCmd)
 
-	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
+	registerStructuredOutputFlags(managedCreateCmd, managedDeleteCmd, managedDisconnectCmd, managedNodePoolAddCmd, managedNodePoolScaleCmd, managedNodePoolDeleteCmd, managedNodePoolUpdateCmd, managedUpgradeCmd, managedStopCmd, managedStartCmd, managedDiscoverCmd, managedImportCmd)
 }

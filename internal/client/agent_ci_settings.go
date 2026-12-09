@@ -99,6 +99,16 @@ type AgentCISettings struct {
 	// reported", never "none".
 	CIBuildAppArmorProfile       *string `json:"ci_build_apparmor_profile,omitempty" yaml:"ci_build_apparmor_profile,omitempty"`
 	SupportsBuildAppArmorProfile *bool   `json:"supports_build_apparmor_profile,omitempty" yaml:"supports_build_apparmor_profile,omitempty"`
+	// SupportsBuildAppArmorManaged says whether the cluster's agent advertises
+	// the Ankra-managed build profile (AgentCIBuildAppArmorManagedProfile):
+	// the agent ships the profile, loads it on the nodes and keeps builds on
+	// the nodes where it is loaded. Without it the platform sends a stored
+	// ankra-managed to no build. BuildAppArmorManagedStatus is what the last
+	// build that carried ankra-managed reported about the nodes. Both are nil
+	// on a platform older than the managed profile, and the status is nil
+	// until a build reports it.
+	SupportsBuildAppArmorManaged *bool                              `json:"supports_build_apparmor_managed,omitempty" yaml:"supports_build_apparmor_managed,omitempty"`
+	BuildAppArmorManagedStatus   *AgentCIBuildAppArmorManagedStatus `json:"build_apparmor_managed_status,omitempty" yaml:"build_apparmor_managed_status,omitempty"`
 	// CIStepWorkspaces is the cluster's step workspaces mode (off, shadow or
 	// on): whether a run whose pipeline declares workspace.mode: per_step gets
 	// a workspace for each step, so its steps can run on different nodes,
@@ -114,7 +124,35 @@ type AgentCISettings struct {
 	// is nil on a platform older than the setting, which is "not reported",
 	// never "inherits": nobody chose anything there.
 	AnkraWorkspaceStorageClass *string `json:"ankra_workspace_storage_class,omitempty" yaml:"ankra_workspace_storage_class,omitempty"`
+	// CIStorageClassEffective is the StorageClass a new pipeline run's
+	// workspace claim names on the cluster: the stored class when one is set,
+	// ankra-ci-node-local when the run's workspace is kept on the disk of its
+	// node, and "" when the claim names none and the cluster's default class
+	// decides. CINodeLocalStorage says why, as one of the
+	// AgentCINodeLocalStorage verdicts. Both are nil when the platform could
+	// not read the cluster's StorageClasses or predates the fields, which is
+	// "not reported", never "the default". SupportsNodeLocalStorage says
+	// whether the cluster's agent advertises that it can keep workspaces on
+	// its nodes' disks; nil on a platform older than the field.
+	CIStorageClassEffective  *string `json:"ci_storage_class_effective,omitempty" yaml:"ci_storage_class_effective,omitempty"`
+	CINodeLocalStorage       *string `json:"ci_node_local_storage,omitempty" yaml:"ci_node_local_storage,omitempty"`
+	SupportsNodeLocalStorage *bool   `json:"supports_node_local_storage,omitempty" yaml:"supports_node_local_storage,omitempty"`
 }
+
+// The verdicts of ci_node_local_storage: why a new run's workspace is kept
+// where it is. in_effect keeps it on the disk of the run's node, because the
+// cluster has no StorageClass Ankra may use that creates volumes;
+// agent_unsupported is that same cluster with an agent that cannot do it, so
+// the workspace gets no volume; storage_class_set uses the class a person
+// named; default_storage_class leaves it to the cluster's default class; and
+// unknown is a cluster whose StorageClasses the platform has not read.
+const (
+	AgentCINodeLocalStorageInEffect            = "in_effect"
+	AgentCINodeLocalStorageAgentUnsupported    = "agent_unsupported"
+	AgentCINodeLocalStorageStorageClassSet     = "storage_class_set"
+	AgentCINodeLocalStorageDefaultStorageClass = "default_storage_class"
+	AgentCINodeLocalStorageUnknown             = "unknown"
+)
 
 // The run reservation modes. off computes nothing (every cluster's default),
 // shadow computes and records each run's reservation without holding any
@@ -157,6 +195,39 @@ const (
 // refusals name them.
 var AgentCIStepWorkspacesModes = []string{
 	AgentCIStepWorkspacesOff, AgentCIStepWorkspacesShadow, AgentCIStepWorkspacesOn,
+}
+
+// AgentCIBuildAppArmorManaged is the reserved build AppArmor profile value
+// that asks the cluster's agent to ship, load and route the profile itself,
+// rather than naming one an operator installed on the nodes.
+// AgentCIBuildAppArmorManagedProfile is the profile name the agent loads on
+// the nodes and renders on the build pod.
+const (
+	AgentCIBuildAppArmorManaged        = "ankra-managed"
+	AgentCIBuildAppArmorManagedProfile = "ankra-managed-rootless-buildkit"
+)
+
+// AgentCIBuildAppArmorManagedStatus is what the last build that carried the
+// Ankra-managed profile reported: the profile and its version (the first 12
+// hex characters of the profile text's sha256), how many nodes builds can run
+// on and on how many the profile is loaded, and the nodes themselves (capped
+// by the agent, so the counts are exact and the list may not be). ReportedAt
+// is when the platform recorded the report.
+type AgentCIBuildAppArmorManagedStatus struct {
+	Profile        string                            `json:"profile" yaml:"profile"`
+	ProfileVersion string                            `json:"profile_version" yaml:"profile_version"`
+	NodesDesired   int                               `json:"nodes_desired" yaml:"nodes_desired"`
+	NodesLoaded    int                               `json:"nodes_loaded" yaml:"nodes_loaded"`
+	Nodes          []AgentCIBuildAppArmorManagedNode `json:"nodes" yaml:"nodes"`
+	ReportedAt     string                            `json:"reported_at,omitempty" yaml:"reported_at,omitempty"`
+}
+
+// AgentCIBuildAppArmorManagedNode is one node the managed profile should be
+// loaded on, and when it is not, the agent's short reason.
+type AgentCIBuildAppArmorManagedNode struct {
+	Name    string `json:"name" yaml:"name"`
+	Loaded  bool   `json:"loaded" yaml:"loaded"`
+	Message string `json:"message,omitempty" yaml:"message,omitempty"`
 }
 
 // The placement modes: required pins every pipeline pod to the selected

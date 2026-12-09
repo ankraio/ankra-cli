@@ -206,10 +206,11 @@ func TestPipelineRepositoriesListShowsCICluster(t *testing.T) {
 }
 
 // TestPipelineRepositoriesConnectPassesApplicationAndCluster pins that
-// --application/--cluster (cluster PR #2509) reach the request unmodified.
+// --application/--cluster (cluster PR #2509) reach the request unmodified
+// when --cluster is already an id.
 func TestPipelineRepositoriesConnectPassesApplicationAndCluster(t *testing.T) {
 	applicationID := "app-1"
-	clusterID := "cluster-1"
+	clusterID := "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e"
 	mockClient := &pipelineLaneMock{connectRepositoryResult: &client.ConnectPipelineRepositoryResult{
 		PipelineRepository: client.PipelineRepository{
 			ID: "repo-1", Provider: "github", Owner: "acme", Name: "webapp",
@@ -229,6 +230,59 @@ func TestPipelineRepositoriesConnectPassesApplicationAndCluster(t *testing.T) {
 	if !strings.Contains(output, applicationID) || !strings.Contains(output, clusterID) {
 		t.Errorf("output = %q, want it to show the linked application and CI cluster", output)
 	}
+}
+
+// TestPipelineRepositoriesConnectResolvesAClusterName pins that --cluster
+// takes a cluster name the way set-cluster does: the platform takes only an
+// id, and a name sent raw was answered "Cluster not found in this
+// organisation" (ankra-594qvm).
+func TestPipelineRepositoriesConnectResolvesAClusterName(t *testing.T) {
+	clusterID := "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e"
+	mockClient := &pipelineConnectClusterNameMock{
+		pipelineLaneMock: pipelineLaneMock{connectRepositoryResult: &client.ConnectPipelineRepositoryResult{
+			PipelineRepository: client.PipelineRepository{
+				ID: "repo-1", Provider: "github", Owner: "acme", Name: "webapp", ClusterID: &clusterID,
+			},
+		}},
+		clusters: []client.ClusterListItem{{ID: clusterID, Name: "mac-mini"}},
+	}
+	if _, executeError := runPipelineCommand(t, mockClient, "repositories", "connect",
+		"--provider", "github", "--owner", "acme", "--name", "webapp", "--cluster", "mac-mini"); executeError != nil {
+		t.Fatalf("connect error = %v", executeError)
+	}
+	if mockClient.connectRepositoryRequest.ClusterID != clusterID {
+		t.Errorf("sent cluster %q, want the resolved id %q", mockClient.connectRepositoryRequest.ClusterID, clusterID)
+	}
+}
+
+// A cluster name that matches no cluster is refused before anything is
+// connected, with the not-found exit code the id path would also give.
+func TestPipelineRepositoriesConnectUnknownClusterNameConnectsNothing(t *testing.T) {
+	mockClient := &pipelineConnectClusterNameMock{
+		clusters: []client.ClusterListItem{{ID: "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e", Name: "mac-mini"}},
+	}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "connect",
+		"--provider", "github", "--owner", "acme", "--name", "webapp", "--cluster", "no-such-cluster")
+	if executeError == nil || exitCodeFor(executeError) != exitNotFound {
+		t.Fatalf("error = %v (exit %d), want a not-found error", executeError, exitCodeFor(executeError))
+	}
+	if mockClient.connectRepositoryCalls != 0 {
+		t.Errorf("ConnectPipelineRepository calls = %d, want 0", mockClient.connectRepositoryCalls)
+	}
+}
+
+// pipelineConnectClusterNameMock serves a cluster listing so connect can
+// resolve a --cluster name.
+type pipelineConnectClusterNameMock struct {
+	pipelineLaneMock
+
+	clusters []client.ClusterListItem
+}
+
+func (m *pipelineConnectClusterNameMock) ListClusters(page int, pageSize int) (*client.ClusterListResponse, error) {
+	response := &client.ClusterListResponse{Result: m.clusters}
+	response.Pagination.TotalPages = 1
+	return response, nil
 }
 
 func TestPipelineRepositoriesConnectApplicationNotFound(t *testing.T) {
@@ -286,8 +340,8 @@ func TestPipelineRepositoriesDisconnectDeclinedConfirmationDoesNotCall(t *testin
 	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 	mockClient := &pipelineLaneMock{}
 	previousClient := apiClient
-	apiClient = mockClient
-	t.Cleanup(func() { apiClient = previousClient })
+	apiClient = adaptMockClient(mockClient)
+	t.Cleanup(func() { apiClient = adaptMockClient(previousClient) })
 
 	pipelineCommand := newPipelineCommand()
 	var output bytes.Buffer
@@ -336,8 +390,8 @@ func TestPipelineRepositoriesDisconnectStructuredOutputStaysCleanOfThePrompt(t *
 	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 	mockClient := &pipelineLaneMock{}
 	previousClient := apiClient
-	apiClient = mockClient
-	t.Cleanup(func() { apiClient = previousClient })
+	apiClient = adaptMockClient(mockClient)
+	t.Cleanup(func() { apiClient = adaptMockClient(previousClient) })
 
 	pipelineCommand := newPipelineCommand()
 	var stdout, stderr bytes.Buffer
@@ -413,8 +467,6 @@ func TestPipelineRepositoriesSetClusterRequiresTheFlagAndAUUID(t *testing.T) {
 
 // pipelineSetClusterMock records the repository cluster change.
 type pipelineSetClusterMock struct {
-	baseMock
-
 	clusters     []client.ClusterListItem
 	result       *client.PipelineRepository
 	called       bool
@@ -516,8 +568,6 @@ func TestPipelineRepositoriesConnectWorkspacesOnlyNamesTheRepositoryWhenTheUndoF
 
 // pipelineSetModeMock records the repository mode change.
 type pipelineSetModeMock struct {
-	baseMock
-
 	called           bool
 	repositoryID     string
 	isWorkspacesOnly bool
@@ -583,5 +633,146 @@ func TestPipelineRepositoriesSetModeFailsWhenTheModeWasNotApplied(t *testing.T) 
 		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "workspaces-only")
 	if executeError == nil || !strings.Contains(executeError.Error(), "without applying the mode") {
 		t.Errorf("error = %v, want the unapplied mode reported", executeError)
+	}
+}
+
+// pipelineSetAutomaticRerunMock records the automatic re-run change and the
+// repository read.
+type pipelineSetAutomaticRerunMock struct {
+	called       bool
+	repositoryID string
+	isOn         bool
+	answered     *bool
+	isUnreported bool
+	err          error
+}
+
+func (m *pipelineSetAutomaticRerunMock) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context,
+	repositoryID string, isOn bool) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.isOn = true, repositoryID, isOn
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &isOn
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "acme", Name: "cluster",
+		AutomaticInfrastructureRerun: answered}, nil
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunSendsEachValue(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	for _, testCase := range []struct {
+		value          string
+		want           bool
+		wantLine       string
+		isSentenceWant bool
+	}{
+		{value: "on", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+		{value: "off", want: false, wantLine: "Auto re-run:    off"},
+		{value: "ON", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+	} {
+		mockClient := &pipelineSetAutomaticRerunMock{}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-automatic-rerun %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.isOn != testCase.want {
+			t.Errorf("set-automatic-rerun %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("set-automatic-rerun %s output = %q, want %q", testCase.value, output, testCase.wantLine)
+		}
+		if strings.Contains(output, pipelineAutomaticRerunOnSentence) != testCase.isSentenceWant {
+			t.Errorf("set-automatic-rerun %s output = %q, sentence wanted %v", testCase.value, output,
+				testCase.isSentenceWant)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticInfrastructureRerunAliasWorks(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-infrastructure-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+	if executeError != nil || !mockClient.called || !mockClient.isOn {
+		t.Errorf("alias: error = %v mock = %+v", executeError, mockClient)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "sometimes")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun", "acme/cluster", "on")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunFailsWhenNotStored(t *testing.T) {
+	for _, mockClient := range []*pipelineSetAutomaticRerunMock{
+		{answered: new(bool)},
+		{isUnreported: true},
+	} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the automatic re-run") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunPassesThePlatformError(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunStructuredOutputCarriesTheField(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["automatic_infrastructure_rerun"] != true {
+		t.Errorf("automatic_infrastructure_rerun = %v, want true", decoded["automatic_infrastructure_rerun"])
+	}
+}
+
+func TestPipelineRepositoriesGetShowsTheAutomaticRerun(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	isOn := true
+	for _, testCase := range []struct {
+		value    *bool
+		wantLine string
+	}{
+		{value: &isOn, wantLine: "Auto re-run:    on"},
+		{value: new(bool), wantLine: "Auto re-run:    off"},
+		{value: nil, wantLine: "Auto re-run:    -"},
+	} {
+		mockClient := &pipelineLaneMock{getRepositoryResult: &client.PipelineRepository{
+			ID: repositoryID, Provider: "github", Owner: "acme", Name: "cluster", DefaultBranch: "main",
+			AutomaticInfrastructureRerun: testCase.value,
+		}}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "get", repositoryID)
+		if executeError != nil {
+			t.Fatalf("get error = %v", executeError)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("output = %q, want %q", output, testCase.wantLine)
+		}
 	}
 }

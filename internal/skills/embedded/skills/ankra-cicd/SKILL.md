@@ -68,7 +68,8 @@ agent runs pipeline workers (`ankra cluster agent ci set --workers 2 --cluster <
 Git credential reaches the repository. A playground cluster has no StorageClass and cannot host CI
 steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
 (`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
-move once started. An `unknown command` is an old binary — `ankra upgrade`, never an absent feature.
+move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
+command` is an old binary — `ankra upgrade`, never an absent feature.
 
 ## 2. A bare repository: connect it
 
@@ -269,7 +270,8 @@ that will never post again.
 Ankra's rule is **logic is open, authority is closed.** Anyone may change what a stage *runs* on any
 branch; the *protected sections* — `permissions`, `secrets`, `credentials`, `on.pull_request.fork_policy`,
 the `services` catalog, `defaults.network` above `egress-https`, and per stage: `network: services`,
-`runs_on`, `resources`, `timeout`, `cache`, `with`, gate/approval roles, `publish.promote_from`, `kind: external`, agent
+`runs_on` (`cluster`, `node_selector`, `tolerations`, `runtime_class`; not `arch`, a build target a pull
+request may change), `resources`, `timeout`, `cache`, `with`, gate/approval roles, `publish.promote_from`, `publish.registry_project`, `kind: external`, agent
 mode — come only from the **default-branch definition an administrator approved**. This is what stops
 a pull request from granting itself a credential or moving its own pod onto a privileged node pool.
 
@@ -493,7 +495,7 @@ environments".
 | Step "running" for minutes with no output | pod Pending: CPU quota, no StorageClass, disk | `ankra pipeline get <run-id>` Queueing says where the wait went ("Pending 5m in the cluster (scheduling 4m30s, volumes 8s, image pull 19s)"); then `ankra cluster events -n ankra-ci --type Warning --cluster <cluster>` |
 | Test cannot reach a private host | `egress-https` is public-only | `ankra org ci-settings set --egress-allowed-cidr <cidr>` |
 | `cargo`/`go mod`/`pnpm install` cannot fetch | `run` stages default to `network: none` | `defaults.network: egress-https` (not protected) |
-| Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
+| Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; when containerd AppArmor confines it, `ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster <cluster>` lets the agent ship and load Ankra's profile on the nodes and keep builds where it is loaded (needs `Managed AppArmor: advertised` on `ankra cluster agent ci get`, which also shows `Profile loaded on: M of N nodes` and why a node lacks it; `''` turns it off; any other name is a profile you installed on every node yourself); otherwise `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
 | Step log: `UNAUTHORIZED: project <name> not found`, or a 401 on a manifest lookup, from a Harbor registry whose credential is known good | **the project does not exist.** Harbor answers a missing project as unauthorized to a robot that cannot see it; this is not a credential or scope fault, so rotating the robot changes nothing | a hand-written copy or push stage is aiming at a project nobody created: delete the stage and deploy the `image_ref` that `publish` wrote (§3), or declare the registry with `ankra application registry set … --admin-credential …`, which creates the project or refuses |
 | Run and the `Ankra pipeline` check are **green**, but an image, release or bump never arrived | a stage failed under `allow_failure` (or `continue_on_error`): the run's outcome hides it by design | read the steps, not the run: `ankra pipeline get <run-id> --repository <repository-id>` lists each step's own outcome, `ankra pipeline logs <run-id> --repository <repository-id> --step <stage>` shows why; then remove the flag from every stage whose failure means "not shipped" |
 | A stage skipped as `path_filter` / `not_affected` that should have run | filters too narrow, or the stage must never skip | `ankra pipeline rerun <run-id> --full`; widen `paths:`; or list it in `ci_always_run_stages` |
@@ -502,6 +504,8 @@ environments".
 | `artifact_store_unavailable` | no ready backup vault | `ankra-backups` |
 | `image_gate_blocked` / `no_scan_results` | a finding at or above the gate / scan report never uploaded | fix or disposition in `ankra-security`; never treat `no_scan_results` as clean |
 | Exit 79, "no QEMU emulation registered" | pinned `build.platforms` on an arm64 cluster | drop `build.platforms` |
+| Step `infra_error`: `ErrImagePull: no matching manifest for linux/arm64/v8 in the manifest list entries` | the stage's `image` has no build for the CI cluster's architecture (an amd64-only image on an arm64 cluster, such as an Apple-silicon OrbStack one) | use a multi-arch image, or run the repository on a cluster whose nodes match: `ankra pipeline repositories set-cluster <repository-id> --cluster <cluster>` |
+| Step fails "the step can never be scheduled on this cluster: no node in the cluster matches the step's node selector", the stage sets `runs_on.arch` (or a `kubernetes.io/arch` node selector) | no node of that architecture in the cluster | drop `runs_on.arch`, or run on a cluster that has such nodes (`ankra pipeline repositories set-cluster`) |
 | `unknown command "pipeline"` | old CLI | `ankra --version`, `ankra upgrade` |
 | GitHub Actions: "The job was not started because an Actions budget is preventing further use" | GitHub's budget — irrelevant to Ankra | move the repository to Ankra Pipelines (decision table); do not treat it as billing |
 

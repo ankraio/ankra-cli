@@ -50,7 +50,7 @@ with `ankra cluster ankracloud zones|plans|templates|networks|pricing --credenti
 `ankra cluster ankracloud preflight ... --network-mode ipv6_only`, then `create` with the same flag.
 
 For a control plane the *provider* runs - DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud
-Kubernetes - use `ankra cluster managed ...` and the `ankra-managed-kubernetes` skill instead. Rule
+Kubernetes, TransIP Kubernetes (closed beta) - use `ankra cluster managed ...` and the `ankra-managed-kubernetes` skill instead. Rule
 of thumb: this skill when you want cluster-admin over the control plane, node-level control, or a
 provider with no managed offering; `managed` when you want the provider to own the control plane's
 uptime. To just try something, `ankra cluster playground create` gives the organisation one
@@ -302,6 +302,32 @@ nodes) and PersistentVolumes (the UpCloud CSI provisions in one zone). Pin state
 primary zone, or run replicated storage (Longhorn) for workloads in other zones. `ankra cluster
 node-group list` shows `zones=` per group.
 
+### Hetzner node groups in another location
+
+A Hetzner private network belongs to a network zone (`eu-central` holds `fsn1`, `nbg1` and `hel1`),
+so a node group pinned to another location of that zone joins the same network and the same
+cluster. Use it to put replicas on hardware in another location:
+
+```bash
+ankra cluster node-group add <cluster_id> --name edge --instance-type cpx22 --count 1 --zone fsn1
+```
+
+A location in another network zone (`ash`, `hil`, `sin` on an `eu-central` cluster) is refused.
+**It gives the group its own way out.** Ankra creates each node of such a group with a public
+IPv4 of its own, behind a firewall that admits nothing inbound but ping, so its internet traffic
+leaves from its own location instead of through the bastion in the cluster's location. When the
+cluster's location loses its connectivity, the group keeps its own, and so does an outbound tunnel
+connector placed there. An ingress controller in the group is not: the node's address admits nothing
+inbound but ICMP, so its traffic still arrives through the load balancer in the cluster's location. Hetzner bills the address with the server. Nodes created before the platform
+did this keep going out through the cluster's location until they are replaced, and the load
+balancer stays in the cluster's location. A Hetzner volume is created in
+the location of the pod that first uses it and cannot attach in another one.
+Without `--zone` a group goes to the cluster's location. `ankra cluster node-group list` shows each
+group's location as `zones=`. To spread a Deployment across locations, use a topology spread
+constraint on `topology.kubernetes.io/region`: the Hetzner cloud controller manager
+(`--external-cloud-provider`) sets it to the node's location. Without the controller manager the
+label is not there, so add your own with `--labels` on each group.
+
 ## 4. Operate — mostly provider-agnostic
 
 The provider is detected from the cluster, so these work everywhere:
@@ -440,7 +466,8 @@ and AWS; on Proxmox it finishes when the host is unreachable and leaves the VMs 
 ## Related skills
 
 - `ankra-getting-started` — the whole path from an empty organisation to a first app.
-- `ankra-managed-kubernetes` — DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud Kubernetes.
+- `ankra-managed-kubernetes` — DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud Kubernetes,
+  TransIP Kubernetes (closed beta).
 - `ankra-observability`, `ankra-backups`, `ankra-alerts-webhooks` — the hub's services and the spokes' wiring.
 - `ankra-terraform` — the same clusters as Terraform resources.
 - `ankra-import-cluster` — adopting a cluster that already exists.

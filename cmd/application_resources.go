@@ -81,9 +81,7 @@ func newApplicationSubresourceCommand(name string, short string, invoke applicat
 func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(
 		newApplicationListCommand(),
-		newApplicationSubresourceCommand("get", "Show an application's detail", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
-			return apiClient.GetApplicationRaw(command.Context(), applicationID)
-		}),
+		newApplicationGetCommand(),
 		newApplicationJobsCommand(),
 		newApplicationSubresourceCommand("retry", "Re-trigger a failed application's setup", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
 			return apiClient.RetryApplication(command.Context(), applicationID)
@@ -134,11 +132,15 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationCredentialCommand())
 	applicationCommand.AddCommand(newApplicationTrackedBranchCommand())
 	applicationCommand.AddCommand(newApplicationAIConfigCommand())
+	applicationCommand.AddCommand(newApplicationOverviewLayoutCommand())
 	applicationCommand.AddCommand(newApplicationPublishAddonCommand())
 	applicationCommand.AddCommand(newApplicationPublishedAddonCommand())
 	applicationCommand.AddCommand(newApplicationEnvSecretsCommand())
 	applicationCommand.AddCommand(newApplicationAutoDeployCommand())
 	applicationCommand.AddCommand(newApplicationEnvironmentsCommand())
+	applicationCommand.AddCommand(newApplicationDomainsCommand())
+	applicationCommand.AddCommand(newApplicationAlertsCommand())
+	applicationCommand.AddCommand(newApplicationLogSearchesCommand())
 	applicationCommand.AddCommand(newApplicationProvenanceCommand())
 	applicationCommand.AddCommand(newApplicationBuildCommand())
 	applicationCommand.AddCommand(newApplicationSettingsCommand())
@@ -249,7 +251,15 @@ func newApplicationDeployCommand() *cobra.Command {
 
 --cluster takes the cluster's name, as ankra cluster list shows it, or its ID.
 Use --set key=value (repeatable) to pass deploy inputs declared by the
-application's chart.
+application's chart. A value set this way stays the deployment's own: a later
+change to its default in .ankra/ankra.yaml does not reach it.
+
+--reset <input> (repeatable) hands an input back to the repository: the
+deployment stops keeping its own value and follows the default in
+.ankra/ankra.yaml from this deploy on, the same as "Use repository default" on
+the deploy form. ankra application deployments shows which inputs a deployment
+keeps as its own (source override). An input cannot be set and reset in one
+deploy, and the platform refuses an input that has no default.
 
 Without --set image_tag=<tag> the platform deploys the newest build it
 recorded. When it has no tag recorded for that build, the command deploys the
@@ -259,11 +269,22 @@ the application's registry) and says on stderr which tag it chose.
 --environment names the environment the deployment belongs to.
 --follow-branches gives that environment a branch rule from the start, so
 pushes to matching branches deploy to it: for example main for production and
-develop for development. It needs --environment.`,
+develop for development. It needs --environment.
+
+--set-up-database lets Ankra install PostgreSQL support (the CloudNativePG
+operator, as the cloudnative-pg stack in the cnpg-system namespace) on the
+cluster first when the application deploys a database and the cluster has no
+operator for it. The flag installs nothing on a deploy that has no such
+database, or on a cluster that already runs the operator or has it requested.
+Without the flag the platform refuses such a deploy and
+installs nothing; at a terminal the command then asks whether to install it
+and deploy, and anywhere else it exits naming the flag.`,
 		Example: `  ankra application deploy <app-id> --cluster <cluster>
   ankra application deploy <app-id> --cluster <cluster> --namespace prod --set replicas=3
+  ankra application deploy <app-id> --cluster <cluster> --namespace prod --reset memory_limit --reset memory_request
   ankra application deploy <app-id> --cluster <cluster> --environment production --follow-branches main
-  ankra application deploy <app-id> --cluster <cluster> --environment development --follow-branches develop`,
+  ankra application deploy <app-id> --cluster <cluster> --environment development --follow-branches develop
+  ankra application deploy <app-id> --cluster <cluster> --set-up-database`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
@@ -285,8 +306,14 @@ develop for development. It needs --environment.`,
 			if parseError != nil {
 				return withExitCode(exitUsage, parseError)
 			}
+			resetValues, _ := command.Flags().GetStringArray("reset")
+			resetInputs, resetError := deployResetInputs(resetValues, inputs)
+			if resetError != nil {
+				return withExitCode(exitUsage, resetError)
+			}
 			environmentName, _ := command.Flags().GetString("environment")
 			environmentName = strings.TrimSpace(environmentName)
+			setUpDatabase, _ := command.Flags().GetBool("set-up-database")
 			followBranchesValue, _ := command.Flags().GetString("follow-branches")
 			followBranches := splitBranchPatterns(followBranchesValue)
 			if command.Flags().Changed("follow-branches") && environmentName == "" {
@@ -308,14 +335,19 @@ develop for development. It needs --environment.`,
 				Namespace:       strings.TrimSpace(namespace),
 				DeployMode:      deployMode,
 				Inputs:          inputs,
+				ResetInputs:     resetInputs,
 				EnvironmentName: environmentName,
 				FollowBranches:  followBranches,
+				PrepareDatabase: setUpDatabase,
 			}
 			payload, deployError := apiClient.DeployApplication(command.Context(), applicationID, deployRequest)
 			if deployError != nil && isDeployTagNotRecorded(deployError) {
 				if _, isPinned := inputs[imageTagInputName]; !isPinned {
 					payload, deployError = deployNewestPublishedImage(command, applicationID, deployRequest, deployError)
 				}
+			}
+			if deployError != nil && !setUpDatabase && isDeployDatabaseSetupRequired(deployError) {
+				payload, deployError = deployAfterDatabaseConsent(command, applicationID, deployRequest, deployError)
 			}
 			if deployError != nil {
 				return deployError
@@ -327,10 +359,39 @@ develop for development. It needs --environment.`,
 	deployCommand.Flags().String("namespace", "", "Target namespace (defaults to the platform default)")
 	deployCommand.Flags().String("mode", "", "Deploy mode: quick or high_availability")
 	deployCommand.Flags().StringArray("set", nil, "Deploy input as key=value (repeatable)")
+	deployCommand.Flags().StringArray("reset", nil, "Input to hand back to the repository default in .ankra/ankra.yaml (repeatable)")
 	deployCommand.Flags().String("environment", "", "Environment the deployment belongs to, e.g. production")
 	deployCommand.Flags().String("follow-branches", "", "Comma-separated branch patterns the environment follows, e.g. main or release/* (needs --environment)")
+	deployCommand.Flags().Bool("set-up-database", false,
+		"Let Ankra install PostgreSQL support (the CloudNativePG operator) on the cluster first when the application's database needs it and the cluster has none")
 	registerStructuredOutputFlags(deployCommand)
 	return deployCommand
+}
+
+// deployResetInputs reads --reset: the inputs a deploy hands back to the
+// repository's defaults, in the order given, each once. A blank name, or one
+// --set also gives a value, is a usage error before anything is asked of the
+// platform; whether the input has a default is the platform's to answer.
+func deployResetInputs(values []string, inputs map[string]string) ([]string, error) {
+	names := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		name := strings.TrimSpace(value)
+		if name == "" {
+			return nil, errors.New("--reset needs an input name, e.g. --reset memory_limit")
+		}
+		if _, isSet := inputs[name]; isSet {
+			return nil, fmt.Errorf("--reset %s and --set %s=... contradict: keep one of the two", name, name)
+		}
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return names, nil
 }
 
 func newApplicationPlatformCommand() *cobra.Command {
