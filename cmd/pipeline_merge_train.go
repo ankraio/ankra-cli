@@ -218,6 +218,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once%s.\n", state, train.Settings.MaxCars,
 		pipelineTrainAutoSuffix(train.Settings.MaxCars, train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
 	printPipelineTrainAutoAdmit(output, train.Settings, nil)
+	if sentence := pipelineTrainMainSentence(train.Main); sentence != "" {
+		_, _ = fmt.Fprintln(output, sentence)
+	}
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
 	} else {
@@ -351,6 +354,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainInfrastructureRecoverySentence(settings),
 		pipelineTrainTrustedHeadRunSentence(settings),
 		pipelineTrainTreeVerifiedCarsSentence(settings),
+		pipelineTrainRedMainModeSentence(settings),
 		pipelineTrainSideLanesSentence(settings),
 		pipelineTrainParallelCarsSentence(settings),
 	} {
@@ -634,6 +638,63 @@ func pipelineTrainTreeVerifiedCarsNotStored(request client.SetPipelineMergeTrain
 		return nil
 	}
 	return errors.New("the platform did not store --tree-verified-cars: it predates tree-verified cars; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainRedMainModeSentence says whether the train parks cars that fail
+// only where the base branch fails. It is empty for a platform that sent no
+// value, which predates red main mode.
+func pipelineTrainRedMainModeSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.RedMainMode == nil {
+		return ""
+	}
+	if !*settings.RedMainMode {
+		return "Red main mode: off; a car that fails is judged on its own run whatever main's run says."
+	}
+	return "Red main mode: on; while main's push run is red, a car that fails only where main fails waits for " +
+		"main instead of leaving, main's fix goes ahead of the queue, and the waiting cars resume when main is green."
+}
+
+// pipelineTrainMainSentence is the train's line about a red main: the
+// platform's summary, "Main is red: <summary>", or "" while main is not red
+// or the platform predates red main mode.
+func pipelineTrainMainSentence(main *client.PipelineMergeTrainMain) string {
+	if main == nil || !main.IsRed {
+		return ""
+	}
+	if main.Summary != nil && *main.Summary != "" {
+		return "Main is red: " + *main.Summary + "."
+	}
+	return fmt.Sprintf("Main is red on %s; %d entries waiting.", strings.Join(main.FailingSteps, ", "),
+		main.WaitingForMain)
+}
+
+// pipelineTrainRedMainModeFromFlag reads --red-main-mode, nil when it is not
+// named.
+func pipelineTrainRedMainModeFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("red-main-mode") == nil || !command.Flags().Changed("red-main-mode") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("red-main-mode")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--red-main-mode must be on or off, got %q", named))
+}
+
+// pipelineTrainRedMainModeNotStored is pipelineTrainCriterionNotStored for
+// --red-main-mode.
+func pipelineTrainRedMainModeNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.RedMainMode == nil || settings.RedMainMode != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --red-main-mode: it predates red main mode; " +
 		"the other settings shown were stored")
 }
 
@@ -1188,6 +1249,15 @@ get; every batch, and a car whose base branch moved since that run, runs those
 stages in full. The car's check says why. A service account token may switch
 it on but not off.
 
+--red-main-mode on|off decides what the train does while the base branch's own
+push run is red. Off by default. On, a car that fails only on steps or tests
+main also fails waits for main (queued, waiting_for_main) with its attempt
+given back instead of leaving the train, a queued pull request labelled
+fixes-main, titled "fix(ci): red main" or changing a failing test's file is
+moved ahead of the queue, the organisation is notified once when main turns
+red and once when it recovers, and the waiting entries resume by themselves.
+ankra pipeline train list says "Main is red: ..." while it is.
+
 --side-lanes <n> sets how many suspects of a failed car run the train tests
 alone at once, beside the train, from 0 to 8. 0, the default, is no side lane:
 a car whose run failed on its own work leaves the train, and a failed batch is
@@ -1234,6 +1304,7 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --infrastructure-recovery on
   ankra pipeline train enable --trusted-head-run on
   ankra pipeline train enable --tree-verified-cars on
+  ankra pipeline train enable --red-main-mode on
   ankra pipeline train enable --side-lanes 3
   ankra pipeline train enable --parallel-cars 2
   ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6`
@@ -1432,6 +1503,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if treeVerifiedCarsError != nil {
 				return treeVerifiedCarsError
 			}
+			redMainMode, redMainModeError := pipelineTrainRedMainModeFromFlag(command)
+			if redMainModeError != nil {
+				return redMainModeError
+			}
 			maxCars, maxCarsError := pipelineTrainCountFromFlag(command, "max-cars", pipelineTrainMinCars,
 				pipelineTrainMaxCars)
 			if maxCarsError != nil {
@@ -1479,7 +1554,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
-				TreeVerifiedCars: treeVerifiedCars, MaxCars: maxCars, SideLanes: sideLanes,
+				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
 				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
@@ -1504,6 +1579,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings),
 				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
+				pipelineTrainRedMainModeNotStored(request, settings),
 				pipelineTrainSideLanesNotStored(request, settings),
 				pipelineTrainMaxCarsNotStored(request, settings),
 				pipelineTrainParallelCarsNotStored(request, settings))
@@ -1590,6 +1666,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("tree-verified-cars", "",
 			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
 				"tree: on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("red-main-mode", "",
+			"Whether a car that fails only where main's own push run fails waits for main instead of leaving the "+
+				"train, and main's fix goes ahead: on or off; omitted keeps the current value")
 		settingsCommand.Flags().String("side-lanes", "",
 			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
 				"train goes on: 0-8 (0 for no side lane), or auto for the train to pick it on every pass from the "+
