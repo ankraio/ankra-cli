@@ -138,18 +138,27 @@ in YAML or JSON: name, description, enabled, rules (each with name,
 resource_type, conditions, severity and the clusters it applies to) and the
 integration_names of the destinations to notify. Pass -f - to read stdin.
 
-  name: node-disk-pressure
+A rule watches resource_type cluster (its connection, GitOps sync, metrics
+and CVEs) or cluster_resource (the add-ons, manifests and Stacks on its
+clusters, named in cluster_resource_types). A metric condition names the
+metric in condition_value and the number it is compared with in
+threshold_value. Every field and the values each takes:
+https://docs.ankra.ai/guides/alerts#rule-file-reference
+
+  name: node-not-ready
   enabled: true
   integration_names: [ops-slack]
   rules:
-    - name: disk pressure
-      resource_type: node
+    - name: a node is not ready
+      resource_type: cluster
       all_clusters: true
       severity: critical
+      min_failure_duration_minutes: 5
       conditions:
-        - condition_type: status
-          condition_operator: equals
-          condition_value: DiskPressure
+        - condition_type: metric_threshold
+          condition_operator: gt
+          condition_value: nodes_not_ready
+          threshold_value: 0
 
   ankra alerts rules create -f alert.yaml`,
 		Args: cobra.NoArgs,

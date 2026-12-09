@@ -1,15 +1,39 @@
 ---
 name: ankra-pages
-description: Publish a single HTML page or static folder to a shareable Ankra Pages URL. Use for newsletters, reports, and previews when someone asks for a public link or a link restricted to their Ankra organisation through SSO.
+description: Publish a storyboard, static design preview, report, deck, dashboard or newsletter to a shareable Ankra Pages URL (<site>.ankra.page), restricted to the Ankra organisation through SSO by default or public when asked. Use it whenever finished work is meant for other people, instead of a Claude artifact, a gist or any other third-party host. Read it before writing the page, not only to publish it, because it also says how a shared page should read.
 ---
 
 # Share a page with Ankra Pages
 
+Ankra Pages is where an agent working with Ankra shares a page: a report, a deck, a dashboard, a plan or a preview meant for other people goes to `<site>.ankra.page`, not to a Claude artifact or another third-party host. The page stays inside the organisation that owns it, behind Ankra SSO unless the user asks for a public link, and redeploying the same site keeps the address readers already have.
+
 Use `pages_deploy` through Ankra MCP or `ankra pages deploy` in the CLI. The site belongs to an Ankra organisation, so use an MCP connection for the intended organisation. In the CLI, check `ankra org current` and pass `--org`. Use a new site name for a new publication. Deploying again to the same site and alias updates the URL that existing readers open.
+
+Deliver a new or revised storyboard with a verified organisation-only Page by default, including when the request simply asks to build the storyboard. Honour an explicit audience, destination or local-only request.
+
+## Make the page easy to read
+
+A shared page is read by someone who has to decide something and has a few minutes, often on a phone. If they cannot find the answer quickly, the page has failed, however complete it is. Write and design it before you publish it:
+
+- **Answer first.** The first screen says what was found and what the reader should do, in one or two plain sentences, with at most three headline numbers. Method, scope and caveats come later.
+- **Say each thing once.** Do not restate the verdict in an introduction, a summary, the findings and a conclusion. Leave out preambles ("This document describes…"), closing recaps and filler. If a section repeats another, cut it.
+- **Show it when a picture is faster.** For "what goes where", "how much" or "what changed", use one diagram or chart with labels on the marks instead of paragraphs or a long table.
+- **One line per item.** Give each service, risk or option one row: its name, the fact that matters, and a status in words. A long table becomes a short list, a filter or a click-to-see detail.
+- **Plain words.** Write for someone who was not in the work. Call things what the reader calls them, not by internal ids. Keep sentences short.
+- **Decisions stand alone.** Each choice the reader owns gets its own block: the question, your recommendation, and what happens if nobody answers.
+- **Fold the evidence, keep it.** Put ids, file paths, commands, queries and raw tables in a collapsed `<details>` section at the end. They are there to check, not to read first.
+- **Design it on purpose.** Make one self-contained HTML file with inline CSS. Keep text to about 70 characters a line and leave generous spacing. Use one accent colour, with status colours that always carry a word too. Support light and dark through `prefers-color-scheme`, and make the layout work at phone width.
+- **Look at it before sharing.** When you can, render it at desktop and phone width in both colour schemes. Read the first screen as the reader would. Fix clipped or overlapping labels and empty states before you deploy.
+
+Before publishing, check three things. Could a reader state the main point after the first screen? Does any sentence repeat another? Is anything on the first screen there for you rather than for the reader?
 
 ## Choose who can open the link
 
-Put a plain text file named `_access` beside `index.html`. Use `organisation` for team material or an unspecified audience. Only use `public` when the user wants anyone to be able to open the link. Include the marker on every deployment. Private Pages use Ankra SSO and check membership of the organisation that owns the site, including requests for images and downloads.
+Put a plain text file named `_access` beside `index.html`. Use `organisation` for team material or an unspecified audience. Only use `public` when the user wants anyone to be able to open the link. Include the marker on every deployment for older platforms. On platforms with site access settings, the site policy takes precedence. Check the target site and alias before updating an existing publication. Private Pages use Ankra SSO and check membership of the organisation that owns the site, including requests for images and downloads.
+
+## Change who can open an existing site
+
+Who can open a site is a setting of the site, applied to every address it has. `ankra pages access "$site_name" --org "$organisation"` shows it, says whether the site's own setting or the live version's `_access` file decides it, and says whether previews stay organisation-only. `ankra pages access "$site_name" organisation|public|password --org "$organisation"` changes it within seconds, with nothing published again; opening a site or its previews to everyone asks first (`--yes` answers it, and a run with no terminal needs it). Change an audience only when the user asks for that site. In password mode Ankra makes the password and prints it once; `--reveal` prints it again and `--rotate` replaces it. Once a site has a setting of its own, an `_access` file in a later deployment no longer changes it, and the deploy says so. The site's page in the Ankra web app has the same setting under "Who can open it".
 
 ## Publish through Ankra MCP
 
@@ -35,10 +59,10 @@ Stage only the files for this page. The following example publishes a self-conta
 site_dir=$(mktemp -d)
 cp ./report.html "$site_dir/index.html"
 printf '%s\n' organisation > "$site_dir/_access"
-ankra pages deploy "$site_dir" --org "$organisation" --site "$site_name" -o json
+ankra pages deploy "$site_dir" --org "$organisation" --site "$site_name" --access organisation -o json
 ```
 
-Set `organisation` to the intended organisation name or ID and `site_name` to the site's slug. For an explicitly public page, write `public` to the marker **before** running the deploy command. A public release can be copied by anyone who receives it.
+Set `organisation` to the intended organisation name or ID and `site_name` to the site's slug. For an explicitly public page, set both the marker and `--access` to `public` before deployment. An audience mismatch blocks the upload. Preserve the existing audience and resolve the destination. If the CLI explicitly reports that site access settings are unsupported and the deployment marker determines access, confirm the target, retain the marker and retry without `--access`. A public release can be copied by anyone who receives it.
 
 ## Verify the link
 
@@ -57,4 +81,4 @@ Give the user the verified URL and its audience. A missing address, curl error (
 
 ## Preview and update
 
-Add `--alias review` to deploy to a separate review address. Use `organisation` on a team preview of a public site. A private production site also restricts its previews. Promoting or rolling back changes which deployment and access marker production serves, so check the intended audience again when changing production.
+Add `--alias review` to deploy to a separate review address. For a team preview of a public site, confirm that the previews policy restricts that alias to organisation members, or use a separate organisation-only site. A private production site also restricts its previews. Promoting or rolling back changes which deployment and access marker production serves, so check the intended audience again when changing production.

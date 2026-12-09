@@ -19,7 +19,7 @@ var agentsCmd = &cobra.Command{
 Every time an AI agent is dispatched (a board ticket, a schedule, an
 alert, or run-now) the platform records a run with a linked session.
 These commands list those runs, show one in full, read its transcript,
-and cancel a live run — the platform interrupts the in-flight turn
+and cancel a live run. The platform interrupts the in-flight turn
 within seconds.`,
 }
 

@@ -1010,6 +1010,14 @@ func (m mockClientAdapter) CreateDigitaloceanSSHKeyCredential(a0 client.CreateSS
 	}
 	return baseMock{}.CreateDigitaloceanSSHKeyCredential(a0)
 }
+func (m mockClientAdapter) CreateDisasterRecoveryPair(a0 client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error) {
+	if target, ok := m.target.(interface {
+		CreateDisasterRecoveryPair(a0 client.CreateDisasterRecoveryPairRequest) (*client.DisasterRecoveryPair, error)
+	}); ok {
+		return target.CreateDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.CreateDisasterRecoveryPair(a0)
+}
 func (m mockClientAdapter) CreateHelmAddonDefinition(a0 context.Context, a1 client.HelmAddonDefinitionWrite) (*client.HelmAddonDefinition, error) {
 	if target, ok := m.target.(interface {
 		CreateHelmAddonDefinition(a0 context.Context, a1 client.HelmAddonDefinitionWrite) (*client.HelmAddonDefinition, error)
@@ -1754,6 +1762,12 @@ func (m mockClientAdapter) DeleteDigitaloceanNodeGroup(a0 context.Context, a1 st
 	}
 	return baseMock{}.DeleteDigitaloceanNodeGroup(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) DeleteDisasterRecoveryPair(a0 string) error {
+	if target, ok := m.target.(interface{ DeleteDisasterRecoveryPair(a0 string) error }); ok {
+		return target.DeleteDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.DeleteDisasterRecoveryPair(a0)
+}
 func (m mockClientAdapter) DeleteHelmAddonDefinition(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
 		DeleteHelmAddonDefinition(a0 context.Context, a1 string) error
@@ -2029,6 +2043,14 @@ func (m mockClientAdapter) DeleteStackProfileLogo(a0 context.Context, a1 string)
 		return target.DeleteStackProfileLogo(a0, a1)
 	}
 	return baseMock{}.DeleteStackProfileLogo(a0, a1)
+}
+func (m mockClientAdapter) DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.DeleteStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.DeleteStackProfilePlacement(a0, a1)
 }
 func (m mockClientAdapter) DeleteStackProfileShare(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -2573,6 +2595,14 @@ func (m mockClientAdapter) ExportStackProfileIac(a0 string, a1 int) (*client.Sta
 		return target.ExportStackProfileIac(a0, a1)
 	}
 	return baseMock{}.ExportStackProfileIac(a0, a1)
+}
+func (m mockClientAdapter) FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error) {
+	if target, ok := m.target.(interface {
+		FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
+	}); ok {
+		return target.FailOverDisasterRecoveryPair(a0, a1)
+	}
+	return baseMock{}.FailOverDisasterRecoveryPair(a0, a1)
 }
 func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
 	if target, ok := m.target.(interface {
@@ -3182,6 +3212,14 @@ func (m mockClientAdapter) GetApplicationSetupAutoMerge(a0 context.Context, a1 s
 	}
 	return baseMock{}.GetApplicationSetupAutoMerge(a0, a1)
 }
+func (m mockClientAdapter) GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.GetApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetApplicationTimeline(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error)
@@ -3766,6 +3804,14 @@ func (m mockClientAdapter) GetDigitaloceanWorkerCount(a0 string) (*client.Worker
 	}
 	return baseMock{}.GetDigitaloceanWorkerCount(a0)
 }
+func (m mockClientAdapter) GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error) {
+	if target, ok := m.target.(interface {
+		GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error)
+	}); ok {
+		return target.GetDisasterRecoveryPair(a0)
+	}
+	return baseMock{}.GetDisasterRecoveryPair(a0)
+}
 func (m mockClientAdapter) GetDraftSummaryStatus(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetDraftSummaryStatus(a0 context.Context, a1 string, a2 int) (json.RawMessage, error)
@@ -3974,6 +4020,14 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
 }
+func (m mockClientAdapter) GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error) {
+	if target, ok := m.target.(interface {
+		GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+	}); ok {
+		return target.GetManagedClusterNodeConsole(a0, a1, a2)
+	}
+	return baseMock{}.GetManagedClusterNodeConsole(a0, a1, a2)
+}
 func (m mockClientAdapter) GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error) {
 	if target, ok := m.target.(interface {
 		GetManagedClusterStatus(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterStatusResponse, error)
@@ -4109,6 +4163,14 @@ func (m mockClientAdapter) GetOrganisationCICapacity(a0 context.Context) (*clien
 		return target.GetOrganisationCICapacity(a0)
 	}
 	return baseMock{}.GetOrganisationCICapacity(a0)
+}
+func (m mockClientAdapter) GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
+	}); ok {
+		return target.GetOrganisationCIGPUs(a0)
+	}
+	return baseMock{}.GetOrganisationCIGPUs(a0)
 }
 func (m mockClientAdapter) GetOrganisationCIPool(a0 context.Context) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
@@ -5005,6 +5067,14 @@ func (m mockClientAdapter) GetStackProfileLogo(a0 context.Context, a1 string) (*
 		return target.GetStackProfileLogo(a0, a1)
 	}
 	return baseMock{}.GetStackProfileLogo(a0, a1)
+}
+func (m mockClientAdapter) GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.GetStackProfilePlacement(a0, a1)
 }
 func (m mockClientAdapter) GetStackProfileSuggestion(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6190,6 +6260,22 @@ func (m mockClientAdapter) ListDigitaloceanSizes(a0 string, a1 string) ([]client
 	}
 	return baseMock{}.ListDigitaloceanSizes(a0, a1)
 }
+func (m mockClientAdapter) ListDisasterRecoveryFailovers(a0 string) (*client.DisasterRecoveryFailoverList, error) {
+	if target, ok := m.target.(interface {
+		ListDisasterRecoveryFailovers(a0 string) (*client.DisasterRecoveryFailoverList, error)
+	}); ok {
+		return target.ListDisasterRecoveryFailovers(a0)
+	}
+	return baseMock{}.ListDisasterRecoveryFailovers(a0)
+}
+func (m mockClientAdapter) ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error) {
+	if target, ok := m.target.(interface {
+		ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error)
+	}); ok {
+		return target.ListDisasterRecoveryPairs(a0)
+	}
+	return baseMock{}.ListDisasterRecoveryPairs(a0)
+}
 func (m mockClientAdapter) ListEnvironments(a0 context.Context) (*client.EnvironmentList, error) {
 	if target, ok := m.target.(interface {
 		ListEnvironments(a0 context.Context) (*client.EnvironmentList, error)
@@ -6365,6 +6451,14 @@ func (m mockClientAdapter) ListMCPToolGrants(a0 context.Context, a1 string) ([]c
 		return target.ListMCPToolGrants(a0, a1)
 	}
 	return baseMock{}.ListMCPToolGrants(a0, a1)
+}
+func (m mockClientAdapter) ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error) {
+	if target, ok := m.target.(interface {
+		ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+	}); ok {
+		return target.ListManagedClusterNodes(a0, a1)
+	}
+	return baseMock{}.ListManagedClusterNodes(a0, a1)
 }
 func (m mockClientAdapter) ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error) {
 	if target, ok := m.target.(interface {
@@ -7406,6 +7500,14 @@ func (m mockClientAdapter) MakeClusterMeshReady(a0 string, a1 string, a2 string)
 	}
 	return baseMock{}.MakeClusterMeshReady(a0, a1, a2)
 }
+func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MergeApplicationSetupPullRequest(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.MergeApplicationSetupPullRequest(a0, a1)
+	}
+	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
+}
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
 		MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
@@ -7499,6 +7601,14 @@ func (m mockClientAdapter) PlanOSPatches(a0 context.Context, a1 string, a2 strin
 		return target.PlanOSPatches(a0, a1, a2)
 	}
 	return baseMock{}.PlanOSPatches(a0, a1, a2)
+}
+func (m mockClientAdapter) PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.PlanStackProfilePlacement(a0, a1)
+	}
+	return baseMock{}.PlanStackProfilePlacement(a0, a1)
 }
 func (m mockClientAdapter) PreflightAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.AnkraCloudPreflightResult, error) {
 	if target, ok := m.target.(interface {
@@ -8117,6 +8227,14 @@ func (m mockClientAdapter) RestartHetznerClusterNode(a0 string, a1 string) (*cli
 		return target.RestartHetznerClusterNode(a0, a1)
 	}
 	return baseMock{}.RestartHetznerClusterNode(a0, a1)
+}
+func (m mockClientAdapter) RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error) {
+	if target, ok := m.target.(interface {
+		RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+	}); ok {
+		return target.RestartManagedClusterNode(a0, a1, a2)
+	}
+	return baseMock{}.RestartManagedClusterNode(a0, a1, a2)
 }
 func (m mockClientAdapter) RestartOvhClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error) {
 	if target, ok := m.target.(interface {
@@ -9130,6 +9248,14 @@ func (m mockClientAdapter) SetStackProfileCurrentVersion(a0 context.Context, a1 
 	}
 	return baseMock{}.SetStackProfileCurrentVersion(a0, a1, a2)
 }
+func (m mockClientAdapter) SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error)
+	}); ok {
+		return target.SetStackProfilePlacement(a0, a1, a2)
+	}
+	return baseMock{}.SetStackProfilePlacement(a0, a1, a2)
+}
 func (m mockClientAdapter) SetStateSnapshotRetention(a0 context.Context, a1 string, a2 int) (*client.StateSnapshotRetention, error) {
 	if target, ok := m.target.(interface {
 		SetStateSnapshotRetention(a0 context.Context, a1 string, a2 int) (*client.StateSnapshotRetention, error)
@@ -9305,6 +9431,14 @@ func (m mockClientAdapter) StartSecurityRemediations(a0 context.Context, a1 stri
 		return target.StartSecurityRemediations(a0, a1)
 	}
 	return baseMock{}.StartSecurityRemediations(a0, a1)
+}
+func (m mockClientAdapter) StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error) {
+	if target, ok := m.target.(interface {
+		StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error)
+	}); ok {
+		return target.StartTicketCodingAgent(a0, a1)
+	}
+	return baseMock{}.StartTicketCodingAgent(a0, a1)
 }
 func (m mockClientAdapter) StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error) {
 	if target, ok := m.target.(interface {
@@ -9521,6 +9655,14 @@ func (m mockClientAdapter) SwitchProject(a0 string) (*client.SwitchProjectRespon
 		return target.SwitchProject(a0)
 	}
 	return baseMock{}.SwitchProject(a0)
+}
+func (m mockClientAdapter) SyncDisasterRecoveryStandby(a0 string) (*client.DisasterRecoverySync, error) {
+	if target, ok := m.target.(interface {
+		SyncDisasterRecoveryStandby(a0 string) (*client.DisasterRecoverySync, error)
+	}); ok {
+		return target.SyncDisasterRecoveryStandby(a0)
+	}
+	return baseMock{}.SyncDisasterRecoveryStandby(a0)
 }
 func (m mockClientAdapter) SyncHelmRegistry(a0 string) (*client.SyncHelmRegistryResponse, error) {
 	if target, ok := m.target.(interface {
@@ -12375,6 +12517,15 @@ var _ interface {
 	DeleteDigitaloceanNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
+	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
+	GetDisasterRecoveryPair(a0 string) (*client.DisasterRecoveryPair, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
+	ListDisasterRecoveryPairs(a0 string) (*client.DisasterRecoveryPairList, error)
+} = (*disasterRecoveryMock)(nil)
+var _ interface {
 	DiscardClusterStackDraft(a0 context.Context, a1 string, a2 string, a3 bool) (*client.StackDraftDiscardResult, error)
 } = (*discardDraftMock)(nil)
 var _ interface {
@@ -12679,6 +12830,15 @@ var _ interface {
 	UpgradeManagedK8sVersion(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.UpgradeManagedK8sVersionResponse, error)
 } = (*managedClusterMock)(nil)
 var _ interface {
+	GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	ListManagedClusterNodes(a0 client.ManagedK8sProvider, a1 string) (*client.ManagedClusterNodesResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
+	RestartManagedClusterNode(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeRestartResponse, error)
+} = (*managedNodeMock)(nil)
+var _ interface {
 	CreateAnkraCloudQuotaRequestForAccount(a0 client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
 } = (*managedQuotaMock)(nil)
 var _ interface {
@@ -12962,6 +13122,9 @@ var _ interface {
 	GetOrganisationCICapacity(a0 context.Context) (*client.OrganisationCICapacity, error)
 } = (*orgCISettingsMock)(nil)
 var _ interface {
+	GetOrganisationCIGPUs(a0 context.Context) ([]client.OrganisationCIMemberGPUs, error)
+} = (*orgCISettingsMock)(nil)
+var _ interface {
 	GetOrganisationCISettings(a0 context.Context) (*client.OrganisationCISettings, error)
 } = (*orgCISettingsMock)(nil)
 var _ interface {
@@ -13243,6 +13406,18 @@ var _ interface {
 var _ interface {
 	SetPipelineMergeTrainSettings(a0 context.Context, a1 client.PipelineSelector, a2 client.SetPipelineMergeTrainSettingsRequest) (*client.PipelineMergeTrainSettings, error)
 } = (*pipelineTrainMock)(nil)
+var _ interface {
+	DeleteStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	GetStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	PlanStackProfilePlacement(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*placementMock)(nil)
+var _ interface {
+	SetStackProfilePlacement(a0 context.Context, a1 string, a2 client.SetStackProfilePlacementRequest) (json.RawMessage, error)
+} = (*placementMock)(nil)
 var _ interface {
 	CreatePlayground(a0 string) (*client.CreatePlaygroundResult, error)
 } = (*playgroundMock)(nil)
@@ -14056,6 +14231,9 @@ var _ interface{ RemoveTicketProjectChannels(a0 string) error } = (*ticketProjec
 var _ interface {
 	SetTicketProjectChannels(a0 string, a1 client.SetTicketProjectChannelsRequest) (*client.SetTicketProjectChannelsResult, error)
 } = (*ticketProjectChannelsMock)(nil)
+var _ interface {
+	StartTicketCodingAgent(a0 string, a1 client.TicketCodingAgentRequest) (*client.TicketCodingAgentStart, error)
+} = (*ticketsCodeMock)(nil)
 var _ interface {
 	AddTicketLink(a0 string, a1 client.TicketLinkRequest) (*client.TicketLink, error)
 } = (*ticketsMock)(nil)
