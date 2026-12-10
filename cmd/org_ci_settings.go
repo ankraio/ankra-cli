@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -616,15 +617,12 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 	if cmd.Flags().Changed("run-admission") {
 		runAdmission, _ := cmd.Flags().GetString("run-admission")
 		runAdmission = strings.TrimSpace(runAdmission)
-		switch runAdmission {
-		case client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
-			client.CIRunAdmissionResources:
-			changes["ci_run_admission"] = runAdmission
-		default:
-			return nil, withExitCode(exitUsage, fmt.Errorf("--run-admission must be %s, %s, %s or %s",
-				client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
-				client.CIRunAdmissionResources))
+		if !slices.Contains(client.CIRunAdmissionModes, runAdmission) {
+			modes := client.CIRunAdmissionModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--run-admission must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
 		}
+		changes["ci_run_admission"] = runAdmission
 	}
 
 	if cmd.Flags().Changed("pull-request-ageing-minutes") {
