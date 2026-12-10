@@ -137,7 +137,7 @@ func readOtherOrganisationPage(ctx context.Context, cmd *cobra.Command, pageURL 
 	}
 	if fetchError != nil {
 		return nil, withExitCode(exitNotFound, fmt.Errorf("read page: no site of the organisation this runs in "+
-			"answers %s, and it is not public. If it belongs to another organisation you are a member of, run "+
+			"answers %s, and it is not public (it asks for a sign-in or a password). If it belongs to another organisation you are a member of, run "+
 			"the command there with --org, and with --project when the site is in a project you are held to", pageURL))
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s is not a site of the organisation this runs in; it is public, "+

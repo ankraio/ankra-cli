@@ -96,7 +96,8 @@ func (c *Client) ReadPagesPage(ctx context.Context, pageURL string) (*PagesPage,
 	}
 	status, parseError := strconv.Atoi(response.Header.Get("X-Ankra-Pages-Status"))
 	if parseError != nil {
-		status = http.StatusOK
+		return nil, fmt.Errorf("the platform's answer carries no usable X-Ankra-Pages-Status header (%q), so whether this is the page or the site's 404 page is unknown",
+			response.Header.Get("X-Ankra-Pages-Status"))
 	}
 	return &PagesPage{URL: response.Header.Get("X-Ankra-Pages-URL"), SiteName: response.Header.Get("X-Ankra-Pages-Site"),
 		DeploymentID: response.Header.Get("X-Ankra-Pages-Deployment"), FilePath: response.Header.Get("X-Ankra-Pages-File"),
