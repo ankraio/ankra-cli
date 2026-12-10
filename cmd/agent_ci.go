@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
@@ -224,7 +225,9 @@ once. A slot is not a node; the nodes steps run on come from the cluster's
 node group autoscaler. Agents that support live resize accept up to 128
 workers, older agents up to 32.
 
---workers auto has Ankra size the slots instead: from the CPU and memory the
+--workers auto is not available yet: Ankra does not store the auto worker
+mode until the platform supports it, and the command says so and changes
+nothing. Once it does, auto has Ankra size the slots instead: from the CPU and memory the
 cluster's CI nodes have left for pipelines, and the nodes its node groups'
 autoscaling may still add, against what its pipeline steps request. The count
 grows as the autoscaler's room grows and shrinks as nodes leave, up to 128,
@@ -335,7 +338,8 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("workers", "",
 		"CI slots: pipeline steps the agent watches at once, not nodes (nodes come from the node group "+
 			"autoscaler); up to 128 on agents that support live resize, 32 otherwise; 0 disables the scheduler; "+
-			"auto has Ankra size them from the CI nodes and the autoscaler's room and keep them current; "+
+			"auto (not available until the platform supports it) has Ankra size them from the CI nodes and the "+
+			"autoscaler's room and keep them current; "+
 			"omitted with no other flag on a cluster with pipeline steps off, 50")
 	setCommand.Flags().String("storage-class", "",
 		"Storage class for pipeline step workspaces: pipeline steps take it at the next agent re-render, and "+
@@ -628,7 +632,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 
 	settings, updateError := apiClient.UpdateAgentCISettings(command.Context(), cluster.ID, update)
 	if updateError != nil {
-		return updateError
+		return agentCIWorkerModeRefused(update, updateError)
 	}
 	if settings == nil {
 		return fmt.Errorf("the platform returned no agent CI settings for cluster %q", cluster.Name)
@@ -680,15 +684,37 @@ func agentCIRunReservationNotStored(update client.AgentCISettingsUpdate, setting
 		"setting; the other settings shown were stored", *update.CIRunReservation)
 }
 
+// agentCIWorkersAutoUnavailableSentence says why --workers auto changed
+// nothing: the platform serving this organisation does not take the auto
+// worker mode yet.
+const agentCIWorkersAutoUnavailableSentence = "--workers auto is not available yet: the platform does not " +
+	"support the auto worker mode, so it was not stored. Pass a number of workers for a fixed count meanwhile"
+
+// agentCIWorkerModeRefused turns the platform's refusal of a write that named
+// only the auto worker mode into agentCIWorkersAutoUnavailableSentence. A
+// platform without the mode drops the member it does not know and refuses the
+// body that is left as naming no setting, which read as a raw validation
+// error. Any other failure, or one beside other settings, is returned as it
+// came: the refusal may be about those.
+func agentCIWorkerModeRefused(update client.AgentCISettingsUpdate, updateError error) error {
+	isOnlyWorkerMode := update.CIWorkerMode != nil && !update.NamesChartSetting() &&
+		!update.NamesStepPayloadSetting() && update.AnkraWorkspaceStorageClass == nil
+	var responseError *client.UnexpectedResponseError
+	if !isOnlyWorkerMode || !errors.As(updateError, &responseError) ||
+		(responseError.StatusCode != http.StatusUnprocessableEntity && responseError.StatusCode != http.StatusBadRequest) {
+		return updateError
+	}
+	return withExitCode(exitError, fmt.Errorf("%s; nothing was changed", agentCIWorkersAutoUnavailableSentence))
+}
+
 // agentCIWorkerModeNotStored is the error for a write that asked for auto
-// workers and got an answer not in auto mode: a platform older than the
-// setting stored whatever else the write named and not the mode.
+// workers and got an answer not in auto mode: a platform without the mode
+// stored whatever else the write named and not the mode.
 func agentCIWorkerModeNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
 	if update.CIWorkerMode == nil || (settings.CIWorkerMode != nil && *settings.CIWorkerMode == *update.CIWorkerMode) {
 		return nil
 	}
-	return fmt.Errorf("the platform did not store --workers %s: it predates auto workers; the other "+
-		"settings shown were stored", *update.CIWorkerMode)
+	return fmt.Errorf("%s; the other settings shown were stored", agentCIWorkersAutoUnavailableSentence)
 }
 
 // agentCIImagePrepullNotStored is the error for a write that named an image
