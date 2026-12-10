@@ -528,6 +528,7 @@ type APIClient interface {
 	DeleteRegistryProject(requestContext context.Context, projectName string) error
 	GetRegistryStorage(requestContext context.Context) (*client.RegistryStorage, error)
 	ListRegistryStorageRepositories(requestContext context.Context) (*client.RegistryStorageRepositories, error)
+	ListRegistryImages(requestContext context.Context, query client.RegistryImagesQuery) (*client.RegistryImagePage, error)
 	GetRegistryRetention(requestContext context.Context) (*client.RegistryRetention, error)
 	UpdateRegistryRetention(requestContext context.Context, update client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error)
 	RunRegistryRetention(requestContext context.Context) (*client.RegistryRetentionRun, error)

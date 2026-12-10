@@ -1120,6 +1120,7 @@
     "ankra project switch",
     "ankra registry connections discover",
     "ankra registry connections verify",
+    "ankra registry images",
     "ankra registry projects create",
     "ankra registry projects delete",
     "ankra registry projects list",
