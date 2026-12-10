@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pages domains add|verify|list|remove` serves an Ankra Pages site at a hostname you own.** `add <site> <hostname>` claims the hostname and prints the two DNS records to create, each name and value on a line of its own: a TXT record at `_ankra-pages.<hostname>` that proves your organisation controls it, and a CNAME to the site's own address (an ALIAS for an apex domain such as `example.com`, with what to do when your DNS provider has none). The hostname serves nothing until `verify <site> <hostname>` finds both records: it then serves the site's production alias over HTTPS. Ankra never checks a waiting hostname by itself, so `verify` is the check; when a record is missing it prints what the check found and the records again, and exits 9 because the hostname waits for its DNS, not because anything failed. `list <site>` shows each hostname's status and what its last check found, and `remove` asks first (`--yes` skips the question, and a run with no terminal needs it). An internationalised hostname is sent in its `xn--` form. `-o json` and `-o yaml` print the platform's answer. A platform that has custom domains switched off, or predates them, is reported as "Custom domains are not available on this platform yet."
+- **`ankra pages list` and `ankra pages get` show the bytes each site served.** `list` gains a SERVED THIS MONTH column and `get` a `Served:` line with this month and last month. The figures are a lower bound, as the Pages edges have reported them so far; on a platform where no edge reports what it serves they read "not measured", never 0. `-o json` carries the platform's `transfer` object.
+
+### Changed
+
+- **Deploying to a site name another organisation deleted says until when it stays theirs.** A deleted site's name now stays with its organisation for 30 days, so a link to the old site never opens someone else's page. `ankra pages deploy` to such a name prints "`<name>` was deleted by another organisation and stays theirs until `<date>`. Choose another name" and exits 2, and `ankra pages delete --help` says your organisation keeps a deleted name for 30 days.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

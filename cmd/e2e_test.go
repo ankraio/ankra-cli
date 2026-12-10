@@ -1434,6 +1434,22 @@ func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }

@@ -19,6 +19,7 @@ func resetPagesFlags(t *testing.T) {
 	for _, flagged := range []interface{ Flags() *pflag.FlagSet }{
 		pagesDeployCmd, pagesListCmd, pagesGetCmd, pagesDeploymentsCmd, pagesRollbackCmd, pagesPromoteCmd, pagesDeleteCmd,
 		pagesGitConnectCmd, pagesGitShowCmd, pagesGitDisconnectCmd, pagesUsageCmd, pagesAccessCmd,
+		pagesDomainsListCmd, pagesDomainsAddCmd, pagesDomainsVerifyCmd, pagesDomainsRemoveCmd,
 	} {
 		flagged.Flags().VisitAll(func(flag *pflag.Flag) {
 			_ = flag.Value.Set(flag.DefValue)
