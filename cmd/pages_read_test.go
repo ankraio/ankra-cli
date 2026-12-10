@@ -206,6 +206,11 @@ func TestPagesReadReadsAPasswordSiteFromTheEdgeWithItsPassword(t *testing.T) {
 // found, with the way to read it in its own organisation.
 func TestPagesReadReadsAnotherOrganisationsPublicPageAnonymously(t *testing.T) {
 	edge := newReadEdge(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/gone" {
+			writer.WriteHeader(http.StatusNotFound)
+			_, _ = writer.Write([]byte("gone"))
+			return
+		}
 		if request.URL.Path == "/private" {
 			writer.WriteHeader(http.StatusUnauthorized)
 			return
@@ -218,6 +223,11 @@ func TestPagesReadReadsAnotherOrganisationsPublicPageAnonymously(t *testing.T) {
 	stdout, stderr, runError := runPagesRead(t, platformURL, "", edge.server.URL+"/news")
 	if runError != nil || stdout != "public news" || !strings.Contains(stderr, "read as anyone on the internet") {
 		t.Errorf("stdout %q, stderr %q, error %v", stdout, stderr, runError)
+	}
+	stdout, stderr, runError = runPagesRead(t, platformURL, "", edge.server.URL+"/gone")
+	if exitCodeFor(runError) != exitNotFound || stdout != "gone" || strings.Contains(stderr, "read as anyone") {
+		t.Errorf("another organisation's 404 page answered %q, %q, %v (exit %d): it is not a public page",
+			stdout, stderr, runError, exitCodeFor(runError))
 	}
 	stdout, _, runError = runPagesRead(t, platformURL, "", edge.server.URL+"/private")
 	if exitCodeFor(runError) != exitNotFound || stdout != "" || !strings.Contains(runError.Error(), "--org") {

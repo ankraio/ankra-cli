@@ -140,8 +140,12 @@ func readOtherOrganisationPage(ctx context.Context, cmd *cobra.Command, pageURL 
 			"answers %s, and it is not public (it asks for a sign-in or a password). If it belongs to another organisation you are a member of, run "+
 			"the command there with --org, and with --project when the site is in a project you are held to", pageURL))
 	}
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s is not a site of the organisation this runs in; it is public, "+
-		"so it was read as anyone on the internet reads it.\n", pageURL)
+	// Only a page the edge served says the address is public: a 404 page is
+	// written and exits 3 with its own message (writePagesPage).
+	if page.Status == http.StatusOK {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s is not a site of the organisation this runs in; it is public, "+
+			"so it was read as anyone on the internet reads it.\n", pageURL)
+	}
 	return page, nil
 }
 
