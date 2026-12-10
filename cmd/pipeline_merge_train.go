@@ -1680,11 +1680,15 @@ func pipelineTrainPullRequestLabel(entry client.PipelineMergeTrainEntry) string 
 }
 
 func pipelineTrainStatusLabel(entry client.PipelineMergeTrainEntry) string {
+	isBoardedWithoutOwnRun := entry.BoardedWithoutOwnRun != nil && *entry.BoardedWithoutOwnRun != "" &&
+		(entry.Status == "queued" || entry.Status == "testing")
 	if entry.Status == "queued" && entry.Reason != nil && *entry.Reason != "" {
+		if isBoardedWithoutOwnRun {
+			return "queued (" + *entry.Reason + "; boarded without its own run)"
+		}
 		return "queued (" + *entry.Reason + ")"
 	}
-	if entry.BoardedWithoutOwnRun != nil && *entry.BoardedWithoutOwnRun != "" &&
-		(entry.Status == "queued" || entry.Status == "testing") {
+	if isBoardedWithoutOwnRun {
 		return entry.Status + " (boarded without its own run)"
 	}
 	if entry.Status == "passed" && entry.Reason != nil && *entry.Reason == "head_run_reused" {

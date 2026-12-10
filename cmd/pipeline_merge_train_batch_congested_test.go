@@ -76,3 +76,33 @@ func TestPipelineTrainListShowsBatchWhenCongestedAndEntriesBoardedWithoutTheirOw
 		t.Fatalf("-o json carries both fields: %v\n%s", jsonError, jsonOutput)
 	}
 }
+
+// A queued entry with a reason that also boarded without its own run keeps
+// both: the reason alone would hide that its car run is its only test.
+func TestPipelineTrainStatusLabelKeepsTheBoardedMarkerBesideAQueuedReason(t *testing.T) {
+	boarded := "boarded while 40 runs were queued in CI"
+	reason := "waiting_for_capacity"
+	for name, testCase := range map[string]struct {
+		entry client.PipelineMergeTrainEntry
+		want  string
+	}{
+		"queued with a reason, boarded": {
+			entry: client.PipelineMergeTrainEntry{Status: "queued", Reason: &reason, BoardedWithoutOwnRun: &boarded},
+			want:  "queued (waiting_for_capacity; boarded without its own run)",
+		},
+		"queued with a reason only": {
+			entry: client.PipelineMergeTrainEntry{Status: "queued", Reason: &reason},
+			want:  "queued (waiting_for_capacity)",
+		},
+		"testing, boarded": {
+			entry: client.PipelineMergeTrainEntry{Status: "testing", BoardedWithoutOwnRun: &boarded},
+			want:  "testing (boarded without its own run)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if label := pipelineTrainStatusLabel(testCase.entry); label != testCase.want {
+				t.Errorf("label = %q, want %q", label, testCase.want)
+			}
+		})
+	}
+}
