@@ -115,6 +115,12 @@ workspace.mode: per_step gets a workspace for each step, so its steps can run
 on different nodes, rather than one volume that keeps the whole run on one
 node: off (the default), shadow (recorded, nothing changes) or on.
 
+The node-local cache decides whether each CI node keeps a read-through cache
+of pipeline cache archives that steps restore from before the vault: off (the
+default) or on. In-place CPU resize decides whether a step's pod starts at a
+low CPU request and is raised to its full request when the step's own work
+starts: off (the default) or on.
+
 The Ankra Workspace class is the storage class the cluster's Ankra Workspaces
 cut their volume from, when they cannot share the one pipeline steps use. Left
 empty, they inherit it.`,
@@ -131,8 +137,8 @@ func newClusterAgentCIGetCommand() *cobra.Command {
 that has to honour them, whether that agent currently advertises it can run
 pipeline steps, and how the last write was applied. The placement block names
 the node group, node selector, tolerations and mode, and how many Ready nodes
-it admits right now. The run reservation, image pre-pull and step workspaces
-modes are shown with whether the agent advertises each; a platform that
+it admits right now. The run reservation, image pre-pull, step workspaces,
+node-local cache and in-place CPU resize modes are shown with whether the agent advertises each; a platform that
 predates a setting shows neither of its lines. The Ankra Workspace class is
 the storage class the cluster's Ankra Workspaces use, and says when they
 inherit it; a platform that predates it shows no such line. Run workspaces
@@ -292,6 +298,28 @@ never changes. A run takes its mode at its first step, with no agent restart,
 and keeps it, so off is the way back for new runs and a run already started
 finishes in the mode it has.
 
+--node-local-cache off|on decides whether each CI node keeps a read-through
+cache of the run's cache archives. With on, a step restores its caches from
+the cache on its own node before it goes to the vault, and a cache save fills
+the node's cache too, so a step that lands where an earlier step saved reads
+its caches at disk speed instead of downloading them. The cache is one
+DaemonSet and Service of the agent's in the ankra-ci-node-local namespace and
+takes disk on every CI node. It needs an agent that advertises the node-local
+cache; until it does, on restores from the vault as under off. It applies to
+the next step dispatched with no agent restart, and off (the default) is the
+way back.
+
+--in-place-cpu-resize off|on decides whether a step's pod starts at a low CPU
+request and the agent raises it to the step's full request, in place, when the
+step's own work starts, so the checkout and cache restore before it do not hold
+a node's CPU and a step is scheduled as soon as the low request fits. The pod
+is scheduled at the low request, so a node that later cannot grant the full
+request ends the step as an infrastructure failure that is retried, where the
+pod would otherwise have waited Pending until the full request fit. It needs
+an agent that advertises in-place CPU resize and a Kubernetes that serves pod
+resize; without either, steps get their full request from the start. It
+applies to the next step dispatched, and off (the default) is the way back.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -324,6 +352,8 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --run-reservation shadow --cluster ci-01
   ankra cluster agent ci set --image-prepull on --cluster ci-01
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
+  ankra cluster agent ci set --node-local-cache on --cluster ci-01
+  ankra cluster agent ci set --in-place-cpu-resize on --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
@@ -363,6 +393,12 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("step-workspaces", "",
 		"Step workspaces: off (default) runs every pipeline on one shared volume, shadow records the mode each "+
 			"per_step run would take without changing it, on gives each step of a per_step pipeline its own workspace")
+	setCommand.Flags().String("node-local-cache", "",
+		"Node-local cache: off (default) restores cache archives from the vault, on restores them first from a "+
+			"read-through cache on the step's node and fills it on save")
+	setCommand.Flags().String("in-place-cpu-resize", "",
+		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
+			"raises it to the full request in place when the step's own work starts")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -511,6 +547,23 @@ func agentCIStepWorkspacesFromFlag(command *cobra.Command) (*string, error) {
 		strings.Join(client.AgentCIStepWorkspacesModes, ", "), mustFlagString(command, "step-workspaces")))
 }
 
+// agentCIModeFromFlag reads a closed-vocabulary mode flag, nil when it is not
+// named. A misspelling is refused here before anything is sent; the platform
+// validates it again.
+func agentCIModeFromFlag(command *cobra.Command, flagName string, modes []string) (*string, error) {
+	if !command.Flags().Changed(flagName) {
+		return nil, nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(mustFlagString(command, flagName)))
+	for _, known := range modes {
+		if mode == known {
+			return &mode, nil
+		}
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be %s, got %q", flagName,
+		strings.Join(modes, ", "), mustFlagString(command, flagName)))
+}
+
 // agentCIBuildAppArmorProfilePattern is the DNS-1123 subdomain grammar, label
 // by label, that the platform and the agent hold the profile name to.
 var agentCIBuildAppArmorProfilePattern = regexp.MustCompile(
@@ -586,6 +639,16 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if stepWorkspacesError != nil {
 		return stepWorkspacesError
 	}
+	nodeLocalCache, nodeLocalCacheError := agentCIModeFromFlag(command, "node-local-cache",
+		client.AgentCINodeLocalCacheModes)
+	if nodeLocalCacheError != nil {
+		return nodeLocalCacheError
+	}
+	inPlaceCPUResize, inPlaceCPUResizeError := agentCIModeFromFlag(command, "in-place-cpu-resize",
+		client.AgentCIInPlaceCPUResizeModes)
+	if inPlaceCPUResizeError != nil {
+		return inPlaceCPUResizeError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
@@ -604,6 +667,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIImagePrepull:         imagePrepull,
 		CIBuildAppArmorProfile: buildAppArmorProfile,
 		CIStepWorkspaces:       stepWorkspaces,
+		CINodeLocalCache:       nodeLocalCache,
+		CIInPlaceCPUResize:     inPlaceCPUResize,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
@@ -622,7 +687,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --build-apparmor-profile, or a placement flag (--node-group, `+
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --build-apparmor-profile, or a placement flag (--node-group, `+
 			`--node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
@@ -640,7 +705,10 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	unstoredError := errors.Join(agentCIRunReservationNotStored(update, settings),
 		agentCIImagePrepullNotStored(update, settings), agentCIStepWorkspacesNotStored(update, settings),
 		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings),
-		agentCIWorkerModeNotStored(update, settings))
+		agentCIWorkerModeNotStored(update, settings),
+		agentCIModeNotStored("node-local-cache", "node-local cache", update.CINodeLocalCache, settings.CINodeLocalCache),
+		agentCIModeNotStored("in-place-cpu-resize", "in-place CPU resize", update.CIInPlaceCPUResize,
+			settings.CIInPlaceCPUResize))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -713,6 +781,17 @@ func agentCIStepWorkspacesNotStored(update client.AgentCISettingsUpdate, setting
 		"setting; the other settings shown were stored", *update.CIStepWorkspaces)
 }
 
+// agentCIModeNotStored is the error for a write that named a mode the
+// platform's answer does not carry: the platform predates the setting, so
+// whatever else the write named is stored and the mode is not.
+func agentCIModeNotStored(flagName string, settingName string, requested *string, stored *string) error {
+	if requested == nil || stored != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --%s %s: it predates the %s setting; the other "+
+		"settings shown were stored", flagName, *requested, settingName)
+}
+
 // agentCIBuildAppArmorProfileNotStored is the error for a write that named a
 // build AppArmor profile the platform's answer does not carry: the platform
 // predates the setting, so whatever else the write named is stored and the
@@ -766,7 +845,8 @@ const agentCIAutoWorkersSentence = "Stored; Ankra now sizes the pipeline-step wo
 
 // agentCIPayloadOnlySentence reports a write that named only settings the
 // platform carries on each step's payload (the placement, the run
-// reservation, the image pre-pull, the build AppArmor profile). Nothing was published to the agent, so the apply state, which
+// reservation, the image pre-pull, the build AppArmor profile, the node-local
+// cache, the in-place CPU resize). Nothing was published to the agent, so the apply state, which
 // describes the agent's release, would say "re-rendering" for a release
 // nobody touched.
 const agentCIPayloadOnlySentence = "Stored; it applies to the next pipeline step dispatched, " +
@@ -846,6 +926,10 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	printAgentCIRunReservation(out, settings)
 	printAgentCIImagePrepull(out, settings)
 	printAgentCIStepWorkspaces(out, settings)
+	printAgentCIMode(out, "Node-local cache:      ", "Cache support:         ",
+		settings.CINodeLocalCache, settings.SupportsNodeLocalCache)
+	printAgentCIMode(out, "In-place CPU resize:   ", "Resize support:        ",
+		settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -861,6 +945,12 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIStepWorkspacesNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCINodeLocalCacheNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
@@ -1177,6 +1267,46 @@ func agentCIStepWorkspacesNote(settings *client.AgentCISettings) string {
 	}
 	return "Step workspaces are on, but this cluster's agent does not advertise them: per_step runs stay " +
 		"on the shared volume, as under off, until the agent is upgraded."
+}
+
+// printAgentCIMode renders an off|on mode and whether the agent can honour it.
+// A platform that predates the setting sends neither, and the lines are left
+// out rather than printed as "off": nobody chose off there.
+func printAgentCIMode(out io.Writer, modeLabel string, supportLabel string, mode *string, isSupported *bool) {
+	if mode == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "  %s%s\n", modeLabel, *mode)
+	if isSupported != nil {
+		_, _ = fmt.Fprintf(out, "  %s%s\n", supportLabel, agentCICapabilityLabel(*isSupported))
+	}
+}
+
+// isAgentCIModeOnWithoutSupport reports a mode stored on for an agent that
+// says it cannot do it.
+func isAgentCIModeOnWithoutSupport(mode *string, isSupported *bool) bool {
+	return mode != nil && *mode == "on" && isSupported != nil && !*isSupported
+}
+
+// agentCINodeLocalCacheNote says what "on" means when the agent cannot do it:
+// steps keep restoring from the vault, and an operator reading "on" would
+// otherwise believe they read from their node.
+func agentCINodeLocalCacheNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CINodeLocalCache, settings.SupportsNodeLocalCache) {
+		return ""
+	}
+	return "The node-local cache is on, but this cluster's agent does not advertise it: steps restore their " +
+		"caches from the vault, as under off, until the agent is upgraded."
+}
+
+// agentCIInPlaceCPUResizeNote says what "on" means when the agent cannot do
+// it: every step is scheduled at its full CPU request, as under off.
+func agentCIInPlaceCPUResizeNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize) {
+		return ""
+	}
+	return "In-place CPU resize is on, but this cluster's agent does not advertise it: steps are scheduled at " +
+		"their full CPU request, as under off, until the agent is upgraded."
 }
 
 // printAgentCIRunReservation renders the mode and whether the agent can honour
