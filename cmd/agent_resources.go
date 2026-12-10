@@ -37,10 +37,11 @@ its memory limit and request and its CPU limit and request, as Kubernetes
 quantities ("2Gi", "500m").
 
 They are stored on the platform, so every install or upgrade command Ankra
-generates for this cluster carries them - unlike a hand-run
-'helm upgrade --set resources.limits.memory=...', which the next agent
-upgrade renders away again. A member the cluster does not set uses the agent
-chart's default.`,
+generates for this cluster carries them. A member set by hand with
+'helm upgrade --set resources.limits.memory=...' is carried across the
+agent's platform-driven upgrades until Ankra holds a value for that member,
+which then wins. A member the cluster does not set uses the agent chart's
+default.`,
 	}
 	resourcesCommand.AddCommand(newClusterAgentResourcesGetCommand(), newClusterAgentResourcesSetCommand())
 	return resourcesCommand

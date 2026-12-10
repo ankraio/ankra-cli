@@ -83,6 +83,22 @@ func (c *Client) SetApplicationSetupAutoMerge(ctx context.Context, applicationID
 		map[string]any{"enabled": enabled})
 }
 
+// GetApplicationSetupPullRequest reads the setup pull request Ankra opened
+// for the application: its state, checks, mergeability, Ankra's build of its
+// head, and whether a merge from Ankra would go ahead.
+// GET /api/v1/org/applications/{application_id}/setup-pull-request
+func (c *Client) GetApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return c.requestDocument(ctx, http.MethodGet, applicationPath(applicationID, "/setup-pull-request"), nil)
+}
+
+// MergeApplicationSetupPullRequest merges the application's setup pull
+// request through the application's GitHub credential, once Ankra built and
+// passed its head; the platform refuses with a sentence otherwise.
+// POST /api/v1/org/applications/{application_id}/setup-pull-request/merge
+func (c *Client) MergeApplicationSetupPullRequest(ctx context.Context, applicationID string) (json.RawMessage, error) {
+	return c.requestDocument(ctx, http.MethodPost, applicationPath(applicationID, "/setup-pull-request/merge"), nil)
+}
+
 // SetApplicationDatabaseBackup turns the application's database backup
 // default on or off and answers its Backups section.
 // PUT /api/v1/org/applications/{application_id}/backups/database-backup

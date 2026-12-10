@@ -772,7 +772,7 @@ func pipelineTrainAutoNotStored(flagName string, requested *client.PipelineMerge
 // The platform's bounds on max_cars and side_lanes.
 const (
 	pipelineTrainMinCars      = 1
-	pipelineTrainMaxCars      = 8
+	pipelineTrainMaxCars      = 16
 	pipelineTrainMaxSideLanes = 8
 )
 
@@ -1114,7 +1114,7 @@ const pipelineTrainEnableLong = `Switch the merge train on and set how it runs. 
 current value.
 
 --max-cars <n>|auto sets how many pull requests are tested at once, each
-stacked on the ones ahead of it, from 1 to 8. auto has the train pick it on
+stacked on the ones ahead of it, from 1 to 16. auto has the train pick it on
 every pass as the batch size that merges the most per car run, from the share
 of the last 30 pull requests to leave the train that failed on their own work;
 with fewer than 10 of them it keeps the number last set. A number takes it out

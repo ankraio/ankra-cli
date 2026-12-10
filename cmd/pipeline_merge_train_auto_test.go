@@ -72,12 +72,12 @@ func TestPipelineTrainEnableSendsANumberThatTakesASettingOutOfAuto(t *testing.T)
 }
 
 func TestPipelineTrainEnableRefusesMaxCarsOutOfRange(t *testing.T) {
-	for _, refused := range []string{"0", "9", "-1", "automatic", ""} {
+	for _, refused := range []string{"0", "17", "-1", "automatic", ""} {
 		mock := &pipelineTrainMock{}
 		_, runError := runPipelineTrainCommand(t, mock, "enable", "--max-cars", refused,
 			"--repository", testPipelineRepositoryID)
 		if runError == nil || exitCodeFor(runError) != exitUsage ||
-			!strings.Contains(runError.Error(), "--max-cars must be between 1 and 8 or auto") {
+			!strings.Contains(runError.Error(), "--max-cars must be between 1 and 16 or auto") {
 			t.Fatalf("--max-cars %q is a usage error, got %v", refused, runError)
 		}
 		if mock.settingsRequest != nil {
