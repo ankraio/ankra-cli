@@ -690,21 +690,29 @@ func agentCIRunReservationNotStored(update client.AgentCISettingsUpdate, setting
 const agentCIWorkersAutoUnavailableSentence = "--workers auto is not available yet: the platform does not " +
 	"support the auto worker mode, so it was not stored. Pass a number of workers for a fixed count meanwhile"
 
+// agentCIWorkersAutoUnknownMarker is the platform's refusal of a write that
+// names no setting it knows: a platform without the auto worker mode drops
+// ci_worker_mode as an unknown member, and a write that named only that is
+// left naming nothing.
+const agentCIWorkersAutoUnknownMarker = "at least one CI setting must be named"
+
 // agentCIWorkerModeRefused turns the platform's refusal of a write that named
-// only the auto worker mode into agentCIWorkersAutoUnavailableSentence. A
-// platform without the mode drops the member it does not know and refuses the
-// body that is left as naming no setting, which read as a raw validation
-// error. Any other failure, or one beside other settings, is returned as it
-// came: the refusal may be about those.
+// only the auto worker mode, because it does not know the mode, into
+// agentCIWorkersAutoUnavailableSentence, keeping the platform's own answer
+// after it. Any other refusal, of this write or of one naming other settings,
+// is returned as it came: a platform that has the mode may refuse it for a
+// reason of its own.
 func agentCIWorkerModeRefused(update client.AgentCISettingsUpdate, updateError error) error {
 	isOnlyWorkerMode := update.CIWorkerMode != nil && !update.NamesChartSetting() &&
 		!update.NamesStepPayloadSetting() && update.AnkraWorkspaceStorageClass == nil
 	var responseError *client.UnexpectedResponseError
 	if !isOnlyWorkerMode || !errors.As(updateError, &responseError) ||
-		(responseError.StatusCode != http.StatusUnprocessableEntity && responseError.StatusCode != http.StatusBadRequest) {
+		(responseError.StatusCode != http.StatusUnprocessableEntity && responseError.StatusCode != http.StatusBadRequest) ||
+		!strings.Contains(updateError.Error(), agentCIWorkersAutoUnknownMarker) {
 		return updateError
 	}
-	return withExitCode(exitError, fmt.Errorf("%s; nothing was changed", agentCIWorkersAutoUnavailableSentence))
+	return withExitCode(exitError, fmt.Errorf("%s; nothing was changed (the platform answered: %w)",
+		agentCIWorkersAutoUnavailableSentence, updateError))
 }
 
 // agentCIWorkerModeNotStored is the error for a write that asked for auto
