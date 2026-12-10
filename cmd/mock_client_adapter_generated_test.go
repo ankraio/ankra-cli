@@ -6900,6 +6900,14 @@ func (m mockClientAdapter) ListProxmoxTemplates(a0 string, a1 string) ([]client.
 	}
 	return baseMock{}.ListProxmoxTemplates(a0, a1)
 }
+func (m mockClientAdapter) ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error) {
+	if target, ok := m.target.(interface {
+		ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error)
+	}); ok {
+		return target.ListRegistryImages(a0, a1)
+	}
+	return baseMock{}.ListRegistryImages(a0, a1)
+}
 func (m mockClientAdapter) ListRegistryProjects(a0 context.Context) (*client.RegistryProjectList, error) {
 	if target, ok := m.target.(interface {
 		ListRegistryProjects(a0 context.Context) (*client.RegistryProjectList, error)
@@ -13625,6 +13633,12 @@ var _ interface {
 var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*refusedExecutionDetailMock)(nil)
+var _ interface {
+	ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error)
+} = (*registryImagesMock)(nil)
+var _ interface {
+	ListRegistryStorageRepositories(a0 context.Context) (*client.RegistryStorageRepositories, error)
+} = (*registryImagesMock)(nil)
 var _ interface {
 	CreateRegistryProject(a0 context.Context, a1 string, a2 bool) (*client.RegistryProject, error)
 } = (*registryRobotsMock)(nil)
