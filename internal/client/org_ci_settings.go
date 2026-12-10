@@ -75,8 +75,10 @@ type OrganisationCISettings struct {
 	SkipMarkers            string   `json:"ci_skip_markers,omitempty" yaml:"ci_skip_markers,omitempty"`
 	// RunAdmission is how a queued run is admitted: fixed (whenever the
 	// organisation is under MaxParallelRuns), shadow (as fixed, counting what
-	// capacity would have decided) or capacity (MaxParallelRuns is a ceiling
-	// and a queued run also waits for free CI step capacity). It is absent
+	// capacity would have decided), capacity (MaxParallelRuns is a ceiling
+	// and a queued run also waits for free CI step capacity) or resources
+	// (capacity, counted in the CPU and memory the CI nodes have free, and a
+	// step is sent only when a node has its requests free). It is absent
 	// from a platform that predates it rather than reading as empty.
 	RunAdmission string `json:"ci_run_admission,omitempty" yaml:"ci_run_admission,omitempty"`
 	// PullRequestAgeingMinutes is how long a run that is not default-branch
@@ -170,7 +172,19 @@ const (
 	// also holds a queued run while the organisation's CI clusters have no
 	// step capacity left beside the runs already started.
 	CIRunAdmissionCapacity = "capacity"
+	// CIRunAdmissionResources is capacity counted in what the CI nodes can
+	// hold: a member's room is the steps that still fit its nodes' free CPU
+	// and memory, and a step is sent to a CI cluster only when one of its
+	// nodes has the step's CPU and memory requests free, waiting on the
+	// platform until one has instead of Pending on the cluster.
+	CIRunAdmissionResources = "resources"
 )
+
+// CIRunAdmissionModes lists the run-admission values in the order help text
+// and refusals name them.
+var CIRunAdmissionModes = []string{
+	CIRunAdmissionFixed, CIRunAdmissionShadow, CIRunAdmissionCapacity, CIRunAdmissionResources,
+}
 
 // The pull request ageing bounds, mirroring enginekit/cisettings: zero is
 // off, and a day is the longest a run can usefully be asked to wait before it

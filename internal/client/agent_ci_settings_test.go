@@ -89,6 +89,23 @@ func TestAgentCISettingsLaneParity(t *testing.T) {
 		},
 	})
 
+	nodeLocalCache, inPlaceCPUResize := AgentCINodeLocalCacheOn, AgentCIInPlaceCPUResizeOff
+	lanes = append(lanes, struct {
+		name       string
+		wantMethod string
+		wantBody   map[string]any
+		call       func(testClient *Client) error
+	}{
+		name:       "set sends the node-local cache and in-place CPU resize when they alone are named",
+		wantMethod: http.MethodPut,
+		wantBody:   map[string]any{"ci_node_local_cache": "on", "ci_in_place_cpu_resize": "off"},
+		call: func(testClient *Client) error {
+			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
+				AgentCISettingsUpdate{CINodeLocalCache: &nodeLocalCache, CIInPlaceCPUResize: &inPlaceCPUResize})
+			return updateError
+		},
+	})
+
 	for _, lane := range lanes {
 		t.Run(lane.name, func(t *testing.T) {
 			var seenMethod, seenPath string
