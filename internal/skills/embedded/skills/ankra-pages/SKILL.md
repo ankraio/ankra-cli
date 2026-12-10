@@ -1,6 +1,6 @@
 ---
 name: ankra-pages
-description: Publish a storyboard, static design preview, report, deck, dashboard or newsletter to a shareable Ankra Pages URL (<site>.ankra.page), restricted to the Ankra organisation through SSO by default or public when asked. Use it whenever finished work is meant for other people, instead of a Claude artifact, a gist or any other third-party host.
+description: Publish a storyboard, static design preview, report, deck, dashboard or newsletter to a shareable Ankra Pages URL (<site>.ankra.page), restricted to the Ankra organisation through SSO by default or public when asked. Use it whenever finished work is meant for other people, instead of a Claude artifact, a gist or any other third-party host. Read it before writing the page, not only to publish it, because it also says how a shared page should read.
 ---
 
 # Share a page with Ankra Pages
@@ -10,6 +10,22 @@ Ankra Pages is where an agent working with Ankra shares a page: a report, a deck
 Use `pages_deploy` through Ankra MCP or `ankra pages deploy` in the CLI. The site belongs to an Ankra organisation, so use an MCP connection for the intended organisation. In the CLI, check `ankra org current` and pass `--org`. Use a new site name for a new publication. Deploying again to the same site and alias updates the URL that existing readers open.
 
 Deliver a new or revised storyboard with a verified organisation-only Page by default, including when the request simply asks to build the storyboard. Honour an explicit audience, destination or local-only request.
+
+## Make the page easy to read
+
+A shared page is read by someone who has to decide something and has a few minutes, often on a phone. If they cannot find the answer quickly, the page has failed, however complete it is. Write and design it before you publish it:
+
+- **Answer first.** The first screen says what was found and what the reader should do, in one or two plain sentences, with at most three headline numbers. Method, scope and caveats come later.
+- **Say each thing once.** Do not restate the verdict in an introduction, a summary, the findings and a conclusion. Leave out preambles ("This document describes…"), closing recaps and filler. If a section repeats another, cut it.
+- **Show it when a picture is faster.** For "what goes where", "how much" or "what changed", use one diagram or chart with labels on the marks instead of paragraphs or a long table.
+- **One line per item.** Give each service, risk or option one row: its name, the fact that matters, and a status in words. A long table becomes a short list, a filter or a click-to-see detail.
+- **Plain words.** Write for someone who was not in the work. Call things what the reader calls them, not by internal ids. Keep sentences short.
+- **Decisions stand alone.** Each choice the reader owns gets its own block: the question, your recommendation, and what happens if nobody answers.
+- **Fold the evidence, keep it.** Put ids, file paths, commands, queries and raw tables in a collapsed `<details>` section at the end. They are there to check, not to read first.
+- **Design it on purpose.** Make one self-contained HTML file with inline CSS. Keep text to about 70 characters a line and leave generous spacing. Use one accent colour, with status colours that always carry a word too. Support light and dark through `prefers-color-scheme`, and make the layout work at phone width.
+- **Look at it before sharing.** When you can, render it at desktop and phone width in both colour schemes. Read the first screen as the reader would. Fix clipped or overlapping labels and empty states before you deploy.
+
+Before publishing, check three things. Could a reader state the main point after the first screen? Does any sentence repeat another? Is anything on the first screen there for you rather than for the reader?
 
 ## Choose who can open the link
 

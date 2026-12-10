@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -69,8 +70,54 @@ func TestClusterAgentCISetWorkersAutoOnAnOlderPlatformIsAnError(t *testing.T) {
 
 	_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers", "auto",
 		"--storage-class", "fast")
-	if runError == nil || !strings.Contains(runError.Error(), "predates auto workers") {
+	if runError == nil || !strings.Contains(runError.Error(), "--workers auto is not available yet") ||
+		!strings.Contains(runError.Error(), "the other settings shown were stored") {
 		t.Fatalf("expected the unstored mode to be an error, got %v", runError)
+	}
+}
+
+// A platform without the auto worker mode drops the member and refuses the
+// body left over as naming no setting. --workers auto alone must say the mode
+// is not available yet, not print that validation error.
+func TestClusterAgentCISetWorkersAutoRefusedByThePlatformSaysItIsNotAvailable(t *testing.T) {
+	for _, statusCode := range []int{http.StatusUnprocessableEntity, http.StatusBadRequest} {
+		mock := &agentCIMock{settings: newAgentCISettings(),
+			updateError: client.NewUnexpectedResponseError(statusCode, "at least one CI setting must be named")}
+		_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers", "auto")
+		if runError == nil || exitCodeFor(runError) != exitError {
+			t.Fatalf("status %d: error = %v, want a runtime error", statusCode, runError)
+		}
+		if !strings.Contains(runError.Error(), "--workers auto is not available yet") ||
+			!strings.Contains(runError.Error(), "nothing was changed") ||
+			!strings.Contains(runError.Error(), "the platform answered: at least one CI setting must be named") {
+			t.Fatalf("status %d: error = %v, want the not-available sentence and the platform's answer",
+				statusCode, runError)
+		}
+	}
+}
+
+// A platform that has the mode may refuse it for its own reason; that refusal
+// is not read as the mode missing.
+func TestClusterAgentCISetWorkersAutoRefusedForAnotherReasonKeepsThePlatformRefusal(t *testing.T) {
+	mock := &agentCIMock{settings: newAgentCISettings(),
+		updateError: client.NewUnexpectedResponseError(http.StatusUnprocessableEntity,
+			"auto workers need an agent that supports live resize")}
+	_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers", "auto")
+	if runError == nil || strings.Contains(runError.Error(), "not available yet") ||
+		!strings.Contains(runError.Error(), "auto workers need an agent that supports live resize") {
+		t.Fatalf("error = %v, want the platform's own refusal", runError)
+	}
+}
+
+// A refusal of a write that named other settings too may be about those, so
+// it is returned as the platform gave it.
+func TestClusterAgentCISetWorkersAutoBesideOtherSettingsKeepsThePlatformRefusal(t *testing.T) {
+	mock := &agentCIMock{settings: newAgentCISettings(),
+		updateError: client.NewUnexpectedResponseError(http.StatusUnprocessableEntity, "ci_storage_class is invalid")}
+	_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers", "auto",
+		"--storage-class", "Not_Valid")
+	if runError == nil || !strings.Contains(runError.Error(), "ci_storage_class is invalid") {
+		t.Fatalf("error = %v, want the platform's refusal", runError)
 	}
 }
 

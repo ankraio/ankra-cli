@@ -978,6 +978,7 @@ func TestOrgCISettingsSetHelp_SaysACIPlaygroundCanBeBilled(t *testing.T) {
 func TestRunOrgCISettingsSet_WritesTheRunAdmission(t *testing.T) {
 	for _, runAdmission := range []string{
 		client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity,
+		client.CIRunAdmissionResources,
 	} {
 		t.Run(runAdmission, func(t *testing.T) {
 			stored := defaultCISettings()
@@ -1056,7 +1057,7 @@ func TestRunOrgCISettingsSet_NamesTheVocabularyForAnUnknownRunAdmissionValue(t *
 			if executeError == nil || exitCodeFor(executeError) != exitUsage {
 				t.Fatalf("expected a usage error, got %v", executeError)
 			}
-			if !strings.Contains(executeError.Error(), "--run-admission must be fixed, shadow or capacity") {
+			if !strings.Contains(executeError.Error(), "--run-admission must be fixed, shadow, capacity or resources") {
 				t.Errorf("error = %v, want the vocabulary named", executeError)
 			}
 			if len(mock.updateSeen) != 0 {
@@ -1076,6 +1077,8 @@ func TestRunOrgCISettingsGet_ShowsTheRunAdmission(t *testing.T) {
 			"is counted)",
 		client.CIRunAdmissionCapacity: "Run admission:           capacity (max parallel runs is a ceiling; " +
 			"a queued run also waits for free CI step capacity)",
+		client.CIRunAdmissionResources: "Run admission:           resources (capacity counted in free node CPU " +
+			"and memory; a step is sent only when a node has its requests free)",
 		"a-later-value": "Run admission:           a-later-value",
 	} {
 		t.Run(runAdmission, func(t *testing.T) {
