@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.105.0 - 2026-12-10
+
 ### Added
 
 - **`ankra pipeline train enable --batch-when-congested on|off` lets auto-admit board a ready pull request before its own run passed while CI is congested.** With 20 or more runs queued in the organisation's CI, an `on` repository's auto-admit boards a ready pull request whose own run has not passed, its car run is its test, and its own run is stopped if it is still queued. Every other auto-admit rule still holds, and a pull request touching a protected path still waits for its own run. Left out, the stored value is kept; a service account token may switch it off but not on. `enable` and `list` print the setting, `ankra pipeline train list` marks an entry that boarded without its own run, and `-o json` carries `batch_when_congested` and `boarded_without_own_run`. A platform that predates the setting is reported as not storing it, with a non-zero exit.
