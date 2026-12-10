@@ -310,6 +310,7 @@ type APIClient interface {
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
 	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
+	ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error
