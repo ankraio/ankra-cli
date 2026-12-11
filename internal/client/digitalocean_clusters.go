@@ -201,7 +201,7 @@ func (c *Client) AddDigitaloceanNodeGroup(ctx context.Context, clusterID string,
 
 func (c *Client) ScaleDigitaloceanNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}
