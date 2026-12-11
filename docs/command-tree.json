@@ -870,6 +870,8 @@
     "ankra credentials ovh create",
     "ankra credentials ovh list",
     "ankra credentials ovh quotas",
+    "ankra credentials ovh quotas request",
+    "ankra credentials ovh quotas tiers",
     "ankra credentials ovh ssh-key create",
     "ankra credentials ovh ssh-key list",
     "ankra credentials propagation",
