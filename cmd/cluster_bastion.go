@@ -84,18 +84,22 @@ func digitaloceanBastionOps() bastionOps {
 
 func scalewayBastionOps() bastionOps {
 	return bastionOps{
-		provider: "scaleway",
-		resize:   apiClient.UpdateScalewayBastionInstanceType,
-		health:   apiClient.GetScalewayBastionHealth,
+		provider:   "scaleway",
+		resize:     apiClient.UpdateScalewayBastionInstanceType,
+		health:     apiClient.GetScalewayBastionHealth,
+		allowedIPs: apiClient.UpdateScalewayBastionAllowedIPs,
+		sshPolicy:  apiClient.GetScalewayBastionAllowedIPs,
 	}
 }
 
 func ankraCloudBastionOps() bastionOps {
 	return bastionOps{
-		provider: "ankracloud",
-		resize:   apiClient.UpdateAnkraCloudBastionInstanceType,
-		health:   apiClient.GetAnkraCloudBastionHealth,
-		diagnose: apiClient.DiagnoseAnkraCloudBastion,
+		provider:   "ankracloud",
+		resize:     apiClient.UpdateAnkraCloudBastionInstanceType,
+		health:     apiClient.GetAnkraCloudBastionHealth,
+		diagnose:   apiClient.DiagnoseAnkraCloudBastion,
+		allowedIPs: apiClient.UpdateAnkraCloudBastionAllowedIPs,
+		sshPolicy:  apiClient.GetAnkraCloudBastionAllowedIPs,
 	}
 }
 
@@ -103,10 +107,12 @@ func ankraCloudBastionOps() bastionOps {
 // carries diagnose as well as resize.
 func awsBastionOps() bastionOps {
 	return bastionOps{
-		provider: "aws",
-		resize:   apiClient.UpdateAwsBastionInstanceType,
-		health:   apiClient.GetAwsBastionHealth,
-		diagnose: apiClient.DiagnoseAwsBastion,
+		provider:   "aws",
+		resize:     apiClient.UpdateAwsBastionInstanceType,
+		health:     apiClient.GetAwsBastionHealth,
+		diagnose:   apiClient.DiagnoseAwsBastion,
+		allowedIPs: apiClient.UpdateAwsBastionAllowedIPs,
+		sshPolicy:  apiClient.GetAwsBastionAllowedIPs,
 	}
 }
 
@@ -485,12 +491,12 @@ func init() {
 	ovhCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ovhBastionOps, "OVH", true, true), ovhBastionOps))
 	upcloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(upcloudBastionOps, "UpCloud", true, true), upcloudBastionOps))
 	digitaloceanCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(digitaloceanBastionOps, "DigitalOcean", true, true), digitaloceanBastionOps))
-	ankraCloudCmd.AddCommand(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true))
+	ankraCloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true), ankraCloudBastionOps))
 	// Scaleway's managed Public Gateway has no diagnose job lane - its health
 	// verdict answers diagnose_supported=false - but its gateway type resizes
 	// like any other bastion.
-	scalewayCmd.AddCommand(newBastionCmd(scalewayBastionOps, "Scaleway", true, false))
+	scalewayCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(scalewayBastionOps, "Scaleway", true, false), scalewayBastionOps))
 	proxmoxCmd.AddCommand(newBastionCmd(proxmoxBastionOps, "Proxmox VE", true, true))
 	morpheusCmd.AddCommand(newBastionCmd(morpheusBastionOps, "HPE Morpheus", true, true))
-	awsCmd.AddCommand(newBastionCmd(awsBastionOps, "AWS", true, true))
+	awsCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(awsBastionOps, "AWS", true, true), awsBastionOps))
 }

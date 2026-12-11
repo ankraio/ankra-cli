@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster aws|scaleway|ankracloud bastion allowed-ips` changes who can reach the bastion over SSH on a running AWS, Scaleway or Ankra Cloud cluster, as it already did on Hetzner, OVHcloud, UpCloud and DigitalOcean.** The list goes to the provider's firewall in front of the bastion (the AWS security group, the Scaleway public gateway's allowlist, the Ankra Cloud firewall), with the platform's own egress always added. With no address it reads the current list; `--clear` opens SSH again. `--platform-only` is refused on these clusters, AWS takes at most 40 entries, and an Ankra Cloud bastion that is IPv6-only cannot change its list. Needs the platform release that serves the three routes; until then the platform answers 404.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
