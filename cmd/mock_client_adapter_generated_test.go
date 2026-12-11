@@ -12636,6 +12636,9 @@ var _ interface {
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
 	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*digitaloceanSizesCPUMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
 } = (*digitaloceanSizesMock)(nil)
 var _ interface {
 	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
@@ -12880,6 +12883,9 @@ var _ interface {
 var _ interface {
 	ListHetznerNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*hetznerNodeGroupsListMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*hetznerServerTypesCPUMock)(nil)
 var _ interface {
 	StartHetznerCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
 } = (*hetznerStateMock)(nil)
@@ -13377,6 +13383,9 @@ var _ interface {
 var _ interface {
 	ListOvhNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*ovhNodeGroupsListMock)(nil)
+var _ interface {
+	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
+} = (*ovhRegionsComputeMock)(nil)
 var _ interface {
 	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
 } = (*ovhRegionsNoDetailsMock)(nil)
