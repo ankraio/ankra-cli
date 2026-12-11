@@ -13879,6 +13879,12 @@ var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)
 var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
 	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 } = (*scalewayClassificationMock)(nil)
 var _ interface {
