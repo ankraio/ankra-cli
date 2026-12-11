@@ -27,18 +27,10 @@ const skipTypeCheckUsage = "Send the instance type without checking it against t
 // maxInstanceTypeSuggestions caps the near matches a refusal lists.
 const maxInstanceTypeSuggestions = 5
 
-// maxListedPlanIDs is the largest ID catalog a refusal lists whole. An ID is
-// near no other ID, so five of them would be an arbitrary subset that may
-// leave out the one meant: a catalog this short is listed in full, a longer
-// one not at all (the refusal names the command that lists it).
-const maxListedPlanIDs = 10
-
 // instanceTypeChoice is one entry of a provider's catalog: value is what the
-// request sends, label how the catalog names it when that differs (a
-// Morpheus service plan is sent by ID and known by name).
+// request sends.
 type instanceTypeChoice struct {
 	value string
-	label string
 }
 
 // instanceTypeCatalog is the catalog a day-2 resize on one provider is
@@ -161,7 +153,8 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	}
 	skip, _ := command.Flags().GetBool(skipTypeCheckFlag)
 	if catalog.numericID && !isPlanID(instanceType) {
-		return catalog.notAnIDError(clusterID, instanceType, skip)
+		return withExitCode(exitUsage, fmt.Errorf("%s sizes a node by %s, an integer, not %q\nList them with: "+catalog.listCommand,
+			catalog.provider, catalog.noun, instanceType, clusterID))
 	}
 	if skip || catalog.read == nil {
 		return nil
@@ -179,38 +172,12 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	}
 	var message strings.Builder
 	fmt.Fprintf(&message, "%q is not one of the %s %ss this cluster can use", instanceType, catalog.provider, catalog.noun)
-	if suggestions := nearInstanceTypes(instanceType, choices, catalog.numericID); len(suggestions) > 0 {
-		if catalog.numericID {
-			fmt.Fprintf(&message, "\nIts %ss: %s", catalog.noun, strings.Join(suggestions, ", "))
-		} else {
-			fmt.Fprintf(&message, "\nDid you mean: %s?", strings.Join(suggestions, ", "))
-		}
+	if suggestions := nearInstanceTypes(instanceType, choices); len(suggestions) > 0 {
+		fmt.Fprintf(&message, "\nDid you mean: %s?", strings.Join(suggestions, ", "))
 	}
 	fmt.Fprintf(&message, "\nList them with: "+catalog.listCommand, clusterID)
 	fmt.Fprintf(&message, "\nIf the catalog is wrong, --%s sends it unchecked.", skipTypeCheckFlag)
 	return withExitCode(exitUsage, errors.New(message.String()))
-}
-
-// notAnIDError refuses a Morpheus plan given by name, naming the ID of a
-// plan of that name when the catalog can be read.
-func (catalog instanceTypeCatalog) notAnIDError(clusterID, instanceType string, skip bool) error {
-	message := fmt.Sprintf("%s sizes a node by %s, an integer, not %q", catalog.provider, catalog.noun, instanceType)
-	if skip || catalog.read == nil {
-		// --skip-type-check is for a catalog that cannot be read: do not
-		// read it to look the name up.
-		return withExitCode(exitUsage, errors.New(message+"\nList them with: "+fmt.Sprintf(catalog.listCommand, clusterID)))
-	}
-	if choices, readError := catalog.read(clusterID); readError == nil {
-		for _, choice := range choices {
-			if strings.EqualFold(choice.label, instanceType) {
-				return withExitCode(exitUsage, fmt.Errorf("%s: the plan %q is ID %s", message, choice.label, choice.value))
-			}
-		}
-		if suggestions := nearInstanceTypes(instanceType, choices, false); len(suggestions) > 0 {
-			message += "\nDid you mean: " + strings.Join(suggestions, ", ") + "?"
-		}
-	}
-	return withExitCode(exitUsage, fmt.Errorf("%s\nList them with: "+catalog.listCommand, message, clusterID))
 }
 
 // isPlanID is true for a value made of digits only: ParseUint takes no sign.
@@ -221,10 +188,8 @@ func isPlanID(value string) bool {
 
 // nearInstanceTypes returns up to maxInstanceTypeSuggestions catalog entries
 // close to the given value: a different case, one containing the other (a
-// family such as "m5" or "c7g.2xl"), or a few edits away. An ID has no near
-// spelling, so a catalog of IDs (byID) is listed whole up to maxListedPlanIDs
-// entries, in the platform's order.
-func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []string {
+// family such as "m5" or "c7g.2xl"), or a few edits away.
+func nearInstanceTypes(value string, choices []instanceTypeChoice) []string {
 	type candidate struct {
 		text  string
 		score int
@@ -234,16 +199,6 @@ func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []
 	for _, choice := range choices {
 		display := choice.value
 		key := strings.ToLower(choice.value)
-		if choice.label != "" {
-			display = fmt.Sprintf("%s (%s)", choice.value, choice.label)
-			if byID || !isPlanID(value) {
-				key = strings.ToLower(choice.label)
-			}
-		}
-		if byID {
-			candidates = append(candidates, candidate{text: display, score: 0})
-			continue
-		}
 		distance := editDistance(wanted, key)
 		switch {
 		case key == wanted:
@@ -253,19 +208,6 @@ func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []
 		case distance <= max(2, len(wanted)/3):
 			candidates = append(candidates, candidate{text: display, score: 100 + distance})
 		}
-	}
-	if byID {
-		// An ID is near no other ID: a short catalog is listed whole, in the
-		// platform's order, and a long one not at all (the refusal names the
-		// command that lists it).
-		if len(candidates) > maxListedPlanIDs {
-			return nil
-		}
-		listed := make([]string, 0, len(candidates))
-		for _, entry := range candidates {
-			listed = append(listed, entry.text)
-		}
-		return listed
 	}
 	sort.SliceStable(candidates, func(left, right int) bool {
 		if candidates[left].score != candidates[right].score {
