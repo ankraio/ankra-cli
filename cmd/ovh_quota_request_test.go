@@ -271,3 +271,23 @@ func TestOvhQuotaRequestKeepsThePlatformsRefusal(t *testing.T) {
 		t.Fatalf("error = %v, want the platform's refusal", runError)
 	}
 }
+
+// TestOvhQuotaRequestStopsWhenOVHDoesNotReportTheCurrentLimit: an unknown
+// limit is not a lower one, so the command does not ask to raise it.
+func TestOvhQuotaRequestStopsWhenOVHDoesNotReportTheCurrentLimit(t *testing.T) {
+	report := de1TierReport()
+	for index := range report.Current {
+		if report.Current[index].Dimension == "vcpus" {
+			report.Current[index].Limit = nil
+		}
+	}
+	mock := &ovhQuotaRequestMock{tiers: report, outcome: appliedDE1Outcome()}
+	_, _, runError := runOvhQuotaCommand(t, mock, true, "y\n",
+		"credentials", "ovh", "quotas", "request", quotaCredentialID, "--region", "DE1", "--dimension", "vcpus", "--limit", "128")
+	if exitCodeFor(runError) != exitBlocked || !strings.Contains(runError.Error(), "does not report the current cores limit") {
+		t.Fatalf("error = %v (exit %d), want exit 8 naming the unknown limit", runError, exitCodeFor(runError))
+	}
+	if len(mock.requests) != 0 {
+		t.Fatalf("a raise of an unknown limit was sent: %+v", mock.requests)
+	}
+}

@@ -138,7 +138,16 @@ func newOvhQuotaRequestCmd() *cobra.Command {
 				return providerQuotaError(fmt.Sprintf("reading the OVHcloud quota tiers of %s for credential %s", region, args[0]), readError)
 			}
 			current := ovhQuotaLimitOf(tiers.Current, dimension)
-			if current != nil && float64(limit) <= *current {
+			if current == nil {
+				// The platform refuses a raise it cannot check against the
+				// limit in force, so asking would only lead to that refusal.
+				return withExitCode(exitBlocked, fmt.Errorf(
+					"OVHcloud does not report the current %s limit in %s, so Ankra cannot check that a tier would raise it "+
+						"rather than lower it; nothing was changed. Raise it in the OVHcloud Control Panel: the Public Cloud "+
+						"project, Project Management, the Quotas tab",
+					strings.ToLower(quotaDimensionLabel(dimension)), region))
+			}
+			if float64(limit) <= *current {
 				return withExitCode(exitUsage, fmt.Errorf(
 					"the %s limit in %s is already %s; this command only raises limits",
 					strings.ToLower(quotaDimensionLabel(dimension)), region, ovhQuotaAmount(current, dimension)))
