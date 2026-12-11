@@ -102,6 +102,14 @@ func (m mockClientAdapter) AddOvhNodeGroup(a0 context.Context, a1 string, a2 cli
 	}
 	return baseMock{}.AddOvhNodeGroup(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.AddPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.AddPagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error) {
 	if target, ok := m.target.(interface {
 		AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error)
@@ -6668,6 +6676,14 @@ func (m mockClientAdapter) ListOvhSSHKeyCredentials() ([]client.OvhCredentialLis
 	}
 	return baseMock{}.ListOvhSSHKeyCredentials()
 }
+func (m mockClientAdapter) ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error)
+	}); ok {
+		return target.ListPagesCustomDomains(a0, a1)
+	}
+	return baseMock{}.ListPagesCustomDomains(a0, a1)
+}
 func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error) {
 	if target, ok := m.target.(interface {
 		ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error)
@@ -8021,6 +8037,14 @@ func (m mockClientAdapter) RemoveOrganisationCustomDNSZone(a0 string) (string, e
 		return target.RemoveOrganisationCustomDNSZone(a0)
 	}
 	return baseMock{}.RemoveOrganisationCustomDNSZone(a0)
+}
+func (m mockClientAdapter) RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.RemovePagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.RemovePagesCustomDomain(a0, a1, a2)
 }
 func (m mockClientAdapter) RemoveTicketLink(a0 string, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -10943,6 +10967,14 @@ func (m mockClientAdapter) VerifyOrganisationCustomDNSZones(a0 context.Context) 
 		return target.VerifyOrganisationCustomDNSZones(a0)
 	}
 	return baseMock{}.VerifyOrganisationCustomDNSZones(a0)
+}
+func (m mockClientAdapter) VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.VerifyPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.VerifyPagesCustomDomain(a0, a1, a2)
 }
 func (m mockClientAdapter) VerifyRegistryConnection(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
