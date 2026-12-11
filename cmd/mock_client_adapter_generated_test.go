@@ -12736,6 +12736,24 @@ var _ interface {
 	ElevateClusterAccess(a0 context.Context, a1 string, a2 client.ElevateClusterAccessRequest) (*client.CreateClusterAccessGrantResponse, error)
 } = (*elevateStatusMock)(nil)
 var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
 	EncryptYAML(a0 string, a1 []string) (string, error)
 } = (*encryptFileMock)(nil)
 var _ interface {

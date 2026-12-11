@@ -301,9 +301,9 @@ func (c *Client) ListScalewayGatewayTypes(credentialID, region, zone string) (*S
 }
 
 // scalewayClusterCatalog reads one of the catalogs under an existing
-// cluster's own credential, in the cluster's zone.
-func (c *Client) scalewayClusterCatalog(catalog, clusterID string) (*ScalewayCatalogResult, error) {
-	endpoint := fmt.Sprintf("%s/api/v1/clusters/scaleway/%s/%s", c.BaseURL, url.PathEscape(clusterID), catalog)
+// cluster's own credential, in the cluster's zone. Each caller spells its
+// route out in full, so the cluster route check can resolve it.
+func (c *Client) scalewayClusterCatalog(endpoint string) (*ScalewayCatalogResult, error) {
 	var result ScalewayCatalogResult
 	if getError := c.getJSON(endpoint, &result); getError != nil {
 		return nil, getError
@@ -312,11 +312,11 @@ func (c *Client) scalewayClusterCatalog(catalog, clusterID string) (*ScalewayCat
 }
 
 func (c *Client) ListScalewayClusterInstanceTypes(clusterID string) (*ScalewayCatalogResult, error) {
-	return c.scalewayClusterCatalog("instance-types", clusterID)
+	return c.scalewayClusterCatalog(fmt.Sprintf("%s/api/v1/clusters/scaleway/%s/instance-types", c.BaseURL, url.PathEscape(clusterID)))
 }
 
 func (c *Client) ListScalewayClusterGatewayTypes(clusterID string) (*ScalewayCatalogResult, error) {
-	return c.scalewayClusterCatalog("gateway-types", clusterID)
+	return c.scalewayClusterCatalog(fmt.Sprintf("%s/api/v1/clusters/scaleway/%s/gateway-types", c.BaseURL, url.PathEscape(clusterID)))
 }
 
 func (c *Client) ListScalewayNetworks(credentialID, region, zone string) (*ScalewayCatalogResult, error) {
