@@ -264,39 +264,3 @@ func TestListMorpheusClusterPlansReadsTheClustersRoute(t *testing.T) {
 		t.Fatalf("plans = %+v", plans)
 	}
 }
-
-func TestListMorpheusClusterPlansReadsTheConsoleRouteWhenTheClusterRouteIsNotServed(t *testing.T) {
-	var paths []string
-	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		if r.URL.Path == "/api/v1/org/clusters/morpheus/c1/plans" {
-			jsonResponse(t, w, http.StatusOK, []MorpheusPlan{{ID: 7, Name: "Small"}})
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	})
-	plans, listError := testClient.ListMorpheusClusterPlans("c1")
-	if listError != nil {
-		t.Fatalf("ListMorpheusClusterPlans: %v", listError)
-	}
-	if len(paths) != 2 || paths[0] != "GET /api/v1/clusters/morpheus/c1/plans" || paths[1] != "GET /api/v1/org/clusters/morpheus/c1/plans" {
-		t.Fatalf("requests = %v", paths)
-	}
-	if len(plans) != 1 || plans[0].ID != 7 {
-		t.Fatalf("plans = %+v", plans)
-	}
-}
-
-func TestListMorpheusClusterPlansKeepsAnErrorThatIsNotNotFound(t *testing.T) {
-	var calls int
-	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusBadGateway)
-	})
-	if _, listError := testClient.ListMorpheusClusterPlans("c1"); listError == nil {
-		t.Fatal("a 502 read no error")
-	}
-	if calls != 1 {
-		t.Fatalf("calls = %d, want only the cluster route", calls)
-	}
-}

@@ -3,9 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 )
 
@@ -228,27 +226,12 @@ func (c *Client) ListMorpheusPlans(credentialID string) ([]MorpheusPlan, error) 
 
 // ListMorpheusClusterPlans reads the service plans available to an existing
 // cluster, under the credential it was created with, so a day-2 resize can
-// be checked without the caller naming that credential.
-//
-// It asks the /api/v1 cluster route first. A platform that does not serve
-// that route answers 404, and the plans are then read from the console's
-// route under /api/v1/org, which the platform serves to a bearer token that
-// is not narrower than its person (a scoped or service-account token is
-// refused there).
+// be checked without the caller naming that credential. A platform that does
+// not serve the route to API tokens answers 404.
 func (c *Client) ListMorpheusClusterPlans(clusterID string) ([]MorpheusPlan, error) {
 	var result []MorpheusPlan
-	getError := c.getJSON(c.providerClusterURL(morpheusKind, clusterID, "plans"), &result)
-	if getError == nil {
-		return result, nil
-	}
-	var unexpected *UnexpectedResponseError
-	if !errors.As(getError, &unexpected) || unexpected.StatusCode != http.StatusNotFound {
+	if getError := c.getJSON(c.providerClusterURL(morpheusKind, clusterID, "plans"), &result); getError != nil {
 		return nil, getError
-	}
-	result = nil
-	consoleURL := fmt.Sprintf("%s/api/v1/org/clusters/morpheus/%s/plans", c.BaseURL, url.PathEscape(clusterID))
-	if consoleError := c.getJSON(consoleURL, &result); consoleError != nil {
-		return nil, consoleError
 	}
 	return result, nil
 }

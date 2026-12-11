@@ -3,9 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+
+	"ankra/internal/client"
 
 	"github.com/spf13/cobra"
 )
@@ -46,7 +49,12 @@ type instanceTypeCatalog struct {
 	// numericID says the value is an ID, not a name: a value that is not
 	// one is refused whether or not the catalog can be read.
 	numericID bool
-	read      func(clusterID string) ([]instanceTypeChoice, error)
+	// uncheckedWhenNotServed sends the value unchecked, with a note, when
+	// the platform answers the catalog read 404: it does not serve that
+	// route to API tokens yet, and refusing would block every resize on the
+	// provider until it does. A value that is not an ID is still refused.
+	uncheckedWhenNotServed bool
+	read                   func(clusterID string) ([]instanceTypeChoice, error)
 }
 
 // instanceTypeCatalogFor returns the catalog for a cluster kind, and false
@@ -94,6 +102,9 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 			noun:        "service plan ID",
 			listCommand: "ankra cluster morpheus plans --cluster %s",
 			numericID:   true,
+			// The per-cluster plan list is not served to API tokens on
+			// every platform yet (ankra-ujbj6s.6).
+			uncheckedWhenNotServed: true,
 			read: func(clusterID string) ([]instanceTypeChoice, error) {
 				plans, readError := apiClient.ListMorpheusClusterPlans(clusterID)
 				if readError != nil {
@@ -154,6 +165,12 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 		return nil
 	}
 	choices, readError := catalog.read(clusterID)
+	if readError != nil && catalog.uncheckedWhenNotServed && isNotFoundResponse(readError) {
+		_, _ = fmt.Fprintf(command.ErrOrStderr(),
+			"Note: the platform does not list cluster %s's %s %ss yet, so %q is sent without checking the cluster can use it.\n",
+			clusterID, catalog.provider, catalog.noun, instanceType)
+		return nil
+	}
 	if readError != nil {
 		return fmt.Errorf("could not read the %s %ss for cluster %s to check %q: %w\n"+
 			"Re-run with --%s to send it unchecked", catalog.provider, catalog.noun, clusterID, instanceType,
@@ -275,4 +292,10 @@ func editDistance(left, right string) int {
 		previous, current = current, previous
 	}
 	return previous[len(right)]
+}
+
+// isNotFoundResponse reports whether the platform answered 404.
+func isNotFoundResponse(err error) bool {
+	var unexpected *client.UnexpectedResponseError
+	return errors.As(err, &unexpected) && unexpected.StatusCode == http.StatusNotFound
 }

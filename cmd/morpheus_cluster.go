@@ -313,6 +313,11 @@ the plans under an existing cluster's own credential.`,
 		} else {
 			plans, listError = apiClient.ListMorpheusPlans(credentialID)
 		}
+		if listError != nil && clusterArgument != "" && isNotFoundResponse(listError) {
+			return fmt.Errorf("listing plans: the platform does not list a cluster's service plans to API tokens yet, "+
+				"or cluster %s does not exist; list them with --credential-id <the cluster's credential> instead: %w",
+				clusterArgument, listError)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing plans: %w", listError)
 		}

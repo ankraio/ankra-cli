@@ -206,3 +206,45 @@ func TestEditDistance(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeGroupAddOnMorpheusSendsAPlanIDUncheckedWhileThePlanListIsNotServed(t *testing.T) {
+	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	setMockClient(t, mock)
+	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
+	var output string
+	var runError error
+	_ = captureStdout(t, func() {
+		output, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "14", "--wait")
+	})
+	if runError != nil || len(mock.sent) != 1 || mock.sent[0] != "14" {
+		t.Fatalf("a plan ID must be sent while the platform does not list the plans, got %v, sent %v", runError, mock.sent)
+	}
+	if !strings.Contains(output, "sent without checking") {
+		t.Fatalf("the unchecked send must say so on stderr:\n%s", output)
+	}
+	resetTreeFlags(t, clusterNodeGroupAddCmd)
+	_ = captureStdout(t, func() {
+		_, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "medium", "--wait")
+	})
+	if exitCodeFor(runError) != exitUsage || len(mock.sent) != 1 {
+		t.Fatalf("a name is still not a plan ID, got %v, sent %v", runError, mock.sent)
+	}
+}
+
+func TestNodeGroupUpgradeOnAwsStillRefusesWhenTheCatalogAnswers404(t *testing.T) {
+	mock := &instanceTypeCheckMock{kind: "aws", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	_, runError := runNodeGroupUpgrade(t, mock, "m5.large")
+	if runError == nil || !strings.Contains(runError.Error(), "--skip-type-check") || len(mock.sent) != 0 {
+		t.Fatalf("an AWS catalog that cannot be read must refuse naming --skip-type-check, got %v, sent %v", runError, mock.sent)
+	}
+}
+
+func TestMorpheusPlansForAClusterExplainsANotServedList(t *testing.T) {
+	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	setMockClient(t, mock)
+	t.Cleanup(func() { resetTreeFlags(t, morpheusPlansCmd) })
+	_, runError := executeCommand("cluster", "morpheus", "plans", "--cluster", testClusterID)
+	if exitCodeFor(runError) != exitNotFound || !strings.Contains(runError.Error(), "--credential-id") {
+		t.Fatalf("a plan list the platform does not serve must exit 3 naming --credential-id, got %v (exit %d)", runError, exitCodeFor(runError))
+	}
+}
