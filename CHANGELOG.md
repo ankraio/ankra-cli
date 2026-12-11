@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster node-group scale` and `node-group autoscaling set` take `--remove-nodes <node,...>` to choose the nodes a scale-down removes.** A scale-down used to pick its nodes itself, so lowering a group's autoscaling max could remove busy nodes while the idle, cordoned ones you meant to retire stayed, and `node-group remove-node` refuses a removal below the autoscaling min. Name the nodes by server name, Kubernetes node name, providerID or server id, exactly as many as the scale-down removes: `ankra cluster node-group autoscaling set <cluster> ci-large --enabled --min 1 --max 2 --remove-nodes ci-large-3,ci-large-4` lowers the bounds and removes those two nodes in one write. The platform refuses the request and changes nothing when a name is not a node of the group or the number does not match; a blank or repeated name exits 2 before anything is sent. When no nodes are named, a scale-down now takes cordoned nodes before the others. Needs a platform that reads `remove_nodes`; an older one ignores it and picks the nodes itself.
+
 ### Fixed
 
 - **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.
