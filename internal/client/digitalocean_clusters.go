@@ -310,6 +310,10 @@ type DigitaloceanRegion struct {
 	Sizes     []string `json:"sizes"`
 }
 
+// DigitaloceanSize is one droplet size. CPUVendor, CPUModel, X86_64Level
+// and CPUType are what DigitalOcean documents about the CPU behind the
+// size's plan, nil when it documents nothing (and always from an older
+// Ankra API).
 type DigitaloceanSize struct {
 	Slug         string  `json:"slug"`
 	Description  string  `json:"description"`
@@ -318,6 +322,10 @@ type DigitaloceanSize struct {
 	Disk         int     `json:"disk"`
 	PriceMonthly float64 `json:"price_monthly"`
 	Available    bool    `json:"available"`
+	CPUVendor    *string `json:"cpu_vendor"`
+	CPUModel     *string `json:"cpu_model"`
+	X86_64Level  *int    `json:"x86_64_level"`
+	CPUType      *string `json:"cpu_type"`
 }
 
 func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanRegion, error) {

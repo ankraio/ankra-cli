@@ -18,16 +18,24 @@ type HetznerLocation struct {
 	NetworkZone string `json:"network_zone"`
 }
 
+// HetznerServerType is one Hetzner Cloud server type. PriceMonthly is nil
+// when the platform has no price for the location, which is unknown, never
+// free. CPUType is Hetzner's own shared/dedicated; CPUVendor, CPUModel and
+// X86_64Level are what Hetzner documents about the CPU behind the type, nil
+// when it documents nothing (and always from an older Ankra API).
 type HetznerServerType struct {
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Cores        int     `json:"cores"`
-	Memory       float64 `json:"memory"`
-	Disk         int     `json:"disk"`
-	Architecture string  `json:"architecture"`
-	CPUType      string  `json:"cpu_type"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Cores        int      `json:"cores"`
+	Memory       float64  `json:"memory"`
+	Disk         int      `json:"disk"`
+	Architecture string   `json:"architecture"`
+	CPUType      string   `json:"cpu_type"`
+	PriceMonthly *float64 `json:"price_monthly"`
+	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
 }
 
 type NodeTaint struct {
