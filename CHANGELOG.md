@@ -6,6 +6,10 @@
 
 - **`ankra cluster hetzner|ovh|digitalocean|upcloud|proxmox|morpheus preflight` checks a create request before anything is built.** It takes exactly the flags of that provider's `create` and sends the request `create` would send, so a cluster the create would refuse is found out before networks, gateways or a bastion exist. Each check the create makes is listed as `pass`, `fail` (the create would be refused with that message) or `warn` (the platform could not make the check, and a create goes ahead without it): the request, billing standing, Kubernetes version, cluster name, credential and SSH key everywhere, plus the provider's own checks, such as OVHcloud flavors and availability zones, DigitalOcean Droplet sizes, UpCloud credits, core and memory limits, network range and plans, the Proxmox VE hosts' room, storage, bridge and templates, and HPE Morpheus service plans. A failed check exits 8 in every output mode, and `-o json` and `-o yaml` print the platform's answer.
 
+### Fixed
+
+- **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
+
 ## v0.107.0 - 2026-12-11
 
 ### Added

@@ -48,7 +48,7 @@ variant, including the platform add-ons. Verify before committing, or stay on x8
 
 | Role | Guidance |
 |------|----------|
-| **Control plane** | 2 vCPU / 4 GB is the floor; go to 4 vCPU / 8 GB above ~50 nodes or heavy API traffic. `--control-plane-count 3` for anything that must survive a node loss (1 or 3 only — 2 has no quorum benefit). |
+| **Control plane** | 2 vCPU / 4 GB is the floor; go to 4 vCPU / 8 GB above ~50 nodes or heavy API traffic. `--control-plane-count 3` for anything that must survive a node loss (always odd: 1, 3 or 5 — 2 has no quorum benefit). |
 | **etcd** (`--etcd-topology external`) | Latency-sensitive: prefer dedicated or NVMe-backed instances. `--etcd-node-count 3` (5 only for very large clusters). Stacked etcd is fine up to a few dozen nodes. |
 | **Workers** | Fewer, larger nodes pack better and cost less per usable core; smaller nodes give finer failure granularity and cheaper scale steps. Two or three mid-size beats one huge node — losing it should not lose the cluster. |
 | **Bastion / gateway** | The smallest thing the provider sells. It routes; it does not work. |
