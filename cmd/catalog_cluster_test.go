@@ -169,6 +169,7 @@ func TestCatalogCommandsRefuseAmbiguousSources(t *testing.T) {
 		{"morpheus", "plans", "--credential-id", "cred-1", "--cloud-id", "7", "--group-id", "3"},
 		{"morpheus", "plans", "--credential-id", "cred-1", "--cloud-id", "0", "--group-id", "3", "--layout-id", "11"},
 		{"morpheus", "images", "--credential-id", "cred-1", "--filter-type", "everything"},
+		{"morpheus", "images", "--credential-id", "cred-1", "--filter-type", ""},
 	} {
 		t.Run(strings.Join(arguments, " "), func(t *testing.T) {
 			mock := &catalogSourceMock{}

@@ -428,8 +428,11 @@ can only be provisioned in a cloud that has one.`,
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		filterType, _ := cmd.Flags().GetString("filter-type")
 		phrase, _ := cmd.Flags().GetString("phrase")
+		// "all" is the flag's default and the one value meaning every
+		// image; it is sent as given, so the platform's own default never
+		// decides what is listed.
 		switch filterType {
-		case "", "all", "user", "system", "synced":
+		case "all", "user", "system", "synced":
 		default:
 			return withExitCode(exitUsage, fmt.Errorf("--filter-type must be all, user, system or synced, got %q", filterType))
 		}
