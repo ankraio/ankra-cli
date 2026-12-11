@@ -308,12 +308,16 @@ type NodeGroupInfo struct {
 	// Kubernetes node behind them.
 	UnregisteredWorkers []string `json:"unregistered_workers,omitempty"`
 	// DiskGibibytes is the root disk size the group's servers are created
-	// with (Ankra Cloud). Omitted when the group chose none and its servers
-	// take their plan's included disk.
+	// with (Ankra Cloud and AWS). Omitted when an Ankra Cloud group chose
+	// none and its servers take their plan's included disk.
 	DiskGibibytes int `json:"disk_gibibytes,omitempty"`
 	// DiskTier is the storage tier of the group's servers' root disks
 	// (Ankra Cloud). Omitted when the group chose none.
 	DiskTier string `json:"disk_tier,omitempty"`
+	// DiskType is the EBS volume type of the group's servers' root volumes
+	// (AWS). Omitted when the group chose none and its servers boot gp3, and
+	// against a platform that predates the field.
+	DiskType string `json:"disk_type,omitempty"`
 	// CPUPool is the Ankra Cloud CPU pool the group pins its servers to.
 	// Omitted when the group pinned none, and against a platform that
 	// predates the field.
@@ -330,8 +334,9 @@ type AddNodeGroupRequest struct {
 	Count        int               `json:"count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	Taints       []NodeTaint       `json:"taints,omitempty"`
-	// AvailabilityZone pins every node of the group to one zone, on OVH 3-AZ
-	// regions. Omitted spreads the group across the cluster's zone pool when
+	// AvailabilityZone pins every node of the group to one zone: on OVH 3-AZ
+	// regions, and on AWS, where it must be a zone of the cluster's node
+	// subnets. Omitted spreads the group across the cluster's zone pool when
 	// it has one, and leaves placement to the provider when it does not.
 	AvailabilityZone string `json:"availability_zone,omitempty"`
 	// Zone pins every node of the group to one zone of an UpCloud
@@ -343,14 +348,19 @@ type AddNodeGroupRequest struct {
 	// of its own, and refuses documents over 65535 bytes.
 	UserData string `json:"user_data,omitempty"`
 	// DiskGibibytes is the root disk size of every server the group creates,
-	// scale-ups included (Ankra Cloud clusters only; the platform refuses it
-	// for other providers). Omitted, each server takes its plan's included
-	// disk.
+	// scale-ups included (Ankra Cloud and AWS clusters; the platform refuses
+	// it for other providers). Omitted, each server takes its plan's
+	// included disk on Ankra Cloud and the cluster's root volume size on
+	// AWS.
 	DiskGibibytes int `json:"disk_gibibytes,omitempty"`
 	// DiskTier is the storage tier of every server's root disk the group
 	// creates, scale-ups included (Ankra Cloud clusters only): local-nvme,
 	// standard, maxiops or hdd. Omitted, the zone's default tier applies.
 	DiskTier string `json:"disk_tier,omitempty"`
+	// DiskType is the EBS volume type of every server's root volume the
+	// group creates, scale-ups included (AWS clusters only): gp3 or gp2.
+	// Omitted, the volume is gp3.
+	DiskType string `json:"disk_type,omitempty"`
 	// CPUPool pins every server the group creates, scale-ups included, to one
 	// CPU pool of the cluster's zone (Ankra Cloud clusters only), for example
 	// a pool of x86-64 level 3 for workloads that need AVX2. Omitted, the

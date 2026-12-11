@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster node-group add` takes `--disk-gib` and a new `--disk-type` on AWS clusters, so a node group can boot a bigger or a gp2 root volume than the rest of the cluster.** The size is 20 to 2000 GiB and the type gp3 or gp2; scale-ups of the group get the same volume, and `node-group list` shows it as `disk=200GiB/gp2`. `--availability-zone` help now says it also pins an AWS group to one zone of the cluster's node subnets. Needs the platform release that takes the AWS root volume; until then the platform refuses the flags.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.

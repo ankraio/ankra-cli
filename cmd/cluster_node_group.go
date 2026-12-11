@@ -397,17 +397,22 @@ func nodeGroupCPUPoolSuffix(nodeGroup client.NodeGroupInfo) string {
 	return "  cpu-pool=" + nodeGroup.CPUPool
 }
 
-// nodeGroupDiskSuffix renders a node group's root disk size and tier for a
-// list line, or "" when the group chose neither, so the line is unchanged for every
-// provider without the field and every group on its plan's included disk.
+// nodeGroupDiskSuffix renders a node group's root disk size and its Ankra
+// Cloud tier or AWS volume type for a list line, or "" when the group chose
+// none of them, so the line is unchanged for every provider without the
+// field and every group on its plan's included disk.
 func nodeGroupDiskSuffix(nodeGroup client.NodeGroupInfo) string {
+	kind := nodeGroup.DiskTier
+	if kind == "" {
+		kind = nodeGroup.DiskType
+	}
 	switch {
-	case nodeGroup.DiskGibibytes > 0 && nodeGroup.DiskTier != "":
-		return fmt.Sprintf("  disk=%dGiB/%s", nodeGroup.DiskGibibytes, nodeGroup.DiskTier)
+	case nodeGroup.DiskGibibytes > 0 && kind != "":
+		return fmt.Sprintf("  disk=%dGiB/%s", nodeGroup.DiskGibibytes, kind)
 	case nodeGroup.DiskGibibytes > 0:
 		return fmt.Sprintf("  disk=%dGiB", nodeGroup.DiskGibibytes)
-	case nodeGroup.DiskTier != "":
-		return "  disk=" + nodeGroup.DiskTier
+	case kind != "":
+		return "  disk=" + kind
 	}
 	return ""
 }
@@ -526,17 +531,9 @@ Examples:
 		if userDataError != nil {
 			return userDataError
 		}
-		diskGibibytes, diskError := ankraCloudDiskFlag(cmd, "disk-gib")
-		if diskError != nil {
-			return diskError
-		}
-		diskTier, diskTierError := ankraCloudDiskTierFlag(cmd, "disk-tier")
-		if diskTierError != nil {
-			return diskTierError
-		}
-		if (diskGibibytes > 0 || diskTier != "") && kind != "ankracloud" {
-			return withExitCode(exitUsage, fmt.Errorf(
-				"--disk-gib and --disk-tier are supported only on Ankra Cloud clusters; cluster %q is %s", clusterID, kind))
+		diskGibibytes, diskTier, diskType, diskFlagsError := nodeGroupDiskFlags(cmd, clusterID, kind)
+		if diskFlagsError != nil {
+			return diskFlagsError
 		}
 		cpuPool, _ := cmd.Flags().GetString("cpu-pool")
 		cpuPool = strings.TrimSpace(cpuPool)
@@ -566,6 +563,7 @@ Examples:
 			UserData:         userData,
 			DiskGibibytes:    diskGibibytes,
 			DiskTier:         diskTier,
+			DiskType:         diskType,
 			CPUPool:          cpuPool,
 			Autoscaling:      autoscaling,
 		}
@@ -1151,7 +1149,7 @@ func init() {
 	clusterNodeGroupAddCmd.Flags().Int("min", autoscalingDefaultMinCount, "Minimum node count while autoscaling, with --autoscaling "+
 		"(0 allows scale-to-zero where the platform can size a node from the group's instance type)")
 	clusterNodeGroupAddCmd.Flags().Int("max", autoscalingDefaultMaxCount, fmt.Sprintf("Maximum node count while autoscaling, with --autoscaling (at most %d)", maxAutoscalingNodeCount))
-	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
+	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone: on OVH 3-AZ regions (e.g. eu-west-par-b, see 'ankra cluster ovh regions --with-zones') and on AWS, where it must be a zone of the cluster's node subnets (e.g. eu-north-1b). Pin the group when it runs zonal storage: an OVH volume or an EBS volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool the provider chooses")
 	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
 	clusterNodeGroupAddCmd.Flags().String("user-data-file", "", "Path to a cloud-init user-data file for the group (OVH clusters only). Applied verbatim at first boot by every instance the group ever creates, replacements included; Ankra sends no cloud-init of its own, so the document is not merged with anything. Max 65535 bytes. Use for provision-time disk layouts, e.g. carving a partition for LUKS before growpart runs")
 	clusterNodeGroupAddCmd.Flags().String("labels", "",
@@ -1160,8 +1158,9 @@ func init() {
 		"Comma-separated key=value:Effect taints every node of the group registers with (value optional, "+
 			"effect defaults to NoSchedule); a tainted group runs only pods that tolerate them, such as "+
 			"pipeline pods placed with 'ankra cluster agent ci set --node-group'")
-	clusterNodeGroupAddCmd.Flags().Int("disk-gib", 0, "Root disk size in GiB of every server the group creates, scale-ups included (Ankra Cloud clusters only; default: the plan's included disk). Ankra Cloud refuses a size below the plan's and the template's minimum")
+	clusterNodeGroupAddCmd.Flags().Int("disk-gib", 0, "Root disk size in GiB of every server the group creates, scale-ups included (Ankra Cloud and AWS clusters). Ankra Cloud: default the plan's included disk, and a size below the plan's and the template's minimum is refused. AWS: 20-2000, default the cluster's root volume size")
 	clusterNodeGroupAddCmd.Flags().String("disk-tier", "", "Storage tier of the root disk of every server the group creates, scale-ups included (Ankra Cloud clusters only): local-nvme (the node's own disks, the choice for CI nodes), standard, maxiops or hdd (the zone's Ankra Storage). Default: the zone's default tier")
+	clusterNodeGroupAddCmd.Flags().String("disk-type", "", "EBS volume type of the root volume of every server the group creates, scale-ups included (AWS clusters only): gp3 or gp2. Default: gp3")
 	clusterNodeGroupAddCmd.Flags().String("cpu-pool", "", "CPU pool of the cluster's zone every server the group creates is pinned to, scale-ups included (Ankra Cloud clusters only). Pick one with 'ankra cluster ankracloud cpu-pools --cluster <cluster>': a pool of x86-64 level 3 has AVX2, which images built with current Python, Rust or Go wheels may need (they crash with an illegal instruction, exit 132, on a lower level). Default: the Cloud places each server")
 	_ = clusterNodeGroupAddCmd.MarkFlagRequired("name")
 	_ = clusterNodeGroupAddCmd.MarkFlagRequired("instance-type")
