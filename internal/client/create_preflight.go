@@ -5,7 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
+)
+
+// The create preflight routes, one literal path per provider, so
+// TestClusterRoutesAreRegistered checks each against the cluster's route
+// census: a provider segment filled in at run time would be unverifiable there.
+const (
+	hetznerPreflightPath      = "/api/v1/clusters/hetzner/preflight"
+	ovhPreflightPath          = "/api/v1/clusters/ovh/preflight"
+	digitaloceanPreflightPath = "/api/v1/clusters/digitalocean/preflight"
+	upcloudPreflightPath      = "/api/v1/clusters/upcloud/preflight"
+	proxmoxPreflightPath      = "/api/v1/clusters/proxmox/preflight"
+	morpheusPreflightPath     = "/api/v1/clusters/morpheus/preflight"
 )
 
 // CreatePreflightItem is one check of a create preflight: its key, "pass",
@@ -30,45 +41,45 @@ type CreatePreflightResult struct {
 // PreflightHetznerCluster runs the Hetzner create's checks on request without
 // creating anything.
 func (c *Client) PreflightHetznerCluster(request CreateHetznerClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster("hetzner", request)
+	return c.preflightProviderCluster(hetznerPreflightPath, request)
 }
 
 // PreflightOvhCluster runs the OVHcloud create's checks on request without
 // creating anything.
 func (c *Client) PreflightOvhCluster(request CreateOvhClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster("ovh", request)
+	return c.preflightProviderCluster(ovhPreflightPath, request)
 }
 
 // PreflightDigitaloceanCluster runs the DigitalOcean create's checks on
 // request without creating anything.
 func (c *Client) PreflightDigitaloceanCluster(request CreateDigitaloceanClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster("digitalocean", request)
+	return c.preflightProviderCluster(digitaloceanPreflightPath, request)
 }
 
 // PreflightUpcloudCluster runs the UpCloud create's checks on request without
 // creating anything.
 func (c *Client) PreflightUpcloudCluster(request CreateUpcloudClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster("upcloud", request)
+	return c.preflightProviderCluster(upcloudPreflightPath, request)
 }
 
 // PreflightProxmoxCluster runs the Proxmox VE create's checks on request
 // without creating anything.
 func (c *Client) PreflightProxmoxCluster(request CreateProxmoxClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster(proxmoxKind, request)
+	return c.preflightProviderCluster(proxmoxPreflightPath, request)
 }
 
 // PreflightMorpheusCluster runs the HPE Morpheus create's checks on request
 // without creating anything.
 func (c *Client) PreflightMorpheusCluster(request CreateMorpheusClusterRequest) (*CreatePreflightResult, error) {
-	return c.preflightProviderCluster(morpheusKind, request)
+	return c.preflightProviderCluster(morpheusPreflightPath, request)
 }
 
 // preflightProviderCluster posts a create request body to the provider's
-// preflight route. A refusal of the request itself (an invalid body, a
+// preflight route, path. A refusal of the request itself (an invalid body, a
 // missing permission) is an error; a check the create would fail is an item
 // of the answer, not an error.
-func (c *Client) preflightProviderCluster(kind string, request interface{}) (*CreatePreflightResult, error) {
-	endpoint := fmt.Sprintf("%s/api/v1/clusters/%s/preflight", c.BaseURL, url.PathEscape(kind))
+func (c *Client) preflightProviderCluster(path string, request interface{}) (*CreatePreflightResult, error) {
+	endpoint := c.BaseURL + path
 	payload, marshalError := json.Marshal(request)
 	if marshalError != nil {
 		return nil, fmt.Errorf("marshal request: %w", marshalError)
