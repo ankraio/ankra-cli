@@ -99,6 +99,9 @@ type fakeServicesPlatform struct {
 	// foreignPackagePublisher adds a postgresql package from another
 	// publisher, so a bare "postgresql" names two different packages.
 	foreignPackagePublisher bool
+	// betaPackage adds Ankra's valkey package with its Beta label, as a
+	// platform that sends package labels lists and reads it.
+	betaPackage bool
 	// probeVerdict is the verdict a probe settles with ("" keeps it queued
 	// for ever); probeReads counts the probe reads, the first answering
 	// queued.
@@ -444,7 +447,20 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 				"capability": "database", "digest": "sha256:" + strings.Repeat("f", 64), "first_party": false,
 				"created_at": "2026-10-01T10:00:00Z"})
 		}
+		if platform.betaPackage {
+			packages = append(packages, fakeBetaPackageSummary())
+		}
 		fakeServiceJSON(t, writer, http.StatusOK, map[string]any{"next_cursor": nil, "items": packages})
+	case request.Method == http.MethodGet && path == "/api/v1/org/service-packages/"+fakeBetaPackageID && platform.betaPackage:
+		detail := fakeBetaPackageSummary()
+		detail["contract"] = map[string]any{"schema_version": 1, "name": "valkey", "version": "1.4.0", "capability": "cache",
+			"publisher_id": "a11b7a00-0000-4000-a000-000000000001",
+			"profiles": map[string]any{"customer": map[string]any{"id": "c8a9b817-9147-416c-9117-f1bee03c6880",
+				"version_id": "4bd1b3a1-d800-4747-afa5-3e0667f17e30", "digest": "sha256:" + strings.Repeat("e", 64)}},
+			"parameters": []any{}, "secrets": []any{}, "outputs": []any{},
+			"lifecycle": map[string]any{"verify": "stack-profile-verify", "upgrade": "stack-profile-upgrade",
+				"recovery": "stack-profile-recovery", "delete": "stack-profile-delete"}}
+		fakeServiceJSON(t, writer, http.StatusOK, detail)
 	case request.Method == http.MethodGet && path == "/api/v1/org/service-packages/"+fakeServicePackageID:
 		fakeServiceJSON(t, writer, http.StatusOK, map[string]any{"id": fakeServicePackageID, "publisher_id": "a11b7a00-0000-4000-a000-000000000001",
 			"name": "postgresql", "version": "1.0.0", "capability": "database", "digest": "sha256:" + strings.Repeat("c", 64),
@@ -2439,6 +2455,80 @@ func TestServicesGetExplainsAFailedDeployment(t *testing.T) {
 	}
 }
 
+// fakeBetaPackageID is Ankra's valkey package, the one the fake platform
+// labels Beta when betaPackage is set.
+const fakeBetaPackageID = "a5e62beb-0000-4000-8000-000000000300"
+
+// fakeBetaPackageMeaning is the sentence the platform sends with valkey's
+// Beta label.
+const fakeBetaPackageMeaning = "Beta means Ankra sets up Valkey, connects your applications and checks its health, " +
+	"but cannot yet resize, upgrade or back it up as a service, or change its password."
+
+func fakeBetaPackageSummary() map[string]any {
+	return map[string]any{"id": fakeBetaPackageID, "publisher_id": "a11b7a00-0000-4000-a000-000000000001", "name": "valkey",
+		"version": "1.4.0", "capability": "cache", "digest": "sha256:" + strings.Repeat("a", 64), "first_party": true,
+		"label":      map[string]any{"name": "beta", "text": "Beta", "meaning": fakeBetaPackageMeaning},
+		"created_at": "2026-12-11T10:00:00Z"}
+}
+
+// The catalogue names a package's label where the platform sends one: the
+// list shows it in its own column and get prints it with what it means. A
+// platform that sends no label (postgresql here, and every package before the
+// platform sends labels) leaves the column empty and prints no Label line,
+// rather than claiming the package is not Beta.
+func TestServicesPackagesShowTheLabelThePlatformSends(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	stdout, _, runError := runServicesCommand(t, platform, "", "packages", "list")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if !strings.Contains(stdout, "LABEL") || strings.Contains(stdout, "Beta") {
+		t.Fatalf("an unlabelled catalogue shows the column and no label:\n%s", stdout)
+	}
+
+	platform.betaPackage = true
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "list")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.Contains(line, "valkey") && !strings.Contains(line, "Beta") {
+			t.Errorf("valkey's row must show Beta: %q", line)
+		}
+		if strings.Contains(line, "postgresql") && strings.Contains(line, "Beta") {
+			t.Errorf("postgresql's row carries no label: %q", line)
+		}
+	}
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "list", "-o", "json")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	var listed []client.ServicePackageSummary
+	if decodeError := json.Unmarshal([]byte(stdout), &listed); decodeError != nil {
+		t.Fatalf("%v\n%s", decodeError, stdout)
+	}
+	for _, servicePackage := range listed {
+		if (servicePackage.Name == "valkey") != (servicePackage.Label != nil && servicePackage.Label.Name == "beta") {
+			t.Errorf("%s carries label %+v in the JSON output", servicePackage.Name, servicePackage.Label)
+		}
+	}
+
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "get", "valkey")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if !strings.Contains(stdout, "  Label:       Beta\n               "+fakeBetaPackageMeaning+"\n") {
+		t.Errorf("get must print the label with what it means:\n%s", stdout)
+	}
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "get", "postgresql")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if strings.Contains(stdout, "Label:") {
+		t.Errorf("a package with no label prints no Label line:\n%s", stdout)
+	}
+}
+
 // A bare package name picks the newest version when one publisher publishes
 // it, and says so on stderr so -o output stays parseable; a name two
 // publishers share is still refused rather than guessed.
@@ -2569,5 +2659,24 @@ func TestServicesOnADeletedClusterSayWhatRetirementDoes(t *testing.T) {
 		ClusterName: "playground", ClusterDeleted: true, DeploymentState: "verification_pending", Readiness: "stale"})
 	if !strings.Contains(out.String(), "Cluster:     playground ("+fakeServiceClusterID+"), deleted;") {
 		t.Errorf("get must name a deleted cluster it still knows the name of:\n%s", out.String())
+	}
+}
+
+// TestServicePackageLabelTextNeverHidesALabelThePlatformSent pins what a
+// package shows for its label: the text when the platform sends one, the name
+// when it sends no text, and nothing only when there is no label at all.
+func TestServicePackageLabelTextNeverHidesALabelThePlatformSent(t *testing.T) {
+	cases := []struct {
+		label *client.ServicePackageLabel
+		want  string
+	}{
+		{label: nil, want: ""},
+		{label: &client.ServicePackageLabel{Name: "beta", Text: "Beta", Meaning: fakeBetaPackageMeaning}, want: "Beta"},
+		{label: &client.ServicePackageLabel{Name: "beta"}, want: "beta"},
+	}
+	for _, testCase := range cases {
+		if got := servicePackageLabelText(testCase.label); got != testCase.want {
+			t.Fatalf("servicePackageLabelText(%+v) = %q, want %q", testCase.label, got, testCase.want)
+		}
 	}
 }

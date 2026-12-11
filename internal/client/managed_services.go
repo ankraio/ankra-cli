@@ -89,8 +89,24 @@ type ServicePackageSummary struct {
 	Digest      string `json:"digest" yaml:"digest"`
 	// FirstParty marks a version Ankra publishes itself, readable by every
 	// organisation the rollout admits without a share.
-	FirstParty bool   `json:"first_party" yaml:"first_party"`
-	CreatedAt  string `json:"created_at" yaml:"created_at"`
+	FirstParty bool `json:"first_party" yaml:"first_party"`
+	// Label is the label Ankra shows beside one of its own packages (Beta)
+	// and what it means for that package. It is nil when the package carries
+	// none, and also from a platform that does not send labels yet, so nil
+	// never says a package is not Beta.
+	Label     *ServicePackageLabel `json:"label,omitempty" yaml:"label,omitempty"`
+	CreatedAt string               `json:"created_at" yaml:"created_at"`
+}
+
+// ServicePackageLabel is a label shown beside a package's name and the
+// sentence that says what it means for that package.
+type ServicePackageLabel struct {
+	// Name is the label's stable identifier: beta.
+	Name string `json:"name" yaml:"name"`
+	// Text is how the label reads beside the name: Beta.
+	Text string `json:"text" yaml:"text"`
+	// Meaning is what the label means for this package.
+	Meaning string `json:"meaning" yaml:"meaning"`
 }
 
 // ServicePackagePage is one page of the catalogue.
