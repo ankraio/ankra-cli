@@ -28,8 +28,11 @@ plane use 'ankra cluster managed'.`,
 var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
 	Short: "Stop an AWS cluster",
-	Long:  "Stop an AWS cluster by terminating its EC2 instances while preserving its configuration so it can be re-provisioned later.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Stop an AWS cluster. Ankra stops its EC2 instances and keeps them with their root volumes, so etcd and the " +
+		"cluster's state survive and the next start powers them back on. A stopped instance bills no compute, but its " +
+		"EBS volumes, the Elastic IPs and, in a VPC Ankra created, the NAT gateways keep billing while the cluster is " +
+		"stopped. A forced stop (--force) terminates the instances instead of stopping them.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -67,8 +70,9 @@ var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 var awsStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "start <cluster_id|name>",
 	Short: "Start a stopped AWS cluster",
-	Long:  "Re-provision a stopped AWS cluster. Use --scope control_plane to bring up only the control plane.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Start a stopped AWS cluster: Ankra starts its stopped EC2 instances, creates any a forced stop terminated, and " +
+		"brings Kubernetes up again. Use --scope control_plane to bring up only the control plane.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(command *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {

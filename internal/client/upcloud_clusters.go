@@ -23,6 +23,12 @@ type CreateUpcloudClusterRequest struct {
 	NetworkMode    string   `json:"network_mode,omitempty"`
 	NetworkIPRange string   `json:"network_ip_range,omitempty"`
 	BastionPlan    string   `json:"bastion_plan,omitempty"`
+	// GatewayPlan is the UpCloud NAT gateway plan; omitted takes the
+	// platform default (standard, two servers).
+	GatewayPlan string `json:"gateway_plan,omitempty"`
+	// LoadBalancerPlan is the plan of the ingress load balancer; omitted takes
+	// the platform default for the cluster's reporting level.
+	LoadBalancerPlan string `json:"load_balancer_plan,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
 	// keeps the bastion open, as on every platform before the field existed,
