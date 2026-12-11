@@ -75,6 +75,21 @@ type CreateOvhClusterRequest struct {
 	AvailabilityZones []string `json:"availability_zones,omitempty"`
 	Environment       *string  `json:"environment,omitempty"`
 	Criticality       *string  `json:"criticality,omitempty"`
+
+	CNI                   string       `json:"cni,omitempty"`
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool. A group may pin an availability zone of a 3-AZ
+	// region and carry its own cloud-init user data.
+	NodeGroups []AddNodeGroupRequest `json:"node_groups,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateOvhClusterResponse struct {

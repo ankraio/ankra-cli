@@ -72,6 +72,17 @@ var proxmoxCreateCmd = &cobra.Command{
 		if validationError := validateProxmoxOverlayFlags(networkMode, sitePublicIP); validationError != nil {
 			return validationError
 		}
+		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if k3sError != nil {
+			return k3sError
+		}
+		nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, proxmoxNodeGroupRules, distribution)
+		if nodeGroupsError != nil {
+			return nodeGroupsError
+		}
+		if workersError := checkCreateWorkers(cmd, proxmoxNodeGroupRules, nodeGroups, distribution); workersError != nil {
+			return workersError
+		}
 
 		request := client.CreateProxmoxClusterRequest{
 			Name:                     name,
@@ -100,6 +111,14 @@ var proxmoxCreateCmd = &cobra.Command{
 		}
 		if description != "" {
 			request.Description = &description
+		}
+		request.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			request.NodeGroups = createNodeGroupRequests(nodeGroups)
+			request.WorkerCount = 0
+			request.WorkerInstanceType = ""
 		}
 		if kubernetesVersion != "" {
 			request.KubernetesVersion = &kubernetesVersion
@@ -151,6 +170,9 @@ var proxmoxStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if stopError != nil {
 			return fmt.Errorf("stopping cluster: %w", stopError)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("Proxmox VE cluster stop initiated."))
@@ -184,6 +206,9 @@ var proxmoxStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		result, startError := apiClient.StartProxmoxCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if startError != nil {
 			return fmt.Errorf("starting cluster: %w", startError)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("Proxmox VE cluster start initiated."))
@@ -267,6 +292,9 @@ var proxmoxHostsCmd = &cobra.Command{
 		if listError != nil {
 			return fmt.Errorf("listing host nodes: %w", listError)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(hosts)); renderError != nil || handled {
+			return renderError
+		}
 		if len(hosts) == 0 {
 			fmt.Println("No host nodes available for this credential.")
 			return nil
@@ -283,6 +311,11 @@ var proxmoxHostsCmd = &cobra.Command{
 var proxmoxStoragesCmd = &cobra.Command{
 	Use:   "storages",
 	Short: "List Proxmox VE storages on a host node",
+	Long: "List the storages on a Proxmox VE host node, with whether each is shared across the Proxmox cluster " +
+		"or local to that node.\n\n" +
+		"A host-spread cluster (--placement-nodes) needs its --storage on every placement node: a shared storage " +
+		"is, a node-local one only when each node has a storage of that name. Only an active storage that holds " +
+		"VM images (content: images) can take the cluster's disks.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		node, _ := cmd.Flags().GetString("node")
@@ -290,6 +323,9 @@ var proxmoxStoragesCmd = &cobra.Command{
 		storages, listError := apiClient.ListProxmoxStorages(credentialID, node)
 		if listError != nil {
 			return fmt.Errorf("listing storages: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(storages)); renderError != nil || handled {
+			return renderError
 		}
 		if len(storages) == 0 {
 			fmt.Println("No storages found.")
@@ -301,8 +337,8 @@ var proxmoxStoragesCmd = &cobra.Command{
 			if !storage.Active {
 				active = "inactive"
 			}
-			fmt.Printf("  %-20s %-10s %s, %.1f/%.1f GB free (content: %s)\n",
-				storage.Storage, storage.Type, active,
+			fmt.Printf("  %-20s %-10s %s, %s, %.1f/%.1f GB free (content: %s)\n",
+				storage.Storage, storage.Type, active, proxmoxStorageReach(storage),
 				float64(storage.AvailableBytes)/(1024*1024*1024),
 				float64(storage.TotalBytes)/(1024*1024*1024),
 				strings.Join(storage.Content, ","))
@@ -314,6 +350,10 @@ var proxmoxStoragesCmd = &cobra.Command{
 var proxmoxBridgesCmd = &cobra.Command{
 	Use:   "bridges",
 	Short: "List Proxmox VE network bridges on a host node",
+	Long: "List the networks a cluster's VMs can attach to on a Proxmox VE host node: the node's Linux bridges " +
+		"(host bridge) and the Proxmox SDN vnets (SDN vnet), whose VM addresses the SDN IPAM allocates.\n\n" +
+		"A host-spread cluster (--placement-nodes) needs its --bridge on every placement node: an SDN vnet spans " +
+		"the Proxmox cluster, a host bridge only when each node has a bridge of that name.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		node, _ := cmd.Flags().GetString("node")
@@ -321,6 +361,9 @@ var proxmoxBridgesCmd = &cobra.Command{
 		bridges, listError := apiClient.ListProxmoxBridges(credentialID, node)
 		if listError != nil {
 			return fmt.Errorf("listing bridges: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(bridges)); renderError != nil || handled {
+			return renderError
 		}
 		if len(bridges) == 0 {
 			fmt.Println("No bridges found.")
@@ -336,7 +379,7 @@ var proxmoxBridgesCmd = &cobra.Command{
 			if bridge.CIDR != nil {
 				cidr = " " + *bridge.CIDR
 			}
-			fmt.Printf("  %-12s %s%s\n", bridge.Name, active, cidr)
+			fmt.Printf("  %-12s %-8s %-11s%s\n", bridge.Name, active, proxmoxBridgeSourceLabel(bridge.Source), cidr)
 		}
 		return nil
 	},
@@ -352,6 +395,9 @@ var proxmoxTemplatesCmd = &cobra.Command{
 		templates, listError := apiClient.ListProxmoxTemplates(credentialID, node)
 		if listError != nil {
 			return fmt.Errorf("listing templates: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(templates)); renderError != nil || handled {
+			return renderError
 		}
 		if len(templates) == 0 {
 			fmt.Println("No templates found.")
@@ -374,6 +420,9 @@ var proxmoxSizesCmd = &cobra.Command{
 		if listError != nil {
 			return fmt.Errorf("listing sizes: %w", listError)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(sizes)); renderError != nil || handled {
+			return renderError
+		}
 		if len(sizes) == 0 {
 			fmt.Println("No sizes found.")
 			return nil
@@ -388,6 +437,29 @@ var proxmoxSizesCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// proxmoxStorageReach says whether a storage is shared across the Proxmox
+// cluster or local to the node it was listed on.
+func proxmoxStorageReach(storage client.ProxmoxStorage) string {
+	if storage.Shared {
+		return "shared"
+	}
+	return "node-local"
+}
+
+// proxmoxBridgeSourceLabel names where a bridge comes from: a Linux bridge
+// on the host or a Proxmox SDN vnet. A platform that does not send the
+// source yet leaves it blank.
+func proxmoxBridgeSourceLabel(source string) string {
+	switch source {
+	case client.ProxmoxBridgeSourceHost:
+		return "host bridge"
+	case client.ProxmoxBridgeSourceSDN:
+		return "SDN vnet"
+	default:
+		return source
+	}
 }
 
 // includeNetworkingOnPremisesFlagUsage is --include-networking on Proxmox VE
@@ -428,6 +500,8 @@ func init() {
 	registerGatewayAPIFlag(proxmoxCreateCmd)
 	registerClusterClassificationFlags(proxmoxCreateCmd)
 
+	registerK3sDisabledComponentsFlag(proxmoxCreateCmd)
+	registerCreateNodeGroupFlag(proxmoxNodeGroupRules, proxmoxCreateCmd)
 	_ = proxmoxCreateCmd.MarkFlagRequired("name")
 	_ = proxmoxCreateCmd.MarkFlagRequired("credential-id")
 	_ = proxmoxCreateCmd.MarkFlagRequired("node")
@@ -447,8 +521,15 @@ func init() {
 
 	registerStructuredOutputFlags(
 		proxmoxCreateCmd,
+		proxmoxStopCmd,
+		proxmoxStartCmd,
 		proxmoxWorkersCmd,
 		proxmoxK8sVersionCmd,
+		proxmoxHostsCmd,
+		proxmoxStoragesCmd,
+		proxmoxBridgesCmd,
+		proxmoxTemplatesCmd,
+		proxmoxSizesCmd,
 	)
 
 	proxmoxCmd.AddCommand(proxmoxCreateCmd)
