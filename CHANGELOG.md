@@ -10,6 +10,10 @@
 
 - **The Ankra Cloud catalogs work without `--credential-id`.** `ankra cluster ankracloud zones`, `plans`, `cpu-pools --zone <zone>`, `templates`, `networks` and `pricing` read under the organisation's built-in Ankra Cloud credential when no credential is named, as `ankracloud create` already did, so you can browse what to create before storing a credential of your own. `--credential-id` still picks a stored one, and `plans` and `cpu-pools` still take `--cluster` for an existing cluster's own. A platform without a built-in Ankra Cloud credential says so and asks for `--credential-id` (exit 2).
 
+### Fixed
+
+- **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
