@@ -47,9 +47,10 @@ type instanceTypeCatalog struct {
 	// one is refused whether or not the catalog can be read.
 	numericID bool
 	// uncheckedWhenNotServed sends the value unchecked, with a note, when
-	// the platform answers the catalog read 404: it does not serve that
-	// route to API tokens yet, and refusing would block every resize on the
-	// provider until it does. A value that is not an ID is still refused.
+	// the platform does not serve the catalog route (the router's bare 404,
+	// isRouteAbsent): refusing would block every resize on the provider
+	// until it does. A handler's own 404 (no such cluster) is still a
+	// failed read, and a value that is not an ID is still refused.
 	uncheckedWhenNotServed bool
 	read                   func(clusterID string) ([]instanceTypeChoice, error)
 }
@@ -162,7 +163,7 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 		return nil
 	}
 	choices, readError := catalog.read(clusterID)
-	if readError != nil && catalog.uncheckedWhenNotServed && isNotFoundResponse(readError) {
+	if readError != nil && catalog.uncheckedWhenNotServed && isRouteAbsent(readError) {
 		_, _ = fmt.Fprintf(command.ErrOrStderr(),
 			"Note: the platform does not list cluster %s's %s %ss yet, so %q is sent without checking the cluster can use it.\n",
 			clusterID, catalog.provider, catalog.noun, instanceType)

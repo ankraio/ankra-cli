@@ -215,7 +215,7 @@ func TestEditDistance(t *testing.T) {
 }
 
 func TestNodeGroupAddOnMorpheusSendsAPlanIDUncheckedWhileThePlanListIsNotServed(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: routeNotServedError()}
 	setMockClient(t, mock)
 	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
 	var output string
@@ -239,7 +239,7 @@ func TestNodeGroupAddOnMorpheusSendsAPlanIDUncheckedWhileThePlanListIsNotServed(
 }
 
 func TestNodeGroupUpgradeOnAwsStillRefusesWhenTheCatalogAnswers404(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "aws", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	mock := &instanceTypeCheckMock{kind: "aws", catalogError: routeNotServedError()}
 	_, runError := runNodeGroupUpgrade(t, mock, "m5.large")
 	if runError == nil || !strings.Contains(runError.Error(), "--skip-type-check") || len(mock.sent) != 0 {
 		t.Fatalf("an AWS catalog that cannot be read must refuse naming --skip-type-check, got %v, sent %v", runError, mock.sent)
@@ -247,11 +247,30 @@ func TestNodeGroupUpgradeOnAwsStillRefusesWhenTheCatalogAnswers404(t *testing.T)
 }
 
 func TestMorpheusPlansForAClusterExplainsANotServedList(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: client.NewUnexpectedResponseError(404, "unexpected status: 404 Not Found")}
+	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: routeNotServedError()}
 	setMockClient(t, mock)
 	t.Cleanup(func() { resetTreeFlags(t, morpheusPlansCmd) })
 	_, runError := executeCommand("cluster", "morpheus", "plans", "--cluster", testClusterID)
 	if exitCodeFor(runError) != exitNotFound || !strings.Contains(runError.Error(), "--credential-id") {
 		t.Fatalf("a plan list the platform does not serve must exit 3 naming --credential-id, got %v (exit %d)", runError, exitCodeFor(runError))
+	}
+}
+
+// routeNotServedError is the platform router's answer for a path it does
+// not serve: 404 with the bare "Not Found" detail.
+func routeNotServedError() error {
+	return &client.UnexpectedResponseError{StatusCode: 404, Detail: client.RouterNotFoundDetail}
+}
+
+func TestNodeGroupAddOnMorpheusRefusesWhenTheClusterIsNotFound(t *testing.T) {
+	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Cluster or credential not found"}}
+	setMockClient(t, mock)
+	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
+	var runError error
+	_ = captureStdout(t, func() {
+		_, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "14", "--wait")
+	})
+	if runError == nil || !strings.Contains(runError.Error(), "--skip-type-check") || len(mock.sent) != 0 {
+		t.Fatalf("a handler's own 404 is a failed read, not a route the platform does not serve, got %v, sent %v", runError, mock.sent)
 	}
 }
