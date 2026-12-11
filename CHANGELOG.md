@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster node-group update <cluster> <group>` changes the CPU pool, root disk size and disk tier of an Ankra Cloud node group's new servers.** These could be chosen only with `node-group add`, so changing them meant deleting the group and adding it again. `--cpu-pool`, `--disk-gib` and `--disk-tier` set what every server the group creates from now on is built with, scale-ups, autoscaler growth and replacements included; a setting you leave out is kept, and `--cpu-pool ""`, `--disk-gib 0` and `--disk-tier ""` go back to no pin, the plan's disk and the zone's default tier. The platform refuses a pool the group's zone does not have and changes nothing. Existing servers keep what they were created with: to replace them, scale the group up by their number and back down with `node-group scale --remove-nodes`. Ankra Cloud clusters only; any other cluster exits 2 before anything is sent. Needs a platform that serves the update; an older one asks for `swap_gibibytes`.
+
 ### Fixed
 
 - **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.

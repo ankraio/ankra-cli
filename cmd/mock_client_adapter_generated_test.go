@@ -10360,6 +10360,14 @@ func (m mockClientAdapter) UpdateMorpheusNodeGroupTaints(a0 context.Context, a1 
 	}
 	return baseMock{}.UpdateMorpheusNodeGroupTaints(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+	}); ok {
+		return target.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error) {
 	if target, ok := m.target.(interface {
 		UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error)
@@ -13061,6 +13069,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*nodeGroupSubmittedMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupUpdateMock)(nil)
+var _ interface {
+	UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+} = (*nodeGroupUpdateMock)(nil)
 var _ interface {
 	RestartHetznerClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error)
 } = (*nodeRestartMock)(nil)
