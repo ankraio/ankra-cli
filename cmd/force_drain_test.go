@@ -210,10 +210,6 @@ func (m *forceDrainControlPlaneMock) ListAnkraCloudClusterPlans(clusterID string
 	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "large"}}}, nil
 }
 
-func (m *forceDrainControlPlaneMock) ListMorpheusClusterPlans(clusterID string) ([]client.MorpheusPlan, error) {
-	return []client.MorpheusPlan{{ID: 12, Name: "large"}}, nil
-}
-
 func (m *forceDrainControlPlaneMock) ChangeHetznerControlPlaneInstanceType(clusterID, instanceType string, options client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error) {
 	return m.record("hetzner", instanceType, options)
 }

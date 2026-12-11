@@ -248,19 +248,3 @@ func TestStartMorpheusCluster_SendsScope(t *testing.T) {
 		t.Errorf("CreatedOperations = %d, want 3", result.CreatedOperations)
 	}
 }
-
-// A token cannot name a Morpheus cluster's credential, so the day-2 plan
-// check reads the catalog through the cluster.
-func TestListMorpheusClusterPlansReadsTheClustersRoute(t *testing.T) {
-	testClient, recorded := recordingClient(t, []MorpheusPlan{{ID: 12, Name: "Medium"}})
-	plans, listError := testClient.ListMorpheusClusterPlans("c1")
-	if listError != nil {
-		t.Fatalf("ListMorpheusClusterPlans: %v", listError)
-	}
-	if recorded.method != "GET" || recorded.path != "/api/v1/clusters/morpheus/c1/plans" {
-		t.Fatalf("request = %s %s", recorded.method, recorded.path)
-	}
-	if len(plans) != 1 || plans[0].ID != 12 || plans[0].Name != "Medium" {
-		t.Fatalf("plans = %+v", plans)
-	}
-}

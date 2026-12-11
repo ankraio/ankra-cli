@@ -335,7 +335,17 @@ The instance type is stored as given; it is not checked against %s's catalog.
 A name that does not exist is rejected by %s itself, which on a stopped
 cluster is at the next start - after this command has already reported
 success.`, provider, provider, provider)
-	if catalog, checked := instanceTypeCatalogForProvider(provider); checked {
+	catalog, known := instanceTypeCatalogForProvider(provider)
+	if known && catalog.read == nil && catalog.numericID {
+		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
+
+%s sizes a controller by %s, an integer, not by the plan's name: a value
+that is not one is refused before anything is sent. The ID is not yet checked
+against the cluster's catalog, so one the cluster cannot use is rejected by
+%s itself, which on a stopped cluster is at the next start - after this
+command has already reported success.`, provider, provider, catalog.noun, provider)
+	}
+	if known && catalog.read != nil {
 		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
 
 The CLI checks the %s against %s's catalog for the cluster before sending
@@ -440,7 +450,7 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 		},
 	})
 
-	if _, checked := instanceTypeCatalogForProvider(provider); checked {
+	if catalog, known := instanceTypeCatalogForProvider(provider); known && catalog.read != nil {
 		registerSkipTypeCheckFlag(setInstanceTypeCmd)
 	}
 	registerForceDrainFlag(setInstanceTypeCmd, forceDrainControlPlaneResizeUsage)

@@ -15,7 +15,6 @@ import (
 type instanceTypeCheckMock struct {
 	kind         string
 	awsTypes     []string
-	morpheus     []client.MorpheusPlan
 	catalogError error
 	catalogReads int
 	sent         []string
@@ -35,14 +34,6 @@ func (m *instanceTypeCheckMock) ListAwsClusterInstanceTypes(clusterID string) (*
 		catalog.InstanceTypes = append(catalog.InstanceTypes, client.AwsInstanceType{Name: name})
 	}
 	return catalog, nil
-}
-
-func (m *instanceTypeCheckMock) ListMorpheusClusterPlans(clusterID string) ([]client.MorpheusPlan, error) {
-	m.catalogReads++
-	if m.catalogError != nil {
-		return nil, m.catalogError
-	}
-	return m.morpheus, nil
 }
 
 func (m *instanceTypeCheckMock) resized(instanceType string) (*client.UpdateNodeGroupResult, bool, error) {
@@ -132,40 +123,30 @@ func TestNodeGroupUpgradeLeavesAnUncheckedProviderAlone(t *testing.T) {
 }
 
 func TestNodeGroupAddOnMorpheusTakesAPlanID(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", morpheus: []client.MorpheusPlan{{ID: 12, Name: "Medium"}, {ID: 14, Name: "Large"}}}
+	mock := &instanceTypeCheckMock{kind: "morpheus"}
 	setMockClient(t, mock)
-	run := func(instanceType string, extra ...string) error {
+	run := func(instanceType string) error {
 		t.Helper()
 		resetTreeFlags(t, clusterNodeGroupAddCmd)
-		arguments := append([]string{"cluster", "node-group", "add", testClusterID, "--name", "batch",
-			"--instance-type", instanceType, "--wait"}, extra...)
 		var runError error
-		_ = captureStdout(t, func() { _, runError = executeCommand(arguments...) })
+		_ = captureStdout(t, func() {
+			_, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch",
+				"--instance-type", instanceType, "--wait")
+		})
 		return runError
 	}
 	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
 
 	byName := run("medium")
-	if exitCodeFor(byName) != exitUsage || !strings.Contains(byName.Error(), `the plan "Medium" is ID 12`) {
-		t.Fatalf("a plan given by name must exit 2 naming its ID, got %v", byName)
+	if exitCodeFor(byName) != exitUsage || !strings.Contains(byName.Error(), "service plan ID, an integer") ||
+		!strings.Contains(byName.Error(), "ankra cluster morpheus plans --credential-id") {
+		t.Fatalf("a plan given by name must exit 2 naming the command that lists the IDs, got %v", byName)
 	}
-	readsBefore := mock.catalogReads
-	skipped := run("medium", "--skip-type-check")
-	if exitCodeFor(skipped) != exitUsage {
-		t.Fatalf("a name is not a plan ID even with --skip-type-check, got %v", skipped)
-	}
-	if mock.catalogReads != readsBefore {
-		t.Fatalf("--skip-type-check must not read the catalog, read %d time(s)", mock.catalogReads-readsBefore)
-	}
-	unknown := run("99")
-	if exitCodeFor(unknown) != exitUsage || !strings.Contains(unknown.Error(), "Its service plan IDs: 12 (Medium), 14 (Large)") || strings.Contains(unknown.Error(), "Did you mean") {
-		t.Fatalf("an unknown plan ID must exit 2 listing the plans, got %v", unknown)
-	}
-	if len(mock.sent) != 0 {
-		t.Fatalf("a refused plan was sent: %v", mock.sent)
+	if len(mock.sent) != 0 || mock.catalogReads != 0 {
+		t.Fatalf("a refused plan was sent (%v) or a catalog read (%d)", mock.sent, mock.catalogReads)
 	}
 	if okError := run("14"); okError != nil || len(mock.sent) != 1 || mock.sent[0] != "14" {
-		t.Fatalf("a plan ID in the catalog must be sent, got %v, sent %v", okError, mock.sent)
+		t.Fatalf("a plan ID must be sent, got %v, sent %v", okError, mock.sent)
 	}
 }
 
@@ -182,10 +163,17 @@ func TestControlPlaneSetInstanceTypeChecksTheTypeFirst(t *testing.T) {
 
 func TestSetInstanceTypeHelpSaysWhatIsChecked(t *testing.T) {
 	morpheus := setInstanceTypeLong("HPE Morpheus", "morpheus plans")
-	for _, want := range []string{"checks the service plan ID against HPE Morpheus's catalog", "--skip-type-check", "an integer, not by the plan's name"} {
+	for _, want := range []string{"an integer, not by the plan's name", "The ID is not yet checked"} {
 		if !strings.Contains(morpheus, want) {
 			t.Errorf("expected %q in:\n%s", want, morpheus)
 		}
+	}
+	if strings.Contains(morpheus, "--skip-type-check") || findSetInstanceTypeCommand(t, "morpheus").Flags().Lookup(skipTypeCheckFlag) != nil {
+		t.Errorf("HPE Morpheus reads no catalog, so --%s would do nothing there", skipTypeCheckFlag)
+	}
+	aws := setInstanceTypeLong("AWS", "aws instance-types")
+	if !strings.Contains(aws, "checks the instance type against AWS's catalog") || !strings.Contains(aws, "--skip-type-check") {
+		t.Errorf("the AWS help must say the type is checked and how to skip it:\n%s", aws)
 	}
 	if command := findSetInstanceTypeCommand(t, "hetzner"); command.Flags().Lookup(skipTypeCheckFlag) != nil {
 		t.Errorf("--%s on a provider whose type is not checked would do nothing", skipTypeCheckFlag)
@@ -214,30 +202,6 @@ func TestEditDistance(t *testing.T) {
 	}
 }
 
-func TestNodeGroupAddOnMorpheusSendsAPlanIDUncheckedWhileThePlanListIsNotServed(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: routeNotServedError()}
-	setMockClient(t, mock)
-	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
-	var output string
-	var runError error
-	_ = captureStdout(t, func() {
-		output, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "14", "--wait")
-	})
-	if runError != nil || len(mock.sent) != 1 || mock.sent[0] != "14" {
-		t.Fatalf("a plan ID must be sent while the platform does not list the plans, got %v, sent %v", runError, mock.sent)
-	}
-	if !strings.Contains(output, "sent without checking") {
-		t.Fatalf("the unchecked send must say so on stderr:\n%s", output)
-	}
-	resetTreeFlags(t, clusterNodeGroupAddCmd)
-	_ = captureStdout(t, func() {
-		_, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "medium", "--wait")
-	})
-	if exitCodeFor(runError) != exitUsage || len(mock.sent) != 1 {
-		t.Fatalf("a name is still not a plan ID, got %v, sent %v", runError, mock.sent)
-	}
-}
-
 func TestNodeGroupUpgradeOnAwsStillRefusesWhenTheCatalogAnswers404(t *testing.T) {
 	mock := &instanceTypeCheckMock{kind: "aws", catalogError: routeNotServedError()}
 	_, runError := runNodeGroupUpgrade(t, mock, "m5.large")
@@ -246,33 +210,10 @@ func TestNodeGroupUpgradeOnAwsStillRefusesWhenTheCatalogAnswers404(t *testing.T)
 	}
 }
 
-func TestMorpheusPlansForAClusterExplainsANotServedList(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: routeNotServedError()}
-	setMockClient(t, mock)
-	t.Cleanup(func() { resetTreeFlags(t, morpheusPlansCmd) })
-	_, runError := executeCommand("cluster", "morpheus", "plans", "--cluster", testClusterID)
-	if exitCodeFor(runError) != exitNotFound || !strings.Contains(runError.Error(), "--credential-id") {
-		t.Fatalf("a plan list the platform does not serve must exit 3 naming --credential-id, got %v (exit %d)", runError, exitCodeFor(runError))
-	}
-}
-
 // routeNotServedError is the platform router's answer for a path it does
 // not serve: 404 with the bare "Not Found" detail.
 func routeNotServedError() error {
 	return &client.UnexpectedResponseError{StatusCode: 404, Detail: client.RouterNotFoundDetail}
-}
-
-func TestNodeGroupAddOnMorpheusRefusesWhenTheClusterIsNotFound(t *testing.T) {
-	mock := &instanceTypeCheckMock{kind: "morpheus", catalogError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Cluster or credential not found"}}
-	setMockClient(t, mock)
-	t.Cleanup(func() { resetTreeFlags(t, clusterNodeGroupAddCmd) })
-	var runError error
-	_ = captureStdout(t, func() {
-		_, runError = executeCommand("cluster", "node-group", "add", testClusterID, "--name", "batch", "--instance-type", "14", "--wait")
-	})
-	if runError == nil || !strings.Contains(runError.Error(), "--skip-type-check") || len(mock.sent) != 0 {
-		t.Fatalf("a handler's own 404 is a failed read, not a route the platform does not serve, got %v, sent %v", runError, mock.sent)
-	}
 }
 
 func TestProviderKindForLabelPanicsOnALabelThatIsNoProviders(t *testing.T) {

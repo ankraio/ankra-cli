@@ -242,18 +242,6 @@ func (c *Client) ListMorpheusPlans(credentialID string) ([]MorpheusPlan, error) 
 	return result, nil
 }
 
-// ListMorpheusClusterPlans reads the service plans available to an existing
-// cluster, under the credential it was created with, so a day-2 resize can
-// be checked without the caller naming that credential. A platform that does
-// not serve the route to API tokens answers 404.
-func (c *Client) ListMorpheusClusterPlans(clusterID string) ([]MorpheusPlan, error) {
-	var result []MorpheusPlan
-	if getError := c.getJSON(c.providerClusterURL(morpheusKind, clusterID, "plans"), &result); getError != nil {
-		return nil, getError
-	}
-	return result, nil
-}
-
 func (c *Client) ListMorpheusLayouts(credentialID string) ([]MorpheusLayout, error) {
 	var result []MorpheusLayout
 	if getError := c.listMorpheusCatalog("layouts", credentialID, &result); getError != nil {

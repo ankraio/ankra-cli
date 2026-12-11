@@ -52,13 +52,9 @@ type instanceTypeCatalog struct {
 	// numericID says the value is an ID, not a name: a value that is not
 	// one is refused whether or not the catalog can be read.
 	numericID bool
-	// uncheckedWhenNotServed sends the value unchecked, with a note, when
-	// the platform does not serve the catalog route (the router's bare 404,
-	// isRouteAbsent): refusing would block every resize on the provider
-	// until it does. A handler's own 404 (no such cluster) is still a
-	// failed read, and a value that is not an ID is still refused.
-	uncheckedWhenNotServed bool
-	read                   func(clusterID string) ([]instanceTypeChoice, error)
+	// read lists the catalog for the cluster; nil when the platform serves
+	// none to API tokens, and then only numericID's form check runs.
+	read func(clusterID string) ([]instanceTypeChoice, error)
 }
 
 // instanceTypeCatalogFor returns the catalog for a cluster kind, and false
@@ -101,32 +97,24 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 			},
 		}, true
 	case string(cloudClusterKindMorpheus):
+		// The platform does not yet list a cluster's own plans to API
+		// tokens (that route and its CLI reader are ankra-ujbj6s.6 and
+		// ankra-ujbj6s.28), so a Morpheus value is checked for its form
+		// only: a plan ID, never the plan's name.
 		return instanceTypeCatalog{
 			provider:    "HPE Morpheus",
 			noun:        "service plan ID",
-			listCommand: "ankra cluster morpheus plans --cluster %s",
+			listCommand: "ankra cluster morpheus plans --credential-id <the credential cluster %s was created with>",
 			numericID:   true,
-			// The per-cluster plan list is not served to API tokens on
-			// every platform yet (ankra-ujbj6s.6).
-			uncheckedWhenNotServed: true,
-			read: func(clusterID string) ([]instanceTypeChoice, error) {
-				plans, readError := apiClient.ListMorpheusClusterPlans(clusterID)
-				if readError != nil {
-					return nil, readError
-				}
-				choices := make([]instanceTypeChoice, 0, len(plans))
-				for _, plan := range plans {
-					choices = append(choices, instanceTypeChoice{value: strconv.FormatInt(plan.ID, 10), label: plan.Name})
-				}
-				return choices, nil
-			},
 		}, true
 	}
 	return instanceTypeCatalog{}, false
 }
 
-// checkedInstanceTypeKinds are the kinds instanceTypeCatalogFor knows.
-var checkedInstanceTypeKinds = []cloudClusterKind{cloudClusterKindAws, cloudClusterKindAnkraCloud, cloudClusterKindMorpheus}
+// checkedInstanceTypeKinds are the kinds whose day-2 catalog the CLI reads,
+// and so the kinds --skip-type-check means something on. HPE Morpheus is
+// known to instanceTypeCatalogFor for its plan-ID form check only.
+var checkedInstanceTypeKinds = []cloudClusterKind{cloudClusterKindAws, cloudClusterKindAnkraCloud}
 
 // instanceTypeCatalogForProvider looks a catalog up by the provider's display
 // name, which is all a provider command group's constructor is given.
@@ -175,16 +163,10 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	if catalog.numericID && !isPlanID(instanceType) {
 		return catalog.notAnIDError(clusterID, instanceType, skip)
 	}
-	if skip {
+	if skip || catalog.read == nil {
 		return nil
 	}
 	choices, readError := catalog.read(clusterID)
-	if readError != nil && catalog.uncheckedWhenNotServed && isRouteAbsent(readError) {
-		_, _ = fmt.Fprintf(command.ErrOrStderr(),
-			"Note: the platform does not list cluster %s's %s %ss yet, so %q is sent without checking the cluster can use it.\n",
-			clusterID, catalog.provider, catalog.noun, instanceType)
-		return nil
-	}
 	if readError != nil {
 		return fmt.Errorf("could not read the %s %ss for cluster %s to check %q: %w\n"+
 			"Re-run with --%s to send it unchecked", catalog.provider, catalog.noun, clusterID, instanceType,
@@ -213,10 +195,10 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 // plan of that name when the catalog can be read.
 func (catalog instanceTypeCatalog) notAnIDError(clusterID, instanceType string, skip bool) error {
 	message := fmt.Sprintf("%s sizes a node by %s, an integer, not %q", catalog.provider, catalog.noun, instanceType)
-	if skip {
+	if skip || catalog.read == nil {
 		// --skip-type-check is for a catalog that cannot be read: do not
 		// read it to look the name up.
-		return withExitCode(exitUsage, errors.New(message))
+		return withExitCode(exitUsage, errors.New(message+"\nList them with: "+fmt.Sprintf(catalog.listCommand, clusterID)))
 	}
 	if choices, readError := catalog.read(clusterID); readError == nil {
 		for _, choice := range choices {
