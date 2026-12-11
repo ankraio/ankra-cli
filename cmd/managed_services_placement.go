@@ -82,7 +82,7 @@ name@version or id to 'ankra services setup --package'.`,
 			packageTable.AppendHeader(table.Row{"Name", "Version", "Capability", "Label", "Publisher", "ID"})
 			for _, servicePackage := range packages {
 				packageTable.AppendRow(table.Row{servicePackage.Name, servicePackage.Version, servicePackage.Capability,
-					servicePackageLabelText(servicePackage), servicePackagePublisher(servicePackage), servicePackage.ID})
+					servicePackageLabelText(servicePackage.Label), servicePackagePublisher(servicePackage), servicePackage.ID})
 			}
 			packageTable.Render()
 			return nil
@@ -99,17 +99,18 @@ func servicePackagePublisher(servicePackage client.ServicePackageSummary) string
 	return servicePackage.PublisherID
 }
 
-// servicePackageLabelText is the label a package's row shows: its text
-// (Beta), its name when the platform sent no text, and nothing when the
-// package carries no label or the platform does not send labels yet.
-func servicePackageLabelText(servicePackage client.ServicePackageSummary) string {
-	if servicePackage.Label == nil {
+// servicePackageLabelText is the label a package shows: its text (Beta), its
+// name when the platform sent no text, so a label the platform sent is never
+// hidden, and nothing when the package carries no label or the platform does
+// not send labels yet.
+func servicePackageLabelText(label *client.ServicePackageLabel) string {
+	if label == nil {
 		return ""
 	}
-	if servicePackage.Label.Text != "" {
-		return servicePackage.Label.Text
+	if label.Text != "" {
+		return label.Text
 	}
-	return servicePackage.Label.Name
+	return label.Name
 }
 
 func newServicesPackagesGetCommand() *cobra.Command {
@@ -159,10 +160,12 @@ func printServicePackage(out io.Writer, detail client.ServicePackageDetail) {
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", detail.ID)
 	_, _ = fmt.Fprintf(out, "  Capability:  %s\n", detail.Capability)
 	_, _ = fmt.Fprintf(out, "  Publisher:   %s\n", servicePackagePublisher(detail.ServicePackageSummary))
-	if labelText := servicePackageLabelText(detail.ServicePackageSummary); labelText != "" {
-		_, _ = fmt.Fprintf(out, "  Label:       %s\n", labelText)
-		if detail.Label.Meaning != "" {
-			_, _ = fmt.Fprintf(out, "               %s\n", detail.Label.Meaning)
+	if label := detail.Label; label != nil {
+		if labelText := servicePackageLabelText(label); labelText != "" {
+			_, _ = fmt.Fprintf(out, "  Label:       %s\n", labelText)
+			if label.Meaning != "" {
+				_, _ = fmt.Fprintf(out, "               %s\n", label.Meaning)
+			}
 		}
 	}
 	_, _ = fmt.Fprintf(out, "  Digest:      %s\n", detail.Digest)

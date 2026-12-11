@@ -2661,3 +2661,22 @@ func TestServicesOnADeletedClusterSayWhatRetirementDoes(t *testing.T) {
 		t.Errorf("get must name a deleted cluster it still knows the name of:\n%s", out.String())
 	}
 }
+
+// TestServicePackageLabelTextNeverHidesALabelThePlatformSent pins what a
+// package shows for its label: the text when the platform sends one, the name
+// when it sends no text, and nothing only when there is no label at all.
+func TestServicePackageLabelTextNeverHidesALabelThePlatformSent(t *testing.T) {
+	cases := []struct {
+		label *client.ServicePackageLabel
+		want  string
+	}{
+		{label: nil, want: ""},
+		{label: &client.ServicePackageLabel{Name: "beta", Text: "Beta", Meaning: fakeBetaPackageMeaning}, want: "Beta"},
+		{label: &client.ServicePackageLabel{Name: "beta"}, want: "beta"},
+	}
+	for _, testCase := range cases {
+		if got := servicePackageLabelText(testCase.label); got != testCase.want {
+			t.Fatalf("servicePackageLabelText(%+v) = %q, want %q", testCase.label, got, testCase.want)
+		}
+	}
+}
