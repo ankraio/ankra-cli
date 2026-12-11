@@ -102,6 +102,14 @@ func (m mockClientAdapter) AddOvhNodeGroup(a0 context.Context, a1 string, a2 cli
 	}
 	return baseMock{}.AddOvhNodeGroup(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.AddPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.AddPagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error) {
 	if target, ok := m.target.(interface {
 		AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error)
@@ -6700,6 +6708,14 @@ func (m mockClientAdapter) ListOvhSSHKeyCredentials() ([]client.OvhCredentialLis
 	}
 	return baseMock{}.ListOvhSSHKeyCredentials()
 }
+func (m mockClientAdapter) ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error)
+	}); ok {
+		return target.ListPagesCustomDomains(a0, a1)
+	}
+	return baseMock{}.ListPagesCustomDomains(a0, a1)
+}
 func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error) {
 	if target, ok := m.target.(interface {
 		ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error)
@@ -8054,6 +8070,14 @@ func (m mockClientAdapter) RemoveOrganisationCustomDNSZone(a0 string) (string, e
 	}
 	return baseMock{}.RemoveOrganisationCustomDNSZone(a0)
 }
+func (m mockClientAdapter) RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.RemovePagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.RemovePagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) RemoveTicketLink(a0 string, a1 string) error {
 	if target, ok := m.target.(interface {
 		RemoveTicketLink(a0 string, a1 string) error
@@ -9202,6 +9226,14 @@ func (m mockClientAdapter) SetPipelineMergeTrainSettings(a0 context.Context, a1 
 	}
 	return baseMock{}.SetPipelineMergeTrainSettings(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryActionCache(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryActionCache(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
 		SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
@@ -9209,6 +9241,14 @@ func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 
 		return target.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
 	}
 	return baseMock{}.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryCarProof(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryCarProof(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
@@ -10984,6 +11024,14 @@ func (m mockClientAdapter) VerifyOrganisationCustomDNSZones(a0 context.Context) 
 	}
 	return baseMock{}.VerifyOrganisationCustomDNSZones(a0)
 }
+func (m mockClientAdapter) VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.VerifyPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.VerifyPagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) VerifyRegistryConnection(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		VerifyRegistryConnection(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -11324,6 +11372,9 @@ var _ interface {
 var _ interface {
 	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
 } = (*ankraCloudFailingMock)(nil)
+var _ interface {
+	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*ankraCloudNoBuiltInCredentialMock)(nil)
 var _ interface {
 	GetAnkraCloudQuotas(a0 string) (*client.ClusterQuotaReport, error)
 } = (*ankraCloudQuotaMock)(nil)
@@ -12420,6 +12471,33 @@ var _ interface {
 } = (*createLinkMock)(nil)
 var _ interface{ OrganisationOverride() string } = (*createLinkMock)(nil)
 var _ interface {
+	CreateAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.CreateAnkraCloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateAwsCluster(a0 client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
 	GetCredential(a0 string) (*client.CredentialDetail, error)
 } = (*credentialGetMock)(nil)
 var _ interface {
@@ -12572,6 +12650,9 @@ var _ interface {
 var _ interface {
 	DeleteDigitaloceanNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*digitaloceanSizesMock)(nil)
 var _ interface {
 	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
 } = (*disasterRecoveryMock)(nil)
@@ -13018,6 +13099,21 @@ var _ interface {
 	DiagnoseClusterNode(a0 context.Context, a1 string, a2 string, a3 string) (*client.NodeDiagnoseResult, error)
 } = (*nodeDiagnoseMock)(nil)
 var _ interface {
+	AddAwsNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddHetznerNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddMorpheusNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddProxmoxNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
 	AddAnkraCloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
@@ -13415,8 +13511,14 @@ var _ interface {
 	GetPipelineRunResourceSuggestions(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 int) (*client.PipelineResourceSuggestions, error)
 } = (*pipelineReadsMock)(nil)
 var _ interface {
+	SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+} = (*pipelineSetActionCacheMock)(nil)
+var _ interface {
 	SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
 } = (*pipelineSetAutomaticRerunMock)(nil)
+var _ interface {
+	SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+} = (*pipelineSetCarProofMock)(nil)
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*pipelineSetClusterMock)(nil)
@@ -13643,6 +13745,78 @@ var _ interface {
 	UpdateProject(a0 string, a1 client.UpdateProjectRequest) (*client.ProjectSummary, error)
 } = (*projectsMock)(nil)
 var _ interface {
+	ListDigitaloceanRegions(a0 string) ([]client.DigitaloceanRegion, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerLocations(a0 string) ([]client.HetznerLocation, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusGroups(a0 string) ([]client.MorpheusGroup, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusLayouts(a0 string) ([]client.MorpheusLayout, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusNetworks(a0 string) ([]client.MorpheusNetwork, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxBridges(a0 string, a1 string) ([]client.ProxmoxBridge, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxNodes(a0 string) ([]client.ProxmoxNode, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxSizes() ([]client.ProxmoxSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxStorages(a0 string, a1 string) ([]client.ProxmoxStorage, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxTemplates(a0 string, a1 string) ([]client.ProxmoxTemplate, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartMorpheusCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartProxmoxCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartScalewayCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopDigitaloceanCluster(a0 string, a1 client.StopClusterOptions) (*client.StopDigitaloceanClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopMorpheusCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopProxmoxCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopScalewayCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopUpcloudCluster(a0 string, a1 client.StopClusterOptions) (*client.StopUpcloudClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
 	GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
 } = (*providerQuotaMock)(nil)
 var _ interface {
@@ -13861,6 +14035,15 @@ var _ interface {
 var _ interface {
 	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
 } = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
+var _ interface {
+	ListScalewayNetworks(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
 var _ interface {
 	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 } = (*scalewayClassificationMock)(nil)

@@ -325,6 +325,10 @@ type APIClient interface {
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
+	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
+	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -1393,6 +1397,8 @@ type APIClient interface {
 	SetPipelineRepositoryCluster(ctx context.Context, repositoryID string, clusterID string) (*client.PipelineRepository, error)
 	SetPipelineRepositoryWorkspacesOnly(ctx context.Context, repositoryID string, isWorkspacesOnly bool) (*client.PipelineRepository, error)
 	SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
+	SetPipelineRepositoryActionCache(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
+	SetPipelineRepositoryCarProof(ctx context.Context, repositoryID string, carProof string) (*client.PipelineRepository, error)
 
 	UpWorkspace(ctx context.Context, request client.WorkspaceUpRequest) (*client.Workspace, bool, error)
 	ListWorkspaces(ctx context.Context, options client.ListWorkspacesOptions) (*client.WorkspaceList, error)

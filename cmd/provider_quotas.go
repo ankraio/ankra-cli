@@ -78,7 +78,7 @@ func resolveProviderCredentialID(provider, reference string) (string, error) {
 	if looksLikeUUID(reference) {
 		return reference, nil
 	}
-	credentials, listError := apiClient.ListCredentials(nil)
+	credentials, listError := apiClient.ListCredentials(&provider)
 	if listError != nil {
 		return "", fmt.Errorf("looking up credential %q: %w", reference, listError)
 	}
