@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster digitalocean sizes` shows each size's hourly list price and how many regions DigitalOcean offers it in, and `-o json` lists those regions.** The list showed only the monthly price, and nothing told a size DigitalOcean offers in one region from one it offers in all of them, so the first sign was a create refused in another region. A platform that does not send the hourly price or the regions yet shows `$-/h` and `regions: -`.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.

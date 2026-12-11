@@ -324,14 +324,21 @@ type DigitaloceanRegion struct {
 	Sizes     []string `json:"sizes"`
 }
 
+// DigitaloceanSize is one Droplet size the platform lists. PriceHourly is
+// DigitalOcean's own hourly list price, nil when the platform did not send
+// one (an API that predates the field, or a size DigitalOcean listed
+// unpriced). Regions are the region slugs DigitalOcean lists the size in,
+// nil when the platform did not send the list.
 type DigitaloceanSize struct {
-	Slug         string  `json:"slug"`
-	Description  string  `json:"description"`
-	Vcpus        int     `json:"vcpus"`
-	Memory       int     `json:"memory"`
-	Disk         int     `json:"disk"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Slug         string   `json:"slug"`
+	Description  string   `json:"description"`
+	Vcpus        int      `json:"vcpus"`
+	Memory       int      `json:"memory"`
+	Disk         int      `json:"disk"`
+	PriceMonthly float64  `json:"price_monthly"`
+	PriceHourly  *float64 `json:"price_hourly"`
+	Regions      []string `json:"regions"`
+	Available    bool     `json:"available"`
 }
 
 func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanRegion, error) {
