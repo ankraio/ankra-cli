@@ -12969,6 +12969,9 @@ var _ interface {
 	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
 } = (*forceDrainControlPlaneMock)(nil)
 var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*forceDrainNodeGroupMock)(nil)
 var _ interface {
@@ -13319,6 +13322,9 @@ var _ interface {
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddPlacementMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)

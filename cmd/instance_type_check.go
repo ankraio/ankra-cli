@@ -114,7 +114,7 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 		return instanceTypeCatalog{
 			provider:    "HPE Morpheus",
 			noun:        "service plan ID",
-			listCommand: "ankra cluster morpheus plans --credential-id <the credential cluster %s was created with>",
+			listCommand: "ankra cluster morpheus plans --credential-id <credential_id> (the credential cluster %s was created with)",
 			numericID:   true,
 		}, true
 	}
