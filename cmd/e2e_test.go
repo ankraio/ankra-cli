@@ -4699,6 +4699,16 @@ func (m baseMock) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetPipelineRepositoryActionCache(ctx context.Context, repositoryID string,
+	isOn bool) (*client.PipelineRepository, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPipelineRepositoryCarProof(ctx context.Context, repositoryID string,
+	carProof string) (*client.PipelineRepository, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListEnvironments(ctx context.Context) (*client.EnvironmentList, error) {
 	return nil, errors.New("not implemented")
 }

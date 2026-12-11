@@ -9210,6 +9210,14 @@ func (m mockClientAdapter) SetPipelineMergeTrainSettings(a0 context.Context, a1 
 	}
 	return baseMock{}.SetPipelineMergeTrainSettings(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryActionCache(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryActionCache(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
 		SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
@@ -9217,6 +9225,14 @@ func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 
 		return target.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
 	}
 	return baseMock{}.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryCarProof(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryCarProof(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
@@ -13473,8 +13489,14 @@ var _ interface {
 	GetPipelineRunResourceSuggestions(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 int) (*client.PipelineResourceSuggestions, error)
 } = (*pipelineReadsMock)(nil)
 var _ interface {
+	SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+} = (*pipelineSetActionCacheMock)(nil)
+var _ interface {
 	SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
 } = (*pipelineSetAutomaticRerunMock)(nil)
+var _ interface {
+	SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+} = (*pipelineSetCarProofMock)(nil)
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*pipelineSetClusterMock)(nil)
