@@ -116,6 +116,11 @@ var digitaloceanCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "DigitalOcean", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightDigitaloceanCluster(req)
+			})
+		}
 		result, err := apiClient.CreateDigitaloceanCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating DigitalOcean cluster: %w", err)
@@ -133,6 +138,11 @@ var digitaloceanCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// digitaloceanPreflightCmd runs the DigitalOcean create's checks over the create's own
+// flags and request, without creating anything.
+var digitaloceanPreflightCmd = newCreatePreflightCommand(digitaloceanCreateCmd, "DigitalOcean",
+	"the request's shape, the organisation's billing standing, whether the region can create every Droplet size the cluster uses, the Kubernetes version, the cluster name, the credential, the SSH key and the CNI features")
 
 var digitaloceanDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -796,6 +806,8 @@ func init() {
 	digitaloceanCmd.AddCommand(digitaloceanK8sVersionCmd)
 	digitaloceanCmd.AddCommand(digitaloceanUpgradeCmd)
 	digitaloceanCmd.AddCommand(digitaloceanNodeGroupCmd)
+
+	attachCreatePreflight(digitaloceanCmd, digitaloceanCreateCmd, digitaloceanPreflightCmd)
 
 	clusterCmd.AddCommand(digitaloceanCmd)
 }
