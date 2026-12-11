@@ -22,6 +22,7 @@ type providerQuotaMock struct {
 	readID       string
 	accountReads []string
 	clusterReads int
+	listedFor    []string
 }
 
 func (mock *providerQuotaMock) GetCredentialQuotas(provider, credentialID string) (*client.ClusterQuotaReport, error) {
@@ -50,6 +51,11 @@ func (mock *providerQuotaMock) GetClusterByID(clusterID string) (client.ClusterL
 }
 
 func (mock *providerQuotaMock) ListCredentials(provider *string) ([]client.Credential, error) {
+	if provider == nil {
+		mock.listedFor = append(mock.listedFor, "")
+	} else {
+		mock.listedFor = append(mock.listedFor, *provider)
+	}
 	return mock.credentials, nil
 }
 
@@ -122,6 +128,9 @@ func TestCredentialQuotasResolveANameWithinTheProvider(t *testing.T) {
 	}
 	if mock.readID != ovhID {
 		t.Fatalf("read credential %q, want the OVHcloud one %q", mock.readID, ovhID)
+	}
+	if len(mock.listedFor) != 1 || mock.listedFor[0] != "ovh" {
+		t.Fatalf("listed credentials for %q, want one list filtered to ovh", mock.listedFor)
 	}
 }
 
