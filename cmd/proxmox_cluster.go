@@ -142,6 +142,11 @@ var proxmoxCreateCmd = &cobra.Command{
 		request.Environment = environment
 		request.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "Proxmox VE", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightProxmoxCluster(request)
+			})
+		}
 		result, createError := apiClient.CreateProxmoxCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating Proxmox VE cluster: %w", createError)
@@ -159,6 +164,11 @@ var proxmoxCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// proxmoxPreflightCmd runs the Proxmox VE create's checks over the create's own
+// flags and request, without creating anything.
+var proxmoxPreflightCmd = newCreatePreflightCommand(proxmoxCreateCmd, "Proxmox VE",
+	"the request's shape, the organisation's billing standing, the network mode, the credential, every placement host (online, room for the cluster's VMs, the storage, the bridge and a clone template), the Kubernetes version, the cluster name and the SSH key")
 
 var proxmoxStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
@@ -574,6 +584,8 @@ func init() {
 	proxmoxCmd.AddCommand(proxmoxStartCmd)
 	proxmoxCmd.AddCommand(proxmoxWorkersCmd)
 	proxmoxCmd.AddCommand(proxmoxK8sVersionCmd)
+
+	attachCreatePreflight(proxmoxCmd, proxmoxCreateCmd, proxmoxPreflightCmd)
 
 	clusterCmd.AddCommand(proxmoxCmd)
 }
