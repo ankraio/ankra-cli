@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`-o json|yaml` on every provider catalog and on `stop` and `start`, so a script reads a stop's operation id instead of scraping the text.** `ankra cluster hetzner locations|server-types`, `digitalocean regions|sizes`, `proxmox hosts|storages|bridges|templates|sizes` and `morpheus groups|clouds|plans|layouts|networks` print their list as JSON or YAML (an empty catalog is `[]`, and `--available-only` filters it as it filters the table), and `stop` and `start` on DigitalOcean, Scaleway, UpCloud, Proxmox VE, HPE Morpheus and Ankra Cloud print the platform's answer with its `operation_id`, as Hetzner, OVH and AWS already did. `proxmox hosts -o json` used to fail with `unknown shorthand flag: 'o'`. `ankra cluster proxmox storages` now says whether each storage is shared or node-local, and `proxmox bridges` whether each network is a host bridge or an SDN vnet: a host-spread cluster (`--placement-nodes`) needs its storage and bridge on every placement node.
+
+### Changed
+
+- **The Ankra Cloud catalogs work without `--credential-id`.** `ankra cluster ankracloud zones`, `plans`, `cpu-pools --zone <zone>`, `templates`, `networks` and `pricing` read under the organisation's built-in Ankra Cloud credential when no credential is named, as `ankracloud create` already did, so you can browse what to create before storing a credential of your own. `--credential-id` still picks a stored one, and `plans` and `cpu-pools` still take `--cluster` for an existing cluster's own. A platform without a built-in Ankra Cloud credential says so and asks for `--credential-id` (exit 2).
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
