@@ -170,9 +170,9 @@ etcd on the control planes; `external` gives it dedicated VMs (`--etcd-node-coun
 `--etcd-server-type` / `--etcd-flavor-id` / `--etcd-plan` / `--etcd-size`).
 
 **`--control-plane-count 3` is what makes a cluster survive losing a node** - one control plane is
-fine for dev and is a single point of failure everywhere else. Count is 1 or 3;
-`ankra cluster <provider> control-plane set-count <cluster> 1|3` can change it later, but choose
-3 at create for the hub and production. The distribution, CNI (`--cni`), etcd topology and network
+fine for dev and is a single point of failure everywhere else. Count is odd (1, 3 or 5; up to 9
+outside Hetzner, Proxmox VE and HPE Morpheus); `ankra cluster <provider> control-plane set-count
+<cluster> <count>` takes the same counts later, but choose 3 at create for the hub and production. The distribution, CNI (`--cni`), etcd topology and network
 mode cannot be changed after create.
 
 ### The batteries - take them at create time
@@ -452,7 +452,7 @@ and AWS; on Proxmox it finishes when the host is unreachable and leaves the VMs 
 - **Discover, then create.** Region and instance family come from the provider's own listing for
   that credential, not from memory.
 - **Credential IDs, not names**, on `create`.
-- **`--control-plane-count 3` for anything that must survive a node loss.** 1 or 3, nothing else.
+- **`--control-plane-count 3` for anything that must survive a node loss.** Always odd: 1, 3 or 5 (7 or 9 for very large clusters where the provider takes them), never 2 or 4.
 - **Take the batteries on the first create.** Retrofitting CCM, ingress and external-dns onto a
   running cluster is strictly more work than asking for them.
 - **Wire GitOps at create time** so the base layer is reviewable from day one.

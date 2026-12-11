@@ -6,6 +6,10 @@
 
 - **`ankra cluster ovh flavors` and `ankra cluster upcloud plans` list the sizes OVH and UpCloud clusters take, with their monthly price.** Neither provider had a listing in the CLI, so the flavor and plan names for `create`, node groups, the control plane and the bastion had to come from the provider's console or a stale snapshot. `ankra cluster ovh flavors --credential-id <id> --region <region>` lists the flavors the credential's OVH project offers in the region, read live: vCPUs, memory, disk, whether OVH has the flavor in stock, and its monthly EUR list price; `--available-only` hides the ones out of stock. `ankra cluster upcloud plans --credential-id <id> --zone <zone>`, or `--cluster <cluster>` for an existing cluster, lists UpCloud's plans with family, GPUs and the monthly EUR price in the zone. UpCloud publishes no per-zone stock, so whether a zone can create a plan right now is known only when a server is created on it, and the listing says so. Both take `-o json|yaml`, and the help of `ovh create`, `upcloud create`, `node-group add|upgrade`, `control-plane set-instance-type` and `bastion resize` now names them.
 
+### Fixed
+
+- **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
+
 ## v0.107.0 - 2026-12-11
 
 ### Added
