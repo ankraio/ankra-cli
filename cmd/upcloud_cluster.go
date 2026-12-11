@@ -34,6 +34,8 @@ and the server plans with their monthly price in a zone with
 		networkMode, _ := cmd.Flags().GetString("network-mode")
 		networkIPRange, _ := cmd.Flags().GetString("network-ip-range")
 		bastionPlan, _ := cmd.Flags().GetString("bastion-plan")
+		gatewayPlan, _ := cmd.Flags().GetString("gateway-plan")
+		loadBalancerPlan, _ := cmd.Flags().GetString("load-balancer-plan")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
 		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
@@ -68,6 +70,8 @@ and the server plans with their monthly price in a zone with
 			NetworkMode:           networkMode,
 			NetworkIPRange:        networkIPRange,
 			BastionPlan:           bastionPlan,
+			GatewayPlan:           strings.TrimSpace(gatewayPlan),
+			LoadBalancerPlan:      strings.TrimSpace(loadBalancerPlan),
 			BastionAllowedIPs:     bastionAllowedIPs,
 			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
@@ -87,6 +91,7 @@ and the server plans with their monthly price in a zone with
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -664,6 +669,11 @@ func init() {
 	upcloudCreateCmd.Flags().String("network-mode", "", "Network mode: private_network or wireguard_mesh. Derived when omitted (wireguard_mesh for a multi-zone pool). Pass wireguard_mesh on a single-zone kubeadm cluster to make it mesh-capable so zones can be added later with 'ankra cluster upcloud zones'; a mesh cannot be retrofitted")
 	upcloudCreateCmd.Flags().String("network-ip-range", "", "Private network IP range (optional). Left unset, the platform derives a 10.x.y.0/24 from the cluster id and does not check it against your UpCloud account; set this flag when that range is already taken by one of your private networks. A range you pass is checked against your account's private networks in every zone, and one that overlaps is refused")
 	upcloudCreateCmd.Flags().String("bastion-plan", "", "Bastion plan (server default: STARTER-1xCPU-1GB). List the plans with 'ankra cluster upcloud plans'")
+	upcloudCreateCmd.Flags().String("gateway-plan", "", "NAT gateway plan the cluster's outbound traffic goes through (server default: standard, which runs two gateway servers so a rebuild of one fails over). "+
+		"List them with 'ankra cluster upcloud gateway-plans'. Pick it here: changing it later with 'ankra cluster upcloud gateway-plan' interrupts the cluster's outbound internet access for several minutes")
+	upcloudCreateCmd.Flags().String("load-balancer-plan", "", "Plan of the ingress load balancer (server default: production-small when the cluster's reporting level is production, from --environment production or --criticality production; development otherwise). "+
+		"List them with 'ankra cluster upcloud load-balancer-plans'; change it later with 'ankra cluster upcloud load-balancer-plan set'")
+	upcloudCreateCmd.Flags().String("description", "", "Cluster description")
 	upcloudCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	upcloudCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	upcloudCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")

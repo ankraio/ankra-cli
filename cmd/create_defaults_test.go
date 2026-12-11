@@ -34,11 +34,14 @@ var apiCreateDefaults = []struct {
 	{hetznerCreateCmd, "control-plane-server-type", "server default: the cheapest x86 type"},
 	{hetznerCreateCmd, "worker-server-type", "server default: the cheapest x86 type"},
 	{hetznerCreateCmd, "etcd-server-type", "server default: the cheapest x86 type"},
-	{ovhCreateCmd, "gateway-flavor-id", "server default: c3-4"},
+	{ovhCreateCmd, "bastion-flavor-id", "server default: c3-4"},
+	{ovhCreateCmd, "gateway-model", "server default: s"},
 	{ovhCreateCmd, "control-plane-flavor-id", "server default: b3-16"},
 	{ovhCreateCmd, "worker-flavor-id", "server default: b3-16"},
 	{ovhCreateCmd, "etcd-flavor-id", "server default: b3-16"},
 	{upcloudCreateCmd, "bastion-plan", "server default: STARTER-1xCPU-1GB"},
+	{upcloudCreateCmd, "gateway-plan", "server default: standard"},
+	{upcloudCreateCmd, "load-balancer-plan", "server default: production-small"},
 	{upcloudCreateCmd, "control-plane-plan", "server default: PREMIUM-2xCPU-4GB"},
 	{upcloudCreateCmd, "worker-plan", "server default: PREMIUM-2xCPU-4GB"},
 	{upcloudCreateCmd, "etcd-plan", "server default: PREMIUM-2xCPU-4GB"},
@@ -166,7 +169,7 @@ func TestCreateOmitsUnsetInstanceTypes(t *testing.T) {
 			t.Fatalf("create failed: %v", err)
 		}
 		assertOmitted(t, wireKeys(t, mock.gotRequest),
-			"gateway_flavor_id", "control_plane_flavor_id", "worker_flavor_id", "etcd_flavor_id")
+			"gateway_flavor_id", "gateway_model", "control_plane_flavor_id", "worker_flavor_id", "etcd_flavor_id", "description")
 	})
 	t.Run("ovh explicit", func(t *testing.T) {
 		resetOvhCommandFlags(t, ovhCreateCmd)
@@ -175,7 +178,7 @@ func TestCreateOmitsUnsetInstanceTypes(t *testing.T) {
 		setMockClient(t, mock)
 		if _, err := executeCommand("cluster", "ovh", "create", "--name", "explicit",
 			"--credential-id", "cred-1", "--ssh-key-credential-id", "ssh-1", "--region", "GRA11",
-			"--gateway-flavor-id", "b3-8"); err != nil {
+			"--bastion-flavor-id", "b3-8"); err != nil {
 			t.Fatalf("create failed: %v", err)
 		}
 		members := wireKeys(t, mock.gotRequest)
@@ -192,7 +195,8 @@ func TestCreateOmitsUnsetInstanceTypes(t *testing.T) {
 				t.Fatalf("create failed: %v", err)
 			}
 		})
-		assertOmitted(t, wireKeys(t, mock.gotRequest), "bastion_plan", "control_plane_plan", "worker_plan", "etcd_plan")
+		assertOmitted(t, wireKeys(t, mock.gotRequest), "bastion_plan", "gateway_plan", "load_balancer_plan",
+			"control_plane_plan", "worker_plan", "etcd_plan", "description")
 	})
 	t.Run("digitalocean", func(t *testing.T) {
 		resetOvhCommandFlags(t, digitaloceanCreateCmd)
