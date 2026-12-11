@@ -454,6 +454,44 @@ func TestClusterBastionScalewayDiagnosesTheManagedGateway(t *testing.T) {
 	}
 }
 
+// The help text is chosen from the display label ("Scaleway") and the status
+// hint from the path segment ("scaleway"); both must take the gateway wording
+// on Scaleway and the SSH wording elsewhere, so a casing change on either side
+// cannot fall back to offering an SSH session into a gateway with no shell.
+func TestClusterBastionHelpDescribesTheManagedGatewayOnlyOnScaleway(t *testing.T) {
+	for _, provider := range []string{"scaleway", "Scaleway"} {
+		if !bastionIsManagedGateway(provider) {
+			t.Errorf("%q must read as the managed gateway", provider)
+		}
+	}
+	for _, provider := range []string{"hetzner", "Hetzner", "AWS", "Ankra Cloud"} {
+		if bastionIsManagedGateway(provider) {
+			t.Errorf("%q must not read as the managed gateway", provider)
+		}
+	}
+
+	helpOf := func(path ...string) (string, string) {
+		t.Helper()
+		found, _, findError := rootCmd.Find(path)
+		if findError != nil || found.Name() != path[len(path)-1] {
+			t.Fatalf("%v is not registered: %v", path, findError)
+		}
+		return found.Short, found.Long
+	}
+	scalewayShort, scalewayLong := helpOf("cluster", "scaleway", "bastion", "diagnose")
+	if !strings.Contains(scalewayShort, "managed Public Gateway") || strings.Contains(scalewayLong, "sshd configuration") {
+		t.Errorf("scaleway diagnose help must describe the gateway diagnosis, got %q / %q", scalewayShort, scalewayLong)
+	}
+	_, scalewayStatusLong := helpOf("cluster", "scaleway", "bastion", "status")
+	if !strings.Contains(scalewayStatusLong, "test its SSH relay") {
+		t.Errorf("scaleway status help must point at the gateway diagnosis, got %q", scalewayStatusLong)
+	}
+	hetznerShort, hetznerLong := helpOf("cluster", "hetzner", "bastion", "diagnose")
+	if strings.Contains(hetznerShort, "Public Gateway") || !strings.Contains(hetznerLong, "sshd configuration") {
+		t.Errorf("hetzner diagnose help must describe the SSH diagnosis, got %q / %q", hetznerShort, hetznerLong)
+	}
+}
+
 // -o json must stay parseable: the human verdict lines would otherwise land
 // in the same stream a script is decoding.
 func TestClusterBastionStatusCommandStructuredOutputIsClean(t *testing.T) {

@@ -316,12 +316,21 @@ func printBastionHealth(provider, clusterID string, health *client.BastionHealth
 	fmt.Printf("Run 'ankra cluster %s bastion diagnose %s' to %s.\n", provider, clusterID, bastionDiagnoseAction(provider))
 }
 
+// bastionIsManagedGateway reports whether the provider's bastion is a managed
+// Public Gateway with no shell, which today is Scaleway's. It takes either
+// the provider's path segment ("scaleway", what bastionOps carries) or its
+// display label ("Scaleway", what newBastionCmd is given), so every text
+// choice below asks the same question the same way.
+func bastionIsManagedGateway(provider string) bool {
+	return strings.EqualFold(provider, "scaleway")
+}
+
 // bastionDiagnoseAction says what a diagnosis does for the provider: on
 // Scaleway the bastion is a managed Public Gateway with no shell to SSH
 // into, so its diagnosis reads the gateway from Scaleway's API and tests the
 // relay instead.
 func bastionDiagnoseAction(provider string) string {
-	if provider == "scaleway" {
+	if bastionIsManagedGateway(provider) {
 		return "read the gateway from Scaleway and test its SSH relay"
 	}
 	return "SSH in and collect a report"
@@ -420,7 +429,7 @@ Find its node ID with 'nodes list'.`
 // Scaleway, whose bastion is a managed Public Gateway with no shell, a read
 // of the gateway through Scaleway's API and a test of its relay.
 func bastionDiagnoseShort(provider string) string {
-	if provider == "Scaleway" {
+	if bastionIsManagedGateway(provider) {
 		return "Run a read-only diagnosis of the managed Public Gateway"
 	}
 	return "Run a read-only SSH diagnosis of the bastion/gateway"
@@ -429,7 +438,7 @@ func bastionDiagnoseShort(provider string) string {
 func bastionDiagnoseLong(provider string) string {
 	const wait = `The platform waits up to two minutes for the job; a slower run hands
 back the operation id to poll with 'cluster operations list'.`
-	if provider == "Scaleway" {
+	if bastionIsManagedGateway(provider) {
 		return `Dispatch the read-only diagnose job for the cluster's managed Public Gateway
 and wait for its report. The gateway has no shell, so the job reads it from
 Scaleway's API instead: its status, whether its SSH bastion is enabled on the
@@ -456,7 +465,7 @@ func bastionStatusLong(provider string, supportsDiagnose bool) string {
 cluster's bastion/gateway: whether it is reachable, which hop a failed probe
 stopped at, and when it was last checked. Nothing is probed by this command,
 so it answers even while the bastion is unreachable`
-	if supportsDiagnose && provider == "Scaleway" {
+	if supportsDiagnose && bastionIsManagedGateway(provider) {
 		return shared + ` - use 'bastion diagnose'
 to read the gateway from Scaleway and test its SSH relay.`
 	}
