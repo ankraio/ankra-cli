@@ -325,3 +325,15 @@ func TestClusterVMsRefuseAReferenceThatNamesTwoVMs(t *testing.T) {
 		t.Fatalf("nothing may be removed on an ambiguous reference, removed %q", mock.removedVM)
 	}
 }
+
+func TestStandaloneVMKindsSentenceNamesExactlyTheKindsWithVMs(t *testing.T) {
+	for _, kind := range allCloudClusterKinds {
+		label := providerFamilies[string(kind)].label
+		if label == "" {
+			t.Fatalf("%s has no provider family label", kind)
+		}
+		if strings.Contains(standaloneVMKindsSentence, label) != standaloneVMKinds[string(kind)] {
+			t.Errorf("standaloneVMKindsSentence %q and standaloneVMKinds disagree about %s", standaloneVMKindsSentence, label)
+		}
+	}
+}
