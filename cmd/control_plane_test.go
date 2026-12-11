@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -318,14 +319,39 @@ func TestSetCountNoOpSaysNothingChanged(t *testing.T) {
 	}
 }
 
-func TestControlPlaneSupportedCountsAllowFiveOnlyOnProxmox(t *testing.T) {
-	proxmoxCounts, proxmoxText := controlPlaneSupportedCounts(proxmoxControlPlaneProvider)
-	if len(proxmoxCounts) != 3 || proxmoxCounts[2] != 5 || proxmoxText != "1, 3 or 5" {
-		t.Errorf("Proxmox counts = %v %q", proxmoxCounts, proxmoxText)
+func TestControlPlaneSupportedCountsAreTheOddCreateCounts(t *testing.T) {
+	for _, provider := range []string{"Hetzner", proxmoxControlPlaneProvider, "HPE Morpheus"} {
+		counts, text := controlPlaneSupportedCounts(provider)
+		if !slices.Equal(counts, []int{1, 3, 5}) || text != "1, 3 or 5" {
+			t.Errorf("%s counts = %v %q, want [1 3 5] \"1, 3 or 5\"", provider, counts, text)
+		}
 	}
-	hetznerCounts, hetznerText := controlPlaneSupportedCounts("Hetzner")
-	if len(hetznerCounts) != 2 || hetznerText != "1 or 3" {
-		t.Errorf("Hetzner counts = %v %q", hetznerCounts, hetznerText)
+	for _, provider := range []string{"AWS", "Ankra Cloud", "Scaleway", "OVH", "UpCloud", "DigitalOcean"} {
+		counts, text := controlPlaneSupportedCounts(provider)
+		if !slices.Equal(counts, []int{1, 3, 5, 7, 9}) || text != "1, 3, 5, 7 or 9" {
+			t.Errorf("%s counts = %v %q, want [1 3 5 7 9] \"1, 3, 5, 7 or 9\"", provider, counts, text)
+		}
+	}
+}
+
+func TestControlPlaneSetCountRefusesAnEvenCount(t *testing.T) {
+	command := newControlPlaneCmd(stubControlPlaneCountOps(nil), "AWS", "")
+	help := command.Long
+	if !strings.Contains(help, "1, 3, 5, 7 or 9") {
+		t.Errorf("expected the help to name the counts, got: %s", help)
+	}
+	var setCount *cobra.Command
+	for _, child := range command.Commands() {
+		if child.Name() == "set-count" {
+			setCount = child
+		}
+	}
+	if setCount == nil {
+		t.Fatal("set-count is missing")
+	}
+	countError := setCount.RunE(setCount, []string{testClusterID, "4"})
+	if countError == nil || !strings.Contains(countError.Error(), "count must be 1, 3, 5, 7 or 9") {
+		t.Errorf("expected an even count to be refused, got %v", countError)
 	}
 }
 
