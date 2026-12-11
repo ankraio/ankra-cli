@@ -49,6 +49,7 @@ type APIClient interface {
 	AdvanceZoneMove(ctx context.Context, sourceClusterID string, action client.ZoneMoveAction) (*client.ZoneMove, error)
 	SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string) (*client.ClusterEnvironmentResult, error)
 	RenameCluster(ctx context.Context, clusterID string, newName string) (*client.ClusterRenameResult, error)
+	SetClusterDescription(ctx context.Context, clusterID string, description string) (*client.ClusterDescriptionResult, error)
 	RollToClusterResourceVersion(ctx context.Context, clusterID, versionID string) (*client.RollToClusterResourceVersionResult, error)
 	ApplyCluster(ctx context.Context, clusterReq client.CreateImportClusterRequest, wait bool) (*client.ImportResponse, bool, error)
 	ValidateCluster(ctx context.Context, spec client.CreateResourceSpec, strictSecrets bool, clusterID string) (*client.ValidateClusterResponse, error)

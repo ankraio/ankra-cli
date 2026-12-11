@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster update --description` changes a cluster's description after it exists.** The description could be set only when the cluster was created or first imported, and nothing could change or clear it afterwards. `--description "text"` replaces it (at most 1000 characters) and `--description ""` clears it; it can be given alone or together with `--environment`, which is no longer required on its own.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

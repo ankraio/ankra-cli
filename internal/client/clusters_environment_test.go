@@ -67,3 +67,35 @@ func TestSetClusterEnvironmentRefusalCarriesTheDetail(t *testing.T) {
 		t.Fatalf("expected the platform detail, got %v", setError)
 	}
 }
+
+// The description write is PATCH .../description with the text as given; an
+// empty description is sent, not dropped, because it clears the description.
+func TestSetClusterDescriptionSendsTheTextEvenWhenEmpty(t *testing.T) {
+	for _, description := range []string{"Shared CI runners", ""} {
+		var receivedMethod, receivedPath string
+		var receivedBody []byte
+		testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			receivedMethod, receivedPath = r.Method, r.URL.Path
+			receivedBody, _ = io.ReadAll(r.Body)
+			jsonResponse(t, w, http.StatusOK, map[string]any{"cluster_id": "cluster-id", "description": description,
+				"previous_description": "old", "changed": true})
+		})
+		result, setError := testClient.SetClusterDescription(context.Background(), "cluster-id", description)
+		if setError != nil {
+			t.Fatalf("%q: unexpected error %v", description, setError)
+		}
+		if receivedMethod != http.MethodPatch || receivedPath != "/api/v1/org/clusters/imported/cluster-id/description" {
+			t.Errorf("%q: request = %s %s", description, receivedMethod, receivedPath)
+		}
+		var decoded map[string]any
+		if decodeError := json.Unmarshal(receivedBody, &decoded); decodeError != nil {
+			t.Fatalf("%q: body is not JSON: %v", description, decodeError)
+		}
+		if !reflect.DeepEqual(decoded, map[string]any{"description": description}) {
+			t.Errorf("%q: body = %v", description, decoded)
+		}
+		if result.Description != description || result.PreviousDescription != "old" || !result.Changed {
+			t.Errorf("%q: result = %+v", description, result)
+		}
+	}
+}
