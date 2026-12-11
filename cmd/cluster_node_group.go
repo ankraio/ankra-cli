@@ -748,9 +748,9 @@ A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
 
-On AWS and Ankra Cloud clusters the instance type is checked against the
-cluster's catalog before anything is sent, and one the provider does not offer
-is refused with the near matches; --skip-type-check sends the value
+On AWS, Ankra Cloud and UpCloud clusters the instance type is checked against
+the cluster's catalog before anything is sent, and one the provider does not
+offer is refused with the near matches; --skip-type-check sends the value
 unchecked, for when the catalog cannot be read. HPE Morpheus takes a service
 plan ID, an integer, not the plan's name, and a value that is not one is
 refused.
@@ -1177,7 +1177,7 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
 	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); on HPE Morpheus the service plan ID, an integer. "+
-		"Checked against the cluster's catalog on AWS and Ankra Cloud clusters; --help names each provider's listing")
+		"Checked against the cluster's catalog on AWS, Ankra Cloud and UpCloud clusters; --help names each provider's listing")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes; left out with --autoscaling, the group starts at --min when that is above 1")
 	clusterNodeGroupAddCmd.Flags().Bool("autoscaling", false, "Turn the Cluster Autoscaler on for the group in the request that adds it, "+
 		"within --min and --max, so the group never runs without its bounds (not on Proxmox VE or HPE Morpheus clusters)")

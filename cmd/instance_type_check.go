@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -46,7 +47,7 @@ type instanceTypeCatalog struct {
 	numericID bool
 	// read lists the catalog for the cluster; nil when the platform serves
 	// none to API tokens, and then only numericID's form check runs.
-	read func(clusterID string) ([]instanceTypeChoice, error)
+	read func(ctx context.Context, clusterID string) ([]instanceTypeChoice, error)
 }
 
 // instanceTypeCatalogFor returns the catalog for a cluster kind, and false
@@ -59,7 +60,7 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 			provider:    "AWS",
 			noun:        "instance type",
 			listCommand: "ankra cluster aws instance-types --cluster %s",
-			read: func(clusterID string) ([]instanceTypeChoice, error) {
+			read: func(_ context.Context, clusterID string) ([]instanceTypeChoice, error) {
 				catalog, readError := apiClient.ListAwsClusterInstanceTypes(clusterID)
 				if readError != nil {
 					return nil, readError
@@ -76,13 +77,30 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 			provider:    "Ankra Cloud",
 			noun:        "plan",
 			listCommand: "ankra cluster ankracloud plans --cluster %s",
-			read: func(clusterID string) ([]instanceTypeChoice, error) {
+			read: func(_ context.Context, clusterID string) ([]instanceTypeChoice, error) {
 				catalog, readError := apiClient.ListAnkraCloudClusterPlans(clusterID)
 				if readError != nil {
 					return nil, readError
 				}
 				choices := make([]instanceTypeChoice, 0, len(catalog.Plans))
 				for _, plan := range catalog.Plans {
+					choices = append(choices, instanceTypeChoice{value: plan.Name})
+				}
+				return choices, nil
+			},
+		}, true
+	case string(cloudClusterKindUpcloud):
+		return instanceTypeCatalog{
+			provider:    "UpCloud",
+			noun:        "plan",
+			listCommand: "ankra cluster upcloud plans --cluster %s",
+			read: func(ctx context.Context, clusterID string) ([]instanceTypeChoice, error) {
+				plans, readError := apiClient.ListUpcloudClusterPlans(ctx, clusterID)
+				if readError != nil {
+					return nil, readError
+				}
+				choices := make([]instanceTypeChoice, 0, len(plans))
+				for _, plan := range plans {
 					choices = append(choices, instanceTypeChoice{value: plan.Name})
 				}
 				return choices, nil
@@ -106,7 +124,7 @@ func instanceTypeCatalogFor(kind string) (instanceTypeCatalog, bool) {
 // checkedInstanceTypeKinds are the kinds whose day-2 catalog the CLI reads,
 // and so the kinds --skip-type-check means something on. HPE Morpheus is
 // known to instanceTypeCatalogFor for its plan-ID form check only.
-var checkedInstanceTypeKinds = []cloudClusterKind{cloudClusterKindAws, cloudClusterKindAnkraCloud}
+var checkedInstanceTypeKinds = []cloudClusterKind{cloudClusterKindAws, cloudClusterKindAnkraCloud, cloudClusterKindUpcloud}
 
 // instanceTypeCatalogForProvider looks a catalog up by the provider's display
 // name, which is all a provider command group's constructor is given.
@@ -159,7 +177,11 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	if skip || catalog.read == nil {
 		return nil
 	}
-	choices, readError := catalog.read(clusterID)
+	ctx := command.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	choices, readError := catalog.read(ctx, clusterID)
 	if readError != nil {
 		// Not exit 2: the value may be fine. Wrapping the read's error keeps
 		// its own exit code (6 for a login, 7 for a role, 3 for not found).

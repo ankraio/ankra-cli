@@ -16,6 +16,7 @@ import (
 type instanceTypeCheckMock struct {
 	kind         string
 	awsTypes     []string
+	upcloudPlans []string
 	catalogError error
 	catalogReads int
 	sent         []string
@@ -35,6 +36,22 @@ func (m *instanceTypeCheckMock) ListAwsClusterInstanceTypes(clusterID string) (*
 		catalog.InstanceTypes = append(catalog.InstanceTypes, client.AwsInstanceType{Name: name})
 	}
 	return catalog, nil
+}
+
+func (m *instanceTypeCheckMock) ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error) {
+	m.catalogReads++
+	if m.catalogError != nil {
+		return nil, m.catalogError
+	}
+	plans := make([]client.UpcloudPlan, 0, len(m.upcloudPlans))
+	for _, name := range m.upcloudPlans {
+		plans = append(plans, client.UpcloudPlan{Name: name})
+	}
+	return plans, nil
+}
+
+func (m *instanceTypeCheckMock) UpdateUpcloudNodeGroupInstanceType(ctx context.Context, clusterID, groupName, instanceType string, drainOptions client.DrainOptions, wait bool) (*client.UpdateNodeGroupResult, bool, error) {
+	return m.resized(instanceType)
 }
 
 func (m *instanceTypeCheckMock) resized(instanceType string) (*client.UpdateNodeGroupResult, bool, error) {
@@ -264,5 +281,24 @@ func TestInstanceTypeListCommandsExist(t *testing.T) {
 				t.Errorf("%s: %q passes --%s, which %s does not take", kind, catalog.listCommand, flag, command.CommandPath())
 			}
 		}
+	}
+}
+
+// UpCloud's plans are read under the cluster's own credential (#1024's
+// ListUpcloudClusterPlans), so a plan the cluster cannot use is refused there
+// too.
+func TestNodeGroupUpgradeRefusesAnUpcloudPlanTheClusterCannotUse(t *testing.T) {
+	mock := &instanceTypeCheckMock{kind: "upcloud", upcloudPlans: []string{"2xCPU-4GB", "4xCPU-8GB", "DEV-1xCPU-1GB"}}
+	_, runError := runNodeGroupUpgrade(t, mock, "4xcpu-8gb")
+	if exitCodeFor(runError) != exitUsage || len(mock.sent) != 0 {
+		t.Fatalf("an unknown plan must exit 2 before sending, got %v, sent %v", runError, mock.sent)
+	}
+	for _, want := range []string{`"4xcpu-8gb" is not one of the UpCloud plans this cluster can use`, "Did you mean: 4xCPU-8GB", "ankra cluster upcloud plans --cluster " + testClusterID} {
+		if !strings.Contains(runError.Error(), want) {
+			t.Errorf("expected %q in:\n%s", want, runError)
+		}
+	}
+	if _, okError := runNodeGroupUpgrade(t, mock, "4xCPU-8GB"); okError != nil || len(mock.sent) != 1 || mock.sent[0] != "4xCPU-8GB" {
+		t.Fatalf("a plan in the catalog must be sent as given, got %v, sent %v", okError, mock.sent)
 	}
 }

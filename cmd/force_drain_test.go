@@ -206,6 +206,10 @@ func (m *forceDrainControlPlaneMock) ListAwsClusterInstanceTypes(clusterID strin
 	return &client.AwsInstanceTypesCatalog{InstanceTypes: []client.AwsInstanceType{{Name: "large"}}}, nil
 }
 
+func (m *forceDrainControlPlaneMock) ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error) {
+	return []client.UpcloudPlan{{Name: "large"}}, nil
+}
+
 func (m *forceDrainControlPlaneMock) ListAnkraCloudClusterPlans(clusterID string) (*client.AnkraCloudCatalogResult, error) {
 	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "large"}}}, nil
 }
