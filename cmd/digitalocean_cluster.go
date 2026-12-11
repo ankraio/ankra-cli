@@ -14,7 +14,9 @@ var digitaloceanCmd = &cobra.Command{
 	Use:     "digitalocean",
 	Aliases: []string{"do"},
 	Short:   "Manage DigitalOcean clusters",
-	Long:    "Commands to create, deprovision, and scale DigitalOcean clusters.",
+	Long: providerGroupLong(`Create DigitalOcean clusters, read the DigitalOcean catalog a create needs,
+stop and start a cluster, and manage its bastion, control plane, etcd
+members, nodes and OS patches.`, true),
 }
 
 var digitaloceanCreateCmd = &cobra.Command{

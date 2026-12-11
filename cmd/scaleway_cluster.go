@@ -16,7 +16,10 @@ import (
 var scalewayCmd = &cobra.Command{
 	Use:   "scaleway",
 	Short: "Manage Scaleway clusters",
-	Long:  "Manage the lifecycle of Scaleway clusters.",
+	Long: providerGroupLong(`Create, preflight and deprovision Scaleway Instances clusters, read the
+Scaleway catalog a create needs, stop and start a cluster, and manage its
+bastion (the managed Public Gateway), control plane, etcd members, nodes and
+OS patches.`, false),
 }
 
 var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
