@@ -641,10 +641,11 @@ available when it is still sold.`,
 // ankraCloudPlanAvailability is a plan's Available cell: yes, no with the
 // reason, or unknown when the zone's room for it could not be read.
 func ankraCloudPlanAvailability(plan client.AnkraCloudPlan) string {
+	// An unread room is never a negative, whatever Available says.
+	if plan.AvailabilityStatus == "unknown" {
+		return "unknown"
+	}
 	if plan.Available {
-		if plan.AvailabilityStatus == "unknown" {
-			return "unknown"
-		}
 		return "yes"
 	}
 	switch plan.UnavailableReason {

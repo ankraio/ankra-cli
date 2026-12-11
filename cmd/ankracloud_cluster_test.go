@@ -664,3 +664,26 @@ func TestApplyAnkraCloudSandboxNodes(t *testing.T) {
 		})
 	}
 }
+
+// An unread room reads unknown even when the plan is not marked available:
+// absent is never negative.
+func TestAnkraCloudPlanAvailabilityNeverReadsAnUnknownRoomAsNo(t *testing.T) {
+	cases := []struct {
+		plan client.AnkraCloudPlan
+		want string
+	}{
+		{client.AnkraCloudPlan{Available: true}, "yes"},
+		{client.AnkraCloudPlan{Available: true, AvailabilityStatus: "available"}, "yes"},
+		{client.AnkraCloudPlan{Available: true, AvailabilityStatus: "unknown"}, "unknown"},
+		{client.AnkraCloudPlan{Available: false, AvailabilityStatus: "unknown"}, "unknown"},
+		{client.AnkraCloudPlan{Available: false, AvailabilityStatus: "unavailable", UnavailableReason: "no_capacity"}, "no (no room)"},
+		{client.AnkraCloudPlan{Available: false, AvailabilityStatus: "unavailable", UnavailableReason: "sold_out"}, "no (sold out)"},
+		{client.AnkraCloudPlan{Available: false, UnavailableReason: "withdrawn"}, "no (withdrawn)"},
+		{client.AnkraCloudPlan{Available: false}, "no"},
+	}
+	for _, tc := range cases {
+		if got := ankraCloudPlanAvailability(tc.plan); got != tc.want {
+			t.Errorf("ankraCloudPlanAvailability(%+v) = %q, want %q", tc.plan, got, tc.want)
+		}
+	}
+}
