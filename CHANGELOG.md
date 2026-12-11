@@ -17,6 +17,7 @@
 ### Changed
 
 - **`ankra cluster <provider> --help` points at the day-2 verbs that work on that provider's clusters.** Proxmox VE and HPE Morpheus said they could only be created, stopped, started and inspected, and DigitalOcean, Hetzner, OVH and UpCloud listed deprovision and scale commands that are deprecated and hidden. Each provider's help now says what its own group does and lists `ankra cluster node-group`, `scale`, `upgrade`, `ssh-keys`, `access-info`, `vms` (where the provider has them) and `deprovision`, which detect the provider from the cluster.
+- **A day-2 resize on an AWS, Ankra Cloud or UpCloud cluster checks the instance type before anything is sent.** `ankra cluster node-group add`, `ankra cluster node-group upgrade` and `ankra cluster <provider> control-plane set-instance-type` read the cluster's own catalog first and refuse a type it does not offer (exit 2), naming the near matches and the command that lists them. The platform stores the type as given, so such a name used to be refused only by the provider, on a stopped cluster at its next start. When the catalog cannot be read the command says why and sends nothing; `--skip-type-check` sends the value unchecked. On HPE Morpheus, which sizes servers by service plan ID, a plan given by name is refused (exit 2) with the command that lists the IDs. `ankra cluster aws instance-types --cluster` lists the types an existing cluster can use. The other providers' types are not checked yet.
 
 ### Fixed
 
