@@ -434,10 +434,29 @@ func readNodeGroupUserDataFile(path string) (string, error) {
 	return string(content), nil
 }
 
+// nodeGroupInstanceTypeCatalogs names each provider's own listing of the
+// names --instance-type and 'node-group upgrade' take. The platform stores an
+// instance type as given and the provider is the first to refuse one that
+// does not exist, so the listing is the one place to check a name first.
+const nodeGroupInstanceTypeCatalogs = `The instance type is the provider's own name for a node size. List them with:
+  Hetzner       ankra cluster hetzner server-types --credential-id <id>
+  OVH           ankra cluster ovh flavors --credential-id <id> --region <region>
+  UpCloud       ankra cluster upcloud plans --cluster <cluster_id|name>
+  DigitalOcean  ankra cluster digitalocean sizes --credential-id <id>
+  Scaleway      ankra cluster scaleway instance-types
+  Ankra Cloud   ankra cluster ankracloud plans --cluster <cluster_id|name>
+  AWS           ankra cluster aws instance-types
+  Proxmox VE    ankra cluster proxmox sizes
+  HPE Morpheus  ankra cluster morpheus plans --credential-id <id>`
+
 var clusterNodeGroupAddCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "add <cluster_id|name>",
 	Short: "Add a node group",
-	Args:  nodeGroupAddArgs,
+	Long: `Add a node group to a cloud cluster. The cloud provider is detected from the
+cluster.
+
+` + nodeGroupInstanceTypeCatalogs,
+	Args: nodeGroupAddArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -654,6 +673,8 @@ DEV, PREMIUM, GPU, or the unprefixed general-purpose plans such as 4xCPU-8GB).
 A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
+
+` + nodeGroupInstanceTypeCatalogs + `
 
 Examples:
   ankra cluster node-group upgrade <cluster_id> workers <instance_type>
@@ -1071,7 +1092,7 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required)")
+	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); --help names each provider's listing")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes")
 	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
 	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
