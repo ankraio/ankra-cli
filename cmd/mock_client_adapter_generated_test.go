@@ -11309,6 +11309,9 @@ var _ interface {
 	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
 } = (*ankraCloudFailingMock)(nil)
 var _ interface {
+	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*ankraCloudNoBuiltInCredentialMock)(nil)
+var _ interface {
 	GetAnkraCloudQuotas(a0 string) (*client.ClusterQuotaReport, error)
 } = (*ankraCloudQuotaMock)(nil)
 var _ interface {
@@ -13623,6 +13626,78 @@ var _ interface {
 var _ interface {
 	UpdateProject(a0 string, a1 client.UpdateProjectRequest) (*client.ProjectSummary, error)
 } = (*projectsMock)(nil)
+var _ interface {
+	ListDigitaloceanRegions(a0 string) ([]client.DigitaloceanRegion, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerLocations(a0 string) ([]client.HetznerLocation, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusGroups(a0 string) ([]client.MorpheusGroup, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusLayouts(a0 string) ([]client.MorpheusLayout, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusNetworks(a0 string) ([]client.MorpheusNetwork, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxBridges(a0 string, a1 string) ([]client.ProxmoxBridge, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxNodes(a0 string) ([]client.ProxmoxNode, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxSizes() ([]client.ProxmoxSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxStorages(a0 string, a1 string) ([]client.ProxmoxStorage, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxTemplates(a0 string, a1 string) ([]client.ProxmoxTemplate, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartMorpheusCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartProxmoxCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartScalewayCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopDigitaloceanCluster(a0 string, a1 client.StopClusterOptions) (*client.StopDigitaloceanClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopMorpheusCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopProxmoxCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopScalewayCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopUpcloudCluster(a0 string, a1 client.StopClusterOptions) (*client.StopUpcloudClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
 var _ interface {
 	GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
 } = (*providerQuotaMock)(nil)
