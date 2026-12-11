@@ -63,7 +63,15 @@ type CreateOvhClusterRequest struct {
 	SubnetCIDR         string  `json:"subnet_cidr"`
 	DHCPStart          string  `json:"dhcp_start"`
 	DHCPEnd            string  `json:"dhcp_end"`
-	GatewayFlavorID    string  `json:"gateway_flavor_id,omitempty"`
+	// GatewayFlavorID is the flavor of the cluster's SSH bastion (the CLI's
+	// --bastion-flavor-id): the platform's wire name predates the managed
+	// gateway, which carries the cluster's egress and is sized by
+	// GatewayModel.
+	GatewayFlavorID string `json:"gateway_flavor_id,omitempty"`
+	// GatewayModel sizes the OVH managed network gateway: s, m, l, xl, 2xl or
+	// 3xl. Omitted takes the platform default (s); an empty string must stay
+	// off the wire, because the platform refuses one.
+	GatewayModel string `json:"gateway_model,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
 	// keeps the bastion open, as on every platform before the field existed,

@@ -76,6 +76,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -185,6 +186,9 @@ var digitaloceanStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster stop initiated."))
@@ -218,6 +222,9 @@ var digitaloceanStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 		result, err := apiClient.StartDigitaloceanCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster start initiated."))
@@ -593,6 +600,9 @@ var digitaloceanRegionsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing regions: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(regions)); renderError != nil || handled {
+			return renderError
+		}
 		if len(regions) == 0 {
 			fmt.Println("No regions available for this credential.")
 			return nil
@@ -623,6 +633,10 @@ var digitaloceanSizesCmd = &cobra.Command{
 		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(sizes, availableOnly,
+			func(size client.DigitaloceanSize) bool { return size.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(sizes) == 0 {
 			fmt.Println("No sizes found.")
@@ -662,6 +676,7 @@ func digitaloceanMemory(mebibytes int) string {
 func init() {
 	digitaloceanCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	digitaloceanCreateCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
+	digitaloceanCreateCmd.Flags().String("description", "", "Cluster description")
 	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	digitaloceanCreateCmd.Flags().String("region", "", "DigitalOcean region (required)")
 	digitaloceanCreateCmd.Flags().String("network-ip-range", "", "VPC IP range (optional). Left unset, the platform derives a /24 from the cluster id, so clusters in one account do not all ask for the same range; pass one only to pin it")
@@ -712,6 +727,10 @@ func init() {
 
 	registerStructuredOutputFlags(
 		digitaloceanCreateCmd,
+		digitaloceanRegionsCmd,
+		digitaloceanSizesCmd,
+		digitaloceanStopCmd,
+		digitaloceanStartCmd,
 		digitaloceanDeprovisionCmd,
 		digitaloceanWorkersCmd,
 		digitaloceanScaleCmd,

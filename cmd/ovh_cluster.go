@@ -31,7 +31,11 @@ var ovhCreateCmd = &cobra.Command{
 		subnetCIDR, _ := cmd.Flags().GetString("subnet-cidr")
 		dhcpStart, _ := cmd.Flags().GetString("dhcp-start")
 		dhcpEnd, _ := cmd.Flags().GetString("dhcp-end")
-		gatewayFlavorID, _ := cmd.Flags().GetString("gateway-flavor-id")
+		bastionFlavorID, bastionFlavorError := ovhBastionFlavorFromFlags(cmd)
+		if bastionFlavorError != nil {
+			return bastionFlavorError
+		}
+		gatewayModel, _ := cmd.Flags().GetString("gateway-model")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
 		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
@@ -66,7 +70,8 @@ var ovhCreateCmd = &cobra.Command{
 			SubnetCIDR:            subnetCIDR,
 			DHCPStart:             dhcpStart,
 			DHCPEnd:               dhcpEnd,
-			GatewayFlavorID:       gatewayFlavorID,
+			GatewayFlavorID:       bastionFlavorID,
+			GatewayModel:          strings.TrimSpace(gatewayModel),
 			BastionAllowedIPs:     bastionAllowedIPs,
 			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
@@ -85,6 +90,7 @@ var ovhCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -1052,6 +1058,46 @@ func parseTaintsFlag(raw string) ([]client.NodeTaint, error) {
 	return taints, nil
 }
 
+// ovhGatewayModelFlagUsage is --gateway-model's help. The model is picked
+// at create because the day-2 change ('ankra cluster ovh gateway-model')
+// resizes the gateway the cluster's egress goes through.
+const ovhGatewayModelFlagUsage = "Size of the OVH managed gateway the cluster's outbound traffic goes through: " +
+	"s (200 Mbps), m (500 Mbps), l (2 Gbps), xl (4 Gbps), 2xl (8 Gbps) or 3xl (server default: s). " +
+	"Pick it here: resizing it later with 'ankra cluster ovh gateway-model' can interrupt the cluster's outbound internet access"
+
+// createDescriptionFromFlags reads a create command's --description with
+// surrounding whitespace dropped, nil when it is empty, so a blank value is
+// not stored as the cluster's description.
+func createDescriptionFromFlags(cmd *cobra.Command) *string {
+	description, _ := cmd.Flags().GetString("description")
+	description = strings.TrimSpace(description)
+	if description == "" {
+		return nil
+	}
+	return &description
+}
+
+// ovhBastionFlavorFromFlags reads --bastion-flavor-id, or the deprecated
+// --gateway-flavor-id when only that was passed. The old name described the
+// flavor as the gateway's, but the platform puts it on the SSH bastion; the
+// managed gateway is sized by --gateway-model. Two different values are
+// refused rather than one silently winning.
+func ovhBastionFlavorFromFlags(cmd *cobra.Command) (string, error) {
+	bastionFlavorID, _ := cmd.Flags().GetString("bastion-flavor-id")
+	bastionFlavorID = strings.TrimSpace(bastionFlavorID)
+	if !cmd.Flags().Changed("gateway-flavor-id") {
+		return bastionFlavorID, nil
+	}
+	deprecatedFlavorID, _ := cmd.Flags().GetString("gateway-flavor-id")
+	deprecatedFlavorID = strings.TrimSpace(deprecatedFlavorID)
+	if cmd.Flags().Changed("bastion-flavor-id") && bastionFlavorID != deprecatedFlavorID {
+		return "", withExitCode(exitUsage, fmt.Errorf(
+			"--gateway-flavor-id %q and --bastion-flavor-id %q disagree: both size the SSH bastion, so pass only --bastion-flavor-id "+
+				"(the gateway that carries outbound traffic is sized with --gateway-model)", deprecatedFlavorID, bastionFlavorID))
+	}
+	return deprecatedFlavorID, nil
+}
+
 // ovhDefaultNodeGroupFlavor is the flavor `cluster ovh node-group add` uses
 // when --instance-type is not given. The node-group API has no default of its
 // own (instance_type is required there), so this follows the worker flavor the
@@ -1071,7 +1117,11 @@ func init() {
 	ovhCreateCmd.Flags().String("subnet-cidr", "10.0.1.0/24", "Subnet CIDR")
 	ovhCreateCmd.Flags().String("dhcp-start", "10.0.1.100", "DHCP range start")
 	ovhCreateCmd.Flags().String("dhcp-end", "10.0.1.200", "DHCP range end")
-	ovhCreateCmd.Flags().String("gateway-flavor-id", "", "Gateway instance flavor (server default: c3-4)")
+	ovhCreateCmd.Flags().String("description", "", "Cluster description")
+	ovhCreateCmd.Flags().String("bastion-flavor-id", "", "Instance flavor of the cluster's SSH bastion (server default: c3-4). It carries SSH only: outbound traffic goes through the OVH managed gateway, sized with --gateway-model")
+	ovhCreateCmd.Flags().String("gateway-flavor-id", "", "Deprecated spelling of --bastion-flavor-id")
+	_ = ovhCreateCmd.Flags().MarkDeprecated("gateway-flavor-id", "it sizes the SSH bastion, not the gateway; use --bastion-flavor-id, and --gateway-model for the gateway")
+	ovhCreateCmd.Flags().String("gateway-model", "", ovhGatewayModelFlagUsage)
 	ovhCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	ovhCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	ovhCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")

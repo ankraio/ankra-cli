@@ -81,6 +81,7 @@ var hetznerCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -638,6 +639,9 @@ var hetznerLocationsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing locations: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(locations)); renderError != nil || handled {
+			return renderError
+		}
 		if len(locations) == 0 {
 			fmt.Println("No locations available for this credential.")
 			return nil
@@ -664,6 +668,10 @@ var hetznerServerTypesCmd = &cobra.Command{
 		serverTypes, err := apiClient.ListHetznerServerTypes(credentialID, location)
 		if err != nil {
 			return fmt.Errorf("listing server types: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(serverTypes, availableOnly,
+			func(serverType client.HetznerServerType) bool { return serverType.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(serverTypes) == 0 {
 			fmt.Println("No server types available for this credential.")
@@ -695,6 +703,7 @@ var hetznerServerTypesCmd = &cobra.Command{
 func init() {
 	hetznerCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	hetznerCreateCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
+	hetznerCreateCmd.Flags().String("description", "", "Cluster description")
 	hetznerCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID; installed together with any --ssh-key-credential-ids")
 	hetznerCreateCmd.Flags().StringSlice("ssh-key-credential-ids", nil, "SSH key credential IDs (comma-separated or repeated); --ssh-key-credential-id adds one more")
 	hetznerCreateCmd.Flags().String("location", "", "Hetzner location (required)")
@@ -758,6 +767,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		hetznerCreateCmd,
+		hetznerLocationsCmd,
+		hetznerServerTypesCmd,
 		hetznerDeprovisionCmd,
 		hetznerWorkersCmd,
 		hetznerScaleCmd,
