@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra credentials proxmox load-balancer get|set|clear` and `ankra credentials proxmox ensure-infrastructure` manage a Proxmox VE estate from the CLI.** `get` shows a credential's estate ingress load balancer: the nodes that run HAProxy, the public IPv4 pool its clusters' ingress addresses come from, the reconciler's last pass, and the address each cluster holds. `set --file` stores the settings from a YAML or JSON file (`-` reads stdin), and the output of `get -o yaml` or `get -o json` is accepted as it is; a key the settings do not have is refused before anything is sent (exit 2). `clear` asks first (`--yes` skips the question). `ensure-infrastructure` re-runs the storage, network and template setup a credential create runs once, for example after the API token's privileges were fixed, and waits for it. Name the credential by id or name. These were only in the web app, so a Proxmox VE cluster created from the CLI could not be given an ingress address. Needs the platform release that serves them to API tokens.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
