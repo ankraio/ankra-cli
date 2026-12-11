@@ -13825,6 +13825,9 @@ var _ interface {
 	RestartScalewayClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error)
 } = (*scalewayNodesMock)(nil)
 var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayStockMock)(nil)
+var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*scalingAutoscalingMock)(nil)
 var _ interface {

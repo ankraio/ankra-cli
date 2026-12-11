@@ -253,8 +253,10 @@ var scalewayPreflightCmd = &cobra.Command{
 	Use:   "preflight",
 	Short: "Validate a Scaleway cluster create request without provisioning",
 	Long: `Run the Scaleway create preflight: region/zone reachability, CIDR overlap,
-gateway and instance-type availability. A quota warning means SKU stock was
-visible, not that project hard-quota headroom was proven.
+gateway and instance-type availability, and a stock check per instance type
+the cluster uses: Scaleway's stock of it in the zone. A shortage fails the
+preflight; scarce stock, or stock Scaleway's answer did not cover, warns. The
+quota check only warns: Scaleway does not expose project hard-quota headroom.
 
 Takes the same flags as 'create'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -437,6 +439,13 @@ var scalewayLocationsCmd = &cobra.Command{
 var scalewayInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
 	Short: "List Scaleway instance types (commercial types) for a zone",
+	Long: `List the Scaleway instance types (commercial types) of a zone, with their
+vCPUs, memory, architecture and price.
+
+Stock is Scaleway's stock of the type in the zone now: available, scarce or
+shortage, or unknown when Scaleway's stock could not be read (the note under
+the table says why). Available is no for a type Scaleway has marked end of
+service or reports a shortage of, and says which.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		region, _ := cmd.Flags().GetString("region")
@@ -459,17 +468,20 @@ var scalewayInstanceTypesCmd = &cobra.Command{
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Name", "vCPU", "Memory", "Arch", "Hourly (EUR)", "Monthly (EUR)", "Available"})
+		t.AppendHeader(table.Row{"Name", "vCPU", "Memory", "Arch", "Hourly (EUR)", "Monthly (EUR)", "Available", "Stock"})
 		for _, instanceType := range result.InstanceTypes {
 			t.AppendRow(table.Row{
 				instanceType.Name, instanceType.VCPUs, scalewayMemory(instanceType.MemoryBytes),
 				orDash(instanceType.Arch),
 				scalewayEUR(instanceType.HourlyEUR, 4), scalewayEUR(instanceType.MonthlyEUR, 2),
-				yesNo(instanceType.Available),
+				scalewayInstanceTypeAvailability(instanceType), orDash(instanceType.Stock),
 			})
 		}
 		t.Render()
 		printScalewayPricingGaps(result)
+		if result.StockUnknownReason != "" {
+			fmt.Fprintln(os.Stderr, text.FgYellow.Sprint("\nStock unknown: "+result.StockUnknownReason))
+		}
 		return nil
 	},
 }
@@ -550,6 +562,22 @@ func scalewayBandwidth(bitsPerSecond uint64) string {
 // platform's own words, when it says its pricing is incomplete: the gateway
 // API publishes no prices at all, so the gateway-types table has no price
 // column to misread.
+// scalewayInstanceTypeAvailability is the Available cell: yes, or no with
+// the platform's reason (end of service, shortage).
+func scalewayInstanceTypeAvailability(instanceType client.ScalewayInstanceType) string {
+	if instanceType.Available {
+		return "yes"
+	}
+	switch instanceType.UnavailableReason {
+	case "":
+		return "no"
+	case "end_of_service":
+		return "no (end of service)"
+	default:
+		return "no (" + instanceType.UnavailableReason + ")"
+	}
+}
+
 func printScalewayPricingGaps(result *client.ScalewayCatalogResult) {
 	if result.PricingComplete {
 		return
