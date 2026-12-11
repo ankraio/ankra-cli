@@ -251,9 +251,12 @@ Do this on the first create rather than wiring GitOps afterwards: it is the diff
 cluster whose base layer is reviewable in a pull request and one whose base layer only exists in
 the platform. Ankra writes each cluster to `clusters/<name>-<short-id>/` in the repository, so
 every cluster of the estate can share one repository. Always pass `--gitops-branch`: the server
-default is `master`. The flags exist on Hetzner, DigitalOcean, OVH, UpCloud, AWS and Ankra Cloud;
-for Scaleway, Proxmox and Morpheus connect the repository after create (see `ankra-gitops`).
-`ankra cluster gitops status` shows what a cluster syncs from.
+default is `master`. The flags exist on every self-managed create: Hetzner, DigitalOcean, OVH,
+UpCloud, Scaleway, AWS, Ankra Cloud, Proxmox VE and HPE Morpheus. On Proxmox VE and Morpheus the
+repository needs the networking stack (the default; `--include-networking=false` refuses it), so
+create without networking and connect the repository afterwards (see `ankra-gitops`). A Bitbucket
+Cloud repository takes `--gitops-provider bitbucket_cloud` with `--gitops-workspace` and
+`--gitops-repo-slug`. `ankra cluster gitops status` shows what a cluster syncs from.
 
 ### OVH availability zones
 

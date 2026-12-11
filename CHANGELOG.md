@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster proxmox create` and `ankra cluster morpheus create` take the GitOps flags the other self-managed creates take**: `--gitops-repository`, `--gitops-credential-name`, `--gitops-branch`, and on Bitbucket Cloud `--gitops-provider bitbucket_cloud` with `--gitops-workspace` and `--gitops-repo-slug`. The generated stack is committed to the repository from the first create, as on Hetzner, OVHcloud, UpCloud, DigitalOcean, Scaleway, AWS and Ankra Cloud, instead of being connected afterwards. A repository needs the networking stack on these two, so `--include-networking=false` with a repository is refused before anything is created (exit 2). Needs the platform release that accepts a GitOps source on Proxmox VE and HPE Morpheus creates. The `ankra-cloud-clusters` skill no longer says Scaleway, Proxmox VE and Morpheus lack the flags.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
