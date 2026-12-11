@@ -39,7 +39,7 @@ type upcloudPlansOutput struct {
 }
 
 var upcloudPlansCmd = &cobra.Command{
-	Use:   "plans (--credential-id <id> --zone <zone> | --cluster <cluster_id|name>)",
+	Use:   "plans --credential-id <id> --zone <zone> | --cluster <cluster_id|name>",
 	Short: "List the UpCloud server plans with their monthly price",
 	Long: `List UpCloud's server plans, read live from UpCloud, GPU plans included: the
 names --control-plane-plan, --worker-plan, --etcd-plan and --bastion-plan of
