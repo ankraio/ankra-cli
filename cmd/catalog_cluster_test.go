@@ -94,7 +94,7 @@ func (mock *catalogSourceMock) ListMorpheusVirtualImages(credentialID, filterTyp
 // the mock and answers what it wrote to stdout: the human rendering goes to
 // os.Stdout and -o json|yaml to the command's own output writer, so both are
 // read, and the command's error writer is kept apart from them.
-func runCatalogCommand(t *testing.T, mock *catalogSourceMock, arguments ...string) (string, error) {
+func runCatalogCommand(t *testing.T, mock any, arguments ...string) (string, error) {
 	t.Helper()
 	setMockClient(t, mock)
 	t.Cleanup(func() {
@@ -217,5 +217,56 @@ func TestMorpheusImagesStructuredOutputIsTheList(t *testing.T) {
 	}
 	if mock.calls[0] != "morpheus-images:cred-1:all:" {
 		t.Fatalf("the default filter must ask for all images, calls = %v", mock.calls)
+	}
+}
+
+// emptyClusterCatalogMock answers every catalog read under a cluster with
+// nothing.
+type emptyClusterCatalogMock struct{}
+
+func (emptyClusterCatalogMock) ListHetznerClusterServerTypes(string) ([]client.HetznerServerType, error) {
+	return nil, nil
+}
+
+func (emptyClusterCatalogMock) ListDigitaloceanClusterSizes(string) ([]client.DigitaloceanSize, error) {
+	return nil, nil
+}
+
+func (emptyClusterCatalogMock) ListScalewayClusterInstanceTypes(string) (*client.ScalewayCatalogResult, error) {
+	return &client.ScalewayCatalogResult{PricingComplete: true}, nil
+}
+
+func (emptyClusterCatalogMock) ListScalewayClusterGatewayTypes(string) (*client.ScalewayCatalogResult, error) {
+	return &client.ScalewayCatalogResult{}, nil
+}
+
+func (emptyClusterCatalogMock) ListAwsClusterInstanceTypes(string) (*client.AwsInstanceTypesCatalog, error) {
+	return &client.AwsInstanceTypesCatalog{PricingComplete: true}, nil
+}
+
+func (emptyClusterCatalogMock) ListMorpheusClusterProvisionablePlans(string) ([]client.MorpheusPlan, error) {
+	return nil, nil
+}
+
+// An empty catalog read under --cluster says it was the cluster's, not a
+// credential nobody passed.
+func TestCatalogCommandsSayAnEmptyClusterCatalogIsTheClusters(t *testing.T) {
+	for _, arguments := range [][]string{
+		{"hetzner", "server-types"},
+		{"digitalocean", "sizes"},
+		{"scaleway", "instance-types"},
+		{"scaleway", "gateway-types"},
+		{"aws", "instance-types"},
+		{"morpheus", "plans"},
+	} {
+		t.Run(strings.Join(arguments, " "), func(t *testing.T) {
+			output, runError := runCatalogCommand(t, emptyClusterCatalogMock{}, append(arguments, "--cluster", testClusterID)...)
+			if runError != nil {
+				t.Fatalf("run: %v", runError)
+			}
+			if !strings.Contains(output, "this cluster") || strings.Contains(output, "credential") {
+				t.Errorf("empty cluster catalog output = %q, want it to name the cluster and no credential", output)
+			}
+		})
 	}
 }

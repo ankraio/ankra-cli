@@ -636,7 +636,11 @@ sizes its node groups can take.`,
 			return fmt.Errorf("listing sizes: %w", err)
 		}
 		if len(sizes) == 0 {
-			fmt.Println("No sizes found.")
+			if clusterID != "" {
+				fmt.Println("No droplet sizes available to this cluster in its region.")
+			} else {
+				fmt.Println("No sizes found.")
+			}
 			return nil
 		}
 		if clusterID != "" {

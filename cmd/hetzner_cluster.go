@@ -677,7 +677,11 @@ location: the types its node groups can take.`,
 			return fmt.Errorf("listing server types: %w", err)
 		}
 		if len(serverTypes) == 0 {
-			fmt.Println("No server types available for this credential.")
+			if clusterID != "" {
+				fmt.Println("No server types available to this cluster in its location.")
+			} else {
+				fmt.Println("No server types available for this credential.")
+			}
 			return nil
 		}
 		header := "Server types"

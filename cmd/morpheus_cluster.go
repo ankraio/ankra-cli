@@ -342,7 +342,11 @@ groups can take.`,
 			return fmt.Errorf("listing plans: %w", listError)
 		}
 		if len(plans) == 0 {
-			fmt.Println("No plans available for this credential.")
+			if clusterID != "" {
+				fmt.Println("No plans available to this cluster.")
+			} else {
+				fmt.Println("No plans available for this credential.")
+			}
 			return nil
 		}
 		fmt.Printf("%s:\n", header)

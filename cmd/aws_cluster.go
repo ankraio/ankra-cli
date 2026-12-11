@@ -826,8 +826,11 @@ node groups can take.`,
 		} else if handled {
 			return nil
 		}
-		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons,
-			"No instance types available for this credential and region.")
+		emptyMessage := "No instance types available for this credential and region."
+		if clusterID != "" {
+			emptyMessage = "No instance types available to this cluster in its region."
+		}
+		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons, emptyMessage)
 		return nil
 	},
 }

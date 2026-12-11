@@ -471,7 +471,11 @@ can take.`,
 		}
 
 		if len(result.InstanceTypes) == 0 {
-			fmt.Println("No instance types available for this credential and zone.")
+			if clusterID != "" {
+				fmt.Println("No instance types available to this cluster in its zone.")
+			} else {
+				fmt.Println("No instance types available for this credential and zone.")
+			}
 			return nil
 		}
 		t := table.NewWriter()
@@ -525,7 +529,11 @@ cluster's own credential in the cluster's own zone.`,
 		}
 
 		if len(result.GatewayTypes) == 0 {
-			fmt.Println("No gateway types available for this credential and zone.")
+			if clusterID != "" {
+				fmt.Println("No gateway types available to this cluster in its zone.")
+			} else {
+				fmt.Println("No gateway types available for this credential and zone.")
+			}
 			return nil
 		}
 		t := table.NewWriter()
