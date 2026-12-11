@@ -54,6 +54,16 @@ type CreateScalewayClusterRequest struct {
 	RetentionPolicy      string                `json:"retention_policy,omitempty"`
 	Environment          *string               `json:"environment,omitempty"`
 	Criticality          *string               `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateScalewayClusterResponse struct {
@@ -81,39 +91,49 @@ type ScalewayLocation struct {
 	Zones  []string `json:"zones"`
 }
 
-// ScalewayInstanceType is one commercial type from the instance-types catalog.
+// ScalewayInstanceType is one commercial type from the instance-types
+// catalog, in the platform's shape (cluster
+// go/internal/usecase/providers/scaleway_catalogs.go): Scaleway's own core
+// count, RAM in bytes and architecture, its hourly price in EUR, the
+// platform's monthly figure from it, and Available false for a type Scaleway
+// has marked end of service.
 type ScalewayInstanceType struct {
-	Name         string  `json:"name"`
-	CPUs         int     `json:"cpus"`
-	MemoryGB     float64 `json:"memory_gb"`
-	Architecture string  `json:"architecture"`
-	MonthlyPrice float64 `json:"monthly_price"`
-	Currency     string  `json:"currency"`
+	Name        string  `json:"name" yaml:"name"`
+	VCPUs       int     `json:"vcpus" yaml:"vcpus"`
+	MemoryBytes uint64  `json:"memory_bytes" yaml:"memory_bytes"`
+	Arch        string  `json:"arch" yaml:"arch"`
+	HourlyEUR   float64 `json:"hourly_eur" yaml:"hourly_eur"`
+	MonthlyEUR  float64 `json:"monthly_eur" yaml:"monthly_eur"`
+	Available   bool    `json:"available" yaml:"available"`
 }
 
+// ScalewayGatewayType is one Public Gateway size. Scaleway's gateway API
+// publishes a size's bandwidth (bits per second) and zone, not its price,
+// so the platform sends none.
 type ScalewayGatewayType struct {
-	Name         string  `json:"name"`
-	MonthlyPrice float64 `json:"monthly_price"`
-	Currency     string  `json:"currency"`
+	Name      string `json:"name" yaml:"name"`
+	Bandwidth uint64 `json:"bandwidth" yaml:"bandwidth"`
+	Zone      string `json:"zone" yaml:"zone"`
 }
 
 type ScalewayNetwork struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Subnets []string `json:"subnets"`
+	ID      string   `json:"id" yaml:"id"`
+	Name    string   `json:"name" yaml:"name"`
+	Region  string   `json:"region,omitempty" yaml:"region,omitempty"`
+	Subnets []string `json:"subnets" yaml:"subnets"`
 }
 
 // ScalewayCatalogResult is the envelope the catalog routes return. Pricing is
 // deliberately allowed to be incomplete: gateway, flexible IP and dependent
 // networking prices are not published, so PricingComplete can be false with
-// IncompleteReasons naming what is missing.
+// IncompleteReason naming what is missing.
 type ScalewayCatalogResult struct {
-	Locations        []ScalewayLocation     `json:"locations,omitempty"`
-	InstanceTypes    []ScalewayInstanceType `json:"instance_types,omitempty"`
-	GatewayTypes     []ScalewayGatewayType  `json:"gateway_types,omitempty"`
-	Networks         []ScalewayNetwork      `json:"networks,omitempty"`
-	PricingComplete  bool                   `json:"pricing_complete"`
-	IncompleteReason []string               `json:"incomplete_reasons,omitempty"`
+	Locations        []ScalewayLocation     `json:"locations,omitempty" yaml:"locations,omitempty"`
+	InstanceTypes    []ScalewayInstanceType `json:"instance_types,omitempty" yaml:"instance_types,omitempty"`
+	GatewayTypes     []ScalewayGatewayType  `json:"gateway_types,omitempty" yaml:"gateway_types,omitempty"`
+	Networks         []ScalewayNetwork      `json:"networks,omitempty" yaml:"networks,omitempty"`
+	PricingComplete  bool                   `json:"pricing_complete" yaml:"pricing_complete"`
+	IncompleteReason []string               `json:"incomplete_reasons,omitempty" yaml:"incomplete_reasons,omitempty"`
 }
 
 func (c *Client) CreateScalewayCluster(request CreateScalewayClusterRequest) (*CreateScalewayClusterResponse, error) {

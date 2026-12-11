@@ -164,8 +164,24 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		return nil
 	}
 
-	fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s  %-15s\n",
-		"ID", "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP", "PROVIDER_STATUS")
+	// Names print whole: generated names share a long prefix
+	// (ankra-ci-sto2b-580176...) and differ only at the end, so a name cut
+	// to a fixed width left every row reading the same. PROVIDER_STATUS is
+	// shown only when the platform recorded one for some node: only
+	// providers with a state read job (OVH) record it, and a column of "-"
+	// everywhere else said nothing.
+	nameWidth, showProviderStatus := len("NAME"), false
+	for _, n := range result.Nodes {
+		nameWidth = max(nameWidth, len(n.Name))
+		showProviderStatus = showProviderStatus || n.ProviderStatus != nil || n.ProviderPowerState != nil
+	}
+	rowFormat := "%-36s  %-*s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s"
+	header := []any{"ID", nameWidth, "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP"}
+	if showProviderStatus {
+		rowFormat += "  %-15s"
+		header = append(header, "PROVIDER_STATUS")
+	}
+	fmt.Printf(rowFormat+"\n", header...)
 	anyZoneOnlyRequested := false
 	for _, n := range result.Nodes {
 		state := n.State
@@ -174,9 +190,9 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		}
 		zone, onlyRequested := zoneDisplay(n.AvailabilityZone, n.AvailabilityZoneSource)
 		anyZoneOnlyRequested = anyZoneOnlyRequested || onlyRequested
-		fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s  %-15s\n",
+		row := []any{
 			n.ID,
-			truncate(n.Name, 22),
+			nameWidth, n.Name,
 			truncate(stringValue(n.Role), 13),
 			truncate(stringValue(n.NodeGroup), 14),
 			truncate(n.InstanceType, 16),
@@ -184,8 +200,11 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 			truncate(state, 12),
 			truncate(stringValue(n.PrivateIP), 15),
 			truncate(orDash(stringValue(n.PublicIP)), 15),
-			truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15),
-		)
+		}
+		if showProviderStatus {
+			row = append(row, truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15))
+		}
+		fmt.Printf(rowFormat+"\n", row...)
 	}
 	if anyZoneOnlyRequested {
 		fmt.Println()

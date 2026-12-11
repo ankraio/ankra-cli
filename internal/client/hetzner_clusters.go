@@ -42,6 +42,11 @@ type CreateNodeGroupRequest struct {
 	Count        int               `json:"count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	Taints       []NodeTaint       `json:"taints,omitempty"`
+
+	// Autoscaling turns the Cluster Autoscaler on for the group from the
+	// start. Omitted leaves the group at Count. The platform refuses it on
+	// Proxmox VE, which also takes this shape.
+	Autoscaling *NodeGroupAutoscalingRequest `json:"autoscaling,omitempty"`
 }
 
 type CreateHetznerClusterRequest struct {
@@ -82,6 +87,17 @@ type CreateHetznerClusterRequest struct {
 	GitopsBranch           *string                  `json:"gitops_branch,omitempty"`
 	Environment            *string                  `json:"environment,omitempty"`
 	Criticality            *string                  `json:"criticality,omitempty"`
+
+	CNI                   string       `json:"cni,omitempty"`
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateHetznerClusterResponse struct {
@@ -340,6 +356,12 @@ type AddNodeGroupRequest struct {
 	// a pool of x86-64 level 3 for workloads that need AVX2. Omitted, the
 	// Cloud places each server.
 	CPUPool string `json:"cpu_pool,omitempty"`
+	// Autoscaling turns the Cluster Autoscaler on for the group in the same
+	// request that adds it, at a day-2 add or in a create's node_groups, so
+	// the group never runs without its bounds between two calls. Omitted
+	// leaves the group at Count. The platform refuses it on Proxmox VE and
+	// HPE Morpheus clusters.
+	Autoscaling *NodeGroupAutoscalingRequest `json:"autoscaling,omitempty"`
 }
 
 type AddNodeGroupResult struct {
