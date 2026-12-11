@@ -173,6 +173,10 @@ func (m baseMock) RenameCluster(context.Context, string, string) (*client.Cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetClusterDescription(context.Context, string, string) (*client.ClusterDescriptionResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionCluster(ctx context.Context, clusterID string) (*client.DeprovisionClusterResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2684,6 +2688,10 @@ func (m baseMock) DeleteHetznerNodeGroup(ctx context.Context, clusterID, groupNa
 }
 
 func (m baseMock) RemoveNodeGroupNode(ctx context.Context, kind, clusterID, groupName, node string, drainOptions client.DrainOptions, wait bool) (*client.RemoveNodeGroupNodeResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateNodeGroupNewNodeSettings(ctx context.Context, kind, clusterID, groupName string, request client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
 	return nil, errors.New("not implemented")
 }
 
