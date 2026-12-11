@@ -79,7 +79,8 @@ func TestClusterNodeGroupAddSendsAutoscaling(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(subtest *testing.T) {
 			mock := &nodeGroupAddAutoscalingMock{kind: "aws"}
-			output, runError := runNodeGroupAdd(subtest, mock, testCase.arguments...)
+			// The AWS type check is not what this test is about.
+			output, runError := runNodeGroupAdd(subtest, mock, append(testCase.arguments, "--"+skipTypeCheckFlag)...)
 			if runError != nil {
 				subtest.Fatalf("add: %v", runError)
 			}
@@ -141,7 +142,8 @@ func TestClusterNodeGroupAddRefusesBadAutoscaling(t *testing.T) {
 	// Without --autoscaling, a Proxmox VE or HPE Morpheus group is added as before.
 	for _, kind := range []string{"proxmox", "morpheus"} {
 		mock := &nodeGroupAddAutoscalingMock{kind: kind}
-		if _, runError := runNodeGroupAdd(t, mock, "--count", "2"); runError != nil || len(mock.bodies) != 1 {
+		// HPE Morpheus sizes by plan ID; the plan check is not what this test is about.
+		if _, runError := runNodeGroupAdd(t, mock, "--count", "2", "--instance-type", "42", "--"+skipTypeCheckFlag); runError != nil || len(mock.bodies) != 1 {
 			t.Errorf("%s add without --autoscaling: %v, %d adds", kind, runError, len(mock.bodies))
 		}
 	}
