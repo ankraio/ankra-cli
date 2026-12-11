@@ -126,6 +126,11 @@ var upcloudCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "UpCloud", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightUpcloudCluster(req)
+			})
+		}
 		result, err := apiClient.CreateUpcloudCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating UpCloud cluster: %w", err)
@@ -159,6 +164,11 @@ func upcloudSSHKeyCredentialIDs(listed []string, single string) (string, []strin
 	}
 	return merged[0], merged[1:]
 }
+
+// upcloudPreflightCmd runs the UpCloud create's checks over the create's own
+// flags and request, without creating anything.
+var upcloudPreflightCmd = newCreatePreflightCommand(upcloudCreateCmd, "UpCloud",
+	"the request's shape, the organisation's billing standing, the account's credits, its core and memory limits, the load balancer plan, the zones, an overlap of --network-ip-range with the account's networks, the gateway plan, whether the zone offers every server plan the cluster uses, the Kubernetes version, the cluster name, the credential, the SSH key and the CNI features")
 
 var upcloudDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -803,6 +813,8 @@ func init() {
 	upcloudCmd.AddCommand(upcloudK8sVersionCmd)
 	upcloudCmd.AddCommand(upcloudUpgradeCmd)
 	upcloudCmd.AddCommand(upcloudNodeGroupCmd)
+
+	attachCreatePreflight(upcloudCmd, upcloudCreateCmd, upcloudPreflightCmd)
 
 	clusterCmd.AddCommand(upcloudCmd)
 }
