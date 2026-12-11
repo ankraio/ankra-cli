@@ -3,12 +3,9 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
-
-	"ankra/internal/client"
 
 	"github.com/spf13/cobra"
 )
@@ -292,10 +289,4 @@ func editDistance(left, right string) int {
 		previous, current = current, previous
 	}
 	return previous[len(right)]
-}
-
-// isNotFoundResponse reports whether the platform answered 404.
-func isNotFoundResponse(err error) bool {
-	var unexpected *client.UnexpectedResponseError
-	return errors.As(err, &unexpected) && unexpected.StatusCode == http.StatusNotFound
 }
