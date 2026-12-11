@@ -16,7 +16,7 @@ import (
 
 var aiRemediationCmd = &cobra.Command{
 	Use:   "remediation",
-	Short: "Read the organisation's AI auto-remediation settings",
+	Short: "Read the organisation's AI auto-remediation settings and set where approval cards post",
 	Long: `Read the organisation's AI auto-remediation settings.
 
 Auto-remediation is the lane where an alert trigger opens an AI run that may
@@ -24,8 +24,10 @@ change the platform on its own. Its envelope lives in one policy document:
 how much the run may do unattended, which tools are exempt from the approval
 card, and which clusters it is allowed to touch.
 
-The policy is read-only from the CLI. Changing it is an organisation-admin
-action in the portal.`,
+The only part of the policy the CLI changes is the approval channel, the
+Slack alert destination approval cards post to ('ankra ai remediation
+channel'). Everything else in it is an organisation-admin change in the
+portal.`,
 }
 
 var aiRemediationPolicyCmd = &cobra.Command{

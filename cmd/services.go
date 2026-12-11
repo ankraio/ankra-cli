@@ -647,6 +647,7 @@ type APIClient interface {
 	GetAIAutonomyState() (*client.AIAutonomyState, error)
 	SetAIAutonomyPause(paused bool, reason string) (*client.AIAutonomyOutcome, error)
 	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
+	SetAIRemediationSlackWebhook(slackWebhookID *string, reason string) (*client.AIRemediationPolicy, error)
 	ListAIMemories(limit int) ([]client.AIMemory, error)
 	ClearAIMemories() (int, error)
 	ListSecurityRemediations(ctx context.Context, options client.SecurityRemediationsOptions) (json.RawMessage, error)

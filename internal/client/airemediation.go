@@ -1,14 +1,22 @@
 package client
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 )
 
 // The organisation's AI auto-remediation policy: the envelope the platform
-// copies into every dispatched remediation run. Read-only here on purpose.
-// The PUT is an organisation-admin, CSRF-protected browser lane, and giving
-// an API token a way to widen autonomy is not a convenience worth having.
+// copies into every dispatched remediation run. The policy as a whole is
+// read-only here on purpose. Its full PUT is an organisation-admin,
+// CSRF-protected browser lane, and giving an API token a way to widen
+// autonomy is not a convenience worth having.
+//
+// The one write a token has is the approval channel: PUT
+// .../policy/slack-webhook changes slack_webhook_id, the Slack alert
+// destination the approval cards post to, and nothing else. It cannot touch
+// the autonomy level, the per-tool overrides or the cluster scope.
 
 // AIRemediationPolicy is the wire shape of
 // GET /api/v1/org/ai-remediation/policy.
@@ -45,13 +53,64 @@ func (policy *AIRemediationPolicy) IsConfigured() bool {
 	return policy != nil && policy.UpdatedAt != nil
 }
 
-const aiRemediationPolicyPath = "/api/v1/org/ai-remediation/policy"
+const (
+	aiRemediationPolicyPath       = "/api/v1/org/ai-remediation/policy"
+	aiRemediationSlackWebhookPath = "/api/v1/org/ai-remediation/policy/slack-webhook"
+)
+
+// aiRemediationSurfaceCLI tells the platform which surface made the change,
+// for its record of who changed the approval channel and from where.
+const aiRemediationSurfaceCLI = "cli"
+
+// ErrAIRemediationChannelRouteMissing is a platform that predates the token
+// route for the approval channel: the route is not registered, which answers
+// a 404 without a handler's detail, or a 405.
+var ErrAIRemediationChannelRouteMissing = errors.New(
+	"this platform does not support changing the approval channel yet: PUT " +
+		aiRemediationSlackWebhookPath + " is not registered there. " +
+		"The channel can still be changed on the auto-remediation policy in the portal")
+
+// setAIRemediationSlackWebhookRequest is the PUT body. SlackWebhookID is
+// always sent, and null clears the channel, so it has no omitempty: leaving
+// the key out is not the same request. Reason is optional and stays off the
+// wire when empty.
+type setAIRemediationSlackWebhookRequest struct {
+	SlackWebhookID *string `json:"slack_webhook_id"`
+	Reason         string  `json:"reason,omitempty"`
+	Surface        string  `json:"surface"`
+}
 
 // GetAIRemediationPolicy reads the organisation's auto-remediation policy.
 func (c *Client) GetAIRemediationPolicy() (*AIRemediationPolicy, error) {
 	var policy AIRemediationPolicy
 	if err := c.getJSON(c.BaseURL+aiRemediationPolicyPath, &policy); err != nil {
 		return nil, fmt.Errorf("reading the AI auto-remediation policy: %w", err)
+	}
+	return &policy, nil
+}
+
+// SetAIRemediationSlackWebhook points the policy's approval cards at one
+// Slack alert destination, or clears the channel when slackWebhookID is nil,
+// and answers the whole policy as the platform stored it. It changes
+// slack_webhook_id and nothing else.
+//
+// The platform refuses a token without ai.manage, or whose holder is not an
+// organisation admin, with a 403, and an id that is not one of the
+// organisation's Slack alert destinations with a 404 naming it. Both reach
+// the caller as the platform's own detail. Only a 404 the router answered (no
+// handler detail) or a 405 becomes ErrAIRemediationChannelRouteMissing.
+func (c *Client) SetAIRemediationSlackWebhook(slackWebhookID *string, reason string) (*AIRemediationPolicy, error) {
+	request := setAIRemediationSlackWebhookRequest{
+		SlackWebhookID: slackWebhookID,
+		Reason:         reason,
+		Surface:        aiRemediationSurfaceCLI,
+	}
+	var policy AIRemediationPolicy
+	if err := c.sendJSON(http.MethodPut, c.BaseURL+aiRemediationSlackWebhookPath, request, &policy); err != nil {
+		if isRouteMissing(err) {
+			return nil, ErrAIRemediationChannelRouteMissing
+		}
+		return nil, err
 	}
 	return &policy, nil
 }
