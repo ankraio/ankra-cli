@@ -36,7 +36,6 @@ var ovhCreateCmd = &cobra.Command{
 			return bastionFlavorError
 		}
 		gatewayModel, _ := cmd.Flags().GetString("gateway-model")
-		description, _ := cmd.Flags().GetString("description")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
 		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
@@ -91,9 +90,7 @@ var ovhCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if description != "" {
-			req.Description = &description
-		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -965,6 +962,18 @@ func parseTaintsFlag(raw string) ([]client.NodeTaint, error) {
 const ovhGatewayModelFlagUsage = "Size of the OVH managed gateway the cluster's outbound traffic goes through: " +
 	"s (200 Mbps), m (500 Mbps), l (2 Gbps), xl (4 Gbps), 2xl (8 Gbps) or 3xl (server default: s). " +
 	"Pick it here: resizing it later with 'ankra cluster ovh gateway-model' can interrupt the cluster's outbound internet access"
+
+// createDescriptionFromFlags reads a create command's --description with
+// surrounding whitespace dropped, nil when it is empty, so a blank value is
+// not stored as the cluster's description.
+func createDescriptionFromFlags(cmd *cobra.Command) *string {
+	description, _ := cmd.Flags().GetString("description")
+	description = strings.TrimSpace(description)
+	if description == "" {
+		return nil
+	}
+	return &description
+}
 
 // ovhBastionFlavorFromFlags reads --bastion-flavor-id, or the deprecated
 // --gateway-flavor-id when only that was passed. The old name described the

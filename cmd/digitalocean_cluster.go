@@ -76,9 +76,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if description, _ := cmd.Flags().GetString("description"); description != "" {
-			req.Description = &description
-		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}

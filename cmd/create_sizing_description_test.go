@@ -103,7 +103,7 @@ func TestHetznerAndDigitaloceanCreateSendTheDescription(t *testing.T) {
 		mock := &digitaloceanCreateMock{}
 		captureStdout(t, func() {
 			if output, err := runWithInput(t, mock, "", "cluster", "digitalocean", "create", "--name", "described",
-				"--credential-id", "cred-1", "--region", "fra1", "--description", "Edge cache"); err != nil {
+				"--credential-id", "cred-1", "--region", "fra1", "--description", "  Edge cache\n"); err != nil {
 				t.Fatalf("create failed: %v\n%s", err, output)
 			}
 		})
@@ -116,6 +116,18 @@ func TestHetznerAndDigitaloceanCreateSendTheDescription(t *testing.T) {
 		captureStdout(t, func() {
 			if output, err := runWithInput(t, mock, "", "cluster", "hetzner", "create", "--name", "plain",
 				"--credential-id", "cred-1", "--location", "hel1"); err != nil {
+				t.Fatalf("create failed: %v\n%s", err, output)
+			}
+		})
+		assertOmitted(t, wireKeys(t, mock.gotRequest), "description")
+	})
+	t.Run("blank stays off the wire", func(t *testing.T) {
+		resetOvhCommandFlags(t, hetznerCreateCmd)
+		t.Cleanup(func() { resetOvhCommandFlags(t, hetznerCreateCmd) })
+		mock := &hetznerCreateMock{}
+		captureStdout(t, func() {
+			if output, err := runWithInput(t, mock, "", "cluster", "hetzner", "create", "--name", "blank",
+				"--credential-id", "cred-1", "--location", "hel1", "--description", "   "); err != nil {
 				t.Fatalf("create failed: %v\n%s", err, output)
 			}
 		})

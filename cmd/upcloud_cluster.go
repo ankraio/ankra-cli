@@ -31,7 +31,6 @@ var upcloudCreateCmd = &cobra.Command{
 		bastionPlan, _ := cmd.Flags().GetString("bastion-plan")
 		gatewayPlan, _ := cmd.Flags().GetString("gateway-plan")
 		loadBalancerPlan, _ := cmd.Flags().GetString("load-balancer-plan")
-		description, _ := cmd.Flags().GetString("description")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
 		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
@@ -87,9 +86,7 @@ var upcloudCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if description != "" {
-			req.Description = &description
-		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
