@@ -6,6 +6,11 @@
 
 - **`ankra services packages list` and `get` say which managed service packages are Beta, and what Beta means for each.** The list gains a LABEL column, and `get` prints the label with its sentence: for Valkey, NATS, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics, Ankra sets the service up, connects your applications and checks its health, but cannot yet resize, upgrade or back it up as a service, or change its password or keys; for inference (`gpu-chat`), the feature is new. `-o json|yaml` carries it as `label`. A platform that does not send labels yet leaves the column empty.
 
+### Fixed
+
+- **A read the platform refuses now says why, not only `unexpected status`.** Many list, get and catalog commands printed only the status line when they failed, `unexpected status: 400 Bad Request`, and dropped the reason the platform gave: `ankra cluster proxmox hosts` did not say the Proxmox VE API refused the connection, the Morpheus catalogs did not say HPE Morpheus rejected the API token, and `ankra cluster scaleway instance-types` without `--zone` did not say the zone is required. The error is now the platform's own sentence; an answer without one shows its problem title or, failing that, the start of the body with anything that looks like a secret redacted. Exit codes are unchanged: 3 for not found, 6 for a login, 7 for a role, 1 otherwise.
+- **`ankra cluster scaleway instance-types` shows each type's vCPUs, memory, architecture, price and whether Scaleway still sells it.** The command read fields the platform never sends, so every row showed 0 vCPU, 0 GB, no architecture and a price of 0.00, and `-o json` repeated the zeros. The table now has vCPU, memory in GiB, arch, the hourly and monthly price in EUR and an AVAILABLE column (`no` for a type Scaleway has marked end of service), and `-o json` and `-o yaml` carry `vcpus`, `memory_bytes`, `arch`, `hourly_eur`, `monthly_eur` and `available`. `ankra cluster scaleway gateway-types` showed a monthly price of 0.00 for every Public Gateway size although Scaleway publishes none; it now shows each size's bandwidth and zone and says the gateway prices are not published. `ankra cluster scaleway networks -o json` also carries each network's `region`.
+
 ## v0.106.0 - 2026-12-11
 
 ### Added
