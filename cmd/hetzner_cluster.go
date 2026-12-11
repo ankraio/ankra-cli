@@ -14,7 +14,9 @@ import (
 var hetznerCmd = &cobra.Command{
 	Use:   "hetzner",
 	Short: "Manage Hetzner clusters",
-	Long:  "Commands to create, deprovision, and scale Hetzner clusters.",
+	Long: providerGroupLong(`Create Hetzner clusters, read the Hetzner catalog a create needs, stop and
+start a cluster, and manage its bastion, control plane, etcd members, nodes
+and OS patches.`, true),
 }
 
 var hetznerCreateCmd = &cobra.Command{
@@ -119,6 +121,11 @@ var hetznerCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "Hetzner", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightHetznerCluster(req)
+			})
+		}
 		result, err := apiClient.CreateHetznerCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating Hetzner cluster: %w", err)
@@ -142,6 +149,11 @@ var hetznerCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// hetznerPreflightCmd runs the Hetzner create's checks over the create's own
+// flags and request, without creating anything.
+var hetznerPreflightCmd = newCreatePreflightCommand(hetznerCreateCmd, "Hetzner",
+	"the request's shape, the organisation's billing standing, the cluster name, the credential, whether the location offers every server type the cluster uses, and a Hetzner project limit the same credential met recently")
 
 // mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
@@ -829,6 +841,8 @@ func init() {
 	hetznerCmd.AddCommand(hetznerStopCmd)
 	hetznerCmd.AddCommand(hetznerStartCmd)
 	hetznerCmd.AddCommand(nodeGroupCmd)
+
+	attachCreatePreflight(hetznerCmd, hetznerCreateCmd, hetznerPreflightCmd)
 
 	clusterCmd.AddCommand(hetznerCmd)
 }
