@@ -4332,6 +4332,14 @@ func (m mockClientAdapter) GetOvhNodeGroupAutoscaling(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.GetOvhNodeGroupAutoscaling(a0, a1)
 }
+func (m mockClientAdapter) GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error) {
+	if target, ok := m.target.(interface {
+		GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error)
+	}); ok {
+		return target.GetOvhQuotaTiers(a0, a1)
+	}
+	return baseMock{}.GetOvhQuotaTiers(a0, a1)
+}
 func (m mockClientAdapter) GetOvhWorkerCount(a0 string) (*client.WorkerCountResult, error) {
 	if target, ok := m.target.(interface {
 		GetOvhWorkerCount(a0 string) (*client.WorkerCountResult, error)
@@ -8155,6 +8163,14 @@ func (m mockClientAdapter) ReplaceSecretSlot(a0 context.Context, a1 string, a2 c
 		return target.ReplaceSecretSlot(a0, a1, a2)
 	}
 	return baseMock{}.ReplaceSecretSlot(a0, a1, a2)
+}
+func (m mockClientAdapter) RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error) {
+	if target, ok := m.target.(interface {
+		RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
+	}); ok {
+		return target.RequestOvhQuotaIncrease(a0, a1, a2)
+	}
+	return baseMock{}.RequestOvhQuotaIncrease(a0, a1, a2)
 }
 func (m mockClientAdapter) RerunApplicationWorkflowRun(a0 context.Context, a1 string, a2 int64) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -13407,6 +13423,12 @@ var _ interface {
 var _ interface {
 	ListOvhNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*ovhNodeGroupsListMock)(nil)
+var _ interface {
+	GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error)
+} = (*ovhQuotaRequestMock)(nil)
+var _ interface {
+	RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
+} = (*ovhQuotaRequestMock)(nil)
 var _ interface {
 	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
 } = (*ovhRegionsNoDetailsMock)(nil)
