@@ -798,12 +798,12 @@ func renderAwsPricingWarning(pricingComplete bool, incompleteReasons []string) {
 
 var awsInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
-	Short: "List EC2 instance types available in a region",
-	Long: `List the EC2 instance types available in a region.
+	Short: "List EC2 instance types available in a region or to an existing cluster",
+	Long: `List the EC2 instance types the create and node-group flags take.
 
-Pass --cluster instead of --credential-id and --region to list the types under
-an existing cluster's own credential in the cluster's own region: the types its
-node groups can take.`,
+Pass --credential-id and --region to browse before creating a cluster, or
+--cluster instead of both to list the types available to an existing cluster,
+under its own credential and region (for node groups and control-plane resizes).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
 		if sourceError != nil {

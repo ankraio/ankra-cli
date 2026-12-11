@@ -23,6 +23,11 @@ plane, etcd members, nodes and OS patches.`, true),
 var ovhCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new OVH cluster",
+	Long: `Create an OVH Cloud cluster in a region the credential's project can deploy in.
+
+List the regions with 'ankra cluster ovh regions --credential-id <id>', and the
+instance flavors the region offers, with whether OVH has them in stock and
+their monthly price, with '` + ovhFlavorsCatalogCommand + `'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
 		credentialID, _ := cmd.Flags().GetString("credential-id")
@@ -1055,14 +1060,14 @@ func init() {
 	ovhCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	ovhCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	ovhCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
-	ovhCreateCmd.Flags().String("control-plane-flavor-id", "", "Control plane instance flavor (server default: b3-16)")
+	ovhCreateCmd.Flags().String("control-plane-flavor-id", "", "Control plane instance flavor (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
-	ovhCreateCmd.Flags().String("worker-flavor-id", "", "Worker instance flavor (server default: b3-16)")
+	ovhCreateCmd.Flags().String("worker-flavor-id", "", "Worker instance flavor (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
 	ovhCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	ovhCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control planes) or external (dedicated VMs)")
 	ovhCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
-	ovhCreateCmd.Flags().String("etcd-flavor-id", "", "Instance flavor for dedicated etcd nodes when --etcd-topology=external (server default: b3-16)")
+	ovhCreateCmd.Flags().String("etcd-flavor-id", "", "Instance flavor for dedicated etcd nodes when --etcd-topology=external (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().Bool("external-cloud-provider", true, "Install the OpenStack CCM and Cinder CSI (cloud-provider=external) for LoadBalancers and persistent volumes (default on; pass --external-cloud-provider=false to skip, which also disables --include-networking)")
 	ovhCreateCmd.Flags().Bool("include-networking", true, "Install Traefik + cert-manager for ingress (default on; pass --include-networking=false to skip). Requires --external-cloud-provider (the ingress LoadBalancer is provisioned by the cloud controller manager)")
 	registerIncludeDNSFlag(ovhCreateCmd)
@@ -1087,7 +1092,7 @@ func init() {
 	ovhSSHKeysCmd.AddCommand(ovhSSHKeysSetCmd)
 
 	ovhNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	ovhNodeGroupAddCmd.Flags().String("instance-type", ovhDefaultNodeGroupFlavor, "Instance flavor for nodes")
+	ovhNodeGroupAddCmd.Flags().String("instance-type", ovhDefaultNodeGroupFlavor, "Instance flavor for nodes. List the flavors with 'ankra cluster ovh flavors'")
 	ovhNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes (0-100)")
 	ovhNodeGroupAddCmd.Flags().String("labels", "", "Comma-separated key=value labels to apply to the node group")
 	ovhNodeGroupAddCmd.Flags().String("taints", "", "Comma-separated key=value:Effect taints to apply to the node group")

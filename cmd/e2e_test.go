@@ -173,6 +173,10 @@ func (m baseMock) RenameCluster(context.Context, string, string) (*client.Cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetClusterDescription(context.Context, string, string) (*client.ClusterDescriptionResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionCluster(ctx context.Context, clusterID string) (*client.DeprovisionClusterResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2872,6 +2876,18 @@ func (m baseMock) UpgradeOvhK8sVersion(clusterID, targetVersion string, force bo
 }
 
 func (m baseMock) ListOvhRegions(credentialID string, withDetails bool) (*client.OvhRegionListResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListOvhFlavors(context.Context, string, string) (*client.OvhFlavorList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudPlans(context.Context, string, string) ([]client.UpcloudPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudClusterPlans(context.Context, string) ([]client.UpcloudPlan, error) {
 	return nil, errors.New("not implemented")
 }
 
