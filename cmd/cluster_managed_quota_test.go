@@ -70,7 +70,7 @@ func runManagedQuotaCommandWithInput(t *testing.T, mock any, input string, argum
 }
 
 func accountQuotaReport() *client.ClusterQuotaReport {
-	cores := client.QuotaDimension{Dimension: "vcpus", Unit: "count", Used: 8, Limit: quotaFloat(12),
+	cores := client.QuotaDimension{Dimension: "vcpus", Unit: "count", Used: quotaFloat(8), Limit: quotaFloat(12),
 		Remaining: quotaFloat(4), UtilisationPercent: quotaFloat(66.7), ProviderQuotaName: "cores"}
 	return &client.ClusterQuotaReport{
 		Provider: "ankracloud", LimitsExposed: true, Dimensions: []client.QuotaDimension{cores},

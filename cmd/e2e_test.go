@@ -3467,6 +3467,18 @@ func (m baseMock) GetAnkraCloudAccountQuotas(credentialID string) (*client.Clust
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetCredentialQuotas(provider, credentialID string) (*client.ClusterQuotaReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetCredentialCapacity(provider, credentialID string) (*client.CredentialCapacity, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetClusterQuotas(kind, clusterID string) (*client.ClusterQuotaReport, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error) {
 	return nil, errors.New("not implemented")
 }

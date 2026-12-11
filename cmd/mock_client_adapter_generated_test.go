@@ -3628,6 +3628,14 @@ func (m mockClientAdapter) GetClusterProviderIncidents(a0 string) (*client.Provi
 	}
 	return baseMock{}.GetClusterProviderIncidents(a0)
 }
+func (m mockClientAdapter) GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error) {
+	if target, ok := m.target.(interface {
+		GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+	}); ok {
+		return target.GetClusterQuotas(a0, a1)
+	}
+	return baseMock{}.GetClusterQuotas(a0, a1)
+}
 func (m mockClientAdapter) GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error) {
 	if target, ok := m.target.(interface {
 		GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
@@ -3692,6 +3700,14 @@ func (m mockClientAdapter) GetCredentialAnkraCloudAccount(a0 string) (*client.Cr
 	}
 	return baseMock{}.GetCredentialAnkraCloudAccount(a0)
 }
+func (m mockClientAdapter) GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error) {
+	if target, ok := m.target.(interface {
+		GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error)
+	}); ok {
+		return target.GetCredentialCapacity(a0, a1)
+	}
+	return baseMock{}.GetCredentialCapacity(a0, a1)
+}
 func (m mockClientAdapter) GetCredentialPropagation(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetCredentialPropagation(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -3699,6 +3715,14 @@ func (m mockClientAdapter) GetCredentialPropagation(a0 context.Context, a1 strin
 		return target.GetCredentialPropagation(a0, a1)
 	}
 	return baseMock{}.GetCredentialPropagation(a0, a1)
+}
+func (m mockClientAdapter) GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error) {
+	if target, ok := m.target.(interface {
+		GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+	}); ok {
+		return target.GetCredentialQuotas(a0, a1)
+	}
+	return baseMock{}.GetCredentialQuotas(a0, a1)
 }
 func (m mockClientAdapter) GetCredentialRepositories(a0 string) (*client.CredentialRepositoryCoverage, error) {
 	if target, ok := m.target.(interface {
@@ -13706,6 +13730,24 @@ var _ interface {
 var _ interface {
 	StopUpcloudCluster(a0 string, a1 client.StopClusterOptions) (*client.StopUpcloudClusterResponse, error)
 } = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*providerQuotaMock)(nil)
 var _ interface {
 	GetClusterProviderIncidents(a0 string) (*client.ProviderIncidentsResponse, error)
 } = (*providerStatusMock)(nil)
