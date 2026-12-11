@@ -100,6 +100,23 @@ func TestPagesDomainsAddFoldsFullwidthLettersAsBrowsersDo(t *testing.T) {
 	}
 }
 
+func TestPagesDomainsAddSaysXNFormOnlyForALabelItEncoded(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	stdout, stderr, runError := runPages(t, fake, "", "domains", "add", "docs", "ｗｗｗ.xn--bcher-kva.example")
+	if runError != nil {
+		t.Fatalf("add: %v\n%s%s", runError, stdout, stderr)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 1 || bodies[0]["hostname"] != "www.xn--bcher-kva.example" {
+		t.Errorf("bodies = %v", bodies)
+	}
+	if !strings.Contains(stderr, "Sending ｗｗｗ.xn--bcher-kva.example as www.xn--bcher-kva.example.\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
 func TestPagesDomainsAddRefusesANonASCIILabelAlreadyInItsXNForm(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("docs")

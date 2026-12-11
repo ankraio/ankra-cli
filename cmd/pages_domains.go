@@ -275,7 +275,9 @@ func pagesDomainHostname(cmd *cobra.Command, argument string) (string, error) {
 		return "", withExitCode(exitUsage, errors.New("the hostname is empty: name a full domain name such as www.example.com"))
 	}
 	if !isASCIIText(argument) {
-		if strings.Contains(hostname, "xn--") {
+		// An xn-- label the argument did not already carry was encoded here;
+		// otherwise the name was only folded (fullwidth letters, case).
+		if strings.Count(hostname, "xn--") > strings.Count(strings.ToLower(argument), "xn--") {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Sending %s as %s, its xn-- form.\n", argument, hostname)
 		} else {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Sending %s as %s.\n", argument, hostname)
