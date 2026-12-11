@@ -136,6 +136,11 @@ type AnkraCloudPlan struct {
 	PriceMonthlyCents     int    `json:"price_monthly_cents"`
 	PriceHourlyMillicents int    `json:"price_hourly_millicents"`
 	Available             bool   `json:"available"`
+	// FillsHost marks the host-sized plan: the server takes a whole host
+	// of the account's own, so its cores and memory are 0 (the host
+	// decides them) and its price is 0 (the host's platform fee pays for
+	// it), and neither is a missing value.
+	FillsHost bool `json:"fills_host"`
 }
 
 // AnkraCloudTemplate is one operating-system template a server boots.
@@ -345,11 +350,12 @@ func (c *Client) ResyncAnkraCloudClusterSSHKeys(clusterID string) (*ResyncSSHKey
 }
 
 // ankraCloudCatalog reads one of the credential-scoped catalogs. Only the
-// networks catalog is zone-scoped; plans, templates and pricing are
-// account-wide, so the server ignores a zone on those.
+// networks and cpu-pools catalogs are zone-scoped; plans, templates and
+// pricing are account-wide, so the server ignores a zone on those. An empty
+// credentialID sends none, and the platform reads the catalog with the
+// organisation's built-in Ankra Cloud credential.
 func (c *Client) ankraCloudCatalog(catalog, credentialID, zone string) (*AnkraCloudCatalogResult, error) {
-	query := url.Values{}
-	query.Set("credential_id", credentialID)
+	query := optionalCredentialQuery(credentialID)
 	if zone != "" {
 		query.Set("zone", zone)
 	}
