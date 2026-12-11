@@ -51,27 +51,36 @@ func resolveStandaloneVMClusterKind(typed, clusterID string) (string, error) {
 }
 
 // resolveStandaloneVM finds the VM reference names among the cluster's VMs:
-// its id, else the name it was added with, else its provider server name.
-// None of them is not-found (exit 3).
+// its id, the name it was added with, or its provider server name. None of
+// them is not-found (exit 3). A reference that names different VMs in
+// different fields (one VM's name is another's server name) is refused
+// (exit 2) rather than guessed, since remove deletes what it resolves to.
 func resolveStandaloneVM(kind, clusterID, typedCluster, reference string) (client.StandaloneVM, error) {
 	list, listError := apiClient.ListStandaloneVMs(kind, clusterID)
 	if listError != nil {
 		return client.StandaloneVM{}, fmt.Errorf("listing standalone VMs: %w", listError)
 	}
-	for _, match := range []func(client.StandaloneVM) bool{
-		func(vm client.StandaloneVM) bool { return vm.ID == reference },
-		func(vm client.StandaloneVM) bool { return vm.Name == reference },
-		func(vm client.StandaloneVM) bool { return vm.ServerName == reference },
-	} {
-		for _, vm := range list.VMs {
-			if match(vm) {
-				return vm, nil
-			}
+	var matches []client.StandaloneVM
+	for _, vm := range list.VMs {
+		if vm.ID == reference || vm.Name == reference || vm.ServerName == reference {
+			matches = append(matches, vm)
 		}
 	}
-	return client.StandaloneVM{}, withExitCode(exitNotFound, fmt.Errorf(
-		"cluster %s has no standalone VM %q; list them with 'ankra cluster vms list %s'",
-		typedCluster, reference, typedCluster))
+	switch len(matches) {
+	case 0:
+		return client.StandaloneVM{}, withExitCode(exitNotFound, fmt.Errorf(
+			"cluster %s has no standalone VM %q; list them with 'ankra cluster vms list %s'",
+			typedCluster, reference, typedCluster))
+	case 1:
+		return matches[0], nil
+	}
+	described := make([]string, 0, len(matches))
+	for _, vm := range matches {
+		described = append(described, fmt.Sprintf("%s (name %s, server %s)", vm.ID, vm.Name, vm.ServerName))
+	}
+	return client.StandaloneVM{}, withExitCode(exitUsage, fmt.Errorf(
+		"%q names more than one standalone VM on cluster %s: %s; name the VM by its id",
+		reference, typedCluster, strings.Join(described, ", ")))
 }
 
 // standaloneVMWriteWaitUsage is the --wait help of the VM writes: with it the

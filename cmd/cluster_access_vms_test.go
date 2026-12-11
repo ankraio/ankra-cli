@@ -305,7 +305,23 @@ func TestClusterAccessInfoUsesTheFirstListedControlPlaneWhenNoneIsNamed(t *testi
 	if runError != nil {
 		t.Fatalf("access-info: %v", runError)
 	}
-	if !strings.Contains(output, "ssh -J root@203.0.113.7 root@10.0.0.3") {
-		t.Fatalf("the commands must reach the first listed control plane node:\n%s", output)
+	if !strings.Contains(output, "ssh -J root@203.0.113.7 root@10.0.0.3") || !strings.Contains(output, "use the first listed one (10.0.0.3)") {
+		t.Fatalf("the commands must reach the first listed control plane node and say so:\n%s", output)
+	}
+}
+
+func TestClusterVMsRefuseAReferenceThatNamesTwoVMs(t *testing.T) {
+	mock := &providerAccessMock{kind: "hetzner", vms: []client.StandaloneVM{
+		{ID: "vm-1", Name: "db", ServerName: "prod-vm-db"},
+		{ID: "vm-2", Name: "prod-vm-db", ServerName: "prod-vm-prod-vm-db"},
+	}}
+	setMockClient(t, mock)
+	t.Cleanup(func() { resetTreeFlags(t, clusterVMsRemoveCmd) })
+	_, runError := executeCommand("cluster", "vms", "remove", testClusterID, "prod-vm-db", "--yes")
+	if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "vm-1") || !strings.Contains(runError.Error(), "vm-2") {
+		t.Fatalf("a reference naming two VMs must exit 2 listing both, got %v (exit %d)", runError, exitCodeFor(runError))
+	}
+	if mock.removedVM != "" {
+		t.Fatalf("nothing may be removed on an ambiguous reference, removed %q", mock.removedVM)
 	}
 }

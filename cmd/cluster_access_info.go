@@ -45,8 +45,7 @@ func resolveCloudClusterKind(typed, clusterID, capability string) (string, error
 // withAccessDefaults fills what the platform left out with the provider's
 // login account and the standard SSH port, so the human answer and -o json
 // both name the account to use. The bastion host is its public IP when the
-// platform names no separate host, and the control plane node the commands
-// reach is the first listed one when the platform names no single one.
+// platform names no separate host.
 func withAccessDefaults(kind string, info *client.ProviderClusterAccessInfo) *client.ProviderClusterAccessInfo {
 	filled := *info
 	if filled.BastionHost == nil || *filled.BastionHost == "" {
@@ -60,10 +59,6 @@ func withAccessDefaults(kind string, info *client.ProviderClusterAccessInfo) *cl
 	}
 	if filled.TargetUser == "" {
 		filled.TargetUser = providerLoginAccount[kind]
-	}
-	if (filled.ControlPlaneIP == nil || *filled.ControlPlaneIP == "") && len(filled.ControlPlaneIPs) > 0 {
-		first := filled.ControlPlaneIPs[0]
-		filled.ControlPlaneIP = &first
 	}
 	return &filled
 }
@@ -133,9 +128,17 @@ func printClusterAccessInfo(out io.Writer, kind string, info *client.ProviderClu
 	_, _ = fmt.Fprintf(out, "Node user:          %s\n", info.TargetUser)
 
 	controlPlaneIP := dash(info.ControlPlaneIP)
+	firstListed := false
+	if controlPlaneIP == "-" && len(info.ControlPlaneIPs) > 0 && info.ControlPlaneIPs[0] != "" {
+		controlPlaneIP = info.ControlPlaneIPs[0]
+		firstListed = true
+	}
 	if bastionHost == "-" || controlPlaneIP == "-" {
 		_, _ = fmt.Fprintln(out, "\nThe bastion or the control plane has no address yet, so there is no SSH command to show. Try again once the cluster is running.")
 		return
+	}
+	if firstListed {
+		_, _ = fmt.Fprintf(out, "\nThe platform named no single control plane node, so the commands use the first listed one (%s); use another listed address if it does not answer.\n", controlPlaneIP)
 	}
 	jumpPort := ""
 	portFlag := ""
