@@ -6708,6 +6708,14 @@ func (m mockClientAdapter) ListOvhCredentials() ([]client.OvhCredentialListItem,
 	}
 	return baseMock{}.ListOvhCredentials()
 }
+func (m mockClientAdapter) ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error) {
+	if target, ok := m.target.(interface {
+		ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
+	}); ok {
+		return target.ListOvhFlavors(a0, a1, a2)
+	}
+	return baseMock{}.ListOvhFlavors(a0, a1, a2)
+}
 func (m mockClientAdapter) ListOvhNodeGroups(a0 string) (*client.NodeGroupListResult, error) {
 	if target, ok := m.target.(interface {
 		ListOvhNodeGroups(a0 string) (*client.NodeGroupListResult, error)
@@ -7484,6 +7492,14 @@ func (m mockClientAdapter) ListUpcloudClusterNodes(a0 string) (*client.NodeListR
 	}
 	return baseMock{}.ListUpcloudClusterNodes(a0)
 }
+func (m mockClientAdapter) ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error) {
+	if target, ok := m.target.(interface {
+		ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+	}); ok {
+		return target.ListUpcloudClusterPlans(a0, a1)
+	}
+	return baseMock{}.ListUpcloudClusterPlans(a0, a1)
+}
 func (m mockClientAdapter) ListUpcloudCredentials() ([]client.UpcloudCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListUpcloudCredentials() ([]client.UpcloudCredentialListItem, error)
@@ -7515,6 +7531,14 @@ func (m mockClientAdapter) ListUpcloudNodeGroups(a0 string) (*client.NodeGroupLi
 		return target.ListUpcloudNodeGroups(a0)
 	}
 	return baseMock{}.ListUpcloudNodeGroups(a0)
+}
+func (m mockClientAdapter) ListUpcloudPlans(a0 context.Context, a1 string, a2 string) ([]client.UpcloudPlan, error) {
+	if target, ok := m.target.(interface {
+		ListUpcloudPlans(a0 context.Context, a1 string, a2 string) ([]client.UpcloudPlan, error)
+	}); ok {
+		return target.ListUpcloudPlans(a0, a1, a2)
+	}
+	return baseMock{}.ListUpcloudPlans(a0, a1, a2)
 }
 func (m mockClientAdapter) ListUpcloudSSHKeyCredentials() ([]client.UpcloudCredentialListItem, error) {
 	if target, ok := m.target.(interface {
@@ -13071,10 +13095,16 @@ var _ interface {
 	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
 } = (*instanceTypeCheckMock)(nil)
 var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
 	UpdateAwsNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*instanceTypeCheckMock)(nil)
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateUpcloudNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*instanceTypeCheckMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
@@ -13537,6 +13567,9 @@ var _ interface {
 var _ interface {
 	DeprovisionOvhCluster(a0 string, a1 client.DeprovisionOptions) (*client.DeprovisionOvhClusterResponse, error)
 } = (*ovhDeprovisionMock)(nil)
+var _ interface {
+	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
+} = (*ovhFlavorsMock)(nil)
 var _ interface {
 	AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*ovhNodeGroupAddMock)(nil)
@@ -14803,6 +14836,12 @@ var _ interface {
 var _ interface {
 	ListUpcloudNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*upcloudNodeGroupsListMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*upcloudPlansMock)(nil)
+var _ interface {
+	ListUpcloudPlans(a0 context.Context, a1 string, a2 string) ([]client.UpcloudPlan, error)
+} = (*upcloudPlansMock)(nil)
 var _ interface {
 	UpdateUpcloudZonePool(a0 context.Context, a1 string, a2 []string, a3 bool) (*client.UpdateUpcloudZonePoolResult, bool, error)
 } = (*upcloudZonePoolMock)(nil)

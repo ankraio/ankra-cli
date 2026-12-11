@@ -473,12 +473,12 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 }
 
 func init() {
-	// The third argument is the provider's own instance-type listing command.
-	// OVH and UpCloud have none, so their help stops after the warning rather
-	// than pointing at a command that does not exist.
+	// The third argument is the provider's own instance-type listing command,
+	// with the flags it needs: OVH lists a credential's flavors per region,
+	// and UpCloud lists the plans under the cluster's own credential.
 	hetznerCmd.AddCommand(newControlPlaneCmd(hetznerControlPlaneOps, "Hetzner", "hetzner server-types"))
-	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", ""))
-	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", ""))
+	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", "ovh flavors --credential-id <id> --region <region>"))
+	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", "upcloud plans --cluster <cluster_id|name>"))
 	digitaloceanCmd.AddCommand(newControlPlaneCmd(digitaloceanControlPlaneOps, "DigitalOcean", "digitalocean sizes"))
 	proxmoxCmd.AddCommand(newControlPlaneCmd(proxmoxControlPlaneOps, proxmoxControlPlaneProvider, "proxmox sizes"))
 	morpheusCmd.AddCommand(newControlPlaneCmd(morpheusControlPlaneOps, "HPE Morpheus", "morpheus plans"))

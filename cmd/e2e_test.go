@@ -2875,6 +2875,18 @@ func (m baseMock) ListOvhRegions(credentialID string, withDetails bool) (*client
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListOvhFlavors(context.Context, string, string) (*client.OvhFlavorList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudPlans(context.Context, string, string) ([]client.UpcloudPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudClusterPlans(context.Context, string) ([]client.UpcloudPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListHetznerLocations(credentialID string) ([]client.HetznerLocation, error) {
 	return nil, errors.New("not implemented")
 }
