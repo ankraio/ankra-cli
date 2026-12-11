@@ -571,6 +571,9 @@ Examples:
 		if taintsError != nil {
 			return withExitCode(exitUsage, fmt.Errorf("invalid --taints: %w", taintsError))
 		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
+		}
 
 		req := client.AddNodeGroupRequest{
 			Name:             name,
@@ -755,6 +758,13 @@ A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
 
+On AWS, Ankra Cloud and UpCloud clusters the instance type is checked against
+the cluster's catalog before anything is sent, and one the provider does not
+offer is refused with the near matches; --skip-type-check sends the value
+unchecked, for when the catalog cannot be read. HPE Morpheus takes a service
+plan ID, an integer, not the plan's name, and a value that is not one is
+refused.
+
 ` + nodeGroupInstanceTypeCatalogs + `
 
 Examples:
@@ -771,6 +781,9 @@ Examples:
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
+		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -1186,7 +1199,8 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); --help names each provider's listing")
+	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); on HPE Morpheus the service plan ID, an integer. "+
+		"Checked against the cluster's catalog on AWS, Ankra Cloud and UpCloud clusters; --help names each provider's listing")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes; left out with --autoscaling, the group starts at --min when that is above 1")
 	clusterNodeGroupAddCmd.Flags().Bool("autoscaling", false, "Turn the Cluster Autoscaler on for the group in the request that adds it, "+
 		"within --min and --max, so the group never runs without its bounds (not on Proxmox VE or HPE Morpheus clusters)")
@@ -1220,6 +1234,7 @@ func init() {
 	registerNodeGroupWriteFlags(clusterNodeGroupAddCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupScaleCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupUpgradeCmd)
+	registerSkipTypeCheckFlag(clusterNodeGroupAddCmd, clusterNodeGroupUpgradeCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupDeleteCmd)
 	registerAsyncWriteFlags(clusterNodeGroupRemoveNodeCmd)
 	clusterNodeGroupRemoveNodeCmd.Flags().Lookup("wait").Usage = removeNodeWaitUsage
