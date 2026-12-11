@@ -155,6 +155,26 @@ func scalewayCreateRequestFromFlags(cmd *cobra.Command) (client.CreateScalewayCl
 	cni, _ := cmd.Flags().GetString("cni")
 	retentionPolicy, _ := cmd.Flags().GetString("retention-policy")
 
+	cniFeatures, cniFeaturesError := cniFeaturesFromFlags(cmd)
+	if cniFeaturesError != nil {
+		return client.CreateScalewayClusterRequest{}, cniFeaturesError
+	}
+	k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+	if k3sError != nil {
+		return client.CreateScalewayClusterRequest{}, k3sError
+	}
+	nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, scalewayNodeGroupRules, distribution)
+	if nodeGroupsError != nil {
+		return client.CreateScalewayClusterRequest{}, nodeGroupsError
+	}
+	if workersError := checkCreateWorkers(cmd, scalewayNodeGroupRules, nodeGroups, distribution); workersError != nil {
+		return client.CreateScalewayClusterRequest{}, workersError
+	}
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return client.CreateScalewayClusterRequest{}, gitopsError
+	}
+
 	request := client.CreateScalewayClusterRequest{
 		Name:               name,
 		CredentialID:       credentialID,
@@ -173,6 +193,16 @@ func scalewayCreateRequestFromFlags(cmd *cobra.Command) (client.CreateScalewayCl
 		EtcdType:           etcdType,
 		CNI:                cni,
 		RetentionPolicy:    retentionPolicy,
+
+		CNIFeatures:           cniFeatures,
+		K3sDisabledComponents: k3sDisabledComponents,
+		NodeGroups:            addNodeGroupRequests(nodeGroups),
+		GitopsCredentialName:  gitops.CredentialName,
+		GitopsRepository:      gitops.Repository,
+		GitopsBranch:          gitops.Branch,
+		GitopsProvider:        gitops.Provider,
+		GitopsWorkspace:       gitops.Workspace,
+		GitopsRepoSlug:        gitops.RepoSlug,
 	}
 	// worker-count is tri-state: 0 is a legitimate value (node-group-only
 	// clusters), so only send it when the user actually set the flag.
@@ -609,6 +639,10 @@ var scalewayNetworksCmd = &cobra.Command{
 // the two commands can never drift.
 func registerScalewayCreateFlags(commands ...*cobra.Command) {
 	registerClusterClassificationFlags(commands...)
+	registerCNIFeaturesFlag(commands...)
+	registerK3sDisabledComponentsFlag(commands...)
+	registerCreateNodeGroupFlag(scalewayNodeGroupRules, commands...)
+	registerCreateGitopsFlags(commands...)
 	for _, command := range commands {
 		command.Flags().String("name", "", "Cluster name (required)")
 		command.Flags().String("description", "", "Cluster description")

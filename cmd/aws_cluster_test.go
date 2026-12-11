@@ -157,7 +157,6 @@ func TestAwsCreateSerialisesTheRequest(t *testing.T) {
 		"--etcd-type", "t3.medium",
 		"--cni", "cilium",
 		"--cni-features", "hubble,wireguard_encryption",
-		"--k3s-disabled-components", "traefik,servicelb",
 		"--ubuntu-series", "24.04",
 		"--architecture", "amd64",
 		"--root-volume-gib", "80",
@@ -215,8 +214,10 @@ func TestAwsCreateSerialisesTheRequest(t *testing.T) {
 		request.CNIFeatures.KubeProxyReplacement || request.CNIFeatures.EbpfDataplane {
 		t.Errorf("cni_features = %+v, want hubble and wireguard_encryption on only", request.CNIFeatures)
 	}
-	if got := strings.Join(request.K3sDisabledComponents, ","); got != "traefik,servicelb" {
-		t.Errorf("k3s_disabled_components = %q, want traefik,servicelb", got)
+	// The k3s components are a k3s switch, so a kubeadm create carries none;
+	// TestCreateSendsK3sDisabledComponents covers a k3s one.
+	if request.K3sDisabledComponents != nil {
+		t.Errorf("k3s_disabled_components = %v, want omitted on kubeadm", request.K3sDisabledComponents)
 	}
 	for field, pair := range map[string][2]*string{
 		"description":            {request.Description, stringPointer("the prod cluster")},
@@ -400,10 +401,12 @@ func TestAwsCreateRefusesUnknownCNIFeature(t *testing.T) {
 }
 
 // Zero workers and the two include flags set to false are legitimate values
-// the server must see, not defaults it may overwrite.
+// the server must see, not defaults it may overwrite. Zero workers is a k3s
+// cluster's: its control planes run workloads, a kubeadm one's do not.
 func TestAwsCreateSendsTriStateFlagsWhenSet(t *testing.T) {
 	mock := &awsClusterMock{}
 	if _, runError := runAwsCreate(t, mock, "create",
+		"--distribution", "k3s",
 		"--worker-count", "0",
 		"--include-networking=false",
 		"--include-dns=false",

@@ -41,6 +41,12 @@ type CreateProxmoxClusterRequest struct {
 	IncludeDNS        bool    `json:"include_dns"`
 	Environment       *string `json:"environment,omitempty"`
 	Criticality       *string `json:"criticality,omitempty"`
+
+	K3sDisabledComponents []string `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool: 1 to 50 nodes each, sized by an instance-size
+	// preset. The platform refuses autoscaling on Proxmox VE.
+	NodeGroups []CreateNodeGroupRequest `json:"node_groups,omitempty"`
 }
 
 type CreateProxmoxClusterResponse struct {

@@ -72,6 +72,17 @@ var proxmoxCreateCmd = &cobra.Command{
 		if validationError := validateProxmoxOverlayFlags(networkMode, sitePublicIP); validationError != nil {
 			return validationError
 		}
+		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if k3sError != nil {
+			return k3sError
+		}
+		nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, proxmoxNodeGroupRules, distribution)
+		if nodeGroupsError != nil {
+			return nodeGroupsError
+		}
+		if workersError := checkCreateWorkers(cmd, proxmoxNodeGroupRules, nodeGroups, distribution); workersError != nil {
+			return workersError
+		}
 
 		request := client.CreateProxmoxClusterRequest{
 			Name:                     name,
@@ -100,6 +111,14 @@ var proxmoxCreateCmd = &cobra.Command{
 		}
 		if description != "" {
 			request.Description = &description
+		}
+		request.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			request.NodeGroups = createNodeGroupRequests(nodeGroups)
+			request.WorkerCount = 0
+			request.WorkerInstanceType = ""
 		}
 		if kubernetesVersion != "" {
 			request.KubernetesVersion = &kubernetesVersion
@@ -428,6 +447,8 @@ func init() {
 	registerGatewayAPIFlag(proxmoxCreateCmd)
 	registerClusterClassificationFlags(proxmoxCreateCmd)
 
+	registerK3sDisabledComponentsFlag(proxmoxCreateCmd)
+	registerCreateNodeGroupFlag(proxmoxNodeGroupRules, proxmoxCreateCmd)
 	_ = proxmoxCreateCmd.MarkFlagRequired("name")
 	_ = proxmoxCreateCmd.MarkFlagRequired("credential-id")
 	_ = proxmoxCreateCmd.MarkFlagRequired("node")
