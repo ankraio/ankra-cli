@@ -9196,6 +9196,14 @@ func (m mockClientAdapter) SetClusterAgentAutoUpgrade(a0 context.Context, a1 str
 	}
 	return baseMock{}.SetClusterAgentAutoUpgrade(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error) {
+	if target, ok := m.target.(interface {
+		SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
+	}); ok {
+		return target.SetClusterDescription(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterDescription(a0, a1, a2)
+}
 func (m mockClientAdapter) SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error) {
 	if target, ok := m.target.(interface {
 		SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
@@ -12468,6 +12476,9 @@ var _ interface {
 } = (*clusterUpdateMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*clusterUpdateMock)(nil)
+var _ interface {
+	SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
 } = (*clusterUpdateMock)(nil)
 var _ interface {
 	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)

@@ -173,6 +173,10 @@ func (m baseMock) RenameCluster(context.Context, string, string) (*client.Cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetClusterDescription(context.Context, string, string) (*client.ClusterDescriptionResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionCluster(ctx context.Context, clusterID string) (*client.DeprovisionClusterResult, error) {
 	return nil, errors.New("not implemented")
 }
