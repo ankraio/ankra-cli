@@ -260,6 +260,18 @@ func expectedOvhQuotaTier(report *client.OvhQuotaTierReport, dimension string, l
 	return expected
 }
 
+// ovhQuotaTiersSilentOn counts the tiers that do not state the dimension's
+// limit at all.
+func ovhQuotaTiersSilentOn(report *client.OvhQuotaTierReport, dimension string) int {
+	silent := 0
+	for _, tier := range report.Tiers {
+		if ovhQuotaLimitOf(tier.Limits, dimension) == nil {
+			silent++
+		}
+	}
+	return silent
+}
+
 // ovhQuotaTierChangeText lists what a tier changes against the region now.
 func ovhQuotaTierChangeText(current []client.QuotaTierLimit, tier *client.OvhQuotaTier) string {
 	parts := []string{}
@@ -292,6 +304,12 @@ func confirmOvhQuotaRequest(cmd *cobra.Command, credential string, region string
 	} else {
 		_, _ = fmt.Fprintf(errOut, "No tier OVHcloud allows this project in %s reaches %s without lowering another limit, so nothing will "+
 			"be changed; the answer says how to ask OVHcloud for more.\n", region, limitText)
+		if silent := ovhQuotaTiersSilentOn(tiers, dimension); silent > 0 {
+			// A tier that does not state the limit is unknown, not too
+			// small: say so, so the person does not read it as a refusal.
+			_, _ = fmt.Fprintf(errOut, "%d of the tiers OVHcloud lists do not state a %s limit, so neither this preview nor the platform "+
+				"can count them as reaching it.\n", silent, label)
+		}
 	}
 	if tiers.CostImplication != "" {
 		_, _ = fmt.Fprintf(errOut, "Cost: %s\n", tiers.CostImplication)

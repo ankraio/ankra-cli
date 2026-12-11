@@ -123,9 +123,12 @@ func (c *Client) GetOvhQuotaTiers(credentialID, region string) (*OvhQuotaTierRep
 }
 
 // RequestOvhQuotaIncrease asks the platform to raise an OVHcloud limit. The
-// platform follows OVHcloud's operation for up to 20 seconds before it
-// answers, past the shared client's 30-second header timeout once OVHcloud
-// is slow, so the call rides the slow-write client and ctx bounds it.
+// platform spends up to 20 seconds following OVHcloud's operation, on top of
+// its reads of the region's quota, before it answers, which can pass the
+// shared client's 30-second header timeout. So the call rides the
+// slow-write client, and the caller's ctx is the only bound on it (`ankra
+// credentials ovh quotas request` gives it ovhQuotaRequestTimeout, 2
+// minutes).
 func (c *Client) RequestOvhQuotaIncrease(ctx context.Context, credentialID string,
 	request QuotaIncreaseRequest) (*QuotaIncreaseOutcome, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/credentials/ovh/%s/quotas/increase", c.BaseURL, url.PathEscape(credentialID))

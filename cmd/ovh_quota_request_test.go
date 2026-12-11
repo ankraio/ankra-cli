@@ -291,3 +291,21 @@ func TestOvhQuotaRequestStopsWhenOVHDoesNotReportTheCurrentLimit(t *testing.T) {
 		t.Fatalf("a raise of an unknown limit was sent: %+v", mock.requests)
 	}
 }
+
+// TestOvhQuotaRequestSaysWhenATierDoesNotStateTheLimit: a tier silent on the
+// limit is unknown, not too small, and the preview says which it is.
+func TestOvhQuotaRequestSaysWhenATierDoesNotStateTheLimit(t *testing.T) {
+	report := de1TierReport()
+	report.Tiers = []client.OvhQuotaTier{{Name: "quota-silent", Lowers: []string{},
+		Limits: []client.QuotaTierLimit{{Dimension: "instances", Unit: "count", Limit: quotaFloat(40)}}}}
+	manual := &client.QuotaIncreaseOutcome{Provider: "ovh", Status: client.QuotaIncreaseManualActionRequired,
+		Dimension: "vcpus", Location: "DE1", RequestedLimit: 128, Detail: "No quota tier reaches 128 vcpus."}
+	mock := &ovhQuotaRequestMock{tiers: report, outcome: manual}
+	_, stderr, _ := runOvhQuotaCommand(t, mock, false, "",
+		"credentials", "ovh", "quotas", "request", quotaCredentialID, "--region", "DE1", "--dimension", "vcpus", "--limit", "128", "--yes")
+	for _, fragment := range []string{"No tier OVHcloud allows", "1 of the tiers OVHcloud lists do not state a cores limit"} {
+		if !strings.Contains(stderr, fragment) {
+			t.Errorf("the preview does not carry %q:\n%s", fragment, stderr)
+		}
+	}
+}
