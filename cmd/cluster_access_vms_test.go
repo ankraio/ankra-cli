@@ -286,3 +286,11 @@ func TestProviderGroupHelpNamesTheDayTwoVerbs(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryCloudClusterKindHasALoginAccount(t *testing.T) {
+	for _, kind := range allCloudClusterKinds {
+		if providerLoginAccount[string(kind)] == "" {
+			t.Errorf("%s has no entry in providerLoginAccount: access-info would print an ssh command with no user", kind)
+		}
+	}
+}

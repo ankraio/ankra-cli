@@ -13,7 +13,8 @@ func providerGroupLong(intro string, standaloneVMs bool) string {
 
 Day-2 work on an existing cluster uses the 'ankra cluster' verbs, which detect
 the provider from the cluster:
-  ankra cluster node-group ...           add, scale, resize, label, taint and autoscale node groups
+  ankra cluster node-group ...           add, scale, resize, label, taint and autoscale node groups,
+                                         and abandon a pending resize (abandon-resize)
   ankra cluster scale <cluster> <n>      scale the default worker pool
   ankra cluster upgrade <cluster> <v>    upgrade Kubernetes
   ankra cluster ssh-keys ...             the SSH keys authorised on the nodes

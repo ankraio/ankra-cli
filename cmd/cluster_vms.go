@@ -262,7 +262,7 @@ declining exits 4.
 
 Examples:
   ankra cluster vms remove prod db
-  ankra cluster vms remove prod 3f6c2a1e-8d4b-4c2a-9e1f-0a1b2c3d4e5f --yes --wait`,
+  ankra cluster vms remove prod 0b7c4d61-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes --wait`,
 	Args: cobra.MatchAll(cobra.ExactArgs(2), func(cmd *cobra.Command, args []string) error {
 		if err := validatePathArgument("VM", args[1]); err != nil {
 			return err
