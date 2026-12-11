@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster hetzner|ovh|digitalocean|upcloud|proxmox|morpheus preflight` checks a create request before anything is built.** It takes exactly the flags of that provider's `create` and sends the request `create` would send, so a cluster the create would refuse is found out before networks, gateways or a bastion exist. Each check the create makes is listed as `pass`, `fail` (the create would be refused with that message) or `warn` (the platform could not make the check, and a create goes ahead without it): the request, billing standing, Kubernetes version, cluster name, credential and SSH key everywhere, plus the provider's own checks, such as OVHcloud flavors and availability zones, DigitalOcean Droplet sizes, UpCloud credits, core and memory limits, network range and plans, the Proxmox VE hosts' room, storage, bridge and templates, and HPE Morpheus service plans. A failed check exits 8 in every output mode, and `-o json` and `-o yaml` print the platform's answer. Needs a platform with these preflight routes; Hetzner's is already served.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

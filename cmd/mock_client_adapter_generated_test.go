@@ -7634,6 +7634,46 @@ func (m mockClientAdapter) PreflightAwsCluster(a0 client.CreateAwsClusterRequest
 	}
 	return baseMock{}.PreflightAwsCluster(a0)
 }
+func (m mockClientAdapter) PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightDigitaloceanCluster(a0)
+	}
+	return baseMock{}.PreflightDigitaloceanCluster(a0)
+}
+func (m mockClientAdapter) PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightHetznerCluster(a0)
+	}
+	return baseMock{}.PreflightHetznerCluster(a0)
+}
+func (m mockClientAdapter) PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightMorpheusCluster(a0)
+	}
+	return baseMock{}.PreflightMorpheusCluster(a0)
+}
+func (m mockClientAdapter) PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightOvhCluster(a0)
+	}
+	return baseMock{}.PreflightOvhCluster(a0)
+}
+func (m mockClientAdapter) PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightProxmoxCluster(a0)
+	}
+	return baseMock{}.PreflightProxmoxCluster(a0)
+}
 func (m mockClientAdapter) PreflightScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error) {
 	if target, ok := m.target.(interface {
 		PreflightScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error)
@@ -7641,6 +7681,14 @@ func (m mockClientAdapter) PreflightScalewayCluster(a0 client.CreateScalewayClus
 		return target.PreflightScalewayCluster(a0)
 	}
 	return baseMock{}.PreflightScalewayCluster(a0)
+}
+func (m mockClientAdapter) PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightUpcloudCluster(a0)
+	}
+	return baseMock{}.PreflightUpcloudCluster(a0)
 }
 func (m mockClientAdapter) PrepareServiceDisconnection(a0 context.Context, a1 string, a2 client.ServiceDisconnectionRequest) (*client.ServiceDisconnection, error) {
 	if target, ok := m.target.(interface {
@@ -12380,6 +12428,42 @@ var _ interface {
 } = (*createLinkMock)(nil)
 var _ interface{ OrganisationOverride() string } = (*createLinkMock)(nil)
 var _ interface {
+	CreateDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
 	GetCredential(a0 string) (*client.CredentialDetail, error)
 } = (*credentialGetMock)(nil)
 var _ interface {
@@ -13641,6 +13725,9 @@ var _ interface {
 var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*refusedExecutionDetailMock)(nil)
+var _ interface {
+	PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+} = (*refusedPreflightMock)(nil)
 var _ interface {
 	ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error)
 } = (*registryImagesMock)(nil)

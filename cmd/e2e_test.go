@@ -2551,6 +2551,10 @@ func (m baseMock) CreateHetznerCluster(req client.CreateHetznerClusterRequest) (
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PreflightHetznerCluster(request client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionHetznerCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionHetznerClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2776,6 +2780,10 @@ func (m baseMock) CreateOrgSSHKeyCredential(request client.CreateSSHKeyCredentia
 }
 
 func (m baseMock) CreateOvhCluster(req client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PreflightOvhCluster(request client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3023,6 +3031,10 @@ func (m baseMock) CreateUpcloudCluster(req client.CreateUpcloudClusterRequest) (
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PreflightUpcloudCluster(request client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionUpcloudCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionUpcloudClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3132,6 +3144,10 @@ func (m baseMock) CreateUpcloudSSHKeyCredential(req client.CreateSSHKeyCredentia
 }
 
 func (m baseMock) CreateDigitaloceanCluster(req client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PreflightDigitaloceanCluster(request client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3783,6 +3799,10 @@ func (m baseMock) CreateProxmoxCluster(request client.CreateProxmoxClusterReques
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PreflightProxmoxCluster(request client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionProxmoxCluster(clusterID string, _ client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3928,6 +3948,10 @@ func (m baseMock) CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCrede
 }
 
 func (m baseMock) CreateMorpheusCluster(request client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PreflightMorpheusCluster(request client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error) {
 	return nil, errors.New("not implemented")
 }
 
