@@ -982,13 +982,16 @@ func createDescriptionFromFlags(cmd *cobra.Command) *string {
 // refused rather than one silently winning.
 func ovhBastionFlavorFromFlags(cmd *cobra.Command) (string, error) {
 	bastionFlavorID, _ := cmd.Flags().GetString("bastion-flavor-id")
+	bastionFlavorID = strings.TrimSpace(bastionFlavorID)
 	if !cmd.Flags().Changed("gateway-flavor-id") {
 		return bastionFlavorID, nil
 	}
 	deprecatedFlavorID, _ := cmd.Flags().GetString("gateway-flavor-id")
+	deprecatedFlavorID = strings.TrimSpace(deprecatedFlavorID)
 	if cmd.Flags().Changed("bastion-flavor-id") && bastionFlavorID != deprecatedFlavorID {
 		return "", withExitCode(exitUsage, fmt.Errorf(
-			"--gateway-flavor-id %q and --bastion-flavor-id %q disagree; pass only --bastion-flavor-id", deprecatedFlavorID, bastionFlavorID))
+			"--gateway-flavor-id %q and --bastion-flavor-id %q disagree: both size the SSH bastion, so pass only --bastion-flavor-id "+
+				"(the gateway that carries outbound traffic is sized with --gateway-model)", deprecatedFlavorID, bastionFlavorID))
 	}
 	return deprecatedFlavorID, nil
 }

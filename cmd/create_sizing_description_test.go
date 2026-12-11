@@ -15,7 +15,7 @@ func TestOvhCreateSendsGatewayModelBastionFlavorAndDescription(t *testing.T) {
 	setMockClient(t, mock)
 
 	if output, err := executeCommand("cluster", "ovh", "create", "--name", "ci", "--credential-id", "cred-1",
-		"--region", "GRA11", "--gateway-model", "m", "--bastion-flavor-id", "b3-8",
+		"--region", "GRA11", "--gateway-model", "m", "--bastion-flavor-id", " b3-8 ",
 		"--description", "CI runners"); err != nil {
 		t.Fatalf("create failed: %v\n%s", err, output)
 	}
@@ -58,6 +58,9 @@ func TestOvhCreateRefusesDisagreeingBastionFlavors(t *testing.T) {
 		"--region", "GRA11", "--gateway-flavor-id", "c3-8", "--bastion-flavor-id", "b3-8")
 	if err == nil || exitCodeFor(err) != exitUsage {
 		t.Fatalf("err = %v (exit %d), want a usage error", err, exitCodeFor(err))
+	}
+	if !strings.Contains(err.Error(), "--gateway-model") {
+		t.Errorf("the refusal should say the gateway is sized with --gateway-model: %v", err)
 	}
 	if mock.gotRequest.Name != "" {
 		t.Fatal("nothing may be created when the flavors disagree")
