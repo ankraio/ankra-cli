@@ -9196,6 +9196,14 @@ func (m mockClientAdapter) SetClusterAgentAutoUpgrade(a0 context.Context, a1 str
 	}
 	return baseMock{}.SetClusterAgentAutoUpgrade(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error) {
+	if target, ok := m.target.(interface {
+		SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
+	}); ok {
+		return target.SetClusterDescription(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterDescription(a0, a1, a2)
+}
 func (m mockClientAdapter) SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error) {
 	if target, ok := m.target.(interface {
 		SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
@@ -10559,6 +10567,14 @@ func (m mockClientAdapter) UpdateMorpheusNodeGroupTaints(a0 context.Context, a1 
 		return target.UpdateMorpheusNodeGroupTaints(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateMorpheusNodeGroupTaints(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+	}); ok {
+		return target.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error) {
 	if target, ok := m.target.(interface {
@@ -12462,6 +12478,9 @@ var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*clusterUpdateMock)(nil)
 var _ interface {
+	SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
+} = (*clusterUpdateMock)(nil)
+var _ interface {
 	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
 } = (*clusterUpdateMock)(nil)
 var _ interface {
@@ -12963,6 +12982,15 @@ var _ interface {
 	ChangeUpcloudControlPlaneInstanceType(a0 string, a1 string, a2 client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error)
 } = (*forceDrainControlPlaneMock)(nil)
 var _ interface {
+	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*forceDrainNodeGroupMock)(nil)
 var _ interface {
@@ -13073,6 +13101,33 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupAutoscaling(a0 context.Context, a1 string, a2 string, a3 client.NodeGroupAutoscalingRequest, a4 bool) (*client.NodeGroupAutoscalingResult, bool, error)
 } = (*inBoundsAutoscalingMock)(nil)
+var _ interface {
+	AddMorpheusNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ChangeAwsControlPlaneInstanceType(a0 string, a1 string, a2 client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	GetAwsControlPlane(a0 string) (*client.ControlPlaneInfo, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateAwsNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateUpcloudNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*k8sResourcesMock)(nil)
@@ -13273,16 +13328,25 @@ var _ interface {
 	AddAnkraCloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
+	AddAwsNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
 	AddHetznerNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
+	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
 	AddUpcloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddPlacementMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
@@ -13353,6 +13417,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*nodeGroupSubmittedMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupUpdateMock)(nil)
+var _ interface {
+	UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+} = (*nodeGroupUpdateMock)(nil)
 var _ interface {
 	RestartHetznerClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error)
 } = (*nodeRestartMock)(nil)
