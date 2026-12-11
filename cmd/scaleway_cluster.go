@@ -25,8 +25,11 @@ OS patches.`, false),
 var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
 	Short: "Stop a Scaleway cluster",
-	Long:  "Stop a Scaleway cluster by terminating its compute while preserving its configuration so it can be re-provisioned later.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Stop a Scaleway cluster. Scaleway powers the servers off and keeps them with their root storage, so etcd and the " +
+		"cluster's state survive and the next start powers them back on. A powered-off server bills no compute, but its " +
+		"root storage, the cluster's Public Gateway and its flexible IP keep billing while the cluster is stopped. " +
+		"A forced stop (--force) deletes the servers and their root storage instead of powering them off.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -61,8 +64,9 @@ var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 var scalewayStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "start <cluster_id|name>",
 	Short: "Start a stopped Scaleway cluster",
-	Long:  "Re-provision a stopped Scaleway cluster. Use --scope control_plane to bring up only the control plane.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Start a stopped Scaleway cluster: Ankra powers its servers back on and brings Kubernetes up again. " +
+		"Use --scope control_plane to bring up only the control plane.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(command *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -99,8 +103,9 @@ func init() {
 	registerThreeStateFlag(scalewayStopCmd, "preserve-state", preserveStateFlagUsage)
 	scalewayStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerScalewayCreateFlags(scalewayCreateCmd, scalewayPreflightCmd)
-	registerScalewayCatalogFlags(false, scalewayLocationsCmd)
-	registerScalewayCatalogFlags(true, scalewayInstanceTypesCmd, scalewayGatewayTypesCmd, scalewayNetworksCmd)
+	registerScalewayCatalogFlags(scalewayCatalogScopeNone, scalewayLocationsCmd)
+	registerScalewayCatalogFlags(scalewayCatalogScopeZone, scalewayInstanceTypesCmd, scalewayGatewayTypesCmd)
+	registerScalewayCatalogFlags(scalewayCatalogScopeRegion, scalewayNetworksCmd)
 	registerStructuredOutputFlags(
 		scalewayCreateCmd, scalewayPreflightCmd, scalewayDeprovisionCmd,
 		scalewayWorkersCmd, scalewayK8sVersionCmd, scalewayLocationsCmd,
@@ -407,7 +412,9 @@ var scalewayK8sVersionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comma
 
 var scalewayLocationsCmd = &cobra.Command{
 	Use:   "locations",
-	Short: "List Scaleway regions and zones available to a credential",
+	Short: "List the Scaleway regions and zones",
+	Long: "List every Scaleway region and its zones. This is Scaleway's fixed list of locations, the same for every " +
+		"credential: --credential-id must name a Scaleway credential of the organisation, but it does not narrow the list.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		result, listError := apiClient.ListScalewayLocations(credentialID)
@@ -422,7 +429,7 @@ var scalewayLocationsCmd = &cobra.Command{
 		}
 
 		if len(result.Locations) == 0 {
-			fmt.Println("No locations available for this credential.")
+			fmt.Println("No locations listed.")
 			return nil
 		}
 		t := table.NewWriter()
@@ -440,6 +447,7 @@ var scalewayLocationsCmd = &cobra.Command{
 var scalewayInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
 	Short: "List Scaleway instance types (commercial types) for a zone",
+	Long:  "List the Scaleway instance types (commercial types) offered in one zone. --zone is required: types and prices differ per zone.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		region, _ := cmd.Flags().GetString("region")
@@ -480,6 +488,7 @@ var scalewayInstanceTypesCmd = &cobra.Command{
 var scalewayGatewayTypesCmd = &cobra.Command{
 	Use:   "gateway-types",
 	Short: "List Scaleway Public Gateway types for a zone",
+	Long:  "List the Scaleway Public Gateway types offered in one zone. --zone is required.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		region, _ := cmd.Flags().GetString("region")
@@ -567,6 +576,7 @@ func printScalewayPricingGaps(result *client.ScalewayCatalogResult) {
 var scalewayNetworksCmd = &cobra.Command{
 	Use:   "networks",
 	Short: "List Scaleway Private Networks a credential can adopt",
+	Long:  "List the Private Networks in one region of the credential's Scaleway project. --region is required.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		region, _ := cmd.Flags().GetString("region")
@@ -636,14 +646,37 @@ func registerScalewayCreateFlags(commands ...*cobra.Command) {
 	}
 }
 
-// registerScalewayCatalogFlags declares the credential-scoped catalog flags.
-func registerScalewayCatalogFlags(zoned bool, commands ...*cobra.Command) {
+// scalewayCatalogScope is the location a Scaleway catalog route reads: the
+// instance and gateway type routes refuse a request without a zone, the
+// Private Network route one without a region, and locations takes neither.
+type scalewayCatalogScope int
+
+const (
+	scalewayCatalogScopeNone scalewayCatalogScope = iota
+	scalewayCatalogScopeZone
+	scalewayCatalogScopeRegion
+)
+
+// registerScalewayCatalogFlags declares the credential-scoped catalog flags
+// and requires the location the route reads, so a missing one is refused
+// before anything is sent (exit 2) instead of by the platform. The other
+// location flag the commands always took is kept, hidden, so a script that
+// passes it still runs; the route does not read it.
+func registerScalewayCatalogFlags(scope scalewayCatalogScope, commands ...*cobra.Command) {
 	for _, command := range commands {
 		command.Flags().String("credential-id", "", "Scaleway credential ID (required)")
 		_ = command.MarkFlagRequired("credential-id")
-		if zoned {
-			command.Flags().String("region", "", "Scaleway region, e.g. fr-par")
-			command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1")
+		switch scope {
+		case scalewayCatalogScopeZone:
+			command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1 (required)")
+			command.Flags().String("region", "", "Not read: the zone names its region")
+			_ = command.MarkFlagRequired("zone")
+			_ = command.Flags().MarkHidden("region")
+		case scalewayCatalogScopeRegion:
+			command.Flags().String("region", "", "Scaleway region, e.g. fr-par (required)")
+			command.Flags().String("zone", "", "Not read: Private Networks are regional")
+			_ = command.MarkFlagRequired("region")
+			_ = command.Flags().MarkHidden("zone")
 		}
 	}
 }

@@ -83,6 +83,7 @@ var hetznerCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -693,6 +694,7 @@ var hetznerServerTypesCmd = &cobra.Command{
 func init() {
 	hetznerCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	hetznerCreateCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
+	hetznerCreateCmd.Flags().String("description", "", "Cluster description")
 	hetznerCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID; installed together with any --ssh-key-credential-ids")
 	hetznerCreateCmd.Flags().StringSlice("ssh-key-credential-ids", nil, "SSH key credential IDs (comma-separated or repeated); --ssh-key-credential-id adds one more")
 	hetznerCreateCmd.Flags().String("location", "", "Hetzner location (required)")
