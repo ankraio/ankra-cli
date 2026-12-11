@@ -9,7 +9,7 @@
 
 ### Deprecated
 
-- **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.107.0.
+- **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.108.0.
 
 ### Fixed
 
