@@ -13340,6 +13340,9 @@ var _ interface {
 	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
 	AddUpcloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {

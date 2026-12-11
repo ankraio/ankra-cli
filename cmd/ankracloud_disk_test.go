@@ -91,6 +91,12 @@ func (m *nodeGroupAddDiskMock) ListAnkraCloudClusterPlans(clusterID string) (*cl
 	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "starter-16c-32g"}}}, nil
 }
 
+// ListAwsClusterInstanceTypes answers the stock check node-group add runs
+// on AWS before it sends anything (instance_type_check.go).
+func (m *nodeGroupAddDiskMock) ListAwsClusterInstanceTypes(string) (*client.AwsInstanceTypesCatalog, error) {
+	return &client.AwsInstanceTypesCatalog{InstanceTypes: []client.AwsInstanceType{{Name: "starter-16c-32g"}}}, nil
+}
+
 func (m *nodeGroupAddDiskMock) AddAnkraCloudNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
 	_ bool) (*client.AddNodeGroupResult, bool, error) {
 	return m.record(request)
