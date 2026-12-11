@@ -274,3 +274,17 @@ func TestNodeGroupAddOnMorpheusRefusesWhenTheClusterIsNotFound(t *testing.T) {
 		t.Fatalf("a handler's own 404 is a failed read, not a route the platform does not serve, got %v, sent %v", runError, mock.sent)
 	}
 }
+
+func TestProviderKindForLabelPanicsOnALabelThatIsNoProviders(t *testing.T) {
+	for kind, family := range providerFamilies {
+		if got := providerKindForLabel(family.label); got != kind {
+			t.Errorf("providerKindForLabel(%q) = %q, want %q", family.label, got, kind)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a label that drifted from providerFamilies must fail loudly, not leave the command unchecked")
+		}
+	}()
+	providerKindForLabel("Morpheus")
+}

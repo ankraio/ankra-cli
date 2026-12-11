@@ -27,6 +27,12 @@ const skipTypeCheckUsage = "Send the instance type without checking it against t
 // maxInstanceTypeSuggestions caps the near matches a refusal lists.
 const maxInstanceTypeSuggestions = 5
 
+// maxListedPlanIDs is the largest ID catalog a refusal lists whole. An ID is
+// near no other ID, so five of them would be an arbitrary subset that may
+// leave out the one meant: a catalog this short is listed in full, a longer
+// one not at all (the refusal names the command that lists it).
+const maxListedPlanIDs = 10
+
 // instanceTypeChoice is one entry of a provider's catalog: value is what the
 // request sends, label how the catalog names it when that differs (a
 // Morpheus service plan is sent by ID and known by name).
@@ -125,12 +131,22 @@ var checkedInstanceTypeKinds = []cloudClusterKind{cloudClusterKindAws, cloudClus
 // instanceTypeCatalogForProvider looks a catalog up by the provider's display
 // name, which is all a provider command group's constructor is given.
 func instanceTypeCatalogForProvider(provider string) (instanceTypeCatalog, bool) {
-	for _, kind := range checkedInstanceTypeKinds {
-		if catalog, known := instanceTypeCatalogFor(string(kind)); known && catalog.provider == provider {
-			return catalog, true
+	return instanceTypeCatalogFor(providerKindForLabel(provider))
+}
+
+// providerKindForLabel is the cluster kind whose provider family label
+// (providerFamilies, the one table of them) is label. The control-plane
+// commands are built from the label they print; resolving it here keys the
+// catalog on the kind, as checkInstanceType does, and a label that is no
+// provider's panics while the command tree is built, which fails every test,
+// instead of leaving set-instance-type quietly unchecked.
+func providerKindForLabel(label string) string {
+	for kind, family := range providerFamilies {
+		if family.label == label {
+			return kind
 		}
 	}
-	return instanceTypeCatalog{}, false
+	panic(fmt.Sprintf("%q is no provider family's label (providerFamilies)", label))
 }
 
 // registerSkipTypeCheckFlag adds --skip-type-check to the commands that send
@@ -224,8 +240,8 @@ func isPlanID(value string) bool {
 // nearInstanceTypes returns up to maxInstanceTypeSuggestions catalog entries
 // close to the given value: a different case, one containing the other (a
 // family such as "m5" or "c7g.2xl"), or a few edits away. An ID has no near
-// spelling, so a catalog of IDs is matched by its labels, and a short one is
-// listed whole.
+// spelling, so a catalog of IDs (byID) is listed whole up to maxListedPlanIDs
+// entries, in the platform's order.
 func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []string {
 	type candidate struct {
 		text  string
@@ -260,7 +276,7 @@ func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []
 		// An ID is near no other ID: a short catalog is listed whole, in the
 		// platform's order, and a long one not at all (the refusal names the
 		// command that lists it).
-		if len(candidates) > 2*maxInstanceTypeSuggestions {
+		if len(candidates) > maxListedPlanIDs {
 			return nil
 		}
 		listed := make([]string, 0, len(candidates))
