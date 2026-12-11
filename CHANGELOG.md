@@ -4,11 +4,17 @@
 
 ### Added
 
+- **`ankra cluster ovh create --gateway-model` and `ankra cluster upcloud create --gateway-plan` and `--load-balancer-plan` size the cluster's egress gateway and ingress load balancer at create.** Every OVH cluster started on the smallest managed gateway (`s`, 200 Mbps) and every UpCloud cluster on the default NAT gateway and load balancer plans, and resizing the gateway later interrupts the cluster's outbound internet access. `--gateway-model` takes `s`, `m`, `l`, `xl`, `2xl` or `3xl`; `--gateway-plan` takes a plan from `ankra cluster upcloud gateway-plans` and `--load-balancer-plan` one from `ankra cluster upcloud load-balancer-plans`. Left out, the platform defaults apply as before.
+- **`--description` on `ankra cluster hetzner create`, `ovh create`, `upcloud create` and `digitalocean create`.** The other providers' create commands already took one; on these four `--description` was an unknown flag, so the cluster was always created with an empty description.
 - **`-o json|yaml` on every provider catalog and on `stop` and `start`, so a script reads a stop's operation id instead of scraping the text.** `ankra cluster hetzner locations|server-types`, `digitalocean regions|sizes`, `proxmox hosts|storages|bridges|templates|sizes` and `morpheus groups|clouds|plans|layouts|networks` print their list as JSON or YAML (an empty catalog is `[]`, and `--available-only` filters it as it filters the table), and `stop` and `start` on DigitalOcean, Scaleway, UpCloud, Proxmox VE, HPE Morpheus and Ankra Cloud print the platform's answer with its `operation_id`, as Hetzner, OVH and AWS already did. `proxmox hosts -o json` used to fail with `unknown shorthand flag: 'o'`. `ankra cluster proxmox storages` now says whether each storage is shared or node-local, and `proxmox bridges` whether each network is a host bridge or an SDN vnet: a host-spread cluster (`--placement-nodes`) needs its storage and bridge on every placement node.
 
 ### Changed
 
 - **The Ankra Cloud catalogs work without `--credential-id`.** `ankra cluster ankracloud zones`, `plans`, `cpu-pools --zone <zone>`, `templates`, `networks` and `pricing` read under the organisation's built-in Ankra Cloud credential when no credential is named, as `ankracloud create` already did, so you can browse what to create before storing a credential of your own. `--credential-id` still picks a stored one, and `plans` and `cpu-pools` still take `--cluster` for an existing cluster's own. A platform without a built-in Ankra Cloud credential says so and asks for `--credential-id` (exit 2).
+
+### Deprecated
+
+- **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.108.0.
 
 ### Fixed
 
