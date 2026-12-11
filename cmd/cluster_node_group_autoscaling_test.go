@@ -7,6 +7,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -396,7 +397,7 @@ func TestClusterNodeGroupAutoscalingSetDisableThenEnableNeverScalesTheGroupDown(
 					t.Fatalf("disable: %v", runError)
 				}
 			})
-			if len(mock.setCalls) != 1 || mock.setCalls[0] != testCase.wantDisable {
+			if len(mock.setCalls) != 1 || !reflect.DeepEqual(mock.setCalls[0], testCase.wantDisable) {
 				t.Fatalf("the disable sent %+v, want %+v", mock.setCalls, testCase.wantDisable)
 			}
 

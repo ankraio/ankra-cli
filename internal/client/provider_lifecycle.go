@@ -112,8 +112,21 @@ func (options StopClusterOptions) query() string {
 // The zero value asks for nothing, and the request then carries no
 // force_drain at all, so it is byte-identical to one sent to a platform
 // that predates the field.
+//
+// RemoveNodes names the nodes a node-group scale-down removes (remove_nodes)
+// instead of the ones the platform picks: each node's server name,
+// Kubernetes node name, providerID or server id, exactly as many as the
+// scale-down removes. Only the node-group scale sends it; empty sends no
+// remove_nodes.
 type DrainOptions struct {
-	ForceDrain bool
+	ForceDrain  bool
+	RemoveNodes []string
+}
+
+// scaleNodeGroupRequest is the node-group scale body for count with these
+// options.
+func (options DrainOptions) scaleNodeGroupRequest(count int) ScaleNodeGroupRequest {
+	return ScaleNodeGroupRequest{Count: count, ForceDrain: options.ForceDrain, RemoveNodes: options.RemoveNodes}
 }
 
 // query is the node-group delete's force_drain query string ("" or
@@ -440,7 +453,7 @@ func (c *Client) addProviderNodeGroup(ctx context.Context, kind, clusterID strin
 }
 
 func (c *Client) scaleProviderNodeGroup(ctx context.Context, kind, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
-	payload, marshalError := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, marshalError := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if marshalError != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", marshalError)
 	}

@@ -375,6 +375,9 @@ type ScaleNodeGroupRequest struct {
 	// honouring their pods' PodDisruptionBudgets (see DrainOptions).
 	// Omitted when false.
 	ForceDrain bool `json:"force_drain,omitempty"`
+	// RemoveNodes names the nodes a scale-down removes instead of the ones
+	// the platform picks (see DrainOptions). Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 type ScaleNodeGroupResult struct {
@@ -437,6 +440,10 @@ type NodeGroupAutoscalingRequest struct {
 	Enabled  bool `json:"enabled"`
 	MinCount int  `json:"min_count"`
 	MaxCount int  `json:"max_count"`
+	// RemoveNodes names the nodes the scale-down to a lowered MaxCount
+	// removes instead of the least busy ones, exactly as many as it removes.
+	// Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 // NodeGroupAutoscalingResult is the GET/PUT autoscaling response body. The
@@ -485,7 +492,7 @@ func (c *Client) AddHetznerNodeGroup(ctx context.Context, clusterID string, req 
 
 func (c *Client) ScaleHetznerNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}
