@@ -6892,6 +6892,14 @@ func (m mockClientAdapter) ListProxmoxCredentials() ([]client.ProxmoxCredentialL
 	}
 	return baseMock{}.ListProxmoxCredentials()
 }
+func (m mockClientAdapter) ListProxmoxLeftBehindVMs(a0 string) (*client.ProxmoxLeftBehindVMs, error) {
+	if target, ok := m.target.(interface {
+		ListProxmoxLeftBehindVMs(a0 string) (*client.ProxmoxLeftBehindVMs, error)
+	}); ok {
+		return target.ListProxmoxLeftBehindVMs(a0)
+	}
+	return baseMock{}.ListProxmoxLeftBehindVMs(a0)
+}
 func (m mockClientAdapter) ListProxmoxNodeGroups(a0 string) (*client.NodeGroupListResult, error) {
 	if target, ok := m.target.(interface {
 		ListProxmoxNodeGroups(a0 string) (*client.NodeGroupListResult, error)
@@ -12923,6 +12931,9 @@ var _ interface{ OrganisationOverride() string } = (*kubeconfigMock)(nil)
 var _ interface {
 	GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error)
 } = (*kubeletConfigMock)(nil)
+var _ interface {
+	ListProxmoxLeftBehindVMs(a0 string) (*client.ProxmoxLeftBehindVMs, error)
+} = (*leftBehindVMsMock)(nil)
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*listClustersErrorMock)(nil)

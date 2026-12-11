@@ -446,6 +446,9 @@ deleted with it, and only after the prompt is answered or `--accept-volume-data-
 Ankra Cloud; their default) keeps its volumes, which keep billing. `--force` tolerates an
 unexpected state and also deletes leftover load balancers on UpCloud, Hetzner, OVH, DigitalOcean
 and AWS; on Proxmox it finishes when the host is unreachable and leaves the VMs behind.
+`ankra cluster proxmox left-behind-vms <cluster_id>` lists those VMs (VMID, node, reason) once the
+teardown has finished, by the id the deprovision printed, since the cluster record is gone; delete
+each on its node (`qm destroy <vmid> --purge`) once the host is reachable.
 
 ## Rules
 

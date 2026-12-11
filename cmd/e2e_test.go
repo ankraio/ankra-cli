@@ -3935,6 +3935,10 @@ func (m baseMock) ListProxmoxSizes() ([]client.ProxmoxSize, error) {
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListProxmoxLeftBehindVMs(clusterID string) (*client.ProxmoxLeftBehindVMs, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error) {
 	return nil, errors.New("not implemented")
 }

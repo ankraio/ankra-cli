@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A forced Proxmox VE deprovision no longer loses track of the VMs it leaves behind**: `ankra cluster deprovision --force` finishes when the Proxmox VE host or jumphost cannot be reached and leaves that host's VMs running, then removes the cluster record, so nothing in Ankra named them afterwards. The new `ankra cluster proxmox left-behind-vms <cluster_id>` lists each one with its VMID, its node and why it was not deleted, with a clean-up hint, and keeps answering after the cluster is gone (`-o json` carries the same list). A forced Proxmox VE deprovision now prints that command with the cluster id. Needs the platform release that records the VMs a forced teardown skips.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
