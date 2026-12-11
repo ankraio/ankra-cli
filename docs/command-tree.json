@@ -588,6 +588,7 @@
     "ankra cluster node-group remove-node",
     "ankra cluster node-group scale",
     "ankra cluster node-group taints",
+    "ankra cluster node-group update",
     "ankra cluster node-group upgrade",
     "ankra cluster operations cancel",
     "ankra cluster operations cancel-step",

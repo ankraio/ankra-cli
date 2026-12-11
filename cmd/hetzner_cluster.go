@@ -689,11 +689,11 @@ var hetznerLocationsCmd = &cobra.Command{
 var hetznerServerTypesCmd = &cobra.Command{
 	Use:   "server-types",
 	Short: "List Hetzner server types and availability",
-	Long: `List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest.
-
-Pass --cluster instead of --credential-id to list the server types under an
-existing cluster's own credential, with availability in the cluster's own
-location: the types its node groups can take.`,
+	Long: "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest. " +
+		"CPU TYPE is Hetzner's shared or dedicated vCPU; CPU and X86 are the CPU maker and the x86-64 level Hetzner's documentation gives for the type's family " +
+		"(v3 and up have AVX2), '-' where it gives none. A price of '-' is unknown, not free; -o json carries the CPU model in Hetzner's words.\n\n" +
+		"Pass --cluster instead of --credential-id to list the server types under an existing cluster's own credential, " +
+		"with availability in the cluster's own location: the types its node groups can take.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "location")
 		if sourceError != nil {
@@ -731,7 +731,8 @@ location: the types its node groups can take.`,
 			header = fmt.Sprintf("Server types for location %s", location)
 		}
 		fmt.Printf("%s:\n", header)
-		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %s\n", "NAME", "CORES", "MEMORY", "DISK", "ARCH", "PRICE/MO", "AVAILABLE")
+		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %-13s %-4s %-10s %s\n",
+			"NAME", "CORES", "MEMORY", "DISK", "ARCH", "CPU TYPE", "CPU", "X86", "PRICE/MO", "AVAILABLE")
 		for _, st := range serverTypes {
 			if availableOnly && !st.Available {
 				continue
@@ -740,8 +741,9 @@ location: the types its node groups can take.`,
 			if !st.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10.2f %s\n",
-				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, st.PriceMonthly, available)
+			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10s %-13s %-4s %-10s %s\n",
+				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, orDash(st.CPUType),
+				documentedCPUVendor(st.CPUVendor), x86LevelLabel(st.X86_64Level), formatOptionalPrice(st.PriceMonthly), available)
 		}
 		return nil
 	},

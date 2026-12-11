@@ -2691,6 +2691,10 @@ func (m baseMock) RemoveNodeGroupNode(ctx context.Context, kind, clusterID, grou
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) UpdateNodeGroupNewNodeSettings(ctx context.Context, kind, clusterID, groupName string, request client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetHetznerControlPlane(clusterID string) (*client.ControlPlaneInfo, error) {
 	return nil, errors.New("not implemented")
 }

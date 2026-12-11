@@ -654,11 +654,11 @@ var digitaloceanRegionsCmd = &cobra.Command{
 var digitaloceanSizesCmd = &cobra.Command{
 	Use:   "sizes",
 	Short: "List DigitalOcean droplet sizes",
-	Long: `List DigitalOcean droplet sizes. Pass --region to filter by region availability.
-
-Pass --cluster instead of --credential-id to list the sizes under an existing
-cluster's own credential, with availability in the cluster's own region: the
-sizes its node groups can take.`,
+	Long: "List DigitalOcean droplet sizes. Pass --region to filter by region availability. " +
+		"Each size shows the CPU DigitalOcean's documentation gives for its plan, the x86-64 level that CPU meets (v3 and up have AVX2) " +
+		"and whether its vCPUs are shared or dedicated; 'CPU not documented' where DigitalOcean says nothing.\n\n" +
+		"Pass --cluster instead of --credential-id to list the sizes under an existing cluster's own credential, " +
+		"with availability in the cluster's own region: the sizes its node groups can take.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
 		if sourceError != nil {
@@ -706,9 +706,9 @@ sizes its node groups can take.`,
 			if !size.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, available: %s)\n",
+			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, available: %s; CPU: %s)\n",
 				size.Slug, orDash(size.Description), size.Vcpus, digitaloceanMemory(size.Memory), size.Disk,
-				size.PriceMonthly, available)
+				size.PriceMonthly, available, documentedCPUSummary(size.CPUVendor, size.CPUModel, size.X86_64Level, size.CPUType))
 		}
 		return nil
 	},
