@@ -57,6 +57,19 @@ type CreateUpcloudClusterRequest struct {
 	GitopsBranch          *string  `json:"gitops_branch,omitempty"`
 	Environment           *string  `json:"environment,omitempty"`
 	Criticality           *string  `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool. A group may pin a zone of a multi-zone pool.
+	NodeGroups []AddNodeGroupRequest `json:"node_groups,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateUpcloudClusterResponse struct {
