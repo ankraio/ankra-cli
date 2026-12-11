@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster ovh create --gateway-model` and `ankra cluster upcloud create --gateway-plan` and `--load-balancer-plan` size the cluster's egress gateway and ingress load balancer at create.** Every OVH cluster started on the smallest managed gateway (`s`, 200 Mbps) and every UpCloud cluster on the default NAT gateway and load balancer plans, and resizing the gateway later interrupts the cluster's outbound internet access. `--gateway-model` takes `s`, `m`, `l`, `xl`, `2xl` or `3xl`; `--gateway-plan` takes a plan from `ankra cluster upcloud gateway-plans` and `--load-balancer-plan` one from `ankra cluster upcloud load-balancer-plans`. Left out, the platform defaults apply as before.
+- **`--description` on `ankra cluster hetzner create`, `ovh create`, `upcloud create` and `digitalocean create`.** The other providers' create commands already took one; on these four `--description` was an unknown flag, so the cluster was always created with an empty description.
+
+### Deprecated
+
+- **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.107.0.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
