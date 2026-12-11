@@ -275,6 +275,15 @@ func (c *Client) providerClusterURL(kind, clusterID, suffix string) string {
 
 func (c *Client) createProviderCluster(kind string, request interface{}, result interface{}) error {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/%s", c.BaseURL, url.PathEscape(kind))
+	return c.postClusterJSON(endpoint, request, result, "create failed", http.StatusOK, http.StatusCreated)
+}
+
+// postClusterJSON posts request as JSON to endpoint and decodes an answer
+// with one of the accepted statuses into result. Any other status is an
+// error led by failure, with the platform's reason redacted of secrets. The
+// provider creates and their preflights share it, so the two send the same
+// headers and read an answer the same way.
+func (c *Client) postClusterJSON(endpoint string, request interface{}, result interface{}, failure string, accepted ...int) error {
 	payload, marshalError := json.Marshal(request)
 	if marshalError != nil {
 		return fmt.Errorf("marshal request: %w", marshalError)
@@ -297,13 +306,23 @@ func (c *Client) createProviderCluster(kind string, request interface{}, result 
 	if readError != nil {
 		return fmt.Errorf("read response: %w", readError)
 	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		return newUnexpectedResponseError("create failed", response.StatusCode, redactedBodyForError(body, 500))
+	if !statusAccepted(response.StatusCode, accepted) {
+		return newUnexpectedResponseError(failure, response.StatusCode, redactedBodyForError(body, 500))
 	}
 	if parseError := json.Unmarshal(body, result); parseError != nil {
 		return fmt.Errorf("parse response: %w", parseError)
 	}
 	return nil
+}
+
+// statusAccepted reports whether status is one of accepted.
+func statusAccepted(status int, accepted []int) bool {
+	for _, candidate := range accepted {
+		if status == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) deprovisionProviderCluster(kind, clusterID string, options DeprovisionOptions) (*ProviderDeprovisionClusterResponse, error) {

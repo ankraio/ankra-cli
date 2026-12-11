@@ -199,6 +199,17 @@ downtime for the cluster.
 --wait covers the platform write only; the cloud resize runs as the operation
 reported on success. Follow it with 'ankra cluster operations list <operation_id>'.`
 	switch provider {
+	case "OVH":
+		return shared + `
+
+On OVH <instance_type> is an instance flavor such as b3-8; list the flavors a
+credential's project offers in the cluster's region with
+'` + ovhFlavorsCatalogCommand + `'.`
+	case "UpCloud":
+		return shared + `
+
+On UpCloud <instance_type> is a server plan such as 1xCPU-2GB; list them with
+'` + upcloudPlansCatalogCommand + `'.`
 	case "Scaleway":
 		return shared + `
 
