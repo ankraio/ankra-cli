@@ -9,6 +9,18 @@ import (
 
 const morpheusKind = "morpheus"
 
+// CreateMorpheusNodeGroupRequest is one node group of an HPE Morpheus
+// create. Morpheus sizes a group by a service plan id instead of an
+// instance-type name, and the platform refuses autoscaling on Morpheus, so
+// the group carries none.
+type CreateMorpheusNodeGroupRequest struct {
+	Name   string            `json:"name"`
+	PlanID int64             `json:"plan_id"`
+	Count  int               `json:"count"`
+	Labels map[string]string `json:"labels,omitempty"`
+	Taints []NodeTaint       `json:"taints,omitempty"`
+}
+
 type CreateMorpheusClusterRequest struct {
 	Name               string  `json:"name"`
 	Description        *string `json:"description,omitempty"`
@@ -35,6 +47,12 @@ type CreateMorpheusClusterRequest struct {
 	IncludeDNS         bool    `json:"include_dns"`
 	Environment        *string `json:"environment,omitempty"`
 	Criticality        *string `json:"criticality,omitempty"`
+
+	K3sDisabledComponents []string `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool, each sized by a service plan id. The platform
+	// still requires worker_plan_id beside them.
+	NodeGroups []CreateMorpheusNodeGroupRequest `json:"node_groups,omitempty"`
 }
 
 type CreateMorpheusClusterResponse struct {

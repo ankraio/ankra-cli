@@ -47,9 +47,26 @@ var digitaloceanCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cni, _ := cmd.Flags().GetString("cni")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, digitaloceanNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, digitaloceanNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		req := client.CreateDigitaloceanClusterRequest{
 			Name:                  name,
@@ -77,15 +94,18 @@ var digitaloceanCreateCmd = &cobra.Command{
 			req.KubernetesVersion = &kubeVersion
 		}
 		req.Description = createDescriptionFromFlags(cmd)
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.CNI = cni
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = addNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerSize = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -94,6 +114,11 @@ var digitaloceanCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "DigitalOcean", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightDigitaloceanCluster(req)
+			})
+		}
 		result, err := apiClient.CreateDigitaloceanCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating DigitalOcean cluster: %w", err)
@@ -111,6 +136,11 @@ var digitaloceanCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// digitaloceanPreflightCmd runs the DigitalOcean create's checks over the create's own
+// flags and request, without creating anything.
+var digitaloceanPreflightCmd = newCreatePreflightCommand(digitaloceanCreateCmd, "DigitalOcean",
+	"the request's shape, the organisation's billing standing, whether the region can create every Droplet size the cluster uses, the Kubernetes version, the cluster name, the credential, the SSH key and the CNI features")
 
 var digitaloceanDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -186,6 +216,9 @@ var digitaloceanStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster stop initiated."))
@@ -219,6 +252,9 @@ var digitaloceanStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 		result, err := apiClient.StartDigitaloceanCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster start initiated."))
@@ -594,6 +630,9 @@ var digitaloceanRegionsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing regions: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(regions)); renderError != nil || handled {
+			return renderError
+		}
 		if len(regions) == 0 {
 			fmt.Println("No regions available for this credential.")
 			return nil
@@ -622,6 +661,10 @@ var digitaloceanSizesCmd = &cobra.Command{
 		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(sizes, availableOnly,
+			func(size client.DigitaloceanSize) bool { return size.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(sizes) == 0 {
 			fmt.Println("No sizes found.")
@@ -682,9 +725,11 @@ func init() {
 	registerIncludeDNSFlag(digitaloceanCreateCmd)
 	registerGatewayAPIFlag(digitaloceanCreateCmd)
 	registerClusterClassificationFlags(digitaloceanCreateCmd)
-	digitaloceanCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated digitalocean-cloud-provider stack is committed to Git (optional)")
-	digitaloceanCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	digitaloceanCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	digitaloceanCreateCmd.Flags().String("cni", "", createCNIFlagUsage)
+	registerCreateGitopsFlags(digitaloceanCreateCmd)
+	registerCNIFeaturesFlag(digitaloceanCreateCmd)
+	registerK3sDisabledComponentsFlag(digitaloceanCreateCmd)
+	registerCreateNodeGroupFlag(digitaloceanNodeGroupRules, digitaloceanCreateCmd)
 
 	_ = digitaloceanCreateCmd.MarkFlagRequired("name")
 	_ = digitaloceanCreateCmd.MarkFlagRequired("credential-id")
@@ -712,6 +757,10 @@ func init() {
 
 	registerStructuredOutputFlags(
 		digitaloceanCreateCmd,
+		digitaloceanRegionsCmd,
+		digitaloceanSizesCmd,
+		digitaloceanStopCmd,
+		digitaloceanStartCmd,
 		digitaloceanDeprovisionCmd,
 		digitaloceanWorkersCmd,
 		digitaloceanScaleCmd,
@@ -755,6 +804,8 @@ func init() {
 	digitaloceanCmd.AddCommand(digitaloceanK8sVersionCmd)
 	digitaloceanCmd.AddCommand(digitaloceanUpgradeCmd)
 	digitaloceanCmd.AddCommand(digitaloceanNodeGroupCmd)
+
+	attachCreatePreflight(digitaloceanCmd, digitaloceanCreateCmd, digitaloceanPreflightCmd)
 
 	clusterCmd.AddCommand(digitaloceanCmd)
 }

@@ -165,6 +165,15 @@ func TestAnkraCloudCatalogsReadTheirRoutes(t *testing.T) {
 		{"cluster plans", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
 			return testClient.ListAnkraCloudClusterPlans("cluster-1")
 		}, "/api/v1/clusters/ankracloud/cluster-1/plans", ""},
+		// No credential: the query names none, so the platform reads the
+		// catalog with the organisation's built-in Ankra Cloud credential
+		// (an empty credential_id= would be sent as a value).
+		{"zones under the built-in credential", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
+			return testClient.ListAnkraCloudZones("")
+		}, "/api/v1/clusters/ankracloud/zones", ""},
+		{"cpu pools under the built-in credential", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
+			return testClient.ListAnkraCloudCPUPools("", "fi-hel1")
+		}, "/api/v1/clusters/ankracloud/cpu-pools", "zone=fi-hel1"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -325,6 +325,10 @@ type APIClient interface {
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
+	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
+	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -853,6 +857,7 @@ type APIClient interface {
 	RevokeProvenanceKey(ctx context.Context, keyID string, reason string) (*client.ProvenanceSigningKey, error)
 
 	CreateHetznerCluster(req client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+	PreflightHetznerCluster(request client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionHetznerCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionHetznerClusterResponse, error)
 	StopHetznerCluster(clusterID string, options client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
 	StartHetznerCluster(clusterID string, options client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
@@ -906,6 +911,7 @@ type APIClient interface {
 	CreateOrgSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreatedSSHKeyCredential, error)
 
 	CreateOvhCluster(req client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+	PreflightOvhCluster(request client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionOvhCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionOvhClusterResponse, error)
 	StopOvhCluster(clusterID string, options client.StopClusterOptions) (*client.StopOvhClusterResponse, error)
 	StartOvhCluster(clusterID string, options client.StartClusterOptions) (*client.StartOvhClusterResult, error)
@@ -969,6 +975,7 @@ type APIClient interface {
 	CreateOvhSSHKeyCredential(req client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 
 	CreateUpcloudCluster(req client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+	PreflightUpcloudCluster(request client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionUpcloudCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionUpcloudClusterResponse, error)
 	StopUpcloudCluster(clusterID string, options client.StopClusterOptions) (*client.StopUpcloudClusterResponse, error)
 	StartUpcloudCluster(clusterID string, options client.StartClusterOptions) (*client.StartUpcloudClusterResult, error)
@@ -1010,6 +1017,7 @@ type APIClient interface {
 	CreateUpcloudSSHKeyCredential(req client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 
 	CreateDigitaloceanCluster(req client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+	PreflightDigitaloceanCluster(request client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionDigitaloceanCluster(clusterID string, options client.DeprovisionOptions) (*client.DeprovisionDigitaloceanClusterResponse, error)
 	StopDigitaloceanCluster(clusterID string, options client.StopClusterOptions) (*client.StopDigitaloceanClusterResponse, error)
 	StartDigitaloceanCluster(clusterID string, options client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
@@ -1098,6 +1106,11 @@ type APIClient interface {
 	GetAnkraCloudK8sVersion(clusterID string) (*client.K8sVersionInfo, error)
 	GetAnkraCloudQuotas(clusterID string) (*client.ClusterQuotaReport, error)
 	GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error)
+	GetCredentialQuotas(provider, credentialID string) (*client.ClusterQuotaReport, error)
+	GetOvhQuotaTiers(credentialID, region string) (*client.OvhQuotaTierReport, error)
+	RequestOvhQuotaIncrease(ctx context.Context, credentialID string, request client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
+	GetCredentialCapacity(provider, credentialID string) (*client.CredentialCapacity, error)
+	GetClusterQuotas(kind, clusterID string) (*client.ClusterQuotaReport, error)
 	ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error)
 	CreateAnkraCloudQuotaRequestForAccount(request client.CreateAnkraCloudQuotaRequest) (*client.AnkraCloudQuotaRequest, error)
 	WithdrawAnkraCloudQuotaRequest(credentialID string, requestID string) (*client.AnkraCloudQuotaRequest, error)
@@ -1182,6 +1195,7 @@ type APIClient interface {
 	CreateAwsRoleCredential(request client.AwsRoleCredentialCreateRequest) (*client.AwsCredentialCreateResponse, error)
 	CreateAwsKeysCredential(request client.AwsKeysCredentialCreateRequest) (*client.AwsCredentialCreateResponse, error)
 	CreateProxmoxCluster(request client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+	PreflightProxmoxCluster(request client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionProxmoxCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
 	StopProxmoxCluster(clusterID string, options client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
 	StartProxmoxCluster(clusterID string, options client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
@@ -1223,6 +1237,7 @@ type APIClient interface {
 	CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 
 	CreateMorpheusCluster(request client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+	PreflightMorpheusCluster(request client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error)
 	DeprovisionMorpheusCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
 	StopMorpheusCluster(clusterID string, options client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
 	StartMorpheusCluster(clusterID string, options client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
@@ -1388,6 +1403,8 @@ type APIClient interface {
 	SetPipelineRepositoryCluster(ctx context.Context, repositoryID string, clusterID string) (*client.PipelineRepository, error)
 	SetPipelineRepositoryWorkspacesOnly(ctx context.Context, repositoryID string, isWorkspacesOnly bool) (*client.PipelineRepository, error)
 	SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
+	SetPipelineRepositoryActionCache(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
+	SetPipelineRepositoryCarProof(ctx context.Context, repositoryID string, carProof string) (*client.PipelineRepository, error)
 
 	UpWorkspace(ctx context.Context, request client.WorkspaceUpRequest) (*client.Workspace, bool, error)
 	ListWorkspaces(ctx context.Context, options client.ListWorkspacesOptions) (*client.WorkspaceList, error)

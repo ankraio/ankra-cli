@@ -49,9 +49,26 @@ var hetznerCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cni, _ := cmd.Flags().GetString("cni")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, hetznerNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, hetznerNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		sshKeyCredentialIDs = mergeSSHKeyCredentialIDs(sshKeyCredentialIDs, sshKeyCredentialID)
 
@@ -82,15 +99,18 @@ var hetznerCreateCmd = &cobra.Command{
 			req.KubernetesVersion = &kubeVersion
 		}
 		req.Description = createDescriptionFromFlags(cmd)
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.CNI = cni
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = createNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerServerType = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -99,6 +119,11 @@ var hetznerCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "Hetzner", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightHetznerCluster(req)
+			})
+		}
 		result, err := apiClient.CreateHetznerCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating Hetzner cluster: %w", err)
@@ -122,6 +147,11 @@ var hetznerCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// hetznerPreflightCmd runs the Hetzner create's checks over the create's own
+// flags and request, without creating anything.
+var hetznerPreflightCmd = newCreatePreflightCommand(hetznerCreateCmd, "Hetzner",
+	"the request's shape, the organisation's billing standing, the cluster name, the credential, whether the location offers every server type the cluster uses, and a Hetzner project limit the same credential met recently")
 
 // mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
@@ -639,6 +669,9 @@ var hetznerLocationsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing locations: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(locations)); renderError != nil || handled {
+			return renderError
+		}
 		if len(locations) == 0 {
 			fmt.Println("No locations available for this credential.")
 			return nil
@@ -663,6 +696,10 @@ var hetznerServerTypesCmd = &cobra.Command{
 		serverTypes, err := apiClient.ListHetznerServerTypes(credentialID, location)
 		if err != nil {
 			return fmt.Errorf("listing server types: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(serverTypes, availableOnly,
+			func(serverType client.HetznerServerType) bool { return serverType.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(serverTypes) == 0 {
 			fmt.Println("No server types available for this credential.")
@@ -715,9 +752,11 @@ func init() {
 	registerIncludeDNSFlag(hetznerCreateCmd)
 	registerGatewayAPIFlag(hetznerCreateCmd)
 	registerClusterClassificationFlags(hetznerCreateCmd)
-	hetznerCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated hcloud stack is committed to Git (optional)")
-	hetznerCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	hetznerCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	hetznerCreateCmd.Flags().String("cni", "", createCNIFlagUsage)
+	registerCreateGitopsFlags(hetznerCreateCmd)
+	registerCNIFeaturesFlag(hetznerCreateCmd)
+	registerK3sDisabledComponentsFlag(hetznerCreateCmd)
+	registerCreateNodeGroupFlag(hetznerNodeGroupRules, hetznerCreateCmd)
 
 	_ = hetznerCreateCmd.MarkFlagRequired("name")
 	_ = hetznerCreateCmd.MarkFlagRequired("credential-id")
@@ -756,6 +795,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		hetznerCreateCmd,
+		hetznerLocationsCmd,
+		hetznerServerTypesCmd,
 		hetznerDeprovisionCmd,
 		hetznerWorkersCmd,
 		hetznerScaleCmd,
@@ -794,6 +835,8 @@ func init() {
 	hetznerCmd.AddCommand(hetznerStopCmd)
 	hetznerCmd.AddCommand(hetznerStartCmd)
 	hetznerCmd.AddCommand(nodeGroupCmd)
+
+	attachCreatePreflight(hetznerCmd, hetznerCreateCmd, hetznerPreflightCmd)
 
 	clusterCmd.AddCommand(hetznerCmd)
 }
