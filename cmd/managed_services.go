@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -711,6 +713,22 @@ A phase not listed here comes from a newer platform and is shown as sent.
 The connection names the Secret and its keys only. Credential values are never
 shown here; they stay in the cluster.
 
+Day 2 lists what Ankra serves for the service after setup:
+  resize (...)                  the settings a resize review may change
+  storage growth                storage may grow in place; it never shrinks
+  upgrade                       an upgrade review may move it to another
+                                package version
+  rollback of a failed upgrade  a failed upgrade may be moved back to the
+                                version it left
+  owner credential rotation     Ankra rotates the shared owner credential
+  backups                       its profile version is backed up; whether it
+                                is now is what its setup decided
+It comes from the engine, the mode the service was set up in and the versions
+it runs, not from its state: a review that is open, or a service that is
+being retired, still refuses an action. An action not listed here comes from
+a newer platform and is shown as sent. A retired service, and a platform that
+predates the line, show none.
+
 A name that runs on more than one cluster needs --cluster.`,
 		Example: "  ankra services get orders-db\n  ankra services get orders-db --cluster prod -o json",
 		Args:    cobra.ExactArgs(1),
@@ -739,7 +757,9 @@ A name that runs on more than one cluster needs --cluster.`,
 }
 
 // serviceCapabilitiesSummary names the day-2 actions the platform serves for
-// a service, in the order its capabilities list them, or says it serves none.
+// a service, in the order its capabilities list them, then any a newer
+// platform sent that this CLI does not know, by name as sent, or says it
+// serves none.
 func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities) string {
 	var actions []string
 	if len(capabilities.Resize) > 0 {
@@ -760,10 +780,46 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 	if capabilities.Backups {
 		actions = append(actions, "backups")
 	}
+	for _, name := range slices.Sorted(maps.Keys(capabilities.Other)) {
+		if action, isServed := unknownCapabilityAction(name, capabilities.Other[name]); isServed {
+			actions = append(actions, action)
+		}
+	}
 	if len(actions) == 0 {
 		return "none served for this engine and mode yet"
 	}
 	return strings.Join(actions, ", ")
+}
+
+// unknownCapabilityAction names a capability member a newer platform sent
+// that this CLI does not know: served when it is true, a non-empty list (named
+// with its items) or any other value that is not false, null or empty, as
+// sent. A value this CLI cannot read is named too, rather than read as not
+// served.
+func unknownCapabilityAction(name string, raw json.RawMessage) (string, bool) {
+	var value interface{}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return name + " (" + string(raw) + ")", true
+	}
+	switch typed := value.(type) {
+	case nil:
+		return "", false
+	case bool:
+		return name, typed
+	case string:
+		return name + " (" + typed + ")", typed != ""
+	case []interface{}:
+		if len(typed) == 0 {
+			return "", false
+		}
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			items = append(items, fmt.Sprint(item))
+		}
+		return name + " (" + strings.Join(items, ", ") + ")", true
+	default:
+		return name + " (" + string(raw) + ")", true
+	}
 }
 
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
@@ -781,7 +837,13 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 		_, _ = fmt.Fprintf(out, "  Cluster:     %s\n", names.clusterWithID(instance.ClusterID))
 	}
 	_, _ = fmt.Fprintf(out, "  Mode:        %s\n", instance.Mode)
-	if instance.Capabilities != nil {
+	switch {
+	case instance.Capabilities == nil, instance.ReleasedAt != nil:
+		// A platform from before capabilities says nothing, and a retired
+		// service takes no day-2 action: Released below says so.
+	case instance.Retirement != nil && instance.Retirement.SettledAt == nil:
+		_, _ = fmt.Fprintln(out, "  Day 2:       none while the service is being retired")
+	default:
 		_, _ = fmt.Fprintf(out, "  Day 2:       %s\n", serviceCapabilitiesSummary(*instance.Capabilities))
 	}
 	_, _ = fmt.Fprintf(out, "  Location:    region %s, data boundary %s\n", instance.Region, instance.DataBoundary)
