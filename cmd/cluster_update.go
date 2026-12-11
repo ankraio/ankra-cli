@@ -129,8 +129,9 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 		return withExitCode(exitUsage, errors.New("--criticality is set together with --environment"))
 	}
 	description := strings.TrimSpace(descriptionFlag)
-	if isSettingDescription && utf8.RuneCountInString(description) > clusterDescriptionLimit {
-		return withExitCode(exitUsage, fmt.Errorf("--description must be at most %d characters", clusterDescriptionLimit))
+	if length := utf8.RuneCountInString(description); isSettingDescription && length > clusterDescriptionLimit {
+		return withExitCode(exitUsage, fmt.Errorf(
+			"--description is %d characters without its surrounding whitespace; it can be at most %d", length, clusterDescriptionLimit))
 	}
 	if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
 		return formatError
@@ -222,7 +223,7 @@ func init() {
 	clusterUpdateCmd.Flags().String("criticality", "",
 		"Reporting level: production, staging, development or disposable (default: the preset environment's own level; unchanged for a name of your own)")
 	clusterUpdateCmd.Flags().String("description", "",
-		"Cluster description, at most 1000 characters; --description \"\" clears it")
+		"Cluster description, at most 1000 characters once surrounding whitespace is dropped; --description \"\" clears it")
 	registerStructuredOutputFlags(clusterUpdateCmd)
 	clusterCmd.AddCommand(clusterUpdateCmd)
 }

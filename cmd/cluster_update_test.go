@@ -241,6 +241,16 @@ func TestClusterUpdateSetsTheDescription(t *testing.T) {
 			t.Errorf("unexpected output:\n%s", output)
 		}
 	})
+	t.Run("at the limit once trimmed", func(t *testing.T) {
+		mock := newClusterUpdateMock()
+		atLimit := strings.Repeat("d", clusterDescriptionLimit)
+		if _, runError := runClusterUpdateCommand(t, mock, "so-infrastructure", "--description", "  "+atLimit+"\n"); runError != nil {
+			t.Fatalf("surrounding whitespace is not counted, got %v", runError)
+		}
+		if len(mock.descriptions) != 1 || mock.descriptions[0] != atLimit {
+			t.Fatalf("description sent = %d values, want the %d-character text", len(mock.descriptions), clusterDescriptionLimit)
+		}
+	})
 	t.Run("cleared", func(t *testing.T) {
 		mock := newClusterUpdateMock()
 		output, runError := runClusterUpdateCommand(t, mock, "so-infrastructure", "--description", "")
@@ -292,7 +302,10 @@ func TestClusterUpdateRefusesABadDescriptionBeforeWriting(t *testing.T) {
 			mock := newClusterUpdateMock()
 			_, runError := runClusterUpdateCommand(t, mock, arguments...)
 			if runError == nil || exitCodeFor(runError) != exitUsage {
-				t.Errorf("expected a usage error, got %v", runError)
+				t.Fatalf("expected a usage error, got %v", runError)
+			}
+			if name == "description too long" && !strings.Contains(runError.Error(), "1001 characters without its surrounding whitespace") {
+				t.Errorf("the refusal should say how long the trimmed text is: %v", runError)
 			}
 			if len(mock.calls) != 0 || len(mock.descriptions) != 0 {
 				t.Errorf("wrote despite the usage error: %+v %q", mock.calls, mock.descriptions)
