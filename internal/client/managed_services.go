@@ -720,11 +720,38 @@ type ServiceInstance struct {
 	Connection            *ServiceConnection         `json:"connection" yaml:"connection"`
 	Health                *ServiceHealth             `json:"health" yaml:"health"`
 	Retirement            *ServiceInstanceRetirement `json:"retirement" yaml:"retirement"`
+	// Capabilities are the day-2 actions the platform serves for the service
+	// (ankra-otrxtu.46.6); nil from a platform that predates them.
+	Capabilities *ServiceInstanceCapabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
 	// Disconnections are the application environments a confirmed
 	// disconnection is taking off the service and has not finished with; they
 	// are no longer among Consumers. Only the single-instance read answers
 	// it; a listing and a platform from before disconnections carry none.
 	Disconnections *ServiceInstanceDisconnections `json:"disconnections,omitempty" yaml:"disconnections,omitempty"`
+}
+
+// ServiceInstanceCapabilities are the day-2 actions the platform serves for
+// a service: what its engine and the mode it was set up in allow, not whether
+// its state allows one now. A released or retiring service, or one with
+// another review open, is refused by the action itself.
+type ServiceInstanceCapabilities struct {
+	// Resize are the settings a resize review may change, in plan order;
+	// empty when no review resizes the service.
+	Resize []string `json:"resize" yaml:"resize"`
+	// StorageGrow says storage_gib may grow in place; it never shrinks.
+	StorageGrow bool `json:"storage_grow" yaml:"storage_grow"`
+	// Upgrade says an upgrade review may move the service to another
+	// package version.
+	Upgrade bool `json:"upgrade" yaml:"upgrade"`
+	// Rollback says a service whose upgrade roll failed may be moved back
+	// to the version that upgrade left.
+	Rollback bool `json:"rollback" yaml:"rollback"`
+	// Rotation says Ankra rotates the service's shared owner credential.
+	Rotation bool `json:"rotation" yaml:"rotation"`
+	// Backups says the engine's service profile declares protection, so a
+	// setup into an organisation with one verified backup vault is backed
+	// up into it.
+	Backups bool `json:"backups" yaml:"backups"`
 }
 
 // ServiceInstancePage is one page of the inventory, ascending by id. An empty

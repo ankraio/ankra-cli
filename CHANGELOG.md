@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services get` says which day-2 actions Ankra serves for the service.** A `Day 2:` line lists what can change after setup: the settings a resize may change, storage growth, upgrade, rollback of a failed upgrade, owner credential rotation and backups, or says none is served for that engine and mode yet. It comes from the engine and the mode the service was set up in, not from its state: a released or retiring service, or one with another review open, is still refused by the action itself. `-o json` and `-o yaml` carry the platform's `capabilities` member. A platform that predates it prints no line.
+
 ### Fixed
 
 - **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.

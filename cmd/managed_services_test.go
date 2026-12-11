@@ -2571,3 +2571,37 @@ func TestServicesOnADeletedClusterSayWhatRetirementDoes(t *testing.T) {
 		t.Errorf("get must name a deleted cluster it still knows the name of:\n%s", out.String())
 	}
 }
+
+func TestServicesGetSaysWhichDayTwoActionsThePlatformServes(t *testing.T) {
+	names := &serviceNames{clustersLoaded: true, clusters: map[string]string{}, packagesLoaded: true, packages: map[string]string{},
+		applicationsLoaded: true, applications: map[string]string{}}
+	instance := client.ServiceInstance{ID: fakeServiceInstanceID, Name: "orders-db", ClusterID: fakeServiceClusterID,
+		DeploymentState: "deployed", Readiness: "ready"}
+	for _, testCase := range []struct {
+		name         string
+		capabilities *client.ServiceInstanceCapabilities
+		want         string
+	}{
+		{name: "an older platform", capabilities: nil, want: ""},
+		{name: "an engine with nothing served", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{}},
+			want: "  Day 2:       none served for this engine and mode yet\n"},
+		{name: "PostgreSQL in customer mode", capabilities: &client.ServiceInstanceCapabilities{
+			Resize: []string{"instances", "storage_gib"}, StorageGrow: true, Upgrade: true, Rollback: true, Rotation: true, Backups: true},
+			want: "  Day 2:       resize (instances, storage_gib), storage growth, upgrade, rollback of a failed upgrade, owner credential rotation, backups\n"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			instance.Capabilities = testCase.capabilities
+			var out bytes.Buffer
+			printServiceInstance(&out, names, instance)
+			if testCase.want == "" {
+				if strings.Contains(out.String(), "Day 2:") {
+					t.Errorf("a platform that sends no capabilities must print no Day 2 line:\n%s", out.String())
+				}
+				return
+			}
+			if !strings.Contains(out.String(), testCase.want) {
+				t.Errorf("get must print %q:\n%s", testCase.want, out.String())
+			}
+		})
+	}
+}

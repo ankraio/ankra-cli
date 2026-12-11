@@ -738,6 +738,34 @@ A name that runs on more than one cluster needs --cluster.`,
 	return getCommand
 }
 
+// serviceCapabilitiesSummary names the day-2 actions the platform serves for
+// a service, in the order its capabilities list them, or says it serves none.
+func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities) string {
+	var actions []string
+	if len(capabilities.Resize) > 0 {
+		actions = append(actions, "resize ("+strings.Join(capabilities.Resize, ", ")+")")
+	}
+	if capabilities.StorageGrow {
+		actions = append(actions, "storage growth")
+	}
+	if capabilities.Upgrade {
+		actions = append(actions, "upgrade")
+	}
+	if capabilities.Rollback {
+		actions = append(actions, "rollback of a failed upgrade")
+	}
+	if capabilities.Rotation {
+		actions = append(actions, "owner credential rotation")
+	}
+	if capabilities.Backups {
+		actions = append(actions, "backups")
+	}
+	if len(actions) == 0 {
+		return "none served for this engine and mode yet"
+	}
+	return strings.Join(actions, ", ")
+}
+
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
 	_, _ = fmt.Fprintf(out, "Service %q\n", instance.Name)
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", instance.ID)
@@ -753,6 +781,9 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 		_, _ = fmt.Fprintf(out, "  Cluster:     %s\n", names.clusterWithID(instance.ClusterID))
 	}
 	_, _ = fmt.Fprintf(out, "  Mode:        %s\n", instance.Mode)
+	if instance.Capabilities != nil {
+		_, _ = fmt.Fprintf(out, "  Day 2:       %s\n", serviceCapabilitiesSummary(*instance.Capabilities))
+	}
 	_, _ = fmt.Fprintf(out, "  Location:    region %s, data boundary %s\n", instance.Region, instance.DataBoundary)
 	_, _ = fmt.Fprintf(out, "  Generation:  %d\n", instance.Generation)
 	_, _ = fmt.Fprintf(out, "  Created:     %s\n", instance.CreatedAt)
