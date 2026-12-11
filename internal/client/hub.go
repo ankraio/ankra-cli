@@ -87,8 +87,8 @@ func FetchHubCatalogue(ctx context.Context, baseURL string) (*HubCatalogue, erro
 		return nil, ErrHubUnavailable
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, newUnexpectedResponseErrorWithMessage(response.StatusCode,
-			fmt.Sprintf("unexpected status: %s", response.Status))
+		body, _ := readResponseBody(response)
+		return nil, readErrorFromResponse(response.StatusCode, response.Status, body)
 	}
 	var catalogue HubCatalogue
 	if decodeError := json.NewDecoder(io.LimitReader(response.Body, maxResponseBodySize)).Decode(&catalogue); decodeError != nil {

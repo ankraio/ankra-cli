@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"ankra/internal/client"
@@ -21,8 +23,11 @@ var scalewayCmd = &cobra.Command{
 var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
 	Short: "Stop a Scaleway cluster",
-	Long:  "Stop a Scaleway cluster by terminating its compute while preserving its configuration so it can be re-provisioned later.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Stop a Scaleway cluster. Scaleway powers the servers off and keeps them with their root storage, so etcd and the " +
+		"cluster's state survive and the next start powers them back on. A powered-off server bills no compute, but its " +
+		"root storage, the cluster's Public Gateway and its flexible IP keep billing while the cluster is stopped. " +
+		"A forced stop (--force) deletes the servers and their root storage instead of powering them off.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -57,8 +62,9 @@ var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 var scalewayStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "start <cluster_id|name>",
 	Short: "Start a stopped Scaleway cluster",
-	Long:  "Re-provision a stopped Scaleway cluster. Use --scope control_plane to bring up only the control plane.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Start a stopped Scaleway cluster: Ankra powers its servers back on and brings Kubernetes up again. " +
+		"Use --scope control_plane to bring up only the control plane.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(command *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -95,12 +101,15 @@ func init() {
 	registerThreeStateFlag(scalewayStopCmd, "preserve-state", preserveStateFlagUsage)
 	scalewayStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerScalewayCreateFlags(scalewayCreateCmd, scalewayPreflightCmd)
-	registerScalewayCatalogFlags(false, scalewayLocationsCmd)
-	registerScalewayCatalogFlags(true, scalewayNetworksCmd)
+	registerScalewayCatalogFlags(scalewayCatalogScopeNone, scalewayLocationsCmd)
+	registerScalewayCatalogFlags(scalewayCatalogScopeRegion, scalewayNetworksCmd)
+	// The type catalogs also read under a cluster, so --zone is required
+	// with --credential-id only, checked in RunE.
 	registerCatalogSourceFlags("Scaleway credential ID", scalewayInstanceTypesCmd, scalewayGatewayTypesCmd)
 	for _, command := range []*cobra.Command{scalewayInstanceTypesCmd, scalewayGatewayTypesCmd} {
-		command.Flags().String("region", "", "Scaleway region, e.g. fr-par")
-		command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1")
+		command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1 (required with --credential-id)")
+		command.Flags().String("region", "", "Not read: the zone names its region")
+		_ = command.Flags().MarkHidden("region")
 	}
 	registerStructuredOutputFlags(
 		scalewayCreateCmd, scalewayPreflightCmd, scalewayDeprovisionCmd,
@@ -408,7 +417,9 @@ var scalewayK8sVersionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comma
 
 var scalewayLocationsCmd = &cobra.Command{
 	Use:   "locations",
-	Short: "List Scaleway regions and zones available to a credential",
+	Short: "List the Scaleway regions and zones",
+	Long: "List every Scaleway region and its zones. This is Scaleway's fixed list of locations, the same for every " +
+		"credential: --credential-id must name a Scaleway credential of the organisation, but it does not narrow the list.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		result, listError := apiClient.ListScalewayLocations(credentialID)
@@ -423,7 +434,7 @@ var scalewayLocationsCmd = &cobra.Command{
 		}
 
 		if len(result.Locations) == 0 {
-			fmt.Println("No locations available for this credential.")
+			fmt.Println("No locations listed.")
 			return nil
 		}
 		t := table.NewWriter()
@@ -441,7 +452,8 @@ var scalewayLocationsCmd = &cobra.Command{
 var scalewayInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
 	Short: "List Scaleway instance types (commercial types) for a zone",
-	Long: `List Scaleway instance types (commercial types) for a zone.
+	Long: `List the Scaleway instance types (commercial types) offered in one zone.
+--zone is required with --credential-id: types and prices differ per zone.
 
 Pass --cluster instead of --credential-id to list the types under an existing
 cluster's own credential in the cluster's own zone: the types its node groups
@@ -458,6 +470,9 @@ can take.`,
 		if clusterID != "" {
 			result, listError = apiClient.ListScalewayClusterInstanceTypes(clusterID)
 		} else {
+			if zone == "" {
+				return withExitCode(exitUsage, errors.New("--zone is required with --credential-id"))
+			}
 			result, listError = apiClient.ListScalewayInstanceTypes(credentialID, region, zone)
 		}
 		if listError != nil {
@@ -481,18 +496,17 @@ can take.`,
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Name", "vCPU", "Memory (GB)", "Arch", "Monthly"})
+		t.AppendHeader(table.Row{"Name", "vCPU", "Memory", "Arch", "Hourly (EUR)", "Monthly (EUR)", "Available"})
 		for _, instanceType := range result.InstanceTypes {
 			t.AppendRow(table.Row{
-				instanceType.Name, instanceType.CPUs, instanceType.MemoryGB,
-				instanceType.Architecture,
-				fmt.Sprintf("%.2f %s", instanceType.MonthlyPrice, strings.ToUpper(instanceType.Currency)),
+				instanceType.Name, instanceType.VCPUs, scalewayMemory(instanceType.MemoryBytes),
+				orDash(instanceType.Arch),
+				scalewayEUR(instanceType.HourlyEUR, 4), scalewayEUR(instanceType.MonthlyEUR, 2),
+				yesNo(instanceType.Available),
 			})
 		}
 		t.Render()
-		if !result.PricingComplete {
-			fmt.Println(text.FgYellow.Sprint("\nPricing is incomplete: gateway, flexible IP and dependent networking prices are not published by Scaleway."))
-		}
+		printScalewayPricingGaps(result)
 		return nil
 	},
 }
@@ -500,7 +514,8 @@ can take.`,
 var scalewayGatewayTypesCmd = &cobra.Command{
 	Use:   "gateway-types",
 	Short: "List Scaleway Public Gateway types for a zone",
-	Long: `List Scaleway Public Gateway types for a zone.
+	Long: `List the Scaleway Public Gateway types offered in one zone. --zone is
+required with --credential-id.
 
 Pass --cluster instead of --credential-id to list the types under an existing
 cluster's own credential in the cluster's own zone.`,
@@ -516,6 +531,9 @@ cluster's own credential in the cluster's own zone.`,
 		if clusterID != "" {
 			result, listError = apiClient.ListScalewayClusterGatewayTypes(clusterID)
 		} else {
+			if zone == "" {
+				return withExitCode(exitUsage, errors.New("--zone is required with --credential-id"))
+			}
 			result, listError = apiClient.ListScalewayGatewayTypes(credentialID, region, zone)
 		}
 		if listError != nil {
@@ -539,21 +557,72 @@ cluster's own credential in the cluster's own zone.`,
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Name", "Monthly"})
+		t.AppendHeader(table.Row{"Name", "Bandwidth", "Zone"})
 		for _, gatewayType := range result.GatewayTypes {
 			t.AppendRow(table.Row{
-				gatewayType.Name,
-				fmt.Sprintf("%.2f %s", gatewayType.MonthlyPrice, strings.ToUpper(gatewayType.Currency)),
+				gatewayType.Name, scalewayBandwidth(gatewayType.Bandwidth), orDash(gatewayType.Zone),
 			})
 		}
 		t.Render()
+		printScalewayPricingGaps(result)
 		return nil
 	},
+}
+
+// scalewayMemory writes an instance type's RAM, which Scaleway gives in
+// bytes, in binary units ("2 GiB", "512 MiB"), and "-" when the platform
+// sent none.
+func scalewayMemory(memoryBytes uint64) string {
+	if memoryBytes == 0 {
+		return "-"
+	}
+	return formatBytesGiB(int64(memoryBytes))
+}
+
+// scalewayEUR writes a price in EUR to the given precision, and "-" for a
+// type Scaleway quotes no price for: printing 0.00 there would read as free.
+func scalewayEUR(amount float64, precision int) string {
+	if amount <= 0 {
+		return "-"
+	}
+	return strconv.FormatFloat(amount, 'f', precision, 64)
+}
+
+// scalewayBandwidth writes a Public Gateway size's bandwidth, which Scaleway
+// gives in bits per second, in decimal units ("100 Mbps", "1 Gbps").
+func scalewayBandwidth(bitsPerSecond uint64) string {
+	if bitsPerSecond == 0 {
+		return "-"
+	}
+	units := []string{"bps", "Kbps", "Mbps", "Gbps", "Tbps"}
+	value := float64(bitsPerSecond)
+	unit := 0
+	for value >= 1000 && unit < len(units)-1 {
+		value /= 1000
+		unit++
+	}
+	return strconv.FormatFloat(value, 'f', -1, 64) + " " + units[unit]
+}
+
+// printScalewayPricingGaps names what a catalog's prices leave out, in the
+// platform's own words, when it says its pricing is incomplete: the gateway
+// API publishes no prices at all, so the gateway-types table has no price
+// column to misread.
+func printScalewayPricingGaps(result *client.ScalewayCatalogResult) {
+	if result.PricingComplete {
+		return
+	}
+	reasons := result.IncompleteReason
+	if len(reasons) == 0 {
+		reasons = []string{"Scaleway does not publish every price this catalog depends on"}
+	}
+	fmt.Println(text.FgYellow.Sprint("\nPricing is incomplete: " + strings.Join(reasons, "; ") + "."))
 }
 
 var scalewayNetworksCmd = &cobra.Command{
 	Use:   "networks",
 	Short: "List Scaleway Private Networks a credential can adopt",
+	Long:  "List the Private Networks in one region of the credential's Scaleway project. --region is required.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		region, _ := cmd.Flags().GetString("region")
@@ -623,14 +692,37 @@ func registerScalewayCreateFlags(commands ...*cobra.Command) {
 	}
 }
 
-// registerScalewayCatalogFlags declares the credential-scoped catalog flags.
-func registerScalewayCatalogFlags(zoned bool, commands ...*cobra.Command) {
+// scalewayCatalogScope is the location a Scaleway catalog route reads: the
+// instance and gateway type routes refuse a request without a zone, the
+// Private Network route one without a region, and locations takes neither.
+type scalewayCatalogScope int
+
+const (
+	scalewayCatalogScopeNone scalewayCatalogScope = iota
+	scalewayCatalogScopeZone
+	scalewayCatalogScopeRegion
+)
+
+// registerScalewayCatalogFlags declares the credential-scoped catalog flags
+// and requires the location the route reads, so a missing one is refused
+// before anything is sent (exit 2) instead of by the platform. The other
+// location flag the commands always took is kept, hidden, so a script that
+// passes it still runs; the route does not read it.
+func registerScalewayCatalogFlags(scope scalewayCatalogScope, commands ...*cobra.Command) {
 	for _, command := range commands {
 		command.Flags().String("credential-id", "", "Scaleway credential ID (required)")
 		_ = command.MarkFlagRequired("credential-id")
-		if zoned {
-			command.Flags().String("region", "", "Scaleway region, e.g. fr-par")
-			command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1")
+		switch scope {
+		case scalewayCatalogScopeZone:
+			command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1 (required)")
+			command.Flags().String("region", "", "Not read: the zone names its region")
+			_ = command.MarkFlagRequired("zone")
+			_ = command.Flags().MarkHidden("region")
+		case scalewayCatalogScopeRegion:
+			command.Flags().String("region", "", "Scaleway region, e.g. fr-par (required)")
+			command.Flags().String("zone", "", "Not read: Private Networks are regional")
+			_ = command.MarkFlagRequired("region")
+			_ = command.Flags().MarkHidden("zone")
 		}
 	}
 }
