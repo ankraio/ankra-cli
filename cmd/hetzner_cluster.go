@@ -14,7 +14,9 @@ import (
 var hetznerCmd = &cobra.Command{
 	Use:   "hetzner",
 	Short: "Manage Hetzner clusters",
-	Long:  "Commands to create, deprovision, and scale Hetzner clusters.",
+	Long: providerGroupLong(`Create Hetzner clusters, read the Hetzner catalog a create needs, stop and
+start a cluster, and manage its bastion, control plane, etcd members, nodes
+and OS patches.`, true),
 }
 
 var hetznerCreateCmd = &cobra.Command{
@@ -153,7 +155,7 @@ var hetznerCreateCmd = &cobra.Command{
 var hetznerPreflightCmd = newCreatePreflightCommand(hetznerCreateCmd, "Hetzner",
 	"the request's shape, the organisation's billing standing, the cluster name, the credential, whether the location offers every server type the cluster uses, and a Hetzner project limit the same credential met recently")
 
-// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
+// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner or UpCloud create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
 // names, each once, in the order given. The single flag used to be dropped
 // whenever the list flag was also set, so a key the user asked for was
@@ -687,7 +689,9 @@ var hetznerLocationsCmd = &cobra.Command{
 var hetznerServerTypesCmd = &cobra.Command{
 	Use:   "server-types",
 	Short: "List Hetzner server types and availability",
-	Long:  "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest.",
+	Long: "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest. " +
+		"CPU TYPE is Hetzner's shared or dedicated vCPU; CPU and X86 are the CPU maker and the x86-64 level Hetzner's documentation gives for the type's family " +
+		"(v3 and up have AVX2), '-' where it gives none. A price of '-' is unknown, not free; -o json carries the CPU model in Hetzner's words.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		location, _ := cmd.Flags().GetString("location")
@@ -710,7 +714,8 @@ var hetznerServerTypesCmd = &cobra.Command{
 			header = fmt.Sprintf("Server types for location %s", location)
 		}
 		fmt.Printf("%s:\n", header)
-		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %s\n", "NAME", "CORES", "MEMORY", "DISK", "ARCH", "PRICE/MO", "AVAILABLE")
+		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %-13s %-4s %-10s %s\n",
+			"NAME", "CORES", "MEMORY", "DISK", "ARCH", "CPU TYPE", "CPU", "X86", "PRICE/MO", "AVAILABLE")
 		for _, st := range serverTypes {
 			if availableOnly && !st.Available {
 				continue
@@ -719,8 +724,9 @@ var hetznerServerTypesCmd = &cobra.Command{
 			if !st.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10.2f %s\n",
-				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, st.PriceMonthly, available)
+			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10s %-13s %-4s %-10s %s\n",
+				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, orDash(st.CPUType),
+				documentedCPUVendor(st.CPUVendor), x86LevelLabel(st.X86_64Level), formatOptionalPrice(st.PriceMonthly), available)
 		}
 		return nil
 	},

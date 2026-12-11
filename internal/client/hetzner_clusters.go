@@ -18,16 +18,24 @@ type HetznerLocation struct {
 	NetworkZone string `json:"network_zone"`
 }
 
+// HetznerServerType is one Hetzner Cloud server type. PriceMonthly is nil
+// when the platform has no price for the location, which is unknown, never
+// free. CPUType is Hetzner's own shared/dedicated; CPUVendor, CPUModel and
+// X86_64Level are what Hetzner documents about the CPU behind the type, nil
+// when it documents nothing (and always from an older Ankra API).
 type HetznerServerType struct {
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Cores        int     `json:"cores"`
-	Memory       float64 `json:"memory"`
-	Disk         int     `json:"disk"`
-	Architecture string  `json:"architecture"`
-	CPUType      string  `json:"cpu_type"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Cores        int      `json:"cores"`
+	Memory       float64  `json:"memory"`
+	Disk         int      `json:"disk"`
+	Architecture string   `json:"architecture"`
+	CPUType      string   `json:"cpu_type"`
+	PriceMonthly *float64 `json:"price_monthly"`
+	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
 }
 
 type NodeTaint struct {
@@ -375,6 +383,9 @@ type ScaleNodeGroupRequest struct {
 	// honouring their pods' PodDisruptionBudgets (see DrainOptions).
 	// Omitted when false.
 	ForceDrain bool `json:"force_drain,omitempty"`
+	// RemoveNodes names the nodes a scale-down removes instead of the ones
+	// the platform picks (see DrainOptions). Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 type ScaleNodeGroupResult struct {
@@ -437,6 +448,10 @@ type NodeGroupAutoscalingRequest struct {
 	Enabled  bool `json:"enabled"`
 	MinCount int  `json:"min_count"`
 	MaxCount int  `json:"max_count"`
+	// RemoveNodes names the nodes the scale-down to a lowered MaxCount
+	// removes instead of the least busy ones, exactly as many as it removes.
+	// Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 // NodeGroupAutoscalingResult is the GET/PUT autoscaling response body. The
@@ -485,7 +500,7 @@ func (c *Client) AddHetznerNodeGroup(ctx context.Context, clusterID string, req 
 
 func (c *Client) ScaleHetznerNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}

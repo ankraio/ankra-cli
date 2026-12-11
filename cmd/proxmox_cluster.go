@@ -14,7 +14,9 @@ var proxmoxCmd = &cobra.Command{
 	Use:     "proxmox",
 	Aliases: []string{"pve"},
 	Short:   "Manage Proxmox VE clusters",
-	Long:    "Commands to create, stop, start, and inspect Proxmox VE clusters.",
+	Long: providerGroupLong(`Create Proxmox VE clusters, read the hosts, bridges, storages, templates and
+size presets a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, true),
 }
 
 // validateProxmoxOverlayFlags refuses the overlay flag pairs the platform
