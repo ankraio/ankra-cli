@@ -4164,6 +4164,14 @@ func (m mockClientAdapter) GetNamespaceCostHistory(a0 string, a1 int, a2 string)
 	}
 	return baseMock{}.GetNamespaceCostHistory(a0, a1, a2)
 }
+func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceInventoryOptions) (*client.NamespaceInventory, error) {
+	if target, ok := m.target.(interface {
+		GetNamespaceInventory(a0 string, a1 client.NamespaceInventoryOptions) (*client.NamespaceInventory, error)
+	}); ok {
+		return target.GetNamespaceInventory(a0, a1)
+	}
+	return baseMock{}.GetNamespaceInventory(a0, a1)
+}
 func (m mockClientAdapter) GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error) {
 	if target, ok := m.target.(interface {
 		GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error)
@@ -13120,6 +13128,9 @@ var _ interface {
 var _ interface {
 	UpdateUpcloudNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	GetNamespaceInventory(a0 string, a1 client.NamespaceInventoryOptions) (*client.NamespaceInventory, error)
+} = (*inventoryMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*k8sResourcesMock)(nil)

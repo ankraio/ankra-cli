@@ -1,0 +1,268 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"ankra/internal/client"
+)
+
+var clusterInventoryCmd = withClusterArgument(clusterSelectionAllowed, &cobra.Command{
+	Use:   "inventory [cluster]",
+	Short: "Show every object in chosen namespaces and how it would become part of a Stack",
+	Long: `Read every object in the namespaces you name and give each one exactly one
+verdict on how it would become part of a Stack:
+
+  managed           a Stack already manages it
+  other_owner       another tool manages it (Flux, Argo CD, OLM, or one named
+                    by its managed-by label)
+  data              it holds data, which moves with a backup, not a manifest
+  part_of_release   a Helm release installed it
+  generated         another object made it, or the cluster keeps it itself
+  secret            a Secret nothing else claims: it travels as a secret slot
+                    or an encrypted path, and its values are never shown
+  shared            a cluster-wide CustomResourceDefinition the namespaces need
+  loose             nothing claims it: it becomes a manifest
+
+The verdict counts come first, then the objects grouped by verdict, each with
+the evidence for its verdict, then the namespaces' Helm releases.
+
+Objects are read live from the cluster; Secrets are read from the platform's
+synced copy, which holds key names only, never values. A type that could not be
+read is listed under "Not read" with the reason, and none of its objects is
+listed: its absence there does not mean the namespace has none. Nothing on the
+cluster changes.
+
+The inventory is part of the Namespaces to a Stack preview. For an
+organisation the preview is not open to, the platform answers not found
+(exit 3).
+
+Name 1 to 20 namespaces with --namespace, repeated or comma-separated. Left
+out, the cluster is --cluster or the one 'ankra cluster select' saved. Needs
+kubernetes.read on the cluster.`,
+	Example: `  ankra cluster inventory prod --namespace shop
+  ankra cluster inventory --namespace shop --namespace billing -o json`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		namespaces, _ := cmd.Flags().GetStringSlice("namespace")
+		namespaces = nonEmptyNamespaces(namespaces)
+		if len(namespaces) == 0 {
+			return withExitCode(exitUsage, errors.New("name the namespaces to read with --namespace"))
+		}
+		pageSize, _ := cmd.Flags().GetInt("page-size")
+		if pageSize < 0 {
+			return withExitCode(exitUsage, errors.New("--page-size must be 1 or more"))
+		}
+		typed, clusterID, resolveError := resolveOptionalClusterArg(cmd, args)
+		if resolveError != nil {
+			return resolveError
+		}
+		inventory, readError := readWholeNamespaceInventory(clusterID, namespaces, pageSize)
+		if readError != nil {
+			return fmt.Errorf("reading the namespace inventory of %s: %w", typed, readError)
+		}
+		if rendered, renderError := renderStructured(cmd, inventory); rendered || renderError != nil {
+			return renderError
+		}
+		printNamespaceInventory(cmd.OutOrStdout(), typed, inventory)
+		return nil
+	},
+})
+
+// namespaceInventoryMaximumPages bounds how many pages one run follows: at
+// the platform's largest page that is far beyond any namespace set it
+// serves, so reaching it means the cursor is not advancing.
+const namespaceInventoryMaximumPages = 200
+
+// nonEmptyNamespaces drops blank entries a trailing comma leaves.
+func nonEmptyNamespaces(namespaces []string) []string {
+	kept := make([]string, 0, len(namespaces))
+	for _, namespace := range namespaces {
+		if trimmed := strings.TrimSpace(namespace); trimmed != "" {
+			kept = append(kept, trimmed)
+		}
+	}
+	return kept
+}
+
+// readWholeNamespaceInventory reads every page of the inventory and returns
+// it as one answer with every object. The first page's summary, releases and
+// notes already cover every object; a later page adds only objects. A change
+// to the namespaces between pages is the platform's 409, returned as is.
+func readWholeNamespaceInventory(clusterID string, namespaces []string, pageSize int) (*client.NamespaceInventory, error) {
+	options := client.NamespaceInventoryOptions{Namespaces: namespaces, Limit: pageSize}
+	first, readError := apiClient.GetNamespaceInventory(clusterID, options)
+	if readError != nil {
+		return nil, readError
+	}
+	whole := *first
+	whole.Objects = append([]client.NamespaceInventoryObject(nil), first.Objects...)
+	page := first
+	for pageCount := 1; page.Truncated; pageCount++ {
+		if page.Continue == "" || pageCount >= namespaceInventoryMaximumPages {
+			return nil, errors.New("the platform kept answering more objects without a way to read them; try again")
+		}
+		options.Continue = page.Continue
+		next, pageError := apiClient.GetNamespaceInventory(clusterID, options)
+		if pageError != nil {
+			return nil, pageError
+		}
+		whole.Objects = append(whole.Objects, next.Objects...)
+		page = next
+	}
+	whole.Truncated = false
+	whole.Continue = ""
+	return &whole, nil
+}
+
+// namespaceInventoryVerdicts are the verdicts in the platform's precedence
+// order, each with the line its group is headed by.
+var namespaceInventoryVerdicts = []struct {
+	verdict string
+	meaning string
+}{
+	{"managed", "a Stack already manages it"},
+	{"other_owner", "another tool manages it"},
+	{"data", "holds data: moves with a backup, not as a manifest"},
+	{"part_of_release", "a Helm release installed it"},
+	{"generated", "another object made it, or the cluster keeps it"},
+	{"secret", "a Secret: travels as a secret slot or encrypted path, values never shown"},
+	{"shared", "a cluster-wide definition the namespaces need"},
+	{"loose", "nothing claims it: it becomes a manifest"},
+}
+
+// namespaceInventoryEvidenceWidth caps the evidence column so a long detail
+// does not wrap a terminal line.
+const namespaceInventoryEvidenceWidth = 96
+
+// printNamespaceInventory writes the human-readable inventory: the verdict
+// counts, the objects grouped by verdict, the releases, then what could not
+// be read, so an unread type is never mistaken for an empty one.
+func printNamespaceInventory(output io.Writer, clusterReference string, inventory *client.NamespaceInventory) {
+	_, _ = fmt.Fprintf(output, "Cluster:     %s\n", clusterReference)
+	_, _ = fmt.Fprintf(output, "Namespaces:  %s\n", strings.Join(inventory.Namespaces, ", "))
+	_, _ = fmt.Fprintf(output, "Read at:     %s\n", inventory.ReadAt.UTC().Format("2006-01-02 15:04 UTC"))
+	_, _ = fmt.Fprintf(output, "Objects:     %d\n\n", inventory.TotalObjects)
+
+	writer := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(writer, "VERDICT\tOBJECTS\tMEANING")
+	for _, entry := range namespaceInventoryVerdicts {
+		_, _ = fmt.Fprintf(writer, "%s\t%d\t%s\n", entry.verdict, inventory.Summary[entry.verdict], entry.meaning)
+	}
+	_ = writer.Flush()
+
+	objectsByVerdict := map[string][]client.NamespaceInventoryObject{}
+	for _, object := range inventory.Objects {
+		objectsByVerdict[object.Verdict] = append(objectsByVerdict[object.Verdict], object)
+	}
+	for _, entry := range namespaceInventoryVerdicts {
+		printNamespaceInventoryGroup(output, entry.verdict, objectsByVerdict[entry.verdict])
+		delete(objectsByVerdict, entry.verdict)
+	}
+	for verdict, objects := range objectsByVerdict {
+		printNamespaceInventoryGroup(output, verdict, objects)
+	}
+
+	if len(inventory.Releases) > 0 {
+		_, _ = fmt.Fprintf(output, "\nHelm releases (%d)\n", len(inventory.Releases))
+		releaseWriter := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+		_, _ = fmt.Fprintln(releaseWriter, "NAMESPACE\tNAME\tSTATUS\tREVISION\tCHART\tAPP VERSION\tMANAGED BY")
+		for _, release := range inventory.Releases {
+			_, _ = fmt.Fprintf(releaseWriter, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", release.Namespace, release.Name,
+				orDash(release.Status), release.Revision, orDash(release.Chart), orDash(release.AppVersion),
+				namespaceInventoryReleaseManager(release))
+		}
+		_ = releaseWriter.Flush()
+	}
+
+	if len(inventory.ReadFromStoredCopy) > 0 {
+		_, _ = fmt.Fprintln(output, "\nRead from the platform's synced copy:")
+		for _, note := range inventory.ReadFromStoredCopy {
+			_, _ = fmt.Fprintf(output, "  %s: %s\n", namespaceInventoryTypeName(note), note.Reason)
+		}
+	}
+	if len(inventory.NotRead) > 0 {
+		_, _ = fmt.Fprintln(output, "\nNot read (none of these types' objects is listed above):")
+		for _, note := range inventory.NotRead {
+			where := "every namespace"
+			if len(note.Namespaces) > 0 {
+				where = strings.Join(note.Namespaces, ", ")
+			}
+			_, _ = fmt.Fprintf(output, "  %s in %s: %s\n", namespaceInventoryTypeName(note), where, note.Reason)
+		}
+	}
+}
+
+// printNamespaceInventoryGroup writes one verdict's objects, with the first
+// piece of evidence for each and the release, owner or stack it names.
+func printNamespaceInventoryGroup(output io.Writer, verdict string, objects []client.NamespaceInventoryObject) {
+	if len(objects) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(output, "\n%s (%d)\n", verdict, len(objects))
+	writer := tabwriter.NewWriter(output, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(writer, "KIND\tNAMESPACE\tNAME\tCARRIED\tWHY")
+	for _, object := range objects {
+		carried := "yes"
+		if !object.Carried {
+			carried = "no"
+		}
+		_, _ = fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", object.Kind, orDash(object.Namespace), object.Name, carried,
+			truncateCell(namespaceInventoryWhy(object), namespaceInventoryEvidenceWidth))
+	}
+	_ = writer.Flush()
+}
+
+// namespaceInventoryWhy is the one line that explains an object's verdict:
+// its first piece of evidence, then why it is not carried when it is not,
+// then a Secret's key names.
+func namespaceInventoryWhy(object client.NamespaceInventoryObject) string {
+	parts := []string{}
+	if len(object.Evidence) > 0 {
+		parts = append(parts, object.Evidence[0].Detail)
+	}
+	if object.Reason != "" {
+		parts = append(parts, object.Reason)
+	}
+	if len(object.SecretKeys) > 0 {
+		parts = append(parts, "keys: "+strings.Join(object.SecretKeys, ", "))
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// namespaceInventoryReleaseManager names what manages a release: its stack,
+// Ankra without a stack the platform could name, or nothing.
+func namespaceInventoryReleaseManager(release client.NamespaceInventoryRelease) string {
+	switch {
+	case release.Stack != nil:
+		return "stack " + release.Stack.Name
+	case release.ManagedByAnkra:
+		return "Ankra"
+	default:
+		return "-"
+	}
+}
+
+// namespaceInventoryTypeName names a type note's kind with its apiVersion,
+// when it has one.
+func namespaceInventoryTypeName(note client.NamespaceInventoryTypeNote) string {
+	if note.APIVersion == "" {
+		return note.Kind
+	}
+	return note.Kind + " (" + note.APIVersion + ")"
+}
+
+func init() {
+	clusterCmd.AddCommand(clusterInventoryCmd)
+	clusterInventoryCmd.Flags().StringSliceP("namespace", "n", nil, "Namespace to read (repeat or comma-separate, 1 to 20)")
+	clusterInventoryCmd.Flags().Int("page-size", 0, "Objects per request while reading every page (default: the platform's)")
+	registerStructuredOutputFlags(clusterInventoryCmd)
+}

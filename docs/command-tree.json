@@ -504,6 +504,7 @@
     "ankra cluster hetzner stop",
     "ankra cluster hetzner workers",
     "ankra cluster info",
+    "ankra cluster inventory",
     "ankra cluster k3s-disabled-components get",
     "ankra cluster k3s-disabled-components set",
     "ankra cluster k3s-versions",

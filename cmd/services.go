@@ -1307,6 +1307,7 @@ type APIClient interface {
 	EnableClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterProviderIncidents(clusterID string) (*client.ProviderIncidentsResponse, error)
+	GetNamespaceInventory(clusterID string, options client.NamespaceInventoryOptions) (*client.NamespaceInventory, error)
 
 	ListAlertRules(options client.ListAlertRulesOptions) (*client.AlertRuleList, error)
 	GetAlertRule(alertID string) (*client.AlertRuleDetail, error)
