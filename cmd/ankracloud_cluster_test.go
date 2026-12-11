@@ -67,7 +67,10 @@ func (mock *ankraCloudClusterMock) ListAnkraCloudZones(credentialID string) (*cl
 	return mock.recordCatalog("zones:" + credentialID)
 }
 
-func (mock *ankraCloudClusterMock) ListAnkraCloudPlans(credentialID string) (*client.AnkraCloudCatalogResult, error) {
+func (mock *ankraCloudClusterMock) ListAnkraCloudPlans(credentialID, zone string) (*client.AnkraCloudCatalogResult, error) {
+	if zone != "" {
+		return mock.recordCatalog("plans:" + credentialID + ":" + zone)
+	}
 	return mock.recordCatalog("plans:" + credentialID)
 }
 
@@ -316,6 +319,17 @@ func TestAnkraCloudPreflightPassesAndFails(t *testing.T) {
 	if len(failing.createRequests) != 0 {
 		t.Errorf("preflight created a cluster")
 	}
+
+	noRoom := &ankraCloudClusterMock{preflightResult: client.AnkraCloudPreflightResult{
+		Items: []client.AnkraCloudPreflightItem{
+			{Check: "plan", Status: "pass", Message: "premium-16c-64g is sold"},
+			{Check: "capacity", Status: "fail", Message: "Ankra Cloud cannot place a new premium-16c-64g server in zone se-sto1 now (control plane)"},
+		},
+	}}
+	output, runError = runAnkraCloudCommand(t, noRoom, append([]string{"preflight"}, ankraCloudRequiredCreateArguments...)...)
+	if runError == nil || !strings.Contains(output, "capacity") || !strings.Contains(output, "cannot place a new premium-16c-64g") {
+		t.Fatalf("no-room preflight: error %v, output %q; want an error and the capacity check", runError, output)
+	}
 }
 
 func TestAnkraCloudLifecycleCommands(t *testing.T) {
@@ -413,6 +427,7 @@ func TestAnkraCloudPlansNeedsExactlyOneSource(t *testing.T) {
 	for _, arguments := range [][]string{
 		{"plans"},
 		{"plans", "--credential-id", "credential-1", "--cluster", testClusterID},
+		{"plans", "--cluster", testClusterID, "--zone", "se-sto1"},
 	} {
 		mock := &ankraCloudClusterMock{}
 		if _, runError := runAnkraCloudCommand(t, mock, arguments...); exitCodeFor(runError) != exitUsage {
@@ -421,6 +436,47 @@ func TestAnkraCloudPlansNeedsExactlyOneSource(t *testing.T) {
 		if len(mock.catalogCalls) != 0 {
 			t.Errorf("%v: catalog calls = %v, want none", arguments, mock.catalogCalls)
 		}
+	}
+}
+
+func TestAnkraCloudPlansInAZoneShowTheRoomAndWhyNot(t *testing.T) {
+	fixture := client.AnkraCloudCatalogResult{
+		AvailabilityZone: "se-sto1",
+		PricingComplete:  true,
+		Plans: []client.AnkraCloudPlan{
+			{Name: "starter-2c-4g", Available: true, AvailabilityStatus: "available"},
+			{Name: "premium-16c-64g", Available: false, AvailabilityStatus: "unavailable", UnavailableReason: "no_capacity",
+				AvailabilityDetail: "No host in the zone has room for this plan now."},
+			{Name: "premium-2c-4g", Available: false, AvailabilityStatus: "unavailable", UnavailableReason: "withdrawn"},
+			{Name: "cloud-native-8c-32g", Available: true, AvailabilityStatus: "unknown",
+				AvailabilityDetail: "Ankra Cloud did not say whether zone se-sto1 has room for plan cloud-native-8c-32g"},
+		},
+	}
+	mock := &ankraCloudClusterMock{catalogResult: fixture}
+	stderr := captureStderr(t, func() {
+		output, runError := runAnkraCloudCommand(t, mock, "plans", "--credential-id", "credential-1", "--zone", "se-sto1")
+		if runError != nil {
+			t.Fatalf("plans --zone: %v", runError)
+		}
+		if len(mock.catalogCalls) != 1 || mock.catalogCalls[0] != "plans:credential-1:se-sto1" {
+			t.Errorf("catalog calls = %v, want the plans read for se-sto1", mock.catalogCalls)
+		}
+		expectedCells := map[string]string{
+			"starter-2c-4g":       "yes",
+			"premium-16c-64g":     "no (no room)",
+			"premium-2c-4g":       "no (withdrawn)",
+			"cloud-native-8c-32g": "unknown",
+		}
+		for _, line := range strings.Split(output, "\n") {
+			for plan, cell := range expectedCells {
+				if strings.Contains(line, " "+plan+" ") && !strings.Contains(line, cell) {
+					t.Errorf("%s line = %q, want %q", plan, line, cell)
+				}
+			}
+		}
+	})
+	if !strings.Contains(stderr, "room in se-sto1") || !strings.Contains(stderr, "did not say whether zone se-sto1") {
+		t.Errorf("stderr = %q, want the zone the room was read for and why one was unknown", stderr)
 	}
 }
 

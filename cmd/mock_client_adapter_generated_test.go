@@ -5676,13 +5676,13 @@ func (m mockClientAdapter) ListAnkraCloudNodeGroups(a0 string) (*client.NodeGrou
 	}
 	return baseMock{}.ListAnkraCloudNodeGroups(a0)
 }
-func (m mockClientAdapter) ListAnkraCloudPlans(a0 string) (*client.AnkraCloudCatalogResult, error) {
+func (m mockClientAdapter) ListAnkraCloudPlans(a0 string, a1 string) (*client.AnkraCloudCatalogResult, error) {
 	if target, ok := m.target.(interface {
-		ListAnkraCloudPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+		ListAnkraCloudPlans(a0 string, a1 string) (*client.AnkraCloudCatalogResult, error)
 	}); ok {
-		return target.ListAnkraCloudPlans(a0)
+		return target.ListAnkraCloudPlans(a0, a1)
 	}
-	return baseMock{}.ListAnkraCloudPlans(a0)
+	return baseMock{}.ListAnkraCloudPlans(a0, a1)
 }
 func (m mockClientAdapter) ListAnkraCloudPricing(a0 string) (*client.AnkraCloudCatalogResult, error) {
 	if target, ok := m.target.(interface {
@@ -11252,7 +11252,7 @@ var _ interface {
 	ListAnkraCloudNetworks(a0 string, a1 string) (*client.AnkraCloudCatalogResult, error)
 } = (*ankraCloudClusterMock)(nil)
 var _ interface {
-	ListAnkraCloudPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+	ListAnkraCloudPlans(a0 string, a1 string) (*client.AnkraCloudCatalogResult, error)
 } = (*ankraCloudClusterMock)(nil)
 var _ interface {
 	ListAnkraCloudPricing(a0 string) (*client.AnkraCloudCatalogResult, error)

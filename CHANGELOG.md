@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster ankracloud plans --zone <zone>` shows whether the zone has room for a new server of each plan now.** A plan used to read as available whenever it was still sold, so a create could pass every check and then be refused for capacity. With `--credential-id` and `--zone`, the Available column reads `yes`, `no (no room)`, `no (sold out)`, `no (withdrawn)`, or `unknown` when the zone's room could not be read, and the note under the table names the zone and why the room was unknown. `ankra cluster ankracloud preflight` now carries a `capacity` check for each plan the cluster uses, and refuses a plan the zone has no room for. `-o json` carries `availability_status`, `unavailable_reason`, `availability_detail` and `availability_zone`. A platform without the zone's room lists the plans as before.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

@@ -151,8 +151,11 @@ func TestAnkraCloudCatalogsReadTheirRoutes(t *testing.T) {
 			return testClient.ListAnkraCloudZones("credential-1")
 		}, "/api/v1/clusters/ankracloud/zones", "credential_id=credential-1"},
 		{"plans", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
-			return testClient.ListAnkraCloudPlans("credential-1")
+			return testClient.ListAnkraCloudPlans("credential-1", "")
 		}, "/api/v1/clusters/ankracloud/plans", "credential_id=credential-1"},
+		{"plans in a zone", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
+			return testClient.ListAnkraCloudPlans("credential-1", "se-sto1")
+		}, "/api/v1/clusters/ankracloud/plans", "credential_id=credential-1&zone=se-sto1"},
 		{"templates", func(testClient *Client) (*AnkraCloudCatalogResult, error) {
 			return testClient.ListAnkraCloudTemplates("credential-1")
 		}, "/api/v1/clusters/ankracloud/templates", "credential_id=credential-1"},
