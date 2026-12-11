@@ -12439,6 +12439,33 @@ var _ interface {
 } = (*createLinkMock)(nil)
 var _ interface{ OrganisationOverride() string } = (*createLinkMock)(nil)
 var _ interface {
+	CreateAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.CreateAnkraCloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateAwsCluster(a0 client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
 	GetCredential(a0 string) (*client.CredentialDetail, error)
 } = (*credentialGetMock)(nil)
 var _ interface {
@@ -13039,6 +13066,21 @@ var _ interface {
 var _ interface {
 	DiagnoseClusterNode(a0 context.Context, a1 string, a2 string, a3 string) (*client.NodeDiagnoseResult, error)
 } = (*nodeDiagnoseMock)(nil)
+var _ interface {
+	AddAwsNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddHetznerNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddMorpheusNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddProxmoxNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
 var _ interface {
 	AddAnkraCloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
