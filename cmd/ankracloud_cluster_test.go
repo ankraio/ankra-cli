@@ -687,3 +687,28 @@ func TestAnkraCloudPlanAvailabilityNeverReadsAnUnknownRoomAsNo(t *testing.T) {
 		}
 	}
 }
+
+// The room note lists each distinct reason for an unknown room once, and
+// caps the list: the table already marks every plan.
+func TestAnkraCloudRoomNoteListsEachUnknownReasonOnce(t *testing.T) {
+	result := &client.AnkraCloudCatalogResult{AvailabilityZone: "se-sto1", Plans: []client.AnkraCloudPlan{
+		{Name: "a", Available: true, AvailabilityStatus: "unknown", AvailabilityDetail: "Ankra Cloud did not say whether zone se-sto1 has room for plan a"},
+		{Name: "b", Available: true, AvailabilityStatus: "unknown", AvailabilityDetail: "Ankra Cloud did not say whether zone se-sto1 has room for plan b"},
+		{Name: "b2", Available: true, AvailabilityStatus: "unknown", AvailabilityDetail: "Ankra Cloud did not say whether zone se-sto1 has room for plan b"},
+		{Name: "c", Available: true, AvailabilityStatus: "available"},
+	}}
+	stderr := captureStderr(t, func() { printAnkraCloudRoomNote(result) })
+	for _, plan := range []string{"plan a", "plan b"} {
+		if strings.Count(stderr, "has room for "+plan) != 1 {
+			t.Errorf("note should name %s once:\n%s", plan, stderr)
+		}
+	}
+	for _, name := range []string{"d", "e", "f"} {
+		result.Plans = append(result.Plans, client.AnkraCloudPlan{Name: name, Available: true, AvailabilityStatus: "unknown",
+			AvailabilityDetail: "Ankra Cloud did not say whether zone se-sto1 has room for plan " + name})
+	}
+	stderr = captureStderr(t, func() { printAnkraCloudRoomNote(result) })
+	if strings.Count(stderr, "Room unknown: ") != ankraCloudRoomNoteReasons || !strings.Contains(stderr, "and 2 more reasons") {
+		t.Errorf("note should list %d reasons and count the rest:\n%s", ankraCloudRoomNoteReasons, stderr)
+	}
+}

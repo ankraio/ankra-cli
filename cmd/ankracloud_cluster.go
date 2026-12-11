@@ -662,19 +662,35 @@ func ankraCloudPlanAvailability(plan client.AnkraCloudPlan) string {
 	}
 }
 
+// ankraCloudRoomNoteReasons caps how many distinct reasons for an unknown
+// room the note lists; the table already marks every such plan.
+const ankraCloudRoomNoteReasons = 3
+
 // printAnkraCloudRoomNote says, on stderr, which zone the plans' room was
-// read for and, when it could not be read for some plans, why.
+// read for and, when it could not be read for some plans, why: each distinct
+// reason once, up to ankraCloudRoomNoteReasons of them.
 func printAnkraCloudRoomNote(result *client.AnkraCloudCatalogResult) {
 	if result.AvailabilityZone == "" {
 		return
 	}
 	note := "\nAvailable is the room in " + result.AvailabilityZone +
 		" for one new server of each plan now; Ankra Cloud checks room again for each server it creates."
+	seen := map[string]bool{}
+	var reasons []string
 	for _, plan := range result.Plans {
-		if plan.AvailabilityStatus == "unknown" && plan.AvailabilityDetail != "" {
-			note += "\nRoom unknown: " + plan.AvailabilityDetail
+		if plan.AvailabilityStatus != "unknown" || plan.AvailabilityDetail == "" || seen[plan.AvailabilityDetail] {
+			continue
+		}
+		seen[plan.AvailabilityDetail] = true
+		reasons = append(reasons, plan.AvailabilityDetail)
+	}
+	for index, reason := range reasons {
+		if index == ankraCloudRoomNoteReasons {
+			note += fmt.Sprintf("\n... and %d more reasons; the Available column marks every plan whose room is unknown.",
+				len(reasons)-ankraCloudRoomNoteReasons)
 			break
 		}
+		note += "\nRoom unknown: " + reason
 	}
 	fmt.Fprintln(os.Stderr, text.FgYellow.Sprint(note))
 }
