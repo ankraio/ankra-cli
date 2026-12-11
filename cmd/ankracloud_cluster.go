@@ -3,8 +3,10 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ankra/internal/client"
@@ -46,6 +48,9 @@ var ankraCloudStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if stopError != nil {
 			return fmt.Errorf("stopping Ankra Cloud cluster: %w", stopError)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("Ankra Cloud cluster stop initiated."))
@@ -83,6 +88,9 @@ var ankraCloudStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if startError != nil {
 			return fmt.Errorf("starting Ankra Cloud cluster: %w", startError)
 		}
+		if handled, renderError := renderStructured(command, result); renderError != nil || handled {
+			return renderError
+		}
 
 		fmt.Println(text.FgGreen.Sprint("Ankra Cloud cluster start initiated."))
 		fmt.Printf("  Scope: %s\n", result.Scope)
@@ -104,13 +112,13 @@ func init() {
 	registerAnkraCloudCreateFlags(ankraCloudCreateCmd, ankraCloudPreflightCmd)
 	registerAnkraCloudCatalogFlags(ankraCloudZonesCmd, ankraCloudTemplatesCmd, ankraCloudNetworksCmd, ankraCloudPricingCmd)
 	ankraCloudNetworksCmd.Flags().String("zone", "", "Only list the networks in this zone")
-	ankraCloudPlansCmd.Flags().String("credential-id", "", "Ankra Cloud credential ID (required unless --cluster is given)")
+	ankraCloudPlansCmd.Flags().String("credential-id", "", ankraCloudCatalogCredentialUsage)
 	ankraCloudPlansCmd.Flags().String("cluster", "", "List the plans under an existing cluster's own credential instead")
-	ankraCloudCPUPoolsCmd.Flags().String("credential-id", "", "Ankra Cloud credential ID (required unless --cluster is given)")
-	ankraCloudCPUPoolsCmd.Flags().String("zone", "", "Zone whose CPU pools to list (required with --credential-id)")
+	ankraCloudCPUPoolsCmd.Flags().String("credential-id", "", ankraCloudCatalogCredentialUsage)
+	ankraCloudCPUPoolsCmd.Flags().String("zone", "", "Zone whose CPU pools to list (required unless --cluster is given)")
 	ankraCloudCPUPoolsCmd.Flags().String("cluster", "", "List the CPU pools of an existing cluster's zone under its own credential instead")
 	registerStructuredOutputFlags(
-		ankraCloudCreateCmd, ankraCloudPreflightCmd, ankraCloudDeprovisionCmd,
+		ankraCloudCreateCmd, ankraCloudPreflightCmd, ankraCloudDeprovisionCmd, ankraCloudStopCmd, ankraCloudStartCmd,
 		ankraCloudWorkersCmd, ankraCloudK8sVersionCmd, ankraCloudZonesCmd,
 		ankraCloudPlansCmd, ankraCloudCPUPoolsCmd, ankraCloudTemplatesCmd, ankraCloudNetworksCmd, ankraCloudPricingCmd,
 	)
@@ -161,9 +169,6 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	etcdPlan, _ := cmd.Flags().GetString("etcd-plan")
 	cni, _ := cmd.Flags().GetString("cni")
 	retentionPolicy, _ := cmd.Flags().GetString("retention-policy")
-	gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-	gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-	gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
 
 	distribution = strings.ToLower(strings.TrimSpace(distribution))
 	if distribution != client.AnkraCloudDistributionKubeadm && distribution != client.AnkraCloudDistributionK3s {
@@ -178,6 +183,25 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	if networkMode != "" && !slices.Contains(ankraCloudNetworkModes, networkMode) {
 		return client.CreateAnkraCloudClusterRequest{}, withExitCode(exitUsage,
 			fmt.Errorf("invalid --network-mode %q: must be one of %s (omit it for the server default)", networkMode, strings.Join(ankraCloudNetworkModes, ", ")))
+	}
+	cniFeatures, cniFeaturesError := cniFeaturesFromFlags(cmd)
+	if cniFeaturesError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, cniFeaturesError
+	}
+	k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+	if k3sError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, k3sError
+	}
+	nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, ankraCloudNodeGroupRules, distribution)
+	if nodeGroupsError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, nodeGroupsError
+	}
+	if workersError := checkCreateWorkers(cmd, ankraCloudNodeGroupRules, nodeGroups, distribution); workersError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, workersError
+	}
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, gitopsError
 	}
 
 	diskSizes := map[string]int{}
@@ -215,6 +239,10 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 		EtcdPlan:           etcdPlan,
 		CNI:                cni,
 		RetentionPolicy:    retentionPolicy,
+
+		CNIFeatures:           cniFeatures,
+		K3sDisabledComponents: k3sDisabledComponents,
+		NodeGroups:            addNodeGroupRequests(nodeGroups),
 
 		BastionDiskGibibytes:      diskSizes["bastion-disk-gib"],
 		ControlPlaneDiskGibibytes: diskSizes["control-plane-disk-gib"],
@@ -261,15 +289,8 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	if kubernetesVersion != "" {
 		request.KubernetesVersion = &kubernetesVersion
 	}
-	if gitopsCredentialName != "" {
-		request.GitopsCredentialName = &gitopsCredentialName
-	}
-	if gitopsRepository != "" {
-		request.GitopsRepository = &gitopsRepository
-		if gitopsBranch != "" {
-			request.GitopsBranch = &gitopsBranch
-		}
-	}
+	request.GitopsCredentialName, request.GitopsRepository, request.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+	request.GitopsProvider, request.GitopsWorkspace, request.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 	environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 	if classificationError != nil {
 		return client.CreateAnkraCloudClusterRequest{}, classificationError
@@ -507,6 +528,15 @@ func formatEuroCents(cents int) string {
 	return fmt.Sprintf("%.2f EUR", float64(cents)/100)
 }
 
+// formatEuroMillicents writes an hourly price the platform gives in
+// thousandths of a cent, to the hundredth of a cent.
+func formatEuroMillicents(millicents int) string {
+	if millicents == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.4f EUR", float64(millicents)/100000)
+}
+
 func printAnkraCloudPricingNote(result *client.AnkraCloudCatalogResult) {
 	if result.PricingComplete {
 		return
@@ -525,7 +555,7 @@ var ankraCloudZonesCmd = &cobra.Command{
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		result, listError := apiClient.ListAnkraCloudZones(credentialID)
 		if listError != nil {
-			return fmt.Errorf("listing Ankra Cloud zones: %w", listError)
+			return ankraCloudCatalogError("listing Ankra Cloud zones", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -553,14 +583,16 @@ var ankraCloudPlansCmd = &cobra.Command{
 	Short: "List the Ankra Cloud server plans for a credential or an existing cluster",
 	Long: `List the server plans (sizes) the create and node-group flags take.
 
-Pass --credential-id to browse before creating a cluster, or --cluster to list
-the plans under an existing cluster's own credential (for node groups and
+Without a flag the plans are the ones the organisation's built-in Ankra Cloud
+credential can create, for browsing before creating a cluster. Pass
+--credential-id for a stored Ankra Cloud credential instead, or --cluster to
+list the plans under an existing cluster's own credential (for node groups and
 control-plane or bastion resizes).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		clusterArgument, _ := cmd.Flags().GetString("cluster")
-		if (credentialID == "") == (clusterArgument == "") {
-			return withExitCode(exitUsage, errors.New("pass exactly one of --credential-id or --cluster"))
+		if credentialID != "" && clusterArgument != "" {
+			return withExitCode(exitUsage, errors.New("pass --credential-id or --cluster, not both"))
 		}
 		var result *client.AnkraCloudCatalogResult
 		var listError error
@@ -574,7 +606,7 @@ control-plane or bastion resizes).`,
 			result, listError = apiClient.ListAnkraCloudPlans(credentialID)
 		}
 		if listError != nil {
-			return fmt.Errorf("listing Ankra Cloud plans: %w", listError)
+			return ankraCloudCatalogError("listing Ankra Cloud plans", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -588,18 +620,32 @@ control-plane or bastion resizes).`,
 			return nil
 		}
 		plansTable := newAnkraCloudTable()
-		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory (MiB)", "Disk (GiB)", "Monthly", "Available"})
+		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory", "Disk (GiB)", "Hourly", "Monthly", "Available"})
+		anyFillsHost := false
 		for _, plan := range result.Plans {
 			available := "yes"
 			if !plan.Available {
 				available = "no"
 			}
+			cores, memory := strconv.Itoa(plan.Cores), "-"
+			if plan.MemoryMebibytes > 0 {
+				memory = formatBytesGiB(int64(plan.MemoryMebibytes) * 1024 * 1024)
+			}
+			hourly, monthly := formatEuroMillicents(plan.PriceHourlyMillicents), formatEuroCents(plan.PriceMonthlyCents)
+			if plan.FillsHost {
+				anyFillsHost = true
+				cores, memory = "whole host", "whole host"
+				hourly, monthly = "host fee", "host fee"
+			}
 			plansTable.AppendRow(table.Row{
-				plan.Name, plan.Family, plan.Cores, plan.MemoryMebibytes, plan.StorageGibibytes,
-				formatEuroCents(plan.PriceMonthlyCents), available,
+				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, available,
 			})
 		}
 		plansTable.Render()
+		if anyFillsHost {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nA whole-host plan takes a whole host of the account's own: the host decides its "+
+				"vCPUs and memory, and the host's platform fee pays for it.")
+		}
 		printAnkraCloudPricingNote(result)
 		return nil
 	},
@@ -619,13 +665,14 @@ wheels and many ML runtimes) need or they crash with SIGILL.
 Pin a node group to a pool with 'ankra cluster node-group add --cpu-pool <name>'.
 
 Pass --cluster to list the pools of an existing cluster's zone under its own
-credential, or --credential-id with --zone to browse before creating one.`,
+credential, or --zone to browse before creating one: under the organisation's
+built-in Ankra Cloud credential, or the stored one --credential-id names.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		zone, _ := cmd.Flags().GetString("zone")
 		clusterArgument, _ := cmd.Flags().GetString("cluster")
-		if (credentialID == "") == (clusterArgument == "") {
-			return withExitCode(exitUsage, errors.New("pass exactly one of --credential-id or --cluster"))
+		if credentialID != "" && clusterArgument != "" {
+			return withExitCode(exitUsage, errors.New("pass --credential-id or --cluster, not both"))
 		}
 		var result *client.AnkraCloudCatalogResult
 		var listError error
@@ -640,12 +687,12 @@ credential, or --credential-id with --zone to browse before creating one.`,
 			result, listError = apiClient.ListAnkraCloudClusterCPUPools(clusterID)
 		} else {
 			if zone == "" {
-				return withExitCode(exitUsage, errors.New("--zone is required with --credential-id"))
+				return withExitCode(exitUsage, errors.New("--zone is required unless --cluster is given"))
 			}
 			result, listError = apiClient.ListAnkraCloudCPUPools(credentialID, zone)
 		}
 		if listError != nil {
-			return fmt.Errorf("listing Ankra Cloud CPU pools: %w", listError)
+			return ankraCloudCatalogError("listing Ankra Cloud CPU pools", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -700,7 +747,7 @@ var ankraCloudTemplatesCmd = &cobra.Command{
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		result, listError := apiClient.ListAnkraCloudTemplates(credentialID)
 		if listError != nil {
-			return fmt.Errorf("listing Ankra Cloud templates: %w", listError)
+			return ankraCloudCatalogError("listing Ankra Cloud templates", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -731,7 +778,7 @@ var ankraCloudNetworksCmd = &cobra.Command{
 		zone, _ := cmd.Flags().GetString("zone")
 		result, listError := apiClient.ListAnkraCloudNetworks(credentialID, zone)
 		if listError != nil {
-			return fmt.Errorf("listing Ankra Cloud networks: %w", listError)
+			return ankraCloudCatalogError("listing Ankra Cloud networks", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -761,7 +808,7 @@ var ankraCloudPricingCmd = &cobra.Command{
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		result, listError := apiClient.ListAnkraCloudPricing(credentialID)
 		if listError != nil {
-			return fmt.Errorf("reading Ankra Cloud pricing: %w", listError)
+			return ankraCloudCatalogError("reading Ankra Cloud pricing", credentialID, listError)
 		}
 
 		if handled, renderError := renderStructured(cmd, result); renderError != nil {
@@ -784,55 +831,28 @@ var ankraCloudPricingCmd = &cobra.Command{
 	},
 }
 
-// The node group --sandbox-nodes asks for, and the group the workers become
-// beside it.
-const (
-	ankraCloudSandboxGroupName = "sandbox"
-	ankraCloudWorkerGroupName  = "workers"
-	ankraCloudSandboxLabelKey  = "ankra.cloud/sandbox-runtime"
-	ankraCloudSandboxRuntime   = "gvisor"
-	ankraCloudDefaultWorkers   = 1
-)
+// ankraCloudDefaultWorkers is the platform's default worker count, the
+// workers a create that leaves --worker-count out gets.
+const ankraCloudDefaultWorkers = defaultCreateWorkerCount
+
+// ankraCloudSandboxFlags are Ankra Cloud's --sandbox-nodes flags.
+var ankraCloudSandboxFlags = createSandboxFlags{sizeFlag: "sandbox-node-plan", workerSizeFlag: "worker-plan"}
 
 // applyAnkraCloudSandboxNodes turns --sandbox-nodes into the request's node
-// groups. Naming any group replaces the default pool, so the workers become a
-// group of their own beside the sandbox one, and the plain worker fields are
-// cleared so the request says one thing. A cluster of only sandbox nodes is
-// refused: Ankra AI's workspaces can run there, but image builds cannot.
+// groups (sandboxNodeGroups). Without --node-group the workers become a group
+// of their own beside the sandbox one, and the plain worker fields are
+// cleared so the request says one thing.
 func applyAnkraCloudSandboxNodes(cmd *cobra.Command, request *client.CreateAnkraCloudClusterRequest) error {
-	sandboxNodes, _ := cmd.Flags().GetInt("sandbox-nodes")
-	sandboxPlan, _ := cmd.Flags().GetString("sandbox-node-plan")
-	if sandboxNodes < 0 {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes cannot be negative"))
-	}
-	if sandboxNodes == 0 {
-		if sandboxPlan != "" {
-			return withExitCode(exitUsage, errors.New("--sandbox-node-plan needs --sandbox-nodes"))
-		}
-		return nil
-	}
-	if request.Distribution == client.AnkraCloudDistributionK3s {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs --distribution kubeadm: the gVisor sandbox runtime is set up on kubeadm clusters only"))
-	}
 	workerCount := ankraCloudDefaultWorkers
 	if request.WorkerCount != nil {
 		workerCount = *request.WorkerCount
 	}
-	if workerCount <= 0 {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs workers beside it: image builds cannot run "+
-			"under gVisor, so a cluster of only sandbox nodes could not build"))
+	groups, applied, sandboxError := sandboxNodeGroups(cmd, ankraCloudSandboxFlags, request.Distribution,
+		workerCount, request.WorkerPlan, request.NodeGroups)
+	if sandboxError != nil || !applied {
+		return sandboxError
 	}
-	if request.WorkerPlan == "" {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs --worker-plan"))
-	}
-	if sandboxPlan == "" {
-		sandboxPlan = request.WorkerPlan
-	}
-	request.NodeGroups = []client.AddNodeGroupRequest{
-		{Name: ankraCloudWorkerGroupName, InstanceType: request.WorkerPlan, Count: workerCount},
-		{Name: ankraCloudSandboxGroupName, InstanceType: sandboxPlan, Count: sandboxNodes,
-			Labels: map[string]string{ankraCloudSandboxLabelKey: ankraCloudSandboxRuntime}},
-	}
+	request.NodeGroups = groups
 	request.WorkerCount = nil
 	request.WorkerPlan = ""
 	return nil
@@ -842,6 +862,11 @@ func applyAnkraCloudSandboxNodes(cmd *cobra.Command, request *client.CreateAnkra
 // so the two commands can never drift.
 func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 	registerClusterClassificationFlags(commands...)
+	registerCNIFeaturesFlag(commands...)
+	registerK3sDisabledComponentsFlag(commands...)
+	registerCreateNodeGroupFlag(ankraCloudNodeGroupRules, commands...)
+	registerSandboxNodesFlags(ankraCloudSandboxFlags, "Server plan", commands...)
+	registerCreateGitopsFlags(commands...)
 	for _, command := range commands {
 		command.Flags().String("name", "", "Cluster name (required)")
 		command.Flags().String("description", "", "Cluster description")
@@ -859,8 +884,6 @@ func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 		command.Flags().String("control-plane-plan", "", "Control plane server plan (required)")
 		command.Flags().Int("worker-count", 0, "Default-pool worker count (server default: 1)")
 		command.Flags().String("worker-plan", "", "Worker server plan (required while workers are above zero)")
-		command.Flags().Int("sandbox-nodes", 0, "Nodes in a separate node group running the gVisor sandbox runtime, beside the workers (kubeadm only). Ankra AI runs code on its own, to fix a build or regenerate a lockfile, only behind a sandbox, so set this on a cluster that will run CI: 1 is enough to start")
-		command.Flags().String("sandbox-node-plan", "", "Server plan of the sandbox nodes (default: --worker-plan)")
 		command.Flags().String("distribution", client.AnkraCloudDistributionKubeadm, "Kubernetes distribution: kubeadm or k3s")
 		command.Flags().String("kubernetes-version", "", "Pin a Kubernetes version (default: latest supported)")
 		command.Flags().String("etcd-topology", "", "etcd topology: stacked or external (server default: stacked)")
@@ -868,9 +891,6 @@ func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 		command.Flags().String("etcd-plan", "", "External etcd server plan (required with --etcd-topology external)")
 		command.Flags().String("cni", "", "CNI plugin (server default: cilium; immutable after create)")
 		command.Flags().String("retention-policy", "", "Teardown policy for volumes: retain or delete (server default: retain)")
-		command.Flags().String("gitops-credential-name", "", "GitOps credential name (optional)")
-		command.Flags().String("gitops-repository", "", "GitOps repository URL (optional)")
-		command.Flags().String("gitops-branch", "", "GitOps branch (server default: master)")
 		command.Flags().Int("bastion-disk-gib", 0, "Bastion root disk size in GiB (default: the plan's included disk)")
 		command.Flags().Int("control-plane-disk-gib", 0, "Control plane root disk size in GiB (default: the plan's included disk)")
 		command.Flags().Int("etcd-disk-gib", 0, "External etcd node root disk size in GiB (default: the plan's included disk)")
@@ -888,10 +908,29 @@ func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 	}
 }
 
+// ankraCloudCatalogCredentialUsage documents --credential-id on the catalog
+// reads. Left out, the platform answers for the organisation's built-in Ankra
+// Cloud credential, as create does (ankra-ujbj6s.22).
+const ankraCloudCatalogCredentialUsage = "Stored Ankra Cloud credential ID (default: the organisation's built-in Ankra Cloud credential)"
+
 // registerAnkraCloudCatalogFlags declares the credential-scoped catalog flag.
 func registerAnkraCloudCatalogFlags(commands ...*cobra.Command) {
 	for _, command := range commands {
-		command.Flags().String("credential-id", "", "Ankra Cloud credential ID (required)")
-		_ = command.MarkFlagRequired("credential-id")
+		command.Flags().String("credential-id", "", ankraCloudCatalogCredentialUsage)
 	}
+}
+
+// ankraCloudCatalogError explains a failed catalog read. Without
+// --credential-id the platform reads the catalog with the organisation's
+// built-in Ankra Cloud credential; a platform that has none answers 422 for
+// the credential_id the request left out, which reached the user as a bare
+// validation error. It is said in words, with the flag that fixes it.
+func ankraCloudCatalogError(action string, credentialID string, listError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if credentialID == "" && errors.As(listError, &unexpected) && unexpected.StatusCode == http.StatusUnprocessableEntity {
+		return withExitCode(exitUsage, fmt.Errorf(
+			"%s: this platform has no built-in Ankra Cloud credential, so name a stored one with --credential-id "+
+				"(list them with `ankra credentials ankracloud list`)", action))
+	}
+	return fmt.Errorf("%s: %w", action, listError)
 }
