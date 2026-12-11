@@ -13796,6 +13796,12 @@ var _ interface {
 } = (*scalewayBastionMock)(nil)
 var _ interface {
 	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
 } = (*scalewayCatalogScopeMock)(nil)
 var _ interface {
 	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
