@@ -313,6 +313,11 @@ func init() {
 		quotasCmd := newCredentialQuotasCmd(provider)
 		capacityCmd := newCredentialCapacityCmd(provider)
 		registerStructuredOutputFlags(quotasCmd, capacityCmd)
+		if provider == "ovh" {
+			// OVHcloud sells limits in tiers the platform can switch a
+			// region to (ovh_quota_request.go).
+			quotasCmd.AddCommand(ovhQuotaSubcommands()...)
+		}
 		parent.AddCommand(quotasCmd, capacityCmd)
 	}
 	awsCredCmd.AddCommand(awsCredentialQuotasCmd)

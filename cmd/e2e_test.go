@@ -3455,6 +3455,14 @@ func (m baseMock) GetCredentialQuotas(provider, credentialID string) (*client.Cl
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetOvhQuotaTiers(credentialID, region string) (*client.OvhQuotaTierReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RequestOvhQuotaIncrease(ctx context.Context, credentialID string, request client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetCredentialCapacity(provider, credentialID string) (*client.CredentialCapacity, error) {
 	return nil, errors.New("not implemented")
 }
