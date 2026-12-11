@@ -203,8 +203,8 @@ func printPipelineRepository(out io.Writer, repository *client.PipelineRepositor
 	_, _ = fmt.Fprintf(out, "  Credential:     %s\n", credentialName)
 	_, _ = fmt.Fprintf(out, "  Default branch: %s\n", repository.DefaultBranch)
 	_, _ = fmt.Fprintf(out, "  Mode:           %s\n", pipelineRepositoryMode(repository.WorkspacesOnly))
-	_, _ = fmt.Fprintf(out, "  Auto re-run:    %s\n", pipelineRepositoryAutomaticRerun(repository.AutomaticInfrastructureRerun))
-	_, _ = fmt.Fprintf(out, "  Action cache:   %s\n", pipelineRepositoryAutomaticRerun(repository.ActionCache))
+	_, _ = fmt.Fprintf(out, "  Auto re-run:    %s\n", pipelineRepositoryOnOff(repository.AutomaticInfrastructureRerun))
+	_, _ = fmt.Fprintf(out, "  Action cache:   %s\n", pipelineRepositoryOnOff(repository.ActionCache))
 	_, _ = fmt.Fprintf(out, "  Car proof:      %s\n", pipelineOptionalString(repository.CarProof))
 	_, _ = fmt.Fprintf(out, "  Application:    %s\n", pipelineOptionalString(repository.ApplicationID))
 	_, _ = fmt.Fprintf(out, "  CI cluster:     %s\n", pipelineOptionalString(repository.ClusterID))
@@ -226,10 +226,10 @@ func pipelineRepositoryMode(isWorkspacesOnly *bool) string {
 	}
 }
 
-// pipelineRepositoryAutomaticRerun names a repository's on/off setting, such
+// pipelineRepositoryOnOff names a repository's on/off setting, such
 // as its automatic infrastructure re-run or its action cache: "on", "off", or
 // "-" when the platform predates the setting.
-func pipelineRepositoryAutomaticRerun(isOn *bool) string {
+func pipelineRepositoryOnOff(isOn *bool) string {
 	switch {
 	case isOn == nil:
 		return "-"
@@ -628,7 +628,7 @@ func runPipelineRepositoriesSetAutomaticRerun(command *cobra.Command, repository
 	}
 	if repository.AutomaticInfrastructureRerun == nil || *repository.AutomaticInfrastructureRerun != isOn {
 		return fmt.Errorf("the platform answered without storing the automatic re-run (it reads %s); it may "+
-			"predate the setting", pipelineRepositoryAutomaticRerun(repository.AutomaticInfrastructureRerun))
+			"predate the setting", pipelineRepositoryOnOff(repository.AutomaticInfrastructureRerun))
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, repository)
@@ -705,7 +705,7 @@ func runPipelineRepositoriesSetActionCache(command *cobra.Command, repositoryID 
 	}
 	if repository.ActionCache == nil || *repository.ActionCache != isOn {
 		return fmt.Errorf("the platform answered without storing the action cache (it reads %s); it may "+
-			"predate the setting", pipelineRepositoryAutomaticRerun(repository.ActionCache))
+			"predate the setting", pipelineRepositoryOnOff(repository.ActionCache))
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, repository)
