@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra ai remediation channel set|clear` changes where Ankra AI's approval cards post, and `ankra ai remediation channel` shows it.** `set <destination>` takes a Slack alert destination by id or by the name `ankra alerts destinations list` shows, refuses a name that matches no destination or several and a destination that is not Slack before anything changes, and says which destination and channel the "Ankra AI asked to make a change" cards now post to; `--reason` is recorded with the change. `clear` asks first (`--yes` skips the question) and stops the Slack cards, so approvals wait only in "Needs you" in the portal. Only the channel changes: the autonomy level, the tools and the cluster scope are still changed in the portal. Needs the `ai.manage` permission, an organisation admin, and a platform that serves the change to tokens; an older one says it does not support changing the approval channel yet.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

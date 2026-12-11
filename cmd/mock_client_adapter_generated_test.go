@@ -8916,6 +8916,14 @@ func (m mockClientAdapter) SetAIProvider(a0 string) (*client.AIProviderStatus, e
 	}
 	return baseMock{}.SetAIProvider(a0)
 }
+func (m mockClientAdapter) SetAIRemediationSlackWebhook(a0 *string, a1 string) (*client.AIRemediationPolicy, error) {
+	if target, ok := m.target.(interface {
+		SetAIRemediationSlackWebhook(a0 *string, a1 string) (*client.AIRemediationPolicy, error)
+	}); ok {
+		return target.SetAIRemediationSlackWebhook(a0, a1)
+	}
+	return baseMock{}.SetAIRemediationSlackWebhook(a0, a1)
+}
 func (m mockClientAdapter) SetAlertRuleEnabled(a0 string, a1 bool) (*client.AlertRule, error) {
 	if target, ok := m.target.(interface {
 		SetAlertRuleEnabled(a0 string, a1 bool) (*client.AlertRule, error)
@@ -11136,6 +11144,15 @@ var _ interface{ ClearAIMemories() (int, error) } = (*aiMemoriesMock)(nil)
 var _ interface {
 	ListAIMemories(a0 int) ([]client.AIMemory, error)
 } = (*aiMemoriesMock)(nil)
+var _ interface {
+	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
+} = (*aiRemediationChannelMock)(nil)
+var _ interface {
+	ListAlertDestinations(a0 client.ListAlertDestinationsOptions) (*client.AlertDestinationList, error)
+} = (*aiRemediationChannelMock)(nil)
+var _ interface {
+	SetAIRemediationSlackWebhook(a0 *string, a1 string) (*client.AIRemediationPolicy, error)
+} = (*aiRemediationChannelMock)(nil)
 var _ interface {
 	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
 } = (*aiRemediationMock)(nil)

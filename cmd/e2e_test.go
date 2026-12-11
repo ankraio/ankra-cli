@@ -6382,6 +6382,10 @@ func (m baseMock) GetAIRemediationPolicy() (*client.AIRemediationPolicy, error) 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetAIRemediationSlackWebhook(slackWebhookID *string, reason string) (*client.AIRemediationPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListAIMemories(limit int) ([]client.AIMemory, error) {
 	return nil, errors.New("not implemented")
 }
