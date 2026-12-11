@@ -2,7 +2,7 @@ module ankra
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/chzyer/readline v1.5.1

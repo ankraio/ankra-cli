@@ -11,6 +11,10 @@
 
 - **Quota reports no longer show a figure the provider did not report as 0 used.** The quota reads ask the platform for the measurement that keeps such a figure empty, and the table prints it as `unknown`; `-o json` and `-o yaml` carry `null` there. This applies to `ankra cluster ankracloud quota`, `ankra cluster managed quota` and the new quota commands.
 
+### Fixed
+
+- **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
