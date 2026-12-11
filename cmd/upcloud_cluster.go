@@ -14,7 +14,10 @@ import (
 var upcloudCmd = &cobra.Command{
 	Use:   "upcloud",
 	Short: "Manage UpCloud clusters",
-	Long:  "Commands to create, deprovision, and scale UpCloud clusters.",
+	Long: providerGroupLong(`Create UpCloud clusters, read the UpCloud catalog a create needs, stop and
+start a cluster, extend its zone pool, change its NAT gateway and load
+balancer plans, and manage its bastion, control plane, etcd members, nodes and
+OS patches.`, true),
 }
 
 var upcloudCreateCmd = &cobra.Command{

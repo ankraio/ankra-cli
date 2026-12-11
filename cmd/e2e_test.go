@@ -3731,6 +3731,30 @@ func (m baseMock) GetAwsAccessInfo(clusterID string) (*client.AwsAccessInfo, err
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetProviderClusterAccessInfo(provider, clusterID string) (*client.ProviderClusterAccessInfo, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListStandaloneVMs(provider, clusterID string) (*client.StandaloneVMList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddStandaloneVM(ctx context.Context, provider, clusterID string, request client.AddStandaloneVMRequest, wait bool) (*client.AddStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveStandaloneVM(ctx context.Context, provider, clusterID, vmID string, wait bool) (*client.RemoveStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) ResizeStandaloneVM(ctx context.Context, provider, clusterID, vmID, instanceType string, wait bool) (*client.ResizeStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) AbandonNodeGroupResize(ctx context.Context, provider, clusterID, groupName string, wait bool) (*client.UpdateNodeGroupResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
 func (m baseMock) ListAwsRegions(credentialID string) (*client.AwsRegionsCatalog, error) {
 	return nil, errors.New("not implemented")
 }

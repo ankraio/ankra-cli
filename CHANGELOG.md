@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster access-info <cluster>` shows how to reach any self-managed cluster's nodes, whatever its provider.** It printed the bastion address, the control plane's private addresses and ready-to-run `ssh -J` and Kubernetes API port-forward commands only for OVH and AWS (`ankra cluster ovh|aws access-info`); Hetzner, UpCloud, DigitalOcean, Scaleway, Ankra Cloud, Proxmox VE and HPE Morpheus clusters had no way to it from the CLI. The provider is detected from the cluster, the commands name the account each provider logs in as (`ubuntu` on OVH and AWS, `root` elsewhere, Scaleway's gateway on its own port), and `-o json` carries the same values. `ankra cluster ovh access-info` and `ankra cluster aws access-info` still work and point at the new command.
+- **`ankra cluster vms list|add|remove|resize` manages standalone VMs, machines on a cluster's network that are not Kubernetes nodes.** A database host or a build box beside a Hetzner, OVH, UpCloud, DigitalOcean or Proxmox VE cluster could be added and removed only in the portal. `add --name db --instance-type cx32` creates one in the bastion's location (`--location` for another, `--public-ip` for an address of its own), `resize` changes its type, and `remove` deletes the server and its disks after you confirm it (exit 4 when you decline). A VM is named by its name or id; `--wait` waits until the platform recorded or refused the change.
+- **`ankra cluster node-group abandon-resize <cluster> <group>` cancels a node group's pending instance-type change.** A resize that can never land, such as one whose drain the PodDisruptionBudgets refuse or a disk the provider will not shrink, could only be abandoned through the API or Ask Ankra. The group goes back to the type its servers run, with no node cordoned, drained or powered off; a group with nothing pending is refused and nothing changes.
+
+### Changed
+
+- **`ankra cluster <provider> --help` points at the day-2 verbs that work on that provider's clusters.** Proxmox VE and HPE Morpheus said they could only be created, stopped, started and inspected, and DigitalOcean, Hetzner, OVH and UpCloud listed deprovision and scale commands that are deprecated and hidden. Each provider's help now says what its own group does and lists `ankra cluster node-group`, `scale`, `upgrade`, `ssh-keys`, `access-info`, `vms` (where the provider has them) and `deprovision`, which detect the provider from the cluster.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added

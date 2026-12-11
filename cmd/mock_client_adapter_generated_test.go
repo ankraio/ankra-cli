@@ -14,6 +14,14 @@ type mockClientAdapter struct{ target any }
 var _ APIClient = mockClientAdapter{}
 var _ APIClient = baseMock{}
 
+func (m mockClientAdapter) AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error) {
+	if target, ok := m.target.(interface {
+		AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error)
+	}); ok {
+		return target.AbandonNodeGroupResize(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.AbandonNodeGroupResize(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -133,6 +141,14 @@ func (m mockClientAdapter) AddServiceCredentialValue(a0 context.Context, a1 stri
 		return target.AddServiceCredentialValue(a0, a1, a2, a3)
 	}
 	return baseMock{}.AddServiceCredentialValue(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error)
+	}); ok {
+		return target.AddStandaloneVM(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.AddStandaloneVM(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) AddTicketLink(a0 string, a1 client.TicketLinkRequest) (*client.TicketLink, error) {
 	if target, ok := m.target.(interface {
@@ -4572,6 +4588,14 @@ func (m mockClientAdapter) GetProjectWAF(a0 context.Context, a1 string) (*client
 	}
 	return baseMock{}.GetProjectWAF(a0, a1)
 }
+func (m mockClientAdapter) GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error) {
+	if target, ok := m.target.(interface {
+		GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error)
+	}); ok {
+		return target.GetProviderClusterAccessInfo(a0, a1)
+	}
+	return baseMock{}.GetProviderClusterAccessInfo(a0, a1)
+}
 func (m mockClientAdapter) GetProxmoxBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetProxmoxBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -7316,6 +7340,14 @@ func (m mockClientAdapter) ListStackSecurityWorkloads(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.ListStackSecurityWorkloads(a0, a1)
 }
+func (m mockClientAdapter) ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error) {
+	if target, ok := m.target.(interface {
+		ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error)
+	}); ok {
+		return target.ListStandaloneVMs(a0, a1)
+	}
+	return baseMock{}.ListStandaloneVMs(a0, a1)
+}
 func (m mockClientAdapter) ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error) {
 	if target, ok := m.target.(interface {
 		ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error)
@@ -8022,6 +8054,14 @@ func (m mockClientAdapter) RemoveOrganisationCustomDNSZone(a0 string) (string, e
 	}
 	return baseMock{}.RemoveOrganisationCustomDNSZone(a0)
 }
+func (m mockClientAdapter) RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error)
+	}); ok {
+		return target.RemoveStandaloneVM(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.RemoveStandaloneVM(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) RemoveTicketLink(a0 string, a1 string) error {
 	if target, ok := m.target.(interface {
 		RemoveTicketLink(a0 string, a1 string) error
@@ -8163,6 +8203,14 @@ func (m mockClientAdapter) ResizePlaygroundDisk(a0 string, a1 int) (*client.Resi
 		return target.ResizePlaygroundDisk(a0, a1)
 	}
 	return baseMock{}.ResizePlaygroundDisk(a0, a1)
+}
+func (m mockClientAdapter) ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error)
+	}); ok {
+		return target.ResizeStandaloneVM(a0, a1, a2, a3, a4, a5)
+	}
+	return baseMock{}.ResizeStandaloneVM(a0, a1, a2, a3, a4, a5)
 }
 func (m mockClientAdapter) ResolveAllClusterGitopsConflicts(a0 context.Context, a1 string, a2 string) (*client.GitopsConflictResolution, error) {
 	if target, ok := m.target.(interface {
@@ -13596,6 +13644,27 @@ var _ interface {
 var _ interface {
 	UpdateProject(a0 string, a1 client.UpdateProjectRequest) (*client.ProjectSummary, error)
 } = (*projectsMock)(nil)
+var _ interface {
+	AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
 var _ interface {
 	GetClusterProviderIncidents(a0 string) (*client.ProviderIncidentsResponse, error)
 } = (*providerStatusMock)(nil)

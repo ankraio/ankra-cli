@@ -15,13 +15,13 @@ import (
 var awsCmd = &cobra.Command{
 	Use:   "aws",
 	Short: "Manage self-managed AWS clusters",
-	Long: `Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
+	Long: providerGroupLong(`Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
 
 These are k3s (or kubeadm) clusters on plain EC2 instances, not EKS. By
 default Ankra creates the whole network for the cluster (VPC, subnets,
 internet gateway, route tables, NAT) and removes it with the cluster; pass
 --vpc-id to build inside a VPC you already own instead. For an EKS control
-plane use 'ankra cluster managed'.`,
+plane use 'ankra cluster managed'.`, false),
 }
 
 var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -131,6 +131,7 @@ func init() {
 	awsCmd.AddCommand(awsWorkersCmd)
 	awsCmd.AddCommand(awsK8sVersionCmd)
 	awsCmd.AddCommand(awsAccessInfoCmd)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", awsAccessInfoCmd)
 	awsCmd.AddCommand(awsRegionsCmd)
 	awsCmd.AddCommand(awsInstanceTypesCmd)
 	awsCmd.AddCommand(awsVpcsCmd)

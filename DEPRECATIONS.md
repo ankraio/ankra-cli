@@ -16,6 +16,12 @@ version; running one prints a warning pointing at the replacement.
 
 ## Upcoming removals
 
+### v0.107.0
+
+| Deprecated | Deprecated in | Replacement | Notes |
+|---|---|---|---|
+| `ankra cluster {ovh,aws} access-info <cluster_id>` | v0.106.0 | `ankra cluster access-info <cluster_id>` | The provider is detected automatically from the cluster, and the generic verb works for all nine self-managed providers. |
+
 ### v0.50.0
 
 | Deprecated | Deprecated in | Replacement | Notes |

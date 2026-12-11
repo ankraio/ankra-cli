@@ -15,7 +15,9 @@ import (
 var ovhCmd = &cobra.Command{
 	Use:   "ovh",
 	Short: "Manage OVH clusters",
-	Long:  "Commands to create, deprovision, and scale OVH Cloud clusters.",
+	Long: providerGroupLong(`Create OVHcloud clusters, read the OVH catalog a create needs, stop and start
+a cluster, change its managed gateway model, and manage its bastion, control
+plane, etcd members, nodes and OS patches.`, true),
 }
 
 var ovhCreateCmd = &cobra.Command{
@@ -1061,6 +1063,7 @@ func init() {
 		"ankra cluster node-group <list|add|scale|upgrade|delete>",
 		ovhNodeGroupListCmd, ovhNodeGroupAddCmd, ovhNodeGroupScaleCmd, ovhNodeGroupUpgradeCmd, ovhNodeGroupDeleteCmd,
 	)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", ovhAccessInfoCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys get <cluster_id>", ovhSSHKeysGetCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys set <cluster_id> --ssh-key-credential-ids ...", ovhSSHKeysSetCmd)
 	markDeprecatedForGenericVerb(

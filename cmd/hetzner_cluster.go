@@ -14,7 +14,9 @@ import (
 var hetznerCmd = &cobra.Command{
 	Use:   "hetzner",
 	Short: "Manage Hetzner clusters",
-	Long:  "Commands to create, deprovision, and scale Hetzner clusters.",
+	Long: providerGroupLong(`Create Hetzner clusters, read the Hetzner catalog a create needs, stop and
+start a cluster, and manage its bastion, control plane, etcd members, nodes
+and OS patches.`, true),
 }
 
 var hetznerCreateCmd = &cobra.Command{
