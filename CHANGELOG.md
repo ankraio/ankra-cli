@@ -6,6 +6,10 @@
 
 - **A day-2 resize on an AWS, Ankra Cloud or HPE Morpheus cluster checks the instance type before anything is sent.** `ankra cluster node-group add`, `ankra cluster node-group upgrade` and `ankra cluster <provider> control-plane set-instance-type` read the cluster's own catalog first and refuse a type it does not offer (exit 2), naming the near matches and the command that lists them. The platform stores the type as given, so such a name used to be refused only by the provider, on a stopped cluster at its next start. HPE Morpheus sizes servers by service plan ID: a plan given by name is refused with its ID. When the catalog cannot be read the command says why and sends nothing; `--skip-type-check` sends the value unchecked. `ankra cluster aws instance-types` and `ankra cluster morpheus plans` take `--cluster` to list what an existing cluster can use. The other providers' types are not checked yet.
 
+### Fixed
+
+- **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
