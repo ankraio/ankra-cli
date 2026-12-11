@@ -1068,6 +1068,7 @@ type APIClient interface {
 	ScalewayNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	UpdateScalewayBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	CreateScalewayCluster(request client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 	PreflightScalewayCluster(request client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error)
 	DeprovisionScalewayCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)

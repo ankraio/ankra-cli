@@ -82,11 +82,15 @@ func digitaloceanBastionOps() bastionOps {
 	}
 }
 
+// Scaleway's bastion is the cluster's managed Public Gateway: it resizes to
+// another gateway type, and its diagnosis reads the gateway from Scaleway's
+// API and tests its SSH relay rather than inspecting a host.
 func scalewayBastionOps() bastionOps {
 	return bastionOps{
 		provider: "scaleway",
 		resize:   apiClient.UpdateScalewayBastionInstanceType,
 		health:   apiClient.GetScalewayBastionHealth,
+		diagnose: apiClient.DiagnoseScalewayBastion,
 	}
 }
 
@@ -309,7 +313,18 @@ func printBastionHealth(provider, clusterID string, health *client.BastionHealth
 		fmt.Println("Diagnosis is not available for this provider.")
 		return
 	}
-	fmt.Printf("Run 'ankra cluster %s bastion diagnose %s' to SSH in and collect a report.\n", provider, clusterID)
+	fmt.Printf("Run 'ankra cluster %s bastion diagnose %s' to %s.\n", provider, clusterID, bastionDiagnoseAction(provider))
+}
+
+// bastionDiagnoseAction says what a diagnosis does for the provider: on
+// Scaleway the bastion is a managed Public Gateway with no shell to SSH
+// into, so its diagnosis reads the gateway from Scaleway's API and tests the
+// relay instead.
+func bastionDiagnoseAction(provider string) string {
+	if provider == "scaleway" {
+		return "read the gateway from Scaleway and test its SSH relay"
+	}
+	return "SSH in and collect a report"
 }
 
 // runBastionDiagnose dispatches the read-only diagnose job and blocks for its
@@ -400,15 +415,51 @@ Find its node ID with 'nodes list'.`
 	}
 }
 
+// bastionDiagnoseShort and bastionDiagnoseLong describe the diagnosis the
+// provider's job actually runs: an SSH inspection of the bastion host, or on
+// Scaleway, whose bastion is a managed Public Gateway with no shell, a read
+// of the gateway through Scaleway's API and a test of its relay.
+func bastionDiagnoseShort(provider string) string {
+	if provider == "Scaleway" {
+		return "Run a read-only diagnosis of the managed Public Gateway"
+	}
+	return "Run a read-only SSH diagnosis of the bastion/gateway"
+}
+
+func bastionDiagnoseLong(provider string) string {
+	const wait = `The platform waits up to two minutes for the job; a slower run hands
+back the operation id to poll with 'cluster operations list'.`
+	if provider == "Scaleway" {
+		return `Dispatch the read-only diagnose job for the cluster's managed Public Gateway
+and wait for its report. The gateway has no shell, so the job reads it from
+Scaleway's API instead: its status, whether its SSH bastion is enabled on the
+address and port the platform dials, its attachment to the cluster's private
+network with the masquerade and default route the nodes' egress needs, a
+software upgrade Scaleway offers, and who may reach it. It then opens one SSH
+session through the gateway to a node to prove the relay works. A part it
+could not read or test is reported as such, never as healthy. Nothing is
+changed. Scaleway's gateway cannot be restarted or hardened from Ankra.
+` + wait
+	}
+	return `Dispatch the provider's read-only bastion diagnose job and wait for its
+report: sshd configuration, failed-login volume, disk, failed units, journal
+errors, listening ports, and pending security updates. Nothing on the host is
+changed. ` + wait
+}
+
 // bastionStatusLong ends on where to go next, which is the diagnose command
 // only where there is one; a provider with no diagnose lane is told the
 // verdict is the whole answer rather than being pointed at a command its
 // group does not carry.
-func bastionStatusLong(supportsDiagnose bool) string {
+func bastionStatusLong(provider string, supportsDiagnose bool) string {
 	const shared = `Report the verdict the platform's bastion health loop last recorded for the
 cluster's bastion/gateway: whether it is reachable, which hop a failed probe
 stopped at, and when it was last checked. Nothing is probed by this command,
 so it answers even while the bastion is unreachable`
+	if supportsDiagnose && provider == "Scaleway" {
+		return shared + ` - use 'bastion diagnose'
+to read the gateway from Scaleway and test its SSH relay.`
+	}
 	if supportsDiagnose {
 		return shared + ` - use 'bastion diagnose'
 to SSH in and collect a fresh report.`
@@ -432,7 +483,7 @@ func newBastionCmd(opsFn func() bastionOps, provider string, supportsResize, sup
 	statusCmd := withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		Use:   "status <cluster_id|name>",
 		Short: "Show the recorded bastion/gateway health verdict",
-		Long:  bastionStatusLong(supportsDiagnose),
+		Long:  bastionStatusLong(provider, supportsDiagnose),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clusterID, resolveError := resolveClusterArg(args[0])
@@ -467,13 +518,9 @@ func newBastionCmd(opsFn func() bastionOps, provider string, supportsResize, sup
 	if supportsDiagnose {
 		diagnoseCmd := withClusterArgument(clusterMustBeNamed, &cobra.Command{
 			Use:   "diagnose <cluster_id|name>",
-			Short: "Run a read-only SSH diagnosis of the bastion/gateway",
-			Long: `Dispatch the provider's read-only bastion diagnose job and wait for its
-report: sshd configuration, failed-login volume, disk, failed units, journal
-errors, listening ports, and pending security updates. Nothing on the host is
-changed. The platform waits up to two minutes for the job; a slower run hands
-back the operation id to poll with 'cluster operations list'.`,
-			Args: cobra.ExactArgs(1),
+			Short: bastionDiagnoseShort(provider),
+			Long:  bastionDiagnoseLong(provider),
+			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				clusterID, resolveError := resolveClusterArg(args[0])
 				if resolveError != nil {
@@ -497,10 +544,7 @@ func init() {
 	upcloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(upcloudBastionOps, "UpCloud", true, true), upcloudBastionOps))
 	digitaloceanCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(digitaloceanBastionOps, "DigitalOcean", true, true), digitaloceanBastionOps))
 	ankraCloudCmd.AddCommand(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true))
-	// Scaleway's managed Public Gateway has no diagnose job lane - its health
-	// verdict answers diagnose_supported=false - but its gateway type resizes
-	// like any other bastion.
-	scalewayCmd.AddCommand(newBastionCmd(scalewayBastionOps, "Scaleway", true, false))
+	scalewayCmd.AddCommand(newBastionCmd(scalewayBastionOps, "Scaleway", true, true))
 	proxmoxCmd.AddCommand(newBastionCmd(proxmoxBastionOps, "Proxmox VE", true, true))
 	morpheusCmd.AddCommand(newBastionCmd(morpheusBastionOps, "HPE Morpheus", true, true))
 	awsCmd.AddCommand(newBastionCmd(awsBastionOps, "AWS", true, true))
