@@ -87,6 +87,10 @@ func (m *nodeGroupAddDiskMock) record(request client.AddNodeGroupRequest) (*clie
 	return &client.AddNodeGroupResult{GroupName: request.Name, Count: request.Count}, false, nil
 }
 
+func (m *nodeGroupAddDiskMock) ListAnkraCloudClusterPlans(clusterID string) (*client.AnkraCloudCatalogResult, error) {
+	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "starter-16c-32g"}}}, nil
+}
+
 func (m *nodeGroupAddDiskMock) AddAnkraCloudNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
 	_ bool) (*client.AddNodeGroupResult, bool, error) {
 	return m.record(request)

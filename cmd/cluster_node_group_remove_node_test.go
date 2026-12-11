@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -302,7 +303,7 @@ func TestClusterNodeGroupRemoveNodeSendsTheNamedNodeToTheClustersKind(t *testing
 			t.Fatalf("%s: remove-node failed: %v", kind, runError)
 		}
 		want := removeNodeCall{kind: kind, clusterID: testClusterID, groupName: "opensearch", node: "hcloud://168428300"}
-		if len(mock.calls) != 1 || mock.calls[0] != want {
+		if len(mock.calls) != 1 || !reflect.DeepEqual(mock.calls[0], want) {
 			t.Fatalf("%s: calls = %+v, want [%+v]", kind, mock.calls, want)
 		}
 		for _, said := range []string{

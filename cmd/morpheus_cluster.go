@@ -13,7 +13,9 @@ import (
 var morpheusCmd = &cobra.Command{
 	Use:   "morpheus",
 	Short: "Manage HPE Morpheus clusters",
-	Long:  "Commands to create, stop, start, and inspect HPE Morpheus clusters.",
+	Long: providerGroupLong(`Create HPE Morpheus clusters, read the clouds, groups, layouts, networks and
+service plans a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, false),
 }
 
 var morpheusCreateCmd = &cobra.Command{
