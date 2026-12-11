@@ -143,7 +143,7 @@ var hetznerCreateCmd = &cobra.Command{
 	},
 }
 
-// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
+// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner or UpCloud create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
 // names, each once, in the order given. The single flag used to be dropped
 // whenever the list flag was also set, so a key the user asked for was

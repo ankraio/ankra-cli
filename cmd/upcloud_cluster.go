@@ -24,6 +24,7 @@ var upcloudCreateCmd = &cobra.Command{
 		name, _ := cmd.Flags().GetString("name")
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		sshKeyCredentialID, _ := cmd.Flags().GetString("ssh-key-credential-id")
+		sshKeyCredentialIDs, _ := cmd.Flags().GetStringSlice("ssh-key-credential-ids")
 		zone, _ := cmd.Flags().GetString("zone")
 		zones, _ := cmd.Flags().GetStringSlice("zones")
 		networkMode, _ := cmd.Flags().GetString("network-mode")
@@ -72,10 +73,13 @@ var upcloudCreateCmd = &cobra.Command{
 			return err
 		}
 
+		primarySSHKeyCredentialID, additionalSSHKeyCredentialIDs := upcloudSSHKeyCredentialIDs(sshKeyCredentialIDs, sshKeyCredentialID)
+
 		req := client.CreateUpcloudClusterRequest{
 			Name:                  name,
 			CredentialID:          credentialID,
-			SSHKeyCredentialID:    sshKeyCredentialID,
+			SSHKeyCredentialID:    primarySSHKeyCredentialID,
+			SSHKeyCredentialIDs:   additionalSSHKeyCredentialIDs,
 			Zone:                  zone,
 			Zones:                 zones,
 			NetworkMode:           networkMode,
@@ -138,6 +142,22 @@ var upcloudCreateCmd = &cobra.Command{
 		fmt.Printf("\nView it in the UI:\n  %s\n", portalClusterURLByID(result.ClusterID))
 		return nil
 	},
+}
+
+// upcloudSSHKeyCredentialIDs splits the SSH keys an UpCloud create installs
+// (mergeSSHKeyCredentialIDs over both flags) into the one the
+// ssh_key_credential_id field carries and the rest for
+// ssh_key_credential_ids. A create naming one key therefore sends only the
+// single field, which every platform version accepts.
+func upcloudSSHKeyCredentialIDs(listed []string, single string) (string, []string) {
+	merged := mergeSSHKeyCredentialIDs(listed, single)
+	if len(merged) == 0 {
+		return "", nil
+	}
+	if len(merged) == 1 {
+		return merged[0], nil
+	}
+	return merged[0], merged[1:]
 }
 
 var upcloudDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -683,6 +703,7 @@ func init() {
 	upcloudCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	upcloudCreateCmd.Flags().String("credential-id", "", "UpCloud API credential ID (required)")
 	upcloudCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
+	upcloudCreateCmd.Flags().StringSlice("ssh-key-credential-ids", nil, "SSH key credential IDs to authorise on the servers (comma-separated or repeated); --ssh-key-credential-id adds one more")
 	upcloudCreateCmd.Flags().String("zone", "", "UpCloud zone (required); the primary zone of a multi-zone cluster (bastion, first control plane, default network)")
 	upcloudCreateCmd.Flags().StringSlice("zones", nil, "Zone pool for a multi-zone cluster (e.g. fi-hel1,fi-hel2,se-sto1). Must include --zone. Needs at least 3 zones and --control-plane-count=3 so the control plane survives the loss of any one zone; each extra zone gets its own private network and NAT gateway, and the nodes are joined by a platform-managed WireGuard mesh. kubeadm only. Omitted keeps the cluster in --zone")
 	upcloudCreateCmd.Flags().String("network-mode", "", "Network mode: private_network or wireguard_mesh. Derived when omitted (wireguard_mesh for a multi-zone pool). Pass wireguard_mesh on a single-zone kubeadm cluster to make it mesh-capable so zones can be added later with 'ankra cluster upcloud zones'; a mesh cannot be retrofitted")

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster upcloud create --ssh-key-credential-ids` authorises several of your SSH keys on the servers at create**, as `ankra cluster hetzner create` does. Give the IDs comma-separated or repeat the flag; `--ssh-key-credential-id` adds one more, and a key named twice is installed once. Before, an UpCloud create took one key and the others had to be added afterwards with `ankra cluster ssh-keys set`. Needs the platform release that accepts several keys; a create naming one key works on every release.
+
 ### Fixed
 
 - **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.

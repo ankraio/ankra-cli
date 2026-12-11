@@ -14,7 +14,10 @@ type CreateUpcloudClusterRequest struct {
 	Description        *string `json:"description,omitempty"`
 	CredentialID       string  `json:"credential_id"`
 	SSHKeyCredentialID string  `json:"ssh_key_credential_id,omitempty"`
-	Zone               string  `json:"zone"`
+	// SSHKeyCredentialIDs are further SSH key credentials installed beside
+	// SSHKeyCredentialID, each once.
+	SSHKeyCredentialIDs []string `json:"ssh_key_credential_ids,omitempty"`
+	Zone                string   `json:"zone"`
 	// Zones is the multi-zone pool (primary first, at least three zones with
 	// three control planes); NetworkMode is private_network or
 	// wireguard_mesh (derived when empty). Both need the organisation's
