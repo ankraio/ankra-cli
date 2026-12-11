@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -228,4 +229,40 @@ func TestProviderKindForLabelPanicsOnALabelThatIsNoProviders(t *testing.T) {
 		}
 	}()
 	providerKindForLabel("Morpheus")
+}
+
+// Every refusal ends with the command that lists the catalog: that command,
+// and each flag it names, must exist, or the refusal sends the reader to a
+// command that fails.
+func TestInstanceTypeListCommandsExist(t *testing.T) {
+	for _, kind := range allCloudClusterKinds {
+		catalog, known := instanceTypeCatalogFor(string(kind))
+		if !known {
+			continue
+		}
+		words := strings.Fields(fmt.Sprintf(catalog.listCommand, testClusterID))
+		if len(words) < 2 || words[0] != "ankra" {
+			t.Errorf("%s: list command %q does not start with ankra", kind, catalog.listCommand)
+			continue
+		}
+		var path, flags []string
+		for _, word := range words[1:] {
+			switch {
+			case strings.HasPrefix(word, "--"):
+				flags = append(flags, strings.TrimPrefix(word, "--"))
+			case len(flags) == 0:
+				path = append(path, word)
+			}
+		}
+		command, _, findError := rootCmd.Find(path)
+		if findError != nil || command.Name() != path[len(path)-1] {
+			t.Errorf("%s: %q names no command (%v)", kind, catalog.listCommand, findError)
+			continue
+		}
+		for _, flag := range flags {
+			if command.Flags().Lookup(flag) == nil {
+				t.Errorf("%s: %q passes --%s, which %s does not take", kind, catalog.listCommand, flag, command.CommandPath())
+			}
+		}
+	}
 }

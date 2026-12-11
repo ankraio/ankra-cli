@@ -153,7 +153,7 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	}
 	skip, _ := command.Flags().GetBool(skipTypeCheckFlag)
 	if catalog.numericID && !isPlanID(instanceType) {
-		return withExitCode(exitUsage, fmt.Errorf("%s sizes a node by %s, an integer, not %q\nList them with: "+catalog.listCommand,
+		return withExitCode(exitUsage, fmt.Errorf("%s sizes a server by %s, an integer, not %q\nList them with: "+catalog.listCommand,
 			catalog.provider, catalog.noun, instanceType, clusterID))
 	}
 	if skip || catalog.read == nil {
@@ -161,6 +161,8 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	}
 	choices, readError := catalog.read(clusterID)
 	if readError != nil {
+		// Not exit 2: the value may be fine. Wrapping the read's error keeps
+		// its own exit code (6 for a login, 7 for a role, 3 for not found).
 		return fmt.Errorf("could not read the %s %ss for cluster %s to check %q: %w\n"+
 			"Re-run with --%s to send it unchecked", catalog.provider, catalog.noun, clusterID, instanceType,
 			readError, skipTypeCheckFlag)
