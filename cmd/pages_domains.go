@@ -207,15 +207,28 @@ func runPagesDomainsVerify(cmd *cobra.Command, args []string) error {
 		_, _ = fmt.Fprintf(out, "  - %s\n", refusal.Message)
 	}
 	_, _ = fmt.Fprintln(out)
-	if list, listError := apiClient.ListPagesCustomDomains(ctx, siteName); listError == nil {
-		for _, listed := range list.Items {
-			if listed.Hostname == hostname {
-				renderPagesDomainRecords(out, siteName, &listed)
-			}
-		}
-	}
+	renderPendingPagesDomainRecords(cmd, siteName, hostname)
 	_, _ = fmt.Fprintln(out, "DNS changes can take a few minutes to appear. Ankra does not check again by itself.")
 	return waiting
+}
+
+// renderPendingPagesDomainRecords reads the hostname's records again, on a
+// deadline of its own so a slow verification cannot use it up, and prints
+// them. A read that fails says so on stderr and where to find them.
+func renderPendingPagesDomainRecords(cmd *cobra.Command, siteName string, hostname string) {
+	ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancel()
+	list, listError := apiClient.ListPagesCustomDomains(ctx, siteName)
+	if listError != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The records to create could not be read again (%v); 'ankra pages domains list %s -o yaml' shows them.\n",
+			listError, siteName)
+		return
+	}
+	for _, listed := range list.Items {
+		if listed.Hostname == hostname {
+			renderPagesDomainRecords(cmd.OutOrStdout(), siteName, &listed)
+		}
+	}
 }
 
 func runPagesDomainsRemove(cmd *cobra.Command, args []string) error {

@@ -584,6 +584,7 @@ var httpClientConstructions = map[string]string{
 	"workspace_runs.go:presignedHTTP":                 "presigned vault URLs on the storage host",
 	"backup_vault_imports.go:UploadPresignedObject":   "presigned vault URLs on the storage host",
 	"pages.go:NewPagesUploader":                       "presigned Ankra Pages upload URLs on the storage host",
+	"pages_read.go:FetchPagesPageFromEdge":            "Ankra Pages edge addresses (<site>.ankra.page), never the API, never with the token",
 }
 
 // httpClientParameters is every function in this package that sends with an
@@ -597,6 +598,7 @@ var httpClientParameters = map[string]string{
 	"backup_vault_imports.go:uploadMultipart":   "presigned vault URLs on the storage host",
 	"backup_vault_imports.go:completeMultipart": "presigned vault URLs on the storage host",
 	"backup_vault_imports.go:abortMultipart":    "presigned vault URLs on the storage host",
+	"pages_read.go:FetchPagesPageFromEdge":      "Ankra Pages edge addresses, never the API: cmd passes nil (a plain client built here) or, in tests, its own edge's client",
 }
 
 // defaultTransportReader is the one function allowed to read

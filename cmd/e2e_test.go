@@ -1378,6 +1378,10 @@ func (m baseMock) GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error) {
 	return nil, errors.New("not implemented")
 }
