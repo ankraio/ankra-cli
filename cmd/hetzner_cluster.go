@@ -653,13 +653,26 @@ var hetznerLocationsCmd = &cobra.Command{
 var hetznerServerTypesCmd = &cobra.Command{
 	Use:   "server-types",
 	Short: "List Hetzner server types and availability",
-	Long:  "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest.",
+	Long: `List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest.
+
+Pass --cluster instead of --credential-id to list the server types under an
+existing cluster's own credential, with availability in the cluster's own
+location: the types its node groups can take.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "location")
+		if sourceError != nil {
+			return sourceError
+		}
 		location, _ := cmd.Flags().GetString("location")
 		availableOnly, _ := cmd.Flags().GetBool("available-only")
 
-		serverTypes, err := apiClient.ListHetznerServerTypes(credentialID, location)
+		var serverTypes []client.HetznerServerType
+		var err error
+		if clusterID != "" {
+			serverTypes, err = apiClient.ListHetznerClusterServerTypes(clusterID)
+		} else {
+			serverTypes, err = apiClient.ListHetznerServerTypes(credentialID, location)
+		}
 		if err != nil {
 			return fmt.Errorf("listing server types: %w", err)
 		}
@@ -668,7 +681,9 @@ var hetznerServerTypesCmd = &cobra.Command{
 			return nil
 		}
 		header := "Server types"
-		if location != "" {
+		if clusterID != "" {
+			header = "Server types for the cluster's location"
+		} else if location != "" {
 			header = fmt.Sprintf("Server types for location %s", location)
 		}
 		fmt.Printf("%s:\n", header)
@@ -728,10 +743,9 @@ func init() {
 
 	hetznerLocationsCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
 	_ = hetznerLocationsCmd.MarkFlagRequired("credential-id")
-	hetznerServerTypesCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
+	registerCatalogSourceFlags("Hetzner API credential ID", hetznerServerTypesCmd)
 	hetznerServerTypesCmd.Flags().String("location", "", "Filter availability by location")
-	hetznerServerTypesCmd.Flags().Bool("available-only", false, "Only show server types available for provisioning (use with --location)")
-	_ = hetznerServerTypesCmd.MarkFlagRequired("credential-id")
+	hetznerServerTypesCmd.Flags().Bool("available-only", false, "Only show server types available for provisioning (use with --location or --cluster)")
 
 	nodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
 	// No default: the old cx33 is retired and refused, and Hetzner has no one

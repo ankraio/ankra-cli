@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -111,7 +112,9 @@ func init() {
 	awsStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerAwsCreateFlags(awsCreateCmd, awsPreflightCmd)
 	registerAwsCatalogFlags(false, false, awsRegionsCmd)
-	registerAwsCatalogFlags(true, false, awsInstanceTypesCmd, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerAwsCatalogFlags(true, false, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerCatalogSourceFlags("AWS credential ID", awsInstanceTypesCmd)
+	awsInstanceTypesCmd.Flags().String("region", "", "AWS region, e.g. eu-north-1 (required with --credential-id)")
 	registerAwsCatalogFlags(true, true, awsSubnetsCmd)
 	awsDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	awsDeprovisionCmd.Flags().Bool("force", false, "Force teardown: also delete the cluster's load balancers even when retention_policy is retain, and tolerate unreachable infrastructure - the agent's dependency chain is skipped so the EC2 teardown runs even when the cluster can no longer be reached. It never deletes the persistent volumes of a retain cluster; a delete cluster's volumes need --accept-volume-data-loss, forced or not")
@@ -793,9 +796,27 @@ func renderAwsPricingWarning(pricingComplete bool, incompleteReasons []string) {
 var awsInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
 	Short: "List EC2 instance types available in a region",
+	Long: `List the EC2 instance types available in a region.
+
+Pass --cluster instead of --credential-id and --region to list the types under
+an existing cluster's own credential in the cluster's own region: the types its
+node groups can take.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, region, _ := awsCatalogArgs(cmd)
-		result, listError := apiClient.ListAwsInstanceTypes(credentialID, region)
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
+		var result *client.AwsInstanceTypesCatalog
+		var listError error
+		if clusterID != "" {
+			result, listError = apiClient.ListAwsClusterInstanceTypes(clusterID)
+		} else {
+			region, _ := cmd.Flags().GetString("region")
+			if region == "" {
+				return withExitCode(exitUsage, errors.New("--region is required with --credential-id"))
+			}
+			result, listError = apiClient.ListAwsInstanceTypes(credentialID, region)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing AWS instance types: %w", listError)
 		}

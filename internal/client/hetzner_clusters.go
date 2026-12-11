@@ -686,6 +686,17 @@ func (c *Client) ListHetznerLocations(credentialID string) ([]HetznerLocation, e
 	return result, nil
 }
 
+// ListHetznerClusterServerTypes reads the server types under an existing
+// cluster's own credential, with availability in the cluster's location.
+func (c *Client) ListHetznerClusterServerTypes(clusterID string) ([]HetznerServerType, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/%s/server-types", c.BaseURL, url.PathEscape(clusterID))
+	var result []HetznerServerType
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
+	}
+	return result, nil
+}
+
 func (c *Client) ListHetznerServerTypes(credentialID, location string) ([]HetznerServerType, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/server-types?credential_id=%s", c.BaseURL, url.QueryEscape(credentialID))
 	if location != "" {

@@ -612,13 +612,26 @@ var digitaloceanRegionsCmd = &cobra.Command{
 var digitaloceanSizesCmd = &cobra.Command{
 	Use:   "sizes",
 	Short: "List DigitalOcean droplet sizes",
-	Long:  "List DigitalOcean droplet sizes. Pass --region to filter by region availability.",
+	Long: `List DigitalOcean droplet sizes. Pass --region to filter by region availability.
+
+Pass --cluster instead of --credential-id to list the sizes under an existing
+cluster's own credential, with availability in the cluster's own region: the
+sizes its node groups can take.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
 		region, _ := cmd.Flags().GetString("region")
 		availableOnly, _ := cmd.Flags().GetBool("available-only")
 
-		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
+		var sizes []client.DigitaloceanSize
+		var err error
+		if clusterID != "" {
+			sizes, err = apiClient.ListDigitaloceanClusterSizes(clusterID)
+		} else {
+			sizes, err = apiClient.ListDigitaloceanSizes(credentialID, region)
+		}
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
 		}
@@ -626,9 +639,13 @@ var digitaloceanSizesCmd = &cobra.Command{
 			fmt.Println("No sizes found.")
 			return nil
 		}
-		fmt.Printf("Droplet sizes for credential %s", credentialID)
-		if region != "" {
-			fmt.Printf(" in region %s", region)
+		if clusterID != "" {
+			fmt.Print("Droplet sizes in the cluster's region")
+		} else {
+			fmt.Printf("Droplet sizes for credential %s", credentialID)
+			if region != "" {
+				fmt.Printf(" in region %s", region)
+			}
 		}
 		fmt.Println(":")
 		for _, size := range sizes {
@@ -726,10 +743,9 @@ func init() {
 
 	digitaloceanRegionsCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
 	_ = digitaloceanRegionsCmd.MarkFlagRequired("credential-id")
-	digitaloceanSizesCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
+	registerCatalogSourceFlags("DigitalOcean API credential ID", digitaloceanSizesCmd)
 	digitaloceanSizesCmd.Flags().String("region", "", "Filter by region slug")
-	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region")
-	_ = digitaloceanSizesCmd.MarkFlagRequired("credential-id")
+	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region (or the cluster's, with --cluster)")
 
 	digitaloceanCmd.AddCommand(digitaloceanCreateCmd)
 	digitaloceanCmd.AddCommand(digitaloceanRegionsCmd)

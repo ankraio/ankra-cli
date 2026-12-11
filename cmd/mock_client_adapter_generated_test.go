@@ -6220,6 +6220,14 @@ func (m mockClientAdapter) ListDigitaloceanClusterNodes(a0 string) (*client.Node
 	}
 	return baseMock{}.ListDigitaloceanClusterNodes(a0)
 }
+func (m mockClientAdapter) ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error) {
+	if target, ok := m.target.(interface {
+		ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+	}); ok {
+		return target.ListDigitaloceanClusterSizes(a0)
+	}
+	return baseMock{}.ListDigitaloceanClusterSizes(a0)
+}
 func (m mockClientAdapter) ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error)
@@ -6356,6 +6364,14 @@ func (m mockClientAdapter) ListHetznerClusterNodes(a0 string) (*client.NodeListR
 	}
 	return baseMock{}.ListHetznerClusterNodes(a0)
 }
+func (m mockClientAdapter) ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error) {
+	if target, ok := m.target.(interface {
+		ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+	}); ok {
+		return target.ListHetznerClusterServerTypes(a0)
+	}
+	return baseMock{}.ListHetznerClusterServerTypes(a0)
+}
 func (m mockClientAdapter) ListHetznerCredentials() ([]client.HetznerCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListHetznerCredentials() ([]client.HetznerCredentialListItem, error)
@@ -6476,6 +6492,14 @@ func (m mockClientAdapter) ListMorpheusClusterNodes(a0 string) (*client.NodeList
 	}
 	return baseMock{}.ListMorpheusClusterNodes(a0)
 }
+func (m mockClientAdapter) ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+	}); ok {
+		return target.ListMorpheusClusterProvisionablePlans(a0)
+	}
+	return baseMock{}.ListMorpheusClusterProvisionablePlans(a0)
+}
 func (m mockClientAdapter) ListMorpheusCredentials() ([]client.MorpheusCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusCredentials() ([]client.MorpheusCredentialListItem, error)
@@ -6516,6 +6540,14 @@ func (m mockClientAdapter) ListMorpheusNodeGroups(a0 string) (*client.NodeGroupL
 	}
 	return baseMock{}.ListMorpheusNodeGroups(a0)
 }
+func (m mockClientAdapter) ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error)
+	}); ok {
+		return target.ListMorpheusPlacementPlans(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListMorpheusPlacementPlans(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
@@ -6531,6 +6563,14 @@ func (m mockClientAdapter) ListMorpheusSSHKeyCredentials() ([]client.MorpheusCre
 		return target.ListMorpheusSSHKeyCredentials()
 	}
 	return baseMock{}.ListMorpheusSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error)
+	}); ok {
+		return target.ListMorpheusVirtualImages(a0, a1, a2)
+	}
+	return baseMock{}.ListMorpheusVirtualImages(a0, a1, a2)
 }
 func (m mockClientAdapter) ListNotificationRoutes() (*client.NotificationRouteList, error) {
 	if target, ok := m.target.(interface {
@@ -6971,6 +7011,22 @@ func (m mockClientAdapter) ListSSHKeyCredentials() ([]client.HetznerCredentialLi
 		return target.ListSSHKeyCredentials()
 	}
 	return baseMock{}.ListSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error) {
+	if target, ok := m.target.(interface {
+		ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+	}); ok {
+		return target.ListScalewayClusterGatewayTypes(a0)
+	}
+	return baseMock{}.ListScalewayClusterGatewayTypes(a0)
+}
+func (m mockClientAdapter) ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error) {
+	if target, ok := m.target.(interface {
+		ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+	}); ok {
+		return target.ListScalewayClusterInstanceTypes(a0)
+	}
+	return baseMock{}.ListScalewayClusterInstanceTypes(a0)
 }
 func (m mockClientAdapter) ListScalewayClusterNodes(a0 string) (*client.NodeListResult, error) {
 	if target, ok := m.target.(interface {
@@ -11848,6 +11904,48 @@ var _ interface {
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*capturedResourcesMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListAwsInstanceTypes(a0 string, a1 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
 var _ interface {
 	ListCharts(a0 int, a1 int, a2 bool) (*client.ListChartsResponse, error)
 } = (*chartsListMock)(nil)

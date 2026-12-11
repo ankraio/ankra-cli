@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster morpheus plans --cloud-id --group-id --layout-id` lists only the plans that placement can provision, so what the list shows is what a create accepts.** Without them the command lists every plan the credential sees, and a create refuses a plan the chosen cloud, group and layout cannot provision. With all three, the list is Morpheus' own answer for that placement, the one the create checks its plans against; when Morpheus does not say which plans it can provision there, the command fails with the reason rather than printing an empty list. Giving only some of the three exits 2. The help now says that plan IDs are numeric.
+- **`ankra cluster morpheus images --credential-id <id>` lists the virtual images `morpheus create --virtual-image-id` takes.** Each image shows its numeric ID, name, type, OS, visibility, status and the clouds it has a copy in. All images are listed by default; `--filter-type user|system|synced` narrows the list to Morpheus' user, system or synced images and `--phrase` to a partial name or description match. A listing larger than 5000 images fails and asks you to narrow it, rather than printing part of it. `-o json` and `-o yaml` print the list.
+- **`--cluster <cluster>` on the provider size catalogs lists what an existing cluster's node groups can take.** `ankra cluster hetzner server-types`, `digitalocean sizes`, `scaleway instance-types`, `scaleway gateway-types`, `aws instance-types` and `morpheus plans` take `--cluster` (name or ID) instead of `--credential-id`: the catalog is read with the cluster's own credential, with availability in its own location, region or zone, and for Morpheus only the plans the cluster's cloud, group and layout can provision. Exactly one of `--credential-id` and `--cluster` is required, and a location, region, zone or placement flag given with `--cluster` exits 2, since the cluster's own is used. Needs a platform that serves these catalogs to API tokens; an older one answers not found.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
