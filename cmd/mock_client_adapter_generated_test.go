@@ -12533,6 +12533,9 @@ var _ interface {
 	DeleteDigitaloceanNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*digitaloceanSizesMock)(nil)
+var _ interface {
 	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
 } = (*disasterRecoveryMock)(nil)
 var _ interface {
@@ -13791,6 +13794,21 @@ var _ interface {
 var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
+var _ interface {
+	ListScalewayNetworks(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*scalewayCatalogScopeMock)(nil)
 var _ interface {
 	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 } = (*scalewayClassificationMock)(nil)

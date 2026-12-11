@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ankra/internal/client"
@@ -507,6 +508,15 @@ func formatEuroCents(cents int) string {
 	return fmt.Sprintf("%.2f EUR", float64(cents)/100)
 }
 
+// formatEuroMillicents writes an hourly price the platform gives in
+// thousandths of a cent, to the hundredth of a cent.
+func formatEuroMillicents(millicents int) string {
+	if millicents == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.4f EUR", float64(millicents)/100000)
+}
+
 func printAnkraCloudPricingNote(result *client.AnkraCloudCatalogResult) {
 	if result.PricingComplete {
 		return
@@ -588,18 +598,32 @@ control-plane or bastion resizes).`,
 			return nil
 		}
 		plansTable := newAnkraCloudTable()
-		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory (MiB)", "Disk (GiB)", "Monthly", "Available"})
+		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory", "Disk (GiB)", "Hourly", "Monthly", "Available"})
+		anyFillsHost := false
 		for _, plan := range result.Plans {
 			available := "yes"
 			if !plan.Available {
 				available = "no"
 			}
+			cores, memory := strconv.Itoa(plan.Cores), "-"
+			if plan.MemoryMebibytes > 0 {
+				memory = formatBytesGiB(int64(plan.MemoryMebibytes) * 1024 * 1024)
+			}
+			hourly, monthly := formatEuroMillicents(plan.PriceHourlyMillicents), formatEuroCents(plan.PriceMonthlyCents)
+			if plan.FillsHost {
+				anyFillsHost = true
+				cores, memory = "whole host", "whole host"
+				hourly, monthly = "host fee", "host fee"
+			}
 			plansTable.AppendRow(table.Row{
-				plan.Name, plan.Family, plan.Cores, plan.MemoryMebibytes, plan.StorageGibibytes,
-				formatEuroCents(plan.PriceMonthlyCents), available,
+				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, available,
 			})
 		}
 		plansTable.Render()
+		if anyFillsHost {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nA whole-host plan takes a whole host of the account's own: the host decides its "+
+				"vCPUs and memory, and the host's platform fee pays for it.")
+		}
 		printAnkraCloudPricingNote(result)
 		return nil
 	},
