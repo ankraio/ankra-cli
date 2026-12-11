@@ -305,17 +305,29 @@ func runControlPlaneSetInstanceType(cmd *cobra.Command, opsFn func() controlPlan
 }
 
 // proxmoxControlPlaneProvider is the display name newControlPlaneCmd gets for
-// Proxmox VE, the one provider whose host-spread scaling also allows five
-// controllers.
+// Proxmox VE.
 const proxmoxControlPlaneProvider = "Proxmox VE"
 
+// fiveControlPlaneProviders are the providers, by the display name
+// newControlPlaneCmd gets, whose create takes at most five controllers. Every
+// other provider's create takes up to nine.
+var fiveControlPlaneProviders = map[string]bool{
+	"Hetzner":                   true,
+	proxmoxControlPlaneProvider: true,
+	"HPE Morpheus":              true,
+}
+
 // controlPlaneSupportedCounts is the controller counts the platform accepts
-// for a provider, and how to say them.
+// for a provider, and how to say them: every odd count up to the most
+// controllers its create takes, since etcd needs an odd number of voting
+// members. A count change used to stop at 3 (5 on Proxmox VE) while a create
+// went to 9, so a cluster created with five controllers could never change
+// its count.
 func controlPlaneSupportedCounts(provider string) ([]int, string) {
-	if provider == proxmoxControlPlaneProvider {
+	if fiveControlPlaneProviders[provider] {
 		return []int{1, 3, 5}, "1, 3 or 5"
 	}
-	return []int{1, 3}, "1 or 3"
+	return []int{1, 3, 5, 7, 9}, "1, 3, 5, 7 or 9"
 }
 
 // setInstanceTypeLong says where an instance type that does not exist is
@@ -371,9 +383,9 @@ func newControlPlaneCmd(opsFn func() controlPlaneOps, provider, catalogCommand s
 	cmd := &cobra.Command{
 		Use:   "control-plane",
 		Short: fmt.Sprintf("Manage the control plane for a %s cluster", provider),
-		Long: `Inspect and change the control plane configuration. The controller count
-is 1 or 3 (1, 3 or 5 on Proxmox VE): etcd needs an odd number of voting
-members for quorum.
+		Long: fmt.Sprintf(`Inspect and change the control plane configuration. The controller count
+is %s: etcd needs an odd number of voting members for quorum, and the
+highest count is the most controllers a create takes on %s.
 
 Growing the control plane may happen live on a running cluster: the new
 controllers join it one at a time, keeping the Kubernetes API up. The platform
@@ -389,7 +401,7 @@ up. With a single controller, resizing the only controller takes the API down
 for a few minutes while it reboots: where the platform supports that live
 resize it needs --accept-api-downtime, otherwise it needs a stopped cluster.
 
-Run "control-plane get" to see which of the two is available right now.`,
+Run "control-plane get" to see which of the two is available right now.`, supportedCountsText, provider),
 	}
 
 	getCmd := withClusterArgument(clusterMustBeNamed, &cobra.Command{

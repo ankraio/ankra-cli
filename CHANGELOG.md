@@ -6,6 +6,10 @@
 
 - **A day-2 resize on an AWS or Ankra Cloud cluster checks the instance type before anything is sent.** `ankra cluster node-group add`, `ankra cluster node-group upgrade` and `ankra cluster <provider> control-plane set-instance-type` read the cluster's own catalog first and refuse a type it does not offer (exit 2), naming the near matches and the command that lists them. The platform stores the type as given, so such a name used to be refused only by the provider, on a stopped cluster at its next start. When the catalog cannot be read the command says why and sends nothing; `--skip-type-check` sends the value unchecked. On HPE Morpheus, which sizes servers by service plan ID, a plan given by name is refused (exit 2) with the command that lists the IDs. `ankra cluster aws instance-types --cluster` lists the types an existing cluster can use. The other providers' types are not checked yet.
 
+### Fixed
+
+- **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
+
 ## v0.107.0 - 2026-12-11
 
 ### Added
