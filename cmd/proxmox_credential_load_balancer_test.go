@@ -163,6 +163,28 @@ func TestProxmoxLoadBalancerSetRefusesSettingsThatLeaveOutEnabled(t *testing.T) 
 	}
 }
 
+// TestProxmoxLoadBalancerSetSaysAnUnconfiguredGetHasNothingToStore pins that
+// the get output of a credential with no load balancer is refused for what it
+// is, with nothing sent.
+func TestProxmoxLoadBalancerSetSaysAnUnconfiguredGetHasNothingToStore(t *testing.T) {
+	printed, marshalError := json.Marshal(&client.ProxmoxLoadBalancerState{Status: map[string]any{},
+		Allocations: []client.ProxmoxLoadBalancerAllocation{}})
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
+	path := filepath.Join(t.TempDir(), "lb.json")
+	if writeError := os.WriteFile(path, printed, 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	mock := &proxmoxLoadBalancerMock{}
+	_, runError := runQuotaCommand(t, mock, "credentials", "proxmox", "load-balancer", "set",
+		proxmoxLoadBalancerCredentialID, "--file", path)
+	if runError == nil || exitCodeFor(runError) != exitUsage || len(mock.updates) != 0 ||
+		!strings.Contains(runError.Error(), "holds no settings") {
+		t.Fatalf("an unconfigured get output must exit 2 saying it holds no settings: %v, %d sends", runError, len(mock.updates))
+	}
+}
+
 // TestProxmoxLoadBalancerClearAsksFirst pins the confirmation: no terminal
 // and no --yes changes nothing; --yes sends the clear.
 func TestProxmoxLoadBalancerClearAsksFirst(t *testing.T) {

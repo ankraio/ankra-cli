@@ -57,6 +57,9 @@ Examples:
 		if readError != nil {
 			return providerQuotaError("reading the Proxmox VE load balancer settings", readError)
 		}
+		if state == nil {
+			return errors.New("reading the Proxmox VE load balancer settings: the platform answered no settings document")
+		}
 		if handled, renderError := renderStructured(command, state); renderError != nil {
 			return renderError
 		} else if handled {
@@ -88,8 +91,9 @@ name. The file holds:
       gateway: 203.0.113.1
       virtual_mac: 00:50:56:00:00:01   # optional, the provider's virtual MAC
 
-The output of 'get -o yaml' or 'get -o json' is accepted as it is. The file
-replaces the stored settings as a whole. The platform refuses settings it
+The output of 'get -o yaml' or 'get -o json' for a configured credential is
+accepted as it is; an unconfigured credential's has no settings to give back.
+The file replaces the stored settings as a whole. The platform refuses settings it
 cannot use (exit 1, with its reason), and refuses to disable them or remove a
 pool address while a cluster still holds one.
 
@@ -195,6 +199,13 @@ func readProxmoxLoadBalancerFile(command *cobra.Command, path string) (*client.P
 	}
 	for _, member := range proxmoxLoadBalancerReadOnlyMembers {
 		delete(document, member)
+	}
+	// An unconfigured credential's get answer is only read-only members, so
+	// it names nothing to store: say that rather than ask for enabled.
+	if len(document) == 0 {
+		return nil, withExitCode(exitUsage, fmt.Errorf(
+			"%s holds no settings (the get output of a credential with no load balancer has none to give back): "+
+				"write enabled, hosts and ip_pool, as in the example in --help; nothing was changed", path))
 	}
 	// enabled decodes to false when it is left out, so a file written from
 	// scratch without it would switch the load balancer off unasked.
