@@ -13,7 +13,9 @@ import (
 var morpheusCmd = &cobra.Command{
 	Use:   "morpheus",
 	Short: "Manage HPE Morpheus clusters",
-	Long:  "Commands to create, stop, start, and inspect HPE Morpheus clusters.",
+	Long: providerGroupLong(`Create HPE Morpheus clusters, read the clouds, groups, layouts, networks and
+service plans a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, false),
 }
 
 var morpheusCreateCmd = &cobra.Command{
@@ -106,6 +108,11 @@ var morpheusCreateCmd = &cobra.Command{
 		request.Environment = environment
 		request.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "HPE Morpheus", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightMorpheusCluster(request)
+			})
+		}
 		result, createError := apiClient.CreateMorpheusCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating HPE Morpheus cluster: %w", createError)
@@ -123,6 +130,11 @@ var morpheusCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// morpheusPreflightCmd runs the HPE Morpheus create's checks over the create's own
+// flags and request, without creating anything.
+var morpheusPreflightCmd = newCreatePreflightCommand(morpheusCreateCmd, "HPE Morpheus",
+	"the request's shape, the organisation's billing standing, whether the cloud, group and layout can provision every service plan the cluster uses, the Kubernetes version, the cluster name, the credential and the SSH key. The group, cloud, network, layout and image are checked when the cluster is built, as for a create")
 
 var morpheusStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
@@ -485,6 +497,8 @@ func init() {
 	morpheusCmd.AddCommand(morpheusStartCmd)
 	morpheusCmd.AddCommand(morpheusWorkersCmd)
 	morpheusCmd.AddCommand(morpheusK8sVersionCmd)
+
+	attachCreatePreflight(morpheusCmd, morpheusCreateCmd, morpheusPreflightCmd)
 
 	clusterCmd.AddCommand(morpheusCmd)
 }

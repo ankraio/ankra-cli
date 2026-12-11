@@ -439,6 +439,21 @@ func readNodeGroupUserDataFile(path string) (string, error) {
 	return string(content), nil
 }
 
+// nodeGroupInstanceTypeCatalogs names each provider's own listing of the
+// names --instance-type and 'node-group upgrade' take. The platform stores an
+// instance type as given and the provider is the first to refuse one that
+// does not exist, so the listing is the one place to check a name first.
+const nodeGroupInstanceTypeCatalogs = `The instance type is the provider's own name for a node size. List them with:
+  Hetzner       ankra cluster hetzner server-types --credential-id <id>
+  OVH           ankra cluster ovh flavors --credential-id <id> --region <region>
+  UpCloud       ankra cluster upcloud plans --cluster <cluster_id|name>
+  DigitalOcean  ankra cluster digitalocean sizes --credential-id <id>
+  Scaleway      ankra cluster scaleway instance-types
+  Ankra Cloud   ankra cluster ankracloud plans --cluster <cluster_id|name>
+  AWS           ankra cluster aws instance-types
+  Proxmox VE    ankra cluster proxmox sizes
+  HPE Morpheus  ankra cluster morpheus plans --credential-id <id>`
+
 // nodeGroupAddAutoscaling reads --autoscaling, --min and --max of a
 // node-group add, and the --count the group starts at. The bounds go in the
 // add request itself, so the group is never without them between two calls.
@@ -502,7 +517,9 @@ above 1. Proxmox VE and HPE Morpheus node groups cannot autoscale, so
 
 Examples:
   ankra cluster node-group add prod --name general --instance-type cx33 --count 3
-  ankra cluster node-group add prod --name batch --instance-type cx43 --autoscaling --min 1 --max 6`,
+  ankra cluster node-group add prod --name batch --instance-type cx43 --autoscaling --min 1 --max 6
+
+` + nodeGroupInstanceTypeCatalogs,
 	Args: nodeGroupAddArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
@@ -725,6 +742,8 @@ DEV, PREMIUM, GPU, or the unprefixed general-purpose plans such as 4xCPU-8GB).
 A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
+
+` + nodeGroupInstanceTypeCatalogs + `
 
 Examples:
   ankra cluster node-group upgrade <cluster_id> workers <instance_type>
@@ -1142,7 +1161,7 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required)")
+	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); --help names each provider's listing")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes; left out with --autoscaling, the group starts at --min when that is above 1")
 	clusterNodeGroupAddCmd.Flags().Bool("autoscaling", false, "Turn the Cluster Autoscaler on for the group in the request that adds it, "+
 		"within --min and --max, so the group never runs without its bounds (not on Proxmox VE or HPE Morpheus clusters)")
