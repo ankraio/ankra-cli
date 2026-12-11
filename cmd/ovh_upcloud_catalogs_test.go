@@ -132,7 +132,7 @@ func TestUpcloudPlansByCredentialSaysAvailabilityIsKnownAtCreate(t *testing.T) {
 	if mock.gotCredentialID != "cred-1" || mock.gotZone != "fi-hel2" || mock.gotClusterID != "" {
 		t.Fatalf("mock = %+v", mock)
 	}
-	for _, wanted := range []string{"2xCPU-4GB", "general_purpose", "22.00", "1x L40S", "fi-hel2", "no per-zone stock"} {
+	for _, wanted := range []string{"2xCPU-4GB", "general_purpose", "22.00", "1x L40S", "fi-hel2", "no per-zone stock", "STILL SOLD"} {
 		if !strings.Contains(output, wanted) {
 			t.Errorf("expected %q in the listing, got:\n%s", wanted, output)
 		}

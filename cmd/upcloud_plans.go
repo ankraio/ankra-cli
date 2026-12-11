@@ -54,8 +54,9 @@ Pass --credential-id with --zone to browse before creating a cluster, or
 for the cluster's zone.
 
 Each row shows the plan's family, vCPUs, memory, storage, GPUs, whether UpCloud
-still offers it to new servers, and its monthly EUR list price in the zone ("-"
-where UpCloud's price list does not carry it). A plan changes in place only
+still sells it to new servers (Still sold, which says nothing about stock in the
+zone), and its monthly EUR list price in the zone ("-" where UpCloud's price
+list does not carry it). A plan changes in place only
 within its family; see 'ankra cluster node-group upgrade --help'.
 
 ` + upcloudPlanAvailabilityNotice,
@@ -122,7 +123,7 @@ func printUpcloudPlans(out io.Writer, output upcloudPlansOutput) {
 	plansTable := table.NewWriter()
 	plansTable.SetOutputMirror(out)
 	plansTable.SetStyle(table.StyleRounded)
-	plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory (GB)", "Storage (GB)", "GPU", "Offered", "EUR/month"})
+	plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory (GB)", "Storage (GB)", "GPU", "Still sold", "EUR/month"})
 	for _, plan := range output.Plans {
 		plansTable.AppendRow(table.Row{
 			plan.Name, formatUpcloudPlanFamily(plan.Family), plan.Vcpus,
