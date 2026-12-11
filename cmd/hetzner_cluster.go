@@ -155,7 +155,7 @@ var hetznerCreateCmd = &cobra.Command{
 var hetznerPreflightCmd = newCreatePreflightCommand(hetznerCreateCmd, "Hetzner",
 	"the request's shape, the organisation's billing standing, the cluster name, the credential, whether the location offers every server type the cluster uses, and a Hetzner project limit the same credential met recently")
 
-// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
+// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner or UpCloud create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
 // names, each once, in the order given. The single flag used to be dropped
 // whenever the list flag was also set, so a key the user asked for was
