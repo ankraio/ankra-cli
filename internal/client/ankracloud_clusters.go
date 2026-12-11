@@ -138,6 +138,11 @@ type AnkraCloudPlan struct {
 	// Available is false for a withdrawn plan and, when the plans were read
 	// for a zone, for a plan the zone has no room for now.
 	Available bool `json:"available"`
+	// FillsHost marks the host-sized plan: the server takes a whole host
+	// of the account's own, so its cores and memory are 0 (the host
+	// decides them) and its price is 0 (the host's platform fee pays for
+	// it), and neither is a missing value.
+	FillsHost bool `json:"fills_host"`
 	// AvailabilityStatus is the zone's answer for the plan when the plans
 	// were read for a zone: available, unavailable or unknown (the room was
 	// not read). Empty without a zone.
