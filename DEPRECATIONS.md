@@ -16,12 +16,17 @@ version; running one prints a warning pointing at the replacement.
 
 ## Upcoming removals
 
+### v0.109.0
+
+| Deprecated | Deprecated in | Replacement | Notes |
+|---|---|---|---|
+| `ankra cluster {ovh,aws} access-info <cluster_id>` | v0.108.0 | `ankra cluster access-info <cluster_id>` | The provider is detected automatically from the cluster, and the generic verb works for all nine self-managed providers. |
+
 ### v0.108.0
 
 | Deprecated | Deprecated in | Replacement | Notes |
 |---|---|---|---|
 | `ankra cluster ovh create --gateway-flavor-id <flavor>` | v0.107.0 | `--bastion-flavor-id <flavor>` | The flavor has always sized the cluster's SSH bastion, not its gateway: outbound traffic goes through the OVH managed gateway, which `--gateway-model` sizes. The old spelling still sets the bastion flavor, is hidden and warns; passing both with different values is refused. |
-| `ankra cluster {ovh,aws} access-info <cluster_id>` | v0.107.0 | `ankra cluster access-info <cluster_id>` | The provider is detected automatically from the cluster, and the generic verb works for all nine self-managed providers. |
 
 ### v0.50.0
 

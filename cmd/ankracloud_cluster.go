@@ -169,9 +169,6 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	etcdPlan, _ := cmd.Flags().GetString("etcd-plan")
 	cni, _ := cmd.Flags().GetString("cni")
 	retentionPolicy, _ := cmd.Flags().GetString("retention-policy")
-	gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-	gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-	gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
 
 	distribution = strings.ToLower(strings.TrimSpace(distribution))
 	if distribution != client.AnkraCloudDistributionKubeadm && distribution != client.AnkraCloudDistributionK3s {
@@ -186,6 +183,25 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	if networkMode != "" && !slices.Contains(ankraCloudNetworkModes, networkMode) {
 		return client.CreateAnkraCloudClusterRequest{}, withExitCode(exitUsage,
 			fmt.Errorf("invalid --network-mode %q: must be one of %s (omit it for the server default)", networkMode, strings.Join(ankraCloudNetworkModes, ", ")))
+	}
+	cniFeatures, cniFeaturesError := cniFeaturesFromFlags(cmd)
+	if cniFeaturesError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, cniFeaturesError
+	}
+	k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+	if k3sError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, k3sError
+	}
+	nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, ankraCloudNodeGroupRules, distribution)
+	if nodeGroupsError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, nodeGroupsError
+	}
+	if workersError := checkCreateWorkers(cmd, ankraCloudNodeGroupRules, nodeGroups, distribution); workersError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, workersError
+	}
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return client.CreateAnkraCloudClusterRequest{}, gitopsError
 	}
 
 	diskSizes := map[string]int{}
@@ -223,6 +239,10 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 		EtcdPlan:           etcdPlan,
 		CNI:                cni,
 		RetentionPolicy:    retentionPolicy,
+
+		CNIFeatures:           cniFeatures,
+		K3sDisabledComponents: k3sDisabledComponents,
+		NodeGroups:            addNodeGroupRequests(nodeGroups),
 
 		BastionDiskGibibytes:      diskSizes["bastion-disk-gib"],
 		ControlPlaneDiskGibibytes: diskSizes["control-plane-disk-gib"],
@@ -269,15 +289,8 @@ func ankraCloudCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAnkraClo
 	if kubernetesVersion != "" {
 		request.KubernetesVersion = &kubernetesVersion
 	}
-	if gitopsCredentialName != "" {
-		request.GitopsCredentialName = &gitopsCredentialName
-	}
-	if gitopsRepository != "" {
-		request.GitopsRepository = &gitopsRepository
-		if gitopsBranch != "" {
-			request.GitopsBranch = &gitopsBranch
-		}
-	}
+	request.GitopsCredentialName, request.GitopsRepository, request.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+	request.GitopsProvider, request.GitopsWorkspace, request.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 	environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 	if classificationError != nil {
 		return client.CreateAnkraCloudClusterRequest{}, classificationError
@@ -818,55 +831,28 @@ var ankraCloudPricingCmd = &cobra.Command{
 	},
 }
 
-// The node group --sandbox-nodes asks for, and the group the workers become
-// beside it.
-const (
-	ankraCloudSandboxGroupName = "sandbox"
-	ankraCloudWorkerGroupName  = "workers"
-	ankraCloudSandboxLabelKey  = "ankra.cloud/sandbox-runtime"
-	ankraCloudSandboxRuntime   = "gvisor"
-	ankraCloudDefaultWorkers   = 1
-)
+// ankraCloudDefaultWorkers is the platform's default worker count, the
+// workers a create that leaves --worker-count out gets.
+const ankraCloudDefaultWorkers = defaultCreateWorkerCount
+
+// ankraCloudSandboxFlags are Ankra Cloud's --sandbox-nodes flags.
+var ankraCloudSandboxFlags = createSandboxFlags{sizeFlag: "sandbox-node-plan", workerSizeFlag: "worker-plan"}
 
 // applyAnkraCloudSandboxNodes turns --sandbox-nodes into the request's node
-// groups. Naming any group replaces the default pool, so the workers become a
-// group of their own beside the sandbox one, and the plain worker fields are
-// cleared so the request says one thing. A cluster of only sandbox nodes is
-// refused: Ankra AI's workspaces can run there, but image builds cannot.
+// groups (sandboxNodeGroups). Without --node-group the workers become a group
+// of their own beside the sandbox one, and the plain worker fields are
+// cleared so the request says one thing.
 func applyAnkraCloudSandboxNodes(cmd *cobra.Command, request *client.CreateAnkraCloudClusterRequest) error {
-	sandboxNodes, _ := cmd.Flags().GetInt("sandbox-nodes")
-	sandboxPlan, _ := cmd.Flags().GetString("sandbox-node-plan")
-	if sandboxNodes < 0 {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes cannot be negative"))
-	}
-	if sandboxNodes == 0 {
-		if sandboxPlan != "" {
-			return withExitCode(exitUsage, errors.New("--sandbox-node-plan needs --sandbox-nodes"))
-		}
-		return nil
-	}
-	if request.Distribution == client.AnkraCloudDistributionK3s {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs --distribution kubeadm: the gVisor sandbox runtime is set up on kubeadm clusters only"))
-	}
 	workerCount := ankraCloudDefaultWorkers
 	if request.WorkerCount != nil {
 		workerCount = *request.WorkerCount
 	}
-	if workerCount <= 0 {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs workers beside it: image builds cannot run "+
-			"under gVisor, so a cluster of only sandbox nodes could not build"))
+	groups, applied, sandboxError := sandboxNodeGroups(cmd, ankraCloudSandboxFlags, request.Distribution,
+		workerCount, request.WorkerPlan, request.NodeGroups)
+	if sandboxError != nil || !applied {
+		return sandboxError
 	}
-	if request.WorkerPlan == "" {
-		return withExitCode(exitUsage, errors.New("--sandbox-nodes needs --worker-plan"))
-	}
-	if sandboxPlan == "" {
-		sandboxPlan = request.WorkerPlan
-	}
-	request.NodeGroups = []client.AddNodeGroupRequest{
-		{Name: ankraCloudWorkerGroupName, InstanceType: request.WorkerPlan, Count: workerCount},
-		{Name: ankraCloudSandboxGroupName, InstanceType: sandboxPlan, Count: sandboxNodes,
-			Labels: map[string]string{ankraCloudSandboxLabelKey: ankraCloudSandboxRuntime}},
-	}
+	request.NodeGroups = groups
 	request.WorkerCount = nil
 	request.WorkerPlan = ""
 	return nil
@@ -876,6 +862,11 @@ func applyAnkraCloudSandboxNodes(cmd *cobra.Command, request *client.CreateAnkra
 // so the two commands can never drift.
 func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 	registerClusterClassificationFlags(commands...)
+	registerCNIFeaturesFlag(commands...)
+	registerK3sDisabledComponentsFlag(commands...)
+	registerCreateNodeGroupFlag(ankraCloudNodeGroupRules, commands...)
+	registerSandboxNodesFlags(ankraCloudSandboxFlags, "Server plan", commands...)
+	registerCreateGitopsFlags(commands...)
 	for _, command := range commands {
 		command.Flags().String("name", "", "Cluster name (required)")
 		command.Flags().String("description", "", "Cluster description")
@@ -893,8 +884,6 @@ func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 		command.Flags().String("control-plane-plan", "", "Control plane server plan (required)")
 		command.Flags().Int("worker-count", 0, "Default-pool worker count (server default: 1)")
 		command.Flags().String("worker-plan", "", "Worker server plan (required while workers are above zero)")
-		command.Flags().Int("sandbox-nodes", 0, "Nodes in a separate node group running the gVisor sandbox runtime, beside the workers (kubeadm only). Ankra AI runs code on its own, to fix a build or regenerate a lockfile, only behind a sandbox, so set this on a cluster that will run CI: 1 is enough to start")
-		command.Flags().String("sandbox-node-plan", "", "Server plan of the sandbox nodes (default: --worker-plan)")
 		command.Flags().String("distribution", client.AnkraCloudDistributionKubeadm, "Kubernetes distribution: kubeadm or k3s")
 		command.Flags().String("kubernetes-version", "", "Pin a Kubernetes version (default: latest supported)")
 		command.Flags().String("etcd-topology", "", "etcd topology: stacked or external (server default: stacked)")
@@ -902,9 +891,6 @@ func registerAnkraCloudCreateFlags(commands ...*cobra.Command) {
 		command.Flags().String("etcd-plan", "", "External etcd server plan (required with --etcd-topology external)")
 		command.Flags().String("cni", "", "CNI plugin (server default: cilium; immutable after create)")
 		command.Flags().String("retention-policy", "", "Teardown policy for volumes: retain or delete (server default: retain)")
-		command.Flags().String("gitops-credential-name", "", "GitOps credential name (optional)")
-		command.Flags().String("gitops-repository", "", "GitOps repository URL (optional)")
-		command.Flags().String("gitops-branch", "", "GitOps branch (server default: master)")
 		command.Flags().Int("bastion-disk-gib", 0, "Bastion root disk size in GiB (default: the plan's included disk)")
 		command.Flags().Int("control-plane-disk-gib", 0, "Control plane root disk size in GiB (default: the plan's included disk)")
 		command.Flags().Int("etcd-disk-gib", 0, "External etcd node root disk size in GiB (default: the plan's included disk)")

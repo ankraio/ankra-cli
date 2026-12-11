@@ -48,6 +48,17 @@ var morpheusCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if k3sError != nil {
+			return k3sError
+		}
+		nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, morpheusNodeGroupRules, distribution)
+		if nodeGroupsError != nil {
+			return nodeGroupsError
+		}
+		if workersError := checkCreateWorkers(cmd, morpheusNodeGroupRules, nodeGroups, distribution); workersError != nil {
+			return workersError
+		}
 
 		request := client.CreateMorpheusClusterRequest{
 			Name:               name,
@@ -72,6 +83,13 @@ var morpheusCreateCmd = &cobra.Command{
 		}
 		if description != "" {
 			request.Description = &description
+		}
+		request.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			request.NodeGroups = morpheusNodeGroupRequests(nodeGroups)
+			request.WorkerCount = 0
 		}
 		if kubernetesVersion != "" {
 			request.KubernetesVersion = &kubernetesVersion
@@ -423,6 +441,8 @@ func init() {
 	registerGatewayAPIFlag(morpheusCreateCmd)
 	registerClusterClassificationFlags(morpheusCreateCmd)
 
+	registerK3sDisabledComponentsFlag(morpheusCreateCmd)
+	registerCreateNodeGroupFlag(morpheusNodeGroupRules, morpheusCreateCmd)
 	_ = morpheusCreateCmd.MarkFlagRequired("name")
 	_ = morpheusCreateCmd.MarkFlagRequired("credential-id")
 	_ = morpheusCreateCmd.MarkFlagRequired("group-id")

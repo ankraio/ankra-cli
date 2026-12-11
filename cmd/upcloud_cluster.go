@@ -55,9 +55,25 @@ var upcloudCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, upcloudNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, upcloudNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		req := client.CreateUpcloudClusterRequest{
 			Name:                  name,
@@ -90,15 +106,17 @@ var upcloudCreateCmd = &cobra.Command{
 			req.KubernetesVersion = &kubeVersion
 		}
 		req.Description = createDescriptionFromFlags(cmd)
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = addNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerPlan = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -695,9 +713,10 @@ func init() {
 	registerIncludeDNSFlag(upcloudCreateCmd)
 	registerGatewayAPIFlag(upcloudCreateCmd)
 	registerClusterClassificationFlags(upcloudCreateCmd)
-	upcloudCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated upcloud-cloud-provider stack is committed to Git (optional)")
-	upcloudCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	upcloudCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	registerCreateGitopsFlags(upcloudCreateCmd)
+	registerCNIFeaturesFlag(upcloudCreateCmd)
+	registerK3sDisabledComponentsFlag(upcloudCreateCmd)
+	registerCreateNodeGroupFlag(upcloudNodeGroupRules, upcloudCreateCmd)
 
 	_ = upcloudCreateCmd.MarkFlagRequired("name")
 	_ = upcloudCreateCmd.MarkFlagRequired("credential-id")
