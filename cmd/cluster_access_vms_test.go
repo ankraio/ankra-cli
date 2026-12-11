@@ -294,3 +294,18 @@ func TestEveryCloudClusterKindHasALoginAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterAccessInfoUsesTheFirstListedControlPlaneWhenNoneIsNamed(t *testing.T) {
+	setMockClient(t, &providerAccessMock{kind: "hetzner", access: client.ProviderClusterAccessInfo{
+		BastionIP:       stringPointer("203.0.113.7"),
+		ControlPlaneIPs: []string{"10.0.0.3", "10.0.0.4"},
+	}})
+	t.Cleanup(func() { resetTreeFlags(t, clusterAccessInfoCmd) })
+	output, runError := executeCommand("cluster", "access-info", testClusterID)
+	if runError != nil {
+		t.Fatalf("access-info: %v", runError)
+	}
+	if !strings.Contains(output, "ssh -J root@203.0.113.7 root@10.0.0.3") {
+		t.Fatalf("the commands must reach the first listed control plane node:\n%s", output)
+	}
+}

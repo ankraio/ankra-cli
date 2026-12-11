@@ -45,7 +45,8 @@ func resolveCloudClusterKind(typed, clusterID, capability string) (string, error
 // withAccessDefaults fills what the platform left out with the provider's
 // login account and the standard SSH port, so the human answer and -o json
 // both name the account to use. The bastion host is its public IP when the
-// platform names no separate host.
+// platform names no separate host, and the control plane node the commands
+// reach is the first listed one when the platform names no single one.
 func withAccessDefaults(kind string, info *client.ProviderClusterAccessInfo) *client.ProviderClusterAccessInfo {
 	filled := *info
 	if filled.BastionHost == nil || *filled.BastionHost == "" {
@@ -59,6 +60,10 @@ func withAccessDefaults(kind string, info *client.ProviderClusterAccessInfo) *cl
 	}
 	if filled.TargetUser == "" {
 		filled.TargetUser = providerLoginAccount[kind]
+	}
+	if (filled.ControlPlaneIP == nil || *filled.ControlPlaneIP == "") && len(filled.ControlPlaneIPs) > 0 {
+		first := filled.ControlPlaneIPs[0]
+		filled.ControlPlaneIP = &first
 	}
 	return &filled
 }
