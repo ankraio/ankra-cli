@@ -196,6 +196,12 @@ func readProxmoxLoadBalancerFile(command *cobra.Command, path string) (*client.P
 	for _, member := range proxmoxLoadBalancerReadOnlyMembers {
 		delete(document, member)
 	}
+	// enabled decodes to false when it is left out, so a file written from
+	// scratch without it would switch the load balancer off unasked.
+	if _, saysEnabled := document["enabled"]; !saysEnabled {
+		return nil, withExitCode(exitUsage, fmt.Errorf(
+			"%s does not say whether the load balancer is on: add enabled: true or enabled: false; nothing was changed", path))
+	}
 	encoded, encodeError := json.Marshal(document)
 	if encodeError != nil {
 		return nil, withExitCode(exitUsage, fmt.Errorf("%s cannot be read as settings: %w", path, encodeError))

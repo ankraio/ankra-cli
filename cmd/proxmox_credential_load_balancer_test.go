@@ -144,6 +144,24 @@ func TestProxmoxLoadBalancerSetReadsYAMLAndRefusesAnUnknownKey(t *testing.T) {
 	}
 }
 
+// TestProxmoxLoadBalancerSetRefusesSettingsThatLeaveOutEnabled pins that a
+// file without enabled is refused rather than read as switching the load
+// balancer off.
+func TestProxmoxLoadBalancerSetRefusesSettingsThatLeaveOutEnabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lb.yaml")
+	content := "hosts:\n  - node: pve1\n    public_ip: 203.0.113.10\n"
+	if writeError := os.WriteFile(path, []byte(content), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	mock := &proxmoxLoadBalancerMock{}
+	_, runError := runQuotaCommand(t, mock, "credentials", "proxmox", "load-balancer", "set",
+		proxmoxLoadBalancerCredentialID, "--file", path)
+	if runError == nil || exitCodeFor(runError) != exitUsage || len(mock.updates) != 0 ||
+		!strings.Contains(runError.Error(), "enabled: true or enabled: false") {
+		t.Fatalf("settings without enabled must exit 2 with nothing sent: %v, %d sends", runError, len(mock.updates))
+	}
+}
+
 // TestProxmoxLoadBalancerClearAsksFirst pins the confirmation: no terminal
 // and no --yes changes nothing; --yes sends the clear.
 func TestProxmoxLoadBalancerClearAsksFirst(t *testing.T) {
