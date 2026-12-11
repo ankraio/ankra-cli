@@ -156,7 +156,7 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	}
 	skip, _ := command.Flags().GetBool(skipTypeCheckFlag)
 	if catalog.numericID && !isPlanID(instanceType) {
-		return catalog.notAnIDError(clusterID, instanceType)
+		return catalog.notAnIDError(clusterID, instanceType, skip)
 	}
 	if skip {
 		return nil
@@ -181,7 +181,11 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 	var message strings.Builder
 	fmt.Fprintf(&message, "%q is not one of the %s %ss this cluster can use", instanceType, catalog.provider, catalog.noun)
 	if suggestions := nearInstanceTypes(instanceType, choices, catalog.numericID); len(suggestions) > 0 {
-		fmt.Fprintf(&message, "\nDid you mean: %s?", strings.Join(suggestions, ", "))
+		if catalog.numericID {
+			fmt.Fprintf(&message, "\nIts %ss: %s", catalog.noun, strings.Join(suggestions, ", "))
+		} else {
+			fmt.Fprintf(&message, "\nDid you mean: %s?", strings.Join(suggestions, ", "))
+		}
 	}
 	fmt.Fprintf(&message, "\nList them with: "+catalog.listCommand, clusterID)
 	fmt.Fprintf(&message, "\nIf the catalog is wrong, --%s sends it unchecked.", skipTypeCheckFlag)
@@ -190,8 +194,13 @@ func checkInstanceType(command *cobra.Command, kind, clusterID, instanceType str
 
 // notAnIDError refuses a Morpheus plan given by name, naming the ID of a
 // plan of that name when the catalog can be read.
-func (catalog instanceTypeCatalog) notAnIDError(clusterID, instanceType string) error {
+func (catalog instanceTypeCatalog) notAnIDError(clusterID, instanceType string, skip bool) error {
 	message := fmt.Sprintf("%s sizes a node by %s, an integer, not %q", catalog.provider, catalog.noun, instanceType)
+	if skip {
+		// --skip-type-check is for a catalog that cannot be read: do not
+		// read it to look the name up.
+		return withExitCode(exitUsage, errors.New(message))
+	}
 	if choices, readError := catalog.read(clusterID); readError == nil {
 		for _, choice := range choices {
 			if strings.EqualFold(choice.label, instanceType) {
@@ -246,8 +255,18 @@ func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []
 			candidates = append(candidates, candidate{text: display, score: 100 + distance})
 		}
 	}
-	if byID && len(candidates) > 2*maxInstanceTypeSuggestions {
-		return nil
+	if byID {
+		// An ID is near no other ID: a short catalog is listed whole, in the
+		// platform's order, and a long one not at all (the refusal names the
+		// command that lists it).
+		if len(candidates) > 2*maxInstanceTypeSuggestions {
+			return nil
+		}
+		listed := make([]string, 0, len(candidates))
+		for _, entry := range candidates {
+			listed = append(listed, entry.text)
+		}
+		return listed
 	}
 	sort.SliceStable(candidates, func(left, right int) bool {
 		if candidates[left].score != candidates[right].score {
@@ -256,9 +275,6 @@ func nearInstanceTypes(value string, choices []instanceTypeChoice, byID bool) []
 		return candidates[left].text < candidates[right].text
 	})
 	limit := maxInstanceTypeSuggestions
-	if byID {
-		limit = len(candidates)
-	}
 	suggestions := make([]string, 0, limit)
 	for index, entry := range candidates {
 		if index == limit {

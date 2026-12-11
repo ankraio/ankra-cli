@@ -149,12 +149,16 @@ func TestNodeGroupAddOnMorpheusTakesAPlanID(t *testing.T) {
 	if exitCodeFor(byName) != exitUsage || !strings.Contains(byName.Error(), `the plan "Medium" is ID 12`) {
 		t.Fatalf("a plan given by name must exit 2 naming its ID, got %v", byName)
 	}
+	readsBefore := mock.catalogReads
 	skipped := run("medium", "--skip-type-check")
 	if exitCodeFor(skipped) != exitUsage {
 		t.Fatalf("a name is not a plan ID even with --skip-type-check, got %v", skipped)
 	}
+	if mock.catalogReads != readsBefore {
+		t.Fatalf("--skip-type-check must not read the catalog, read %d time(s)", mock.catalogReads-readsBefore)
+	}
 	unknown := run("99")
-	if exitCodeFor(unknown) != exitUsage || !strings.Contains(unknown.Error(), "12 (Medium)") || !strings.Contains(unknown.Error(), "14 (Large)") {
+	if exitCodeFor(unknown) != exitUsage || !strings.Contains(unknown.Error(), "Its service plan IDs: 12 (Medium), 14 (Large)") || strings.Contains(unknown.Error(), "Did you mean") {
 		t.Fatalf("an unknown plan ID must exit 2 listing the plans, got %v", unknown)
 	}
 	if len(mock.sent) != 0 {
@@ -186,9 +190,12 @@ func TestSetInstanceTypeHelpSaysWhatIsChecked(t *testing.T) {
 	if command := findSetInstanceTypeCommand(t, "hetzner"); command.Flags().Lookup(skipTypeCheckFlag) != nil {
 		t.Errorf("--%s on a provider whose type is not checked would do nothing", skipTypeCheckFlag)
 	}
-	for _, provider := range []string{"aws", "ankracloud", "morpheus"} {
-		if findSetInstanceTypeCommand(t, provider).Flags().Lookup(skipTypeCheckFlag) == nil {
-			t.Errorf("cluster %s control-plane set-instance-type needs --%s", provider, skipTypeCheckFlag)
+	// Every checked kind: set-instance-type finds its catalog by the
+	// provider's display name, so a name that drifts from the catalog's
+	// would leave the command unchecked without this.
+	for _, kind := range checkedInstanceTypeKinds {
+		if findSetInstanceTypeCommand(t, string(kind)).Flags().Lookup(skipTypeCheckFlag) == nil {
+			t.Errorf("cluster %s control-plane set-instance-type needs --%s", kind, skipTypeCheckFlag)
 		}
 	}
 }
