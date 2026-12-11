@@ -154,10 +154,17 @@ func formatUpcloudPlanGPU(plan client.UpcloudPlan) string {
 	if !plan.IsGPU {
 		return "-"
 	}
-	if plan.GPUModel == "" {
+	switch {
+	case plan.GPUCount > 0 && plan.GPUModel != "":
+		return fmt.Sprintf("%dx %s", plan.GPUCount, plan.GPUModel)
+	case plan.GPUCount > 0:
 		return fmt.Sprintf("%dx", plan.GPUCount)
+	case plan.GPUModel != "":
+		return plan.GPUModel
+	default:
+		// A GPU plan whose count and model UpCloud did not send.
+		return "yes"
 	}
-	return fmt.Sprintf("%dx %s", plan.GPUCount, plan.GPUModel)
 }
 
 func init() {

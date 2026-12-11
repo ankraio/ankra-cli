@@ -229,3 +229,23 @@ func TestFormatUpcloudPlanMemory(t *testing.T) {
 		}
 	}
 }
+
+// A GPU plan never shows a count of zero: UpCloud may send the model without a
+// count, or neither.
+func TestFormatUpcloudPlanGPU(t *testing.T) {
+	cases := []struct {
+		plan client.UpcloudPlan
+		want string
+	}{
+		{client.UpcloudPlan{}, "-"},
+		{client.UpcloudPlan{IsGPU: true, GPUCount: 2, GPUModel: "L40S"}, "2x L40S"},
+		{client.UpcloudPlan{IsGPU: true, GPUCount: 1}, "1x"},
+		{client.UpcloudPlan{IsGPU: true, GPUModel: "L40S"}, "L40S"},
+		{client.UpcloudPlan{IsGPU: true}, "yes"},
+	}
+	for _, testCase := range cases {
+		if got := formatUpcloudPlanGPU(testCase.plan); got != testCase.want {
+			t.Errorf("formatUpcloudPlanGPU(%+v) = %q, want %q", testCase.plan, got, testCase.want)
+		}
+	}
+}
