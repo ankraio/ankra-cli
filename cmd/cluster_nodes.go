@@ -170,16 +170,24 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 	// shown only when the platform recorded one for some node: only
 	// providers with a state read job (OVH) record it, and a column of "-"
 	// everywhere else said nothing.
-	nameWidth, showProviderStatus := len("NAME"), false
+	// CPU_POOL is shown the same way: only Ankra Cloud records the pool a
+	// server was placed in, and the pool decides which CPU instructions
+	// (AVX2) its workloads may use.
+	nameWidth, showProviderStatus, showCPUPool := len("NAME"), false, false
 	for _, n := range result.Nodes {
 		nameWidth = max(nameWidth, len(n.Name))
 		showProviderStatus = showProviderStatus || n.ProviderStatus != nil || n.ProviderPowerState != nil
+		showCPUPool = showCPUPool || n.CPUPool != nil
 	}
 	rowFormat := "%-36s  %-*s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s"
 	header := []any{"ID", nameWidth, "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP"}
 	if showProviderStatus {
 		rowFormat += "  %-15s"
 		header = append(header, "PROVIDER_STATUS")
+	}
+	if showCPUPool {
+		rowFormat += "  %s"
+		header = append(header, "CPU_POOL")
 	}
 	fmt.Printf(rowFormat+"\n", header...)
 	anyZoneOnlyRequested := false
@@ -203,6 +211,9 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		}
 		if showProviderStatus {
 			row = append(row, truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15))
+		}
+		if showCPUPool {
+			row = append(row, orDash(stringValue(n.CPUPool)))
 		}
 		fmt.Printf(rowFormat+"\n", row...)
 	}

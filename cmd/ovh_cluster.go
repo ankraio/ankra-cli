@@ -352,8 +352,16 @@ var ovhUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 
 var ovhRegionsCmd = &cobra.Command{
 	Use:   "regions",
-	Short: "List OVH regions available to a credential",
-	Long:  "List the OVH Cloud regions the supplied credential's project can deploy in. Only these regions are valid for cluster creation.",
+	Short: "List the OVH regions a credential can create a cluster in",
+	Long: `List the OVH Cloud regions the credential's project can create a cluster in: the regions whose
+compute (instance) service is up.
+
+OVH's own region list also names regions that host no servers, above all its Object Storage regions
+(GRA beside GRA9, DE beside DE1, SBG beside SBG5, RBX-ARCHIVE). Those are listed apart, with the
+reason and, where OVH reports one, the compute region of the same location to use instead. A region
+marked "compute unknown" could not be read from OVH and may still work. A create in a region OVH has no
+flavors for (one the project has not activated, or a storage region) is refused before anything is
+built.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		withZones, _ := cmd.Flags().GetBool("with-zones")
@@ -365,6 +373,10 @@ var ovhRegionsCmd = &cobra.Command{
 		if handled, err := renderStructured(cmd, result); err != nil {
 			return err
 		} else if handled {
+			return nil
+		}
+		if ovhRegionDetailsCarryCompute(result.RegionDetails) {
+			printOvhRegionsByCompute(credentialID, result, withZones)
 			return nil
 		}
 		if len(result.Regions) == 0 {
@@ -385,15 +397,105 @@ var ovhRegionsCmd = &cobra.Command{
 			return nil
 		}
 		for _, detail := range result.RegionDetails {
-			if len(detail.AvailabilityZones) == 0 {
-				fmt.Printf("  %-16s %s\n", detail.Name, detail.Type)
-				continue
-			}
-			fmt.Printf("  %-16s %-14s zones: %s\n",
-				detail.Name, detail.Type, strings.Join(detail.AvailabilityZones, ", "))
+			printOvhRegionZones(detail)
 		}
 		return nil
 	},
+}
+
+// ovhRegionDetailsCarryCompute reports whether the Ankra API marked each
+// region's compute; an older one sends no marker and its regions list is
+// OVH's unfiltered one.
+func ovhRegionDetailsCarryCompute(details []client.OvhRegionDetail) bool {
+	for _, detail := range details {
+		if detail.Compute != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// printOvhRegionsByCompute prints the regions a cluster can be created in,
+// then the ones it cannot, each with the reason.
+func printOvhRegionsByCompute(credentialID string, result *client.OvhRegionListResult, withZones bool) {
+	var hosting, notHosting []client.OvhRegionDetail
+	for _, detail := range result.RegionDetails {
+		switch detail.Compute {
+		case client.OvhRegionComputeAvailable, client.OvhRegionComputeUnknown:
+			hosting = append(hosting, detail)
+		default:
+			notHosting = append(notHosting, detail)
+		}
+	}
+	if len(hosting) == 0 {
+		fmt.Printf("No region of credential %s's project can host servers.\n", credentialID)
+	} else {
+		fmt.Printf("Regions credential %s can create a cluster in:\n", credentialID)
+		for _, detail := range hosting {
+			if withZones {
+				printOvhRegionZones(detail)
+				continue
+			}
+			fmt.Printf("  %-16s %s\n", detail.Name, ovhRegionComputeNote(detail))
+		}
+	}
+	if len(notHosting) == 0 {
+		return
+	}
+	fmt.Println("\nNot for servers:")
+	for _, detail := range notHosting {
+		fmt.Printf("  %-16s %s\n", detail.Name, ovhRegionComputeNote(detail))
+	}
+}
+
+// printOvhRegionZones prints one region with its type and, for a 3-AZ
+// region, its zones.
+func printOvhRegionZones(detail client.OvhRegionDetail) {
+	note := ""
+	if detail.Compute == client.OvhRegionComputeUnknown {
+		note = "  " + ovhRegionComputeNote(detail)
+	}
+	if len(detail.AvailabilityZones) == 0 {
+		fmt.Printf("  %-16s %s%s\n", detail.Name, detail.Type, note)
+		return
+	}
+	fmt.Printf("  %-16s %-14s zones: %s%s\n",
+		detail.Name, detail.Type, strings.Join(detail.AvailabilityZones, ", "), note)
+}
+
+// ovhRegionComputeNote says why a region can or cannot host a cluster's
+// servers, empty for one whose instance service is up.
+func ovhRegionComputeNote(detail client.OvhRegionDetail) string {
+	switch detail.Compute {
+	case client.OvhRegionComputeAvailable:
+		return ""
+	case client.OvhRegionComputeUnknown:
+		return "compute unknown: OVH did not describe this region; it may still work"
+	case client.OvhRegionComputeUnavailable:
+		instanceStatus := "unknown"
+		for _, service := range detail.Services {
+			if service.Name == "instance" {
+				instanceStatus = service.Status
+			}
+		}
+		return fmt.Sprintf("compute down: instance service %s, region %s", instanceStatus, ovhStatusOrUnknown(detail.Status))
+	case client.OvhRegionComputeNone:
+		if len(detail.ComputeRegions) > 0 {
+			return "no instance service (OVH lists it for other services, e.g. Object Storage); servers here: " +
+				strings.Join(detail.ComputeRegions, ", ")
+		}
+		return "no instance service (OVH lists it for other services, e.g. Object Storage)"
+	}
+	return "compute " + detail.Compute
+}
+
+// ovhStatusOrUnknown renders an OVH status the platform could not read as
+// "unknown".
+func ovhStatusOrUnknown(status string) string {
+	if status == "" {
+		return "unknown"
+	}
+	return status
 }
 
 var ovhStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
