@@ -259,14 +259,14 @@ func printProxmoxLoadBalancerState(out io.Writer, credentialID string, state *cl
 		poolTable.SetOutputMirror(out)
 		poolTable.SetStyle(table.StyleRounded)
 		poolTable.SetTitle("IP pool")
-		poolTable.AppendHeader(table.Row{"Address", "Attach", "Node", "Gateway"})
+		poolTable.AppendHeader(table.Row{"Address", "Attach", "Node", "Gateway", "Virtual MAC"})
 		for _, entry := range state.IPPool {
 			prefix := entry.Prefix
 			if prefix == 0 {
 				prefix = 32
 			}
 			poolTable.AppendRow(table.Row{entry.IP + "/" + strconv.Itoa(prefix), entry.Attach,
-				orDash(entry.Node), orDash(entry.Gateway)})
+				orDash(entry.Node), orDash(entry.Gateway), orDash(entry.VirtualMAC)})
 		}
 		poolTable.Render()
 	}

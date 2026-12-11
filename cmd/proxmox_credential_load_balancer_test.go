@@ -47,8 +47,9 @@ func configuredProxmoxLoadBalancerState() *client.ProxmoxLoadBalancerState {
 	poolIP, attachMode := "203.0.113.20", "host"
 	return &client.ProxmoxLoadBalancerState{
 		Configured: true, Enabled: &isEnabled,
-		Hosts:  []client.ProxmoxLoadBalancerHost{{Node: "pve1", PublicIP: "203.0.113.10"}},
-		IPPool: []client.ProxmoxLoadBalancerPoolEntry{{IP: "203.0.113.20", Prefix: 32, Attach: "host", Node: "pve1"}},
+		Hosts: []client.ProxmoxLoadBalancerHost{{Node: "pve1", PublicIP: "203.0.113.10"}},
+		IPPool: []client.ProxmoxLoadBalancerPoolEntry{{IP: "203.0.113.20", Prefix: 32, Attach: "host", Node: "pve1",
+			VirtualMAC: "02:00:00:aa:bb:cc"}},
 		Status: map[string]any{"updated_at": "2026-12-11 10:00:00+00", "last_error": nil},
 		Allocations: []client.ProxmoxLoadBalancerAllocation{{ClusterID: "c1", ClusterName: "edge",
 			PoolIP: &poolIP, AttachMode: &attachMode, State: "ready"}},
@@ -68,7 +69,7 @@ func TestProxmoxLoadBalancerGetShowsTheSettingsAndEveryClustersAddress(t *testin
 		t.Fatalf("read %q, want the credential named my-lab", mock.readIDs)
 	}
 	for _, fragment := range []string{"Load balancer: enabled", "pve1", "203.0.113.10", "203.0.113.20/32",
-		"Last reconciler pass: 2026-12-11 10:00:00+00, no error", "edge", "ready"} {
+		"Last reconciler pass: 2026-12-11 10:00:00+00, no error", "edge", "ready", "02:00:00:aa:bb:cc"} {
 		if !strings.Contains(output, fragment) {
 			t.Fatalf("get must show %q, got:\n%s", fragment, output)
 		}
