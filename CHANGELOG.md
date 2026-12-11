@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.107.0 - 2026-12-11
+
 ### Added
 
 - **`ankra pipeline repositories set-action-cache <repository-id> on|off` and `set-car-proof <repository-id> auto|declared|off` switch on reuse of passing steps, and a merge train car's proof for the default branch's push.** With the action cache on, Ankra answers a step from a passing result the repository already produced on exactly the same checked-out tree, step definition, pipeline definition and authority, instead of running it again. The car proof setting picks which steps of the push run that follows a merge train merge the car's passing result answers: `auto` every main-phase stage whose scripts read nothing that differs between a car and a push, `declared` only the stages that declare `event_independent: true`, `off` none. It matters only with the action cache on, and `set-car-proof` says so when it is off. `ankra pipeline repositories get` prints both on the `Action cache` and `Car proof` lines, and `-o json` carries `action_cache` and `car_proof`. Any other value exits 2 before anything is sent; a platform that predates a setting is reported as not storing it, with a non-zero exit. Requires the `pipelines.manage` permission.
@@ -23,9 +25,6 @@
 
 - **The Ankra Cloud catalogs work without `--credential-id`.** `ankra cluster ankracloud zones`, `plans`, `cpu-pools --zone <zone>`, `templates`, `networks` and `pricing` read under the organisation's built-in Ankra Cloud credential when no credential is named, as `ankracloud create` already did, so you can browse what to create before storing a credential of your own. `--credential-id` still picks a stored one, and `plans` and `cpu-pools` still take `--cluster` for an existing cluster's own. A platform without a built-in Ankra Cloud credential says so and asks for `--credential-id` (exit 2).
 - **Quota reports no longer show a figure the provider did not report as 0 used.** The quota reads ask the platform for the measurement that keeps such a figure empty, and the table prints it as `unknown`; `-o json` and `-o yaml` carry `null` there. This applies to `ankra cluster ankracloud quota`, `ankra cluster managed quota` and the new quota commands.
-
-### Changed
-
 - **Deploying to a site name another organisation deleted says until when it stays theirs.** A deleted site's name now stays with its organisation for 30 days, so a link to the old site never opens someone else's page. `ankra pages deploy` to such a name prints "`<name>` was deleted by another organisation and stays theirs until `<date>`. Choose another name" and exits 2, and `ankra pages delete --help` says your organisation keeps a deleted name for 30 days.
 
 ### Deprecated
