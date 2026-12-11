@@ -11,6 +11,10 @@
 
 - **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.107.0.
 
+### Fixed
+
+- **The binaries are built with Go 1.26.12**, which fixes the `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052, so a vulnerability scan of the `ankra` binary no longer reports them.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
@@ -3503,8 +3507,6 @@ change is an added field; no existing key changes.
   It now prints the Ankra AI Agents page URL and says that no conversation
   is transferred; the conversation id is still accepted so scripts keep
   running.
-
-
 
 ## v0.20.0 — 2026-09-29
 
