@@ -11,15 +11,20 @@ import (
 
 const awsKind = "aws"
 
-// AwsCNIFeatures is the cni_features object of the create body: four
+// CNIFeatures is the cni_features object of a self-managed create body
+// (Hetzner, OVH, UpCloud, DigitalOcean, Scaleway, AWS and Ankra Cloud): four
 // booleans, each defaulting to false on the server when omitted. Sent only
 // when at least one feature is switched on.
-type AwsCNIFeatures struct {
+type CNIFeatures struct {
 	KubeProxyReplacement bool `json:"kube_proxy_replacement,omitempty"`
 	Hubble               bool `json:"hubble,omitempty"`
 	WireguardEncryption  bool `json:"wireguard_encryption,omitempty"`
 	EbpfDataplane        bool `json:"ebpf_dataplane,omitempty"`
 }
+
+// AwsCNIFeatures is the name CNIFeatures had while only the AWS create took
+// it.
+type AwsCNIFeatures = CNIFeatures
 
 // CreateAwsClusterRequest mirrors the cluster-api decoder for
 // POST /api/v1/clusters/aws (ankra-rtpno): an Ankra-managed k3s or kubeadm
@@ -87,6 +92,13 @@ type CreateAwsClusterRequest struct {
 	RetentionPolicy       string                `json:"retention_policy,omitempty"`
 	Environment           *string               `json:"environment,omitempty"`
 	Criticality           *string               `json:"criticality,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 // CreateAwsClusterResponse is AwsCreateClusterResponse: the record the

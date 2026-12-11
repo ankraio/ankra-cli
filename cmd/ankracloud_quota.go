@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,7 +33,13 @@ var ankraCloudQuotaCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		"so a claim larger than what is left stays Pending. Applies and stack deploys that need more storage " +
 		"than is left say so in their warnings.\n\n" +
 		"Quota applies to Ankra Cloud clusters only: a cluster built on another provider, or imported, " +
-		"is refused with exit code 2.",
+		"is refused with exit code 2. `ankra cluster quotas <cluster>` reads the quota of a cluster on any provider.\n\n" +
+		"Ask Ankra Cloud staff for higher limits with `ankra cluster ankracloud quota request`, follow the request with " +
+		"`ankra cluster ankracloud quota requests`, and withdraw a pending one with " +
+		"`ankra cluster ankracloud quota request withdraw <request-id>`.",
+	Example: `  ankra cluster ankracloud quota my-cluster
+  ankra cluster ankracloud quota request --cores 16 --memory-gb 32 --reason "production cluster"
+  ankra cluster ankracloud quota requests`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -108,8 +115,10 @@ func quotaDimensionLabel(dimension string) string {
 	return dimension
 }
 
+// formatQuotaAmount prints a quota figure with at most two decimals: a
+// provider that reports memory in MiB gives GiB figures such as 144.53125.
 func formatQuotaAmount(value float64, unit string) string {
-	amount := strconv.FormatFloat(value, 'f', -1, 64)
+	amount := strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64)
 	if unit == "GB" {
 		return amount + " GiB"
 	}
@@ -117,12 +126,53 @@ func formatQuotaAmount(value float64, unit string) string {
 }
 
 func printClusterQuotaReport(out io.Writer, report *client.ClusterQuotaReport) {
+	if len(report.Dimensions) == 0 {
+		_, _ = fmt.Fprintln(out, "The provider reported no quota for this account.")
+	} else {
+		printQuotaDimensions(out, report.Dimensions)
+	}
+	if !report.LimitsExposed && len(report.Dimensions) > 0 {
+		_, _ = fmt.Fprintln(out, "\nThe provider reports what the account holds, not its limits.")
+	}
+
+	if len(report.Pressured) > 0 {
+		names := make([]string, 0, len(report.Pressured))
+		for _, dimension := range report.Pressured {
+			names = append(names, strings.ToLower(quotaDimensionLabel(dimension.Dimension)))
+		}
+		_, _ = fmt.Fprintf(out, "\nNear or at the limit: %s.\n", strings.Join(names, ", "))
+	}
+	if report.Increase.Instructions != "" {
+		_, _ = fmt.Fprintf(out, "\nTo raise a limit: %s\n", report.Increase.Instructions)
+	}
+	if report.Increase.CostImplication != "" {
+		_, _ = fmt.Fprintf(out, "Cost: %s\n", report.Increase.CostImplication)
+	}
+}
+
+// printQuotaDimensions renders the quota table. A limit enforced per region
+// or location (OVHcloud, Azure) gets a Where column, so two rows of one quota
+// are told apart.
+func printQuotaDimensions(out io.Writer, dimensions []client.QuotaDimension) {
+	hasLocation := false
+	for _, dimension := range dimensions {
+		if dimension.Location != "" {
+			hasLocation = true
+		}
+	}
 	quotaTable := table.NewWriter()
 	quotaTable.SetOutputMirror(out)
 	quotaTable.SetStyle(table.StyleRounded)
-	quotaTable.AppendHeader(table.Row{"Quota", "Used", "Limit", "Left", "Use"})
-	for _, dimension := range report.Dimensions {
-		limit, left, utilisation := "unknown", "unknown", "-"
+	header := table.Row{"Quota", "Used", "Limit", "Left", "Use"}
+	if hasLocation {
+		header = table.Row{"Quota", "Where", "Used", "Limit", "Left", "Use"}
+	}
+	quotaTable.AppendHeader(header)
+	for _, dimension := range dimensions {
+		used, limit, left, utilisation := "unknown", "unknown", "unknown", "-"
+		if dimension.Used != nil {
+			used = formatQuotaAmount(*dimension.Used, dimension.Unit)
+		}
 		if dimension.Limit != nil {
 			limit = formatQuotaAmount(*dimension.Limit, dimension.Unit)
 		}
@@ -135,21 +185,17 @@ func printClusterQuotaReport(out io.Writer, report *client.ClusterQuotaReport) {
 		if dimension.Exhausted {
 			utilisation += " (full)"
 		}
-		quotaTable.AppendRow(table.Row{quotaDimensionLabel(dimension.Dimension),
-			formatQuotaAmount(dimension.Used, dimension.Unit), limit, left, utilisation})
+		row := table.Row{quotaDimensionLabel(dimension.Dimension), used, limit, left, utilisation}
+		if hasLocation {
+			where := dimension.Location
+			if where == "" {
+				where = "-"
+			}
+			row = table.Row{quotaDimensionLabel(dimension.Dimension), where, used, limit, left, utilisation}
+		}
+		quotaTable.AppendRow(row)
 	}
 	quotaTable.Render()
-
-	if len(report.Pressured) > 0 {
-		names := make([]string, 0, len(report.Pressured))
-		for _, dimension := range report.Pressured {
-			names = append(names, strings.ToLower(quotaDimensionLabel(dimension.Dimension)))
-		}
-		_, _ = fmt.Fprintf(out, "\nNear or at the limit: %s.\n", strings.Join(names, ", "))
-	}
-	if report.Increase.Instructions != "" {
-		_, _ = fmt.Fprintf(out, "\nTo raise a limit: %s\n", report.Increase.Instructions)
-	}
 }
 
 // formatValidationWarning renders one advisory finding of a validate, apply
@@ -181,7 +227,18 @@ func printValidationWarnings(out io.Writer, warnings []client.ValidationWarning)
 	}
 }
 
+// The request verbs of `ankra cluster ankracloud quota` (ankra-ujbj6s.30):
+// the same code as `ankra cluster managed quota request|requests`, without
+// --provider. They act on the account, not on a cluster, so they take none.
+var (
+	ankraCloudQuotaRequestCmd         = newAnkraCloudQuotaRequestCmd(selfManagedQuotaTree)
+	ankraCloudQuotaRequestsCmd        = newAnkraCloudQuotaRequestsCmd(selfManagedQuotaTree)
+	ankraCloudQuotaRequestWithdrawCmd = newAnkraCloudQuotaRequestWithdrawCmd(selfManagedQuotaTree)
+)
+
 func init() {
 	registerStructuredOutputFlags(ankraCloudQuotaCmd)
+	attachAnkraCloudQuotaRequestVerbs(ankraCloudQuotaCmd, ankraCloudQuotaRequestCmd, ankraCloudQuotaRequestsCmd,
+		ankraCloudQuotaRequestWithdrawCmd, selfManagedQuotaTree)
 	ankraCloudCmd.AddCommand(ankraCloudQuotaCmd)
 }

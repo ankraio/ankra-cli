@@ -129,7 +129,7 @@ func runAnkraCloudCommand(t *testing.T, mock any, arguments ...string) (string, 
 			ankraCloudCmd, ankraCloudCreateCmd, ankraCloudPreflightCmd, ankraCloudDeprovisionCmd,
 			ankraCloudStopCmd, ankraCloudStartCmd, ankraCloudWorkersCmd, ankraCloudK8sVersionCmd,
 			ankraCloudZonesCmd, ankraCloudPlansCmd, ankraCloudCPUPoolsCmd, ankraCloudTemplatesCmd, ankraCloudNetworksCmd, ankraCloudPricingCmd,
-			ankraCloudQuotaCmd,
+			ankraCloudQuotaCmd, ankraCloudQuotaRequestCmd, ankraCloudQuotaRequestsCmd, ankraCloudQuotaRequestWithdrawCmd,
 		}, append([]string{"cluster", "ankracloud"}, arguments...)...)
 	})
 	return standardOutput + cobraOutput, runError
@@ -409,18 +409,83 @@ func TestAnkraCloudCatalogStructuredOutput(t *testing.T) {
 	}
 }
 
-func TestAnkraCloudPlansNeedsExactlyOneSource(t *testing.T) {
-	for _, arguments := range [][]string{
-		{"plans"},
-		{"plans", "--credential-id", "credential-1", "--cluster", testClusterID},
-	} {
-		mock := &ankraCloudClusterMock{}
-		if _, runError := runAnkraCloudCommand(t, mock, arguments...); exitCodeFor(runError) != exitUsage {
-			t.Errorf("%v: error %v, want a usage error", arguments, runError)
-		}
-		if len(mock.catalogCalls) != 0 {
-			t.Errorf("%v: catalog calls = %v, want none", arguments, mock.catalogCalls)
-		}
+func TestAnkraCloudPlansRefusesBothSources(t *testing.T) {
+	mock := &ankraCloudClusterMock{}
+	arguments := []string{"plans", "--credential-id", "credential-1", "--cluster", testClusterID}
+	if _, runError := runAnkraCloudCommand(t, mock, arguments...); exitCodeFor(runError) != exitUsage {
+		t.Errorf("%v: error %v, want a usage error", arguments, runError)
+	}
+	if len(mock.catalogCalls) != 0 {
+		t.Errorf("%v: catalog calls = %v, want none", arguments, mock.catalogCalls)
+	}
+}
+
+// Without --credential-id every catalog reads under the organisation's
+// built-in Ankra Cloud credential, as create does: the request names no
+// credential and the platform picks the built-in one (ankra-ujbj6s.22).
+func TestAnkraCloudCatalogsDefaultToTheBuiltInCredential(t *testing.T) {
+	testCases := []struct {
+		arguments    []string
+		expectedCall string
+	}{
+		{[]string{"zones"}, "zones:"},
+		{[]string{"plans"}, "plans:"},
+		{[]string{"cpu-pools", "--zone", "se-sto1"}, "cpu-pools::se-sto1"},
+		{[]string{"templates"}, "templates:"},
+		{[]string{"networks"}, "networks::"},
+		{[]string{"pricing"}, "pricing:"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.arguments[0], func(t *testing.T) {
+			mock := &ankraCloudClusterMock{catalogResult: ankraCloudCatalogFixture()}
+			output, runError := runAnkraCloudCommand(t, mock, testCase.arguments...)
+			if runError != nil {
+				t.Fatalf("%v: %v\n%s", testCase.arguments, runError, output)
+			}
+			if len(mock.catalogCalls) != 1 || mock.catalogCalls[0] != testCase.expectedCall {
+				t.Errorf("catalog calls = %v, want [%s]", mock.catalogCalls, testCase.expectedCall)
+			}
+		})
+	}
+}
+
+type ankraCloudNoBuiltInCredentialMock struct{}
+
+func (mock *ankraCloudNoBuiltInCredentialMock) ListAnkraCloudZones(credentialID string) (*client.AnkraCloudCatalogResult, error) {
+	return nil, client.NewUnexpectedResponseError(422, "Field required")
+}
+
+// A platform without a built-in Ankra Cloud credential answers 422 for the
+// credential_id a catalog read left out; that is said in words, with the flag.
+func TestAnkraCloudCatalogExplainsAPlatformWithoutABuiltInCredential(t *testing.T) {
+	_, runError := runAnkraCloudCommand(t, &ankraCloudNoBuiltInCredentialMock{}, "zones")
+	if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "no built-in Ankra Cloud credential") ||
+		!strings.Contains(runError.Error(), "--credential-id") {
+		t.Fatalf("error = %v, want a usage error naming --credential-id", runError)
+	}
+	_, runError = runAnkraCloudCommand(t, &ankraCloudNoBuiltInCredentialMock{}, "zones", "--credential-id", "credential-1")
+	if runError == nil || strings.Contains(runError.Error(), "no built-in") {
+		t.Fatalf("error = %v, want the platform's own answer when a credential was named", runError)
+	}
+}
+
+func TestAnkraCloudStopAndStartStructuredOutput(t *testing.T) {
+	mock := &ankraCloudClusterMock{}
+	output, runError := runAnkraCloudCommand(t, mock, "stop", testClusterID, "-o", "json")
+	if runError != nil {
+		t.Fatalf("stop -o json: %v\n%s", runError, output)
+	}
+	var stopped client.ProviderStopClusterResponse
+	if decodeError := json.Unmarshal([]byte(output), &stopped); decodeError != nil || stopped.ClusterID != testClusterID {
+		t.Fatalf("stop stdout must be the JSON response: %v\n%s", decodeError, output)
+	}
+	output, runError = runAnkraCloudCommand(t, mock, "start", testClusterID, "-o", "json")
+	if runError != nil {
+		t.Fatalf("start -o json: %v\n%s", runError, output)
+	}
+	var started client.ProviderStartClusterResult
+	if decodeError := json.Unmarshal([]byte(output), &started); decodeError != nil || started.CreatedOperations != 3 {
+		t.Fatalf("start stdout must be the JSON response: %v\n%s", decodeError, output)
 	}
 }
 
