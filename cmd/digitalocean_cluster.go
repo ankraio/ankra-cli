@@ -76,6 +76,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
+		req.Description = createDescriptionFromFlags(cmd)
 		if gitopsCredentialName != "" {
 			req.GitopsCredentialName = &gitopsCredentialName
 		}
@@ -660,6 +661,7 @@ func digitaloceanMemory(mebibytes int) string {
 func init() {
 	digitaloceanCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	digitaloceanCreateCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
+	digitaloceanCreateCmd.Flags().String("description", "", "Cluster description")
 	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	digitaloceanCreateCmd.Flags().String("region", "", "DigitalOcean region (required)")
 	digitaloceanCreateCmd.Flags().String("network-ip-range", "", "VPC IP range (optional). Left unset, the platform derives a /24 from the cluster id, so clusters in one account do not all ask for the same range; pass one only to pin it")

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster ovh create --gateway-model` and `ankra cluster upcloud create --gateway-plan` and `--load-balancer-plan` size the cluster's egress gateway and ingress load balancer at create.** Every OVH cluster started on the smallest managed gateway (`s`, 200 Mbps) and every UpCloud cluster on the default NAT gateway and load balancer plans, and resizing the gateway later interrupts the cluster's outbound internet access. `--gateway-model` takes `s`, `m`, `l`, `xl`, `2xl` or `3xl`; `--gateway-plan` takes a plan from `ankra cluster upcloud gateway-plans` and `--load-balancer-plan` one from `ankra cluster upcloud load-balancer-plans`. Left out, the platform defaults apply as before.
+- **`--description` on `ankra cluster hetzner create`, `ovh create`, `upcloud create` and `digitalocean create`.** The other providers' create commands already took one; on these four `--description` was an unknown flag, so the cluster was always created with an empty description.
+
+### Deprecated
+
+- **`ankra cluster ovh create --gateway-flavor-id` is now `--bastion-flavor-id`.** The flag was described as the gateway's flavor but has always sized the cluster's SSH bastion; the gateway that carries the cluster's outbound traffic is OVH's managed gateway, sized with the new `--gateway-model`. The old spelling keeps working with a warning until v0.108.0.
+
 ### Fixed
 
 - **A read the platform refuses now says why, not only `unexpected status`.** Many list, get and catalog commands printed only the status line when they failed, `unexpected status: 400 Bad Request`, and dropped the reason the platform gave: `ankra cluster proxmox hosts` did not say the Proxmox VE API refused the connection, the Morpheus catalogs did not say HPE Morpheus rejected the API token, and `ankra cluster scaleway instance-types` without `--zone` did not say the zone is required. The error is now the platform's own sentence; an answer without one shows its problem title or, failing that, the start of the body with anything that looks like a secret redacted. Exit codes are unchanged: 3 for not found, 6 for a login, 7 for a role, 1 otherwise.
