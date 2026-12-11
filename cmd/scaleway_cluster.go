@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"ankra/internal/client"
@@ -458,18 +459,17 @@ var scalewayInstanceTypesCmd = &cobra.Command{
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Name", "vCPU", "Memory (GB)", "Arch", "Monthly"})
+		t.AppendHeader(table.Row{"Name", "vCPU", "Memory", "Arch", "Hourly (EUR)", "Monthly (EUR)", "Available"})
 		for _, instanceType := range result.InstanceTypes {
 			t.AppendRow(table.Row{
-				instanceType.Name, instanceType.CPUs, instanceType.MemoryGB,
-				instanceType.Architecture,
-				fmt.Sprintf("%.2f %s", instanceType.MonthlyPrice, strings.ToUpper(instanceType.Currency)),
+				instanceType.Name, instanceType.VCPUs, scalewayMemory(instanceType.MemoryBytes),
+				orDash(instanceType.Arch),
+				scalewayEUR(instanceType.HourlyEUR, 4), scalewayEUR(instanceType.MonthlyEUR, 2),
+				yesNo(instanceType.Available),
 			})
 		}
 		t.Render()
-		if !result.PricingComplete {
-			fmt.Println(text.FgYellow.Sprint("\nPricing is incomplete: gateway, flexible IP and dependent networking prices are not published by Scaleway."))
-		}
+		printScalewayPricingGaps(result)
 		return nil
 	},
 }
@@ -499,16 +499,66 @@ var scalewayGatewayTypesCmd = &cobra.Command{
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Name", "Monthly"})
+		t.AppendHeader(table.Row{"Name", "Bandwidth", "Zone"})
 		for _, gatewayType := range result.GatewayTypes {
 			t.AppendRow(table.Row{
-				gatewayType.Name,
-				fmt.Sprintf("%.2f %s", gatewayType.MonthlyPrice, strings.ToUpper(gatewayType.Currency)),
+				gatewayType.Name, scalewayBandwidth(gatewayType.Bandwidth), orDash(gatewayType.Zone),
 			})
 		}
 		t.Render()
+		printScalewayPricingGaps(result)
 		return nil
 	},
+}
+
+// scalewayMemory writes an instance type's RAM, which Scaleway gives in
+// bytes, in binary units ("2 GiB", "512 MiB"), and "-" when the platform
+// sent none.
+func scalewayMemory(memoryBytes uint64) string {
+	if memoryBytes == 0 {
+		return "-"
+	}
+	return formatBytesGiB(int64(memoryBytes))
+}
+
+// scalewayEUR writes a price in EUR to the given precision, and "-" for a
+// type Scaleway quotes no price for: printing 0.00 there would read as free.
+func scalewayEUR(amount float64, precision int) string {
+	if amount <= 0 {
+		return "-"
+	}
+	return strconv.FormatFloat(amount, 'f', precision, 64)
+}
+
+// scalewayBandwidth writes a Public Gateway size's bandwidth, which Scaleway
+// gives in bits per second, in decimal units ("100 Mbps", "1 Gbps").
+func scalewayBandwidth(bitsPerSecond uint64) string {
+	if bitsPerSecond == 0 {
+		return "-"
+	}
+	units := []string{"bps", "Kbps", "Mbps", "Gbps", "Tbps"}
+	value := float64(bitsPerSecond)
+	unit := 0
+	for value >= 1000 && unit < len(units)-1 {
+		value /= 1000
+		unit++
+	}
+	return strconv.FormatFloat(value, 'f', -1, 64) + " " + units[unit]
+}
+
+// printScalewayPricingGaps names what a catalog's prices leave out, in the
+// platform's own words, when it says its pricing is incomplete: the gateway
+// API publishes no prices at all, so the gateway-types table has no price
+// column to misread.
+func printScalewayPricingGaps(result *client.ScalewayCatalogResult) {
+	if result.PricingComplete {
+		return
+	}
+	reasons := result.IncompleteReason
+	if len(reasons) == 0 {
+		reasons = []string{"Scaleway does not publish every price this catalog depends on"}
+	}
+	fmt.Println(text.FgYellow.Sprint("\nPricing is incomplete: " + strings.Join(reasons, "; ") + "."))
 }
 
 var scalewayNetworksCmd = &cobra.Command{
