@@ -390,13 +390,23 @@ var proxmoxSizesCmd = &cobra.Command{
 	},
 }
 
+// includeNetworkingOnPremisesFlagUsage is --include-networking on Proxmox VE
+// and HPE Morpheus, which have no cloud load balancer: Traefik is exposed the
+// way the distribution can serve it (scheduler cloudprovstack
+// ProxmoxTraefikProfile and MorpheusTraefikProfile).
+const includeNetworkingOnPremisesFlagUsage = "Install Traefik + cert-manager as Ankra-managed stacks for ingress (default on). " +
+	"On k3s Traefik is a LoadBalancer service that k3s's built-in service load balancer serves on the nodes' addresses; " +
+	"kubeadm has no such load balancer, so there Traefik is a NodePort service on every node"
+
 func init() {
 	proxmoxCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	proxmoxCreateCmd.Flags().String("description", "", "Cluster description")
 	proxmoxCreateCmd.Flags().String("credential-id", "", "Proxmox VE API credential ID (required)")
 	proxmoxCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	proxmoxCreateCmd.Flags().String("node", "", "Proxmox VE host node to deploy on (required; see 'ankra cluster proxmox hosts')")
-	proxmoxCreateCmd.Flags().StringSlice("placement-nodes", nil, "Two or more host nodes for host-spread placement (comma-separated or repeated; optional)")
+	proxmoxCreateCmd.Flags().StringSlice("placement-nodes", nil, "More Proxmox VE hosts to spread the cluster's VMs across besides --node (comma-separated or repeated; optional). "+
+		"Two or more hosts in all turn on host-spread placement, which needs --control-plane-count 3 or more (so the control "+
+		"plane keeps quorum when a host is lost) and every listed host online")
 	proxmoxCreateCmd.Flags().String("bridge", "", "Network bridge for cluster VMs (required; see 'ankra cluster proxmox bridges')")
 	proxmoxCreateCmd.Flags().String("storage", "", "Storage for VM disks (default local-lvm; see 'ankra cluster proxmox storages')")
 	proxmoxCreateCmd.Flags().String("template", "", "VM template name (optional). Omitted, Ankra clones its own template, ankra-ubuntu-24-04, which saving the Proxmox credential builds, and refuses the create when that template is not on the node; it never picks one of your own templates unless you name it")
@@ -413,7 +423,7 @@ func init() {
 	proxmoxCreateCmd.Flags().String("cni", "", "CNI plugin (optional; the platform default is used when omitted)")
 	proxmoxCreateCmd.Flags().String("network-mode", "", "Network mode: private_network (default) or wireguard_mesh. wireguard_mesh puts the nodes on the platform WireGuard overlay behind the cluster bastion's site gateway, so the cluster can mesh with clusters on other sites and providers; kubeadm only, and a mesh cannot be retrofitted")
 	proxmoxCreateCmd.Flags().String("site-public-ip", "", "Public address other sites dial this cluster's bastion on for the overlay (required with --network-mode wireguard_mesh); the site forwards the overlay UDP port range from it to the bastion")
-	proxmoxCreateCmd.Flags().Bool("include-networking", true, "Install Traefik + cert-manager as Ankra-managed stacks for ingress (exposed via the built-in k3s service load balancer; default on)")
+	proxmoxCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(proxmoxCreateCmd)
 	registerGatewayAPIFlag(proxmoxCreateCmd)
 	registerClusterClassificationFlags(proxmoxCreateCmd)

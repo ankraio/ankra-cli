@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra cluster scaleway stop` and `ankra cluster aws stop` say what a stop does there: the servers are powered off and kept, and some of them keep billing.** The help said the stop terminates the servers and that start re-provisions them, so a stopped cluster looked free and its etcd looked gone. On both providers a stop powers the servers off and keeps them with their root disks, and start powers them back on. A powered-off server bills no compute, but on Scaleway the root storage, the Public Gateway and its flexible IP keep billing, and on AWS the EBS volumes, the Elastic IPs and the NAT gateways of a VPC Ankra created. A forced stop deletes the servers instead. The `--mode` help on every provider's `stop` says the same, and that an Ankra Cloud stop keeps the servers unless `--mode delete_resources` or `--force` asks to delete them.
+- **Catalog and node tables show what the platform sends.** `ankra cluster digitalocean sizes` shows each size's family and prints a 512 MiB size as `512 MiB RAM`, where it printed `0 GB RAM`. `ankra cluster ankracloud plans` marks the whole-host plan `whole host` and `host fee` instead of 0 vCPU, 0 MiB and no price, and gains an hourly price column. `ankra cluster <provider> nodes list` prints node names whole, where generated names cut at 22 characters all read the same, and shows the PROVIDER_STATUS column only when the platform recorded a status for some node (today only OVHcloud does). `ankra cluster scaleway instance-types` and `gateway-types` now require `--zone` and `networks` requires `--region`, refused before anything is sent (exit 2) where the platform answered a bare 422; the other location flag is still accepted and ignored. `ankra cluster scaleway locations` says it lists Scaleway's fixed set of regions and zones. The Proxmox VE and HPE Morpheus `--include-networking` help says Traefik is a NodePort service on kubeadm clusters, and the Proxmox VE `--placement-nodes` help says host-spread placement needs three or more control planes and every listed host online.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
