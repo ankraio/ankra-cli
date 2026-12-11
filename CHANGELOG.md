@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline repositories set-action-cache <repository-id> on|off` and `set-car-proof <repository-id> auto|declared|off` switch on reuse of passing steps, and a merge train car's proof for the default branch's push.** With the action cache on, Ankra answers a step from a passing result the repository already produced on exactly the same checked-out tree, step definition, pipeline definition and authority, instead of running it again. The car proof setting picks which steps of the push run that follows a merge train merge the car's passing result answers: `auto` every main-phase stage whose scripts read nothing that differs between a car and a push, `declared` only the stages that declare `event_independent: true`, `off` none. It matters only with the action cache on, and `set-car-proof` says so when it is off. `ankra pipeline repositories get` prints both on the `Action cache` and `Car proof` lines, and `-o json` carries `action_cache` and `car_proof`. Any other value exits 2 before anything is sent; a platform that predates a setting is reported as not storing it, with a non-zero exit. Requires the `pipelines.manage` permission.
+
 ## v0.106.0 - 2026-12-11
 
 ### Added
