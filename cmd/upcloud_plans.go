@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/jedib0t/go-pretty/v6/table"
@@ -125,7 +126,7 @@ func printUpcloudPlans(out io.Writer, output upcloudPlansOutput) {
 	for _, plan := range output.Plans {
 		plansTable.AppendRow(table.Row{
 			plan.Name, formatUpcloudPlanFamily(plan.Family), plan.Vcpus,
-			strconv.FormatFloat(plan.MemoryGB, 'f', -1, 64), plan.StorageGB, formatUpcloudPlanGPU(plan),
+			formatUpcloudPlanMemory(plan.MemoryGB), plan.StorageGB, formatUpcloudPlanGPU(plan),
 			yesNo(plan.CurrentOffering), formatMonthlyEUR(plan.PriceMonthly),
 		})
 	}
@@ -164,4 +165,11 @@ func init() {
 	upcloudPlansCmd.Flags().String("cluster", "", "List the plans under an existing cluster's own credential, priced for its zone")
 	registerStructuredOutputFlags(upcloudPlansCmd)
 	upcloudCmd.AddCommand(upcloudPlansCmd)
+}
+
+// formatUpcloudPlanMemory renders a plan's memory in GB rounded to two
+// decimals with trailing zeros dropped, so a float the platform derived from
+// megabytes (4.000000001) reads as 4 and half a gigabyte as 0.5.
+func formatUpcloudPlanMemory(gigabytes float64) string {
+	return strconv.FormatFloat(math.Round(gigabytes*100)/100, 'f', -1, 64)
 }

@@ -220,3 +220,12 @@ func TestInstanceTypeHelpNamesTheOvhAndUpcloudCatalogs(t *testing.T) {
 		}
 	}
 }
+
+// Memory derived from megabytes reads as the plan's size, not a float artefact.
+func TestFormatUpcloudPlanMemory(t *testing.T) {
+	for gigabytes, want := range map[float64]string{4.000000001: "4", 0.5: "0.5", 48: "48", 2.3333333: "2.33"} {
+		if got := formatUpcloudPlanMemory(gigabytes); got != want {
+			t.Errorf("formatUpcloudPlanMemory(%v) = %q, want %q", gigabytes, got, want)
+		}
+	}
+}
