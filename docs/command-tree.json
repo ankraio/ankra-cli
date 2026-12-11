@@ -648,6 +648,7 @@
     "ankra cluster proxmox create",
     "ankra cluster proxmox hosts",
     "ankra cluster proxmox k8s-version",
+    "ankra cluster proxmox left-behind-vms",
     "ankra cluster proxmox nodes get",
     "ankra cluster proxmox nodes list",
     "ankra cluster proxmox nodes restart",

@@ -32,8 +32,8 @@ longer resolves. A cluster nothing was left behind for lists no VMs.
 
 Exit codes: 0 listed (also when the list is empty), 3 no Proxmox VE cluster
 with that id in this organisation.`,
-	Example: `  ankra cluster proxmox left-behind-vms 7c1e3f52-1d0a-4c55-9a43-5b0c8d3e2f10
-  ankra cluster proxmox left-behind-vms 7c1e3f52-1d0a-4c55-9a43-5b0c8d3e2f10 -o json`,
+	Example: `  ankra cluster proxmox left-behind-vms 0b7c4d24-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra cluster proxmox left-behind-vms 0b7c4d24-5f6a-4b8c-9d0e-1f2a3b4c5d6e -o json`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
