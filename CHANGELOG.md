@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services packages list` and `get` say which managed service packages are Beta, and what Beta means for each.** The list gains a LABEL column, and `get` prints the label with its sentence: for Valkey, NATS, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics, Ankra sets the service up, connects your applications and checks its health, but cannot yet resize, upgrade or back it up as a service, or change its password or keys; for inference (`gpu-chat`), the feature is new. `-o json|yaml` carries it as `label`. A platform that does not send labels yet leaves the column empty.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
