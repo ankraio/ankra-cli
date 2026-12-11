@@ -12,6 +12,15 @@ func documentedCPUVendor(vendor *string) string {
 	return *vendor
 }
 
+// documentedCPUName renders the CPU a provider documents for an instance
+// type: its model when it names one, otherwise its maker, "-" for neither.
+func documentedCPUName(vendor, model *string) string {
+	if model != nil && *model != "" {
+		return *model
+	}
+	return documentedCPUVendor(vendor)
+}
+
 // x86LevelLabel renders an x86-64 microarchitecture level as "v3", "-" when
 // the provider documents no CPU generation to derive it from. v3 and up
 // have AVX2: an image built for x86-64-v3 exits 132 on a lower level.

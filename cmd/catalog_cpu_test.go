@@ -4,6 +4,7 @@ package cmd
 // the catalog and node tables (ankra-ujbj6s.13).
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -141,5 +142,51 @@ func TestClusterNodesListShowsTheCPUPoolOnlyWhenRecorded(t *testing.T) {
 	}
 	if cell := strings.Fields(rowOf(t, lines, "worker-2")[poolColumn:])[0]; cell != "-" {
 		t.Errorf("worker-2 CPU_POOL = %q, want -", cell)
+	}
+}
+
+type ovhFlavorsCPUMock struct{}
+
+func (ovhFlavorsCPUMock) ListOvhFlavors(_ context.Context, _ string, region string) (*client.OvhFlavorList, error) {
+	return &client.OvhFlavorList{Flavors: []client.OvhFlavor{
+		{Name: "bm-s1", Region: region, Vcpus: 8, RAMMB: 32768, DiskGB: 4000, Available: true,
+			CPUVendor: strPtrCmd("Intel"), CPUModel: strPtrCmd("Intel Xeon-E 2274G"), X86_64Level: intPtrCmd(3),
+			CPUType: strPtrCmd("dedicated")},
+		{Name: "b3-16", Region: region, Vcpus: 4, RAMMB: 16384, DiskGB: 100, Available: true, CPUType: strPtrCmd("dedicated")},
+		{Name: "a1-fat", Region: region, Vcpus: 2, RAMMB: 4096, DiskGB: 50, Available: true},
+	}}, nil
+}
+
+// OVH's flavors show the CPU OVH documents for a family (the bare-metal
+// flavors name theirs), whether the vCPUs are shared or dedicated, and "-"
+// for whatever OVH does not document.
+func TestOvhFlavorsShowTheDocumentedCPU(t *testing.T) {
+	resetOvhCommandFlags(t, ovhFlavorsCmd)
+	setMockClient(t, ovhFlavorsCPUMock{})
+	output, err := executeCommand("cluster", "ovh", "flavors", "--credential-id", "cred-1", "--region", "GRA11")
+	if err != nil {
+		t.Fatalf("listing flavors: %v\n%s", err, output)
+	}
+	for _, header := range []string{"CPU TYPE", "CPU", "X86"} {
+		if !strings.Contains(output, header) {
+			t.Errorf("header %q missing:\n%s", header, output)
+		}
+	}
+	rows := map[string]string{}
+	for _, line := range strings.Split(output, "\n") {
+		for _, name := range []string{"bm-s1", "b3-16", "a1-fat"} {
+			if strings.Contains(line, " "+name+" ") {
+				rows[name] = line
+			}
+		}
+	}
+	if row := rows["bm-s1"]; !strings.Contains(row, "Intel Xeon-E 2274G") || !strings.Contains(row, " v3 ") || !strings.Contains(row, "dedicated") {
+		t.Errorf("bm-s1 must name its CPU, level and dedicated vCPUs, got %q", row)
+	}
+	if row := rows["b3-16"]; !strings.Contains(row, "dedicated") || strings.Contains(row, " v") {
+		t.Errorf("b3-16 is dedicated with no documented CPU or level, got %q", row)
+	}
+	if row := rows["a1-fat"]; strings.Count(row, " - ") < 3 {
+		t.Errorf("a1-fat documents nothing and must say - for CPU type, CPU and level, got %q", row)
 	}
 }

@@ -13539,6 +13539,9 @@ var _ interface {
 } = (*ovhDeprovisionMock)(nil)
 var _ interface {
 	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
+} = (*ovhFlavorsCPUMock)(nil)
+var _ interface {
+	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
 } = (*ovhFlavorsMock)(nil)
 var _ interface {
 	AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
