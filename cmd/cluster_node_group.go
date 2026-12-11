@@ -485,6 +485,9 @@ var clusterNodeGroupAddCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comm
 		if taintsError != nil {
 			return withExitCode(exitUsage, fmt.Errorf("invalid --taints: %w", taintsError))
 		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
+		}
 
 		req := client.AddNodeGroupRequest{
 			Name:             name,
@@ -655,6 +658,12 @@ A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
 
+On AWS, Ankra Cloud and HPE Morpheus clusters the instance type is checked
+against the cluster's catalog before anything is sent, and one the provider
+does not offer is refused with the near matches. HPE Morpheus takes a service
+plan ID, an integer, not the plan's name. --skip-type-check sends the value
+unchecked, for when the catalog cannot be read.
+
 Examples:
   ankra cluster node-group upgrade <cluster_id> workers <instance_type>
   ankra cluster node-group upgrade <cluster_id> workers <instance_type> --force-drain`,
@@ -669,6 +678,9 @@ Examples:
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
+		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -1071,7 +1083,7 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required)")
+	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes; on HPE Morpheus the service plan ID, an integer (required). Checked against the cluster's catalog on AWS, Ankra Cloud and HPE Morpheus clusters")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes")
 	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
 	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
@@ -1100,6 +1112,7 @@ func init() {
 	registerNodeGroupWriteFlags(clusterNodeGroupAddCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupScaleCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupUpgradeCmd)
+	registerSkipTypeCheckFlag(clusterNodeGroupAddCmd, clusterNodeGroupUpgradeCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupDeleteCmd)
 	registerAsyncWriteFlags(clusterNodeGroupRemoveNodeCmd)
 	clusterNodeGroupRemoveNodeCmd.Flags().Lookup("wait").Usage = removeNodeWaitUsage

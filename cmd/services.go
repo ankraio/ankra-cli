@@ -1253,6 +1253,7 @@ type APIClient interface {
 	ListMorpheusGroups(credentialID string) ([]client.MorpheusGroup, error)
 	ListMorpheusClouds(credentialID string) ([]client.MorpheusCloud, error)
 	ListMorpheusPlans(credentialID string) ([]client.MorpheusPlan, error)
+	ListMorpheusClusterPlans(clusterID string) ([]client.MorpheusPlan, error)
 	ListMorpheusLayouts(credentialID string) ([]client.MorpheusLayout, error)
 	ListMorpheusNetworks(credentialID string) ([]client.MorpheusNetwork, error)
 

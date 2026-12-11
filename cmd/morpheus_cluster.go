@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -286,19 +287,40 @@ var morpheusCloudsCmd = &cobra.Command{
 
 var morpheusPlansCmd = &cobra.Command{
 	Use:   "plans",
-	Short: "List HPE Morpheus service plans available to a credential",
+	Short: "List HPE Morpheus service plans available to a credential or an existing cluster",
+	Long: `List the service plans (VM sizes). Their IDs are what the create flags and
+the day-2 node-group, control-plane and bastion resizes take: Morpheus sizes a
+server by plan ID, not by the plan's name.
+
+Pass --credential-id to browse before creating a cluster, or --cluster to list
+the plans under an existing cluster's own credential.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
-
-		plans, listError := apiClient.ListMorpheusPlans(credentialID)
+		clusterArgument, _ := cmd.Flags().GetString("cluster")
+		if (credentialID == "") == (clusterArgument == "") {
+			return withExitCode(exitUsage, errors.New("pass exactly one of --credential-id or --cluster"))
+		}
+		var plans []client.MorpheusPlan
+		var listError error
+		source := "credential " + credentialID
+		if clusterArgument != "" {
+			clusterID, resolveError := resolveClusterArg(clusterArgument)
+			if resolveError != nil {
+				return resolveError
+			}
+			plans, listError = apiClient.ListMorpheusClusterPlans(clusterID)
+			source = "cluster " + clusterID
+		} else {
+			plans, listError = apiClient.ListMorpheusPlans(credentialID)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing plans: %w", listError)
 		}
 		if len(plans) == 0 {
-			fmt.Println("No plans available for this credential.")
+			fmt.Printf("No plans available to %s.\n", source)
 			return nil
 		}
-		fmt.Printf("Service plans available to credential %s:\n", credentialID)
+		fmt.Printf("Service plans available to %s:\n", source)
 		for _, plan := range plans {
 			details := []string{}
 			if plan.MaxCores != nil {
@@ -413,10 +435,12 @@ func init() {
 	morpheusStartCmd.Flags().String("scope", "all", "Provisioning scope: 'all' or 'control_plane'")
 	registerRestoreFlags(morpheusStartCmd)
 
-	for _, catalogCmd := range []*cobra.Command{morpheusGroupsCmd, morpheusCloudsCmd, morpheusPlansCmd, morpheusLayoutsCmd, morpheusNetworksCmd} {
+	for _, catalogCmd := range []*cobra.Command{morpheusGroupsCmd, morpheusCloudsCmd, morpheusLayoutsCmd, morpheusNetworksCmd} {
 		catalogCmd.Flags().String("credential-id", "", "HPE Morpheus API credential ID (required)")
 		_ = catalogCmd.MarkFlagRequired("credential-id")
 	}
+	morpheusPlansCmd.Flags().String("credential-id", "", "HPE Morpheus API credential ID (required unless --cluster is given)")
+	morpheusPlansCmd.Flags().String("cluster", "", "List the plans under an existing cluster's own credential instead")
 
 	registerStructuredOutputFlags(
 		morpheusCreateCmd,

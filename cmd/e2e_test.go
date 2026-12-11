@@ -4043,6 +4043,10 @@ func (m baseMock) ListMorpheusPlans(credentialID string) ([]client.MorpheusPlan,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListMorpheusClusterPlans(clusterID string) ([]client.MorpheusPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListMorpheusLayouts(credentialID string) ([]client.MorpheusLayout, error) {
 	return nil, errors.New("not implemented")
 }
