@@ -30,9 +30,11 @@ create' take, and the instance types of 'ankra cluster node-group add|upgrade',
 'ankra cluster ovh control-plane set-instance-type' and
 'ankra cluster ovh bastion resize' on an OVH cluster.
 
-Each row shows the flavor's vCPUs, memory, disk, whether OVH reports it in
-stock in the region, and its monthly EUR list price from OVH's public
-catalogue ("-" where the catalogue does not price it). --available-only hides
+Each row shows the flavor's vCPUs, memory, disk, whether its vCPUs are
+shared or dedicated, the CPU OVH documents for its family and that CPU's
+x86-64 level (v3 and up have AVX2), whether OVH reports it in stock in the
+region, and its monthly EUR list price from OVH's public catalogue. "-" means
+OVH documents or prices nothing for it. --available-only hides
 the flavors OVH reports out of stock, in the table and in -o json|yaml alike.
 
 A region the project has not activated lists no flavors. List the project's
@@ -99,10 +101,11 @@ func printOvhFlavors(out io.Writer, region string, flavors []client.OvhFlavor, t
 	flavorTable := table.NewWriter()
 	flavorTable.SetOutputMirror(out)
 	flavorTable.SetStyle(table.StyleRounded)
-	flavorTable.AppendHeader(table.Row{"Flavor", "vCPU", "RAM (GiB)", "Disk (GB)", "In stock", "EUR/month"})
+	flavorTable.AppendHeader(table.Row{"Flavor", "vCPU", "RAM (GiB)", "Disk (GB)", "CPU type", "CPU", "X86", "In stock", "EUR/month"})
 	for _, flavor := range flavors {
 		flavorTable.AppendRow(table.Row{
 			flavor.Name, flavor.Vcpus, formatOvhFlavorRAM(flavor.RAMMB), flavor.DiskGB,
+			valueOrDash(flavor.CPUType), documentedCPUName(flavor.CPUVendor, flavor.CPUModel), x86LevelLabel(flavor.X86_64Level),
 			yesNo(flavor.Available), formatMonthlyEUR(flavor.PriceMonthly),
 		})
 	}
