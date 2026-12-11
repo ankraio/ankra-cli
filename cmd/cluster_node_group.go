@@ -624,7 +624,10 @@ var clusterNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Co
 	Short: "Scale a node group",
 	Long: `Scale a node group up or down to <count> nodes.
 
-A scale-down picks the nodes to remove. ` + guardedDrainHelp + `
+A scale-down picks the nodes to remove: nodes that never joined the cluster
+first, then cordoned nodes, then the highest-numbered ones. To remove
+particular nodes instead, name them with --remove-nodes, exactly as many as
+the scale-down removes. ` + guardedDrainHelp + `
 
 On a group with autoscaling enabled, <count> must be inside its autoscaling
 min and max: a count outside them changes nothing and exits 8, naming the
@@ -632,7 +635,8 @@ bound and the 'ankra cluster node-group autoscaling set' command that moves it.
 
 Examples:
   ankra cluster node-group scale <cluster_id> workers 2
-  ankra cluster node-group scale <cluster_id> workers 2 --force-drain`,
+  ankra cluster node-group scale <cluster_id> workers 2 --force-drain
+  ankra cluster node-group scale <cluster_id> workers 2 --remove-nodes workers-3,workers-4`,
 	Args: nodeGroupArgs(3, 1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -643,6 +647,10 @@ Examples:
 		count, convertError := strconv.Atoi(args[2])
 		if convertError != nil {
 			return fmt.Errorf("invalid count: %w", convertError)
+		}
+		removeNodes, removeNodesError := removeNodesFromFlags(cmd)
+		if removeNodesError != nil {
+			return removeNodesError
 		}
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
@@ -659,7 +667,9 @@ Examples:
 		}
 		defer cancelRequestContext()
 
-		result, submitted, scaleError := nodeGroupCallsFor(kind).scale(requestContext, clusterID, groupName, count, drainOptionsFromFlags(cmd), wait)
+		drainOptions := drainOptionsFromFlags(cmd)
+		drainOptions.RemoveNodes = removeNodes
+		result, submitted, scaleError := nodeGroupCallsFor(kind).scale(requestContext, clusterID, groupName, count, drainOptions, wait)
 		if scaleError != nil {
 			return asyncWriteError("scaling node group", wait, scaleError)
 		}
@@ -941,15 +951,23 @@ the cluster's ankra-agent to be recent enough to serve the autoscaler, and
 installs the Cluster Autoscaler on first enable.
 
 Enabling with bounds the group is outside moves it inside them: a --max
-below the group's node count scales it down to --max, removing the least
-busy nodes first, each cordoned and drained once the pipeline steps running
-on it finish (up to 15 minutes per node), one node at a time; a --min above
-the node count scales it up to --min. The command says what will happen and
-names the operation doing it; --wait waits for that operation to finish.
+below the group's node count scales it down to --max, removing nodes that
+never joined first, then cordoned nodes, then the least busy ones, each
+cordoned and drained once the pipeline steps running on it finish (up to 15
+minutes per node), one node at a time; a --min above the node count scales
+it up to --min. The command says what will happen and names the operation
+doing it; --wait waits for that operation to finish.
+
+To choose the nodes that scale-down removes, name them with --remove-nodes,
+exactly as many as it removes (the group's node count minus --max). This is
+also how to take chosen nodes out of a group whose min would refuse
+'node-group remove-node': lower --min and --max and name the nodes in one
+write.
 
 Examples:
   ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3
-  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3 --wait --timeout 1h`,
+  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3 --wait --timeout 1h
+  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 2 --remove-nodes ci-large-3,ci-large-4`,
 	Args: nodeGroupArgs(2, 1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -958,6 +976,10 @@ Examples:
 		}
 		groupName := args[1]
 		enabled, _ := cmd.Flags().GetBool("enabled")
+		removeNodes, removeNodesError := removeNodesFromFlags(cmd)
+		if removeNodesError != nil {
+			return removeNodesError
+		}
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
@@ -983,6 +1005,7 @@ Examples:
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
 		}
 		req := bounds.request(enabled)
+		req.RemoveNodes = removeNodes
 
 		result, submitted, setError := autoscalingSet(requestContext, clusterID, groupName, req, wait)
 		if setError != nil {
@@ -1211,6 +1234,8 @@ func init() {
 	registerForceDrainFlag(clusterNodeGroupUpgradeCmd, forceDrainResizeUsage)
 	registerForceDrainFlag(clusterNodeGroupDeleteCmd, forceDrainDeleteUsage)
 	registerForceDrainFlag(clusterNodeGroupRemoveNodeCmd, forceDrainRemoveNodeUsage)
+	registerRemoveNodesFlag(clusterNodeGroupScaleCmd, removeNodesScaleUsage)
+	registerRemoveNodesFlag(clusterNodeGroupAutoscalingSetCmd, removeNodesAutoscalingUsage)
 
 	registerStructuredOutputFlags(
 		clusterNodeGroupListCmd,
