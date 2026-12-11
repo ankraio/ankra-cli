@@ -43,6 +43,9 @@ var scalewayStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if stopError != nil {
 			return fmt.Errorf("stopping Scaleway cluster: %w", stopError)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("Scaleway cluster stop initiated."))
@@ -81,6 +84,9 @@ var scalewayStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if startError != nil {
 			return fmt.Errorf("starting Scaleway cluster: %w", startError)
 		}
+		if handled, renderError := renderStructured(command, result); renderError != nil || handled {
+			return renderError
+		}
 
 		fmt.Println(text.FgGreen.Sprint("Scaleway cluster start initiated."))
 		fmt.Printf("  Scope: %s\n", result.Scope)
@@ -104,7 +110,7 @@ func init() {
 	registerScalewayCatalogFlags(scalewayCatalogScopeZone, scalewayInstanceTypesCmd, scalewayGatewayTypesCmd)
 	registerScalewayCatalogFlags(scalewayCatalogScopeRegion, scalewayNetworksCmd)
 	registerStructuredOutputFlags(
-		scalewayCreateCmd, scalewayPreflightCmd, scalewayDeprovisionCmd,
+		scalewayCreateCmd, scalewayPreflightCmd, scalewayDeprovisionCmd, scalewayStopCmd, scalewayStartCmd,
 		scalewayWorkersCmd, scalewayK8sVersionCmd, scalewayLocationsCmd,
 		scalewayInstanceTypesCmd, scalewayGatewayTypesCmd, scalewayNetworksCmd,
 	)

@@ -216,6 +216,9 @@ var upcloudStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("UpCloud cluster stop initiated."))
@@ -249,6 +252,9 @@ var upcloudStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		result, err := apiClient.StartUpcloudCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("UpCloud cluster start initiated."))
@@ -739,6 +745,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		upcloudCreateCmd,
+		upcloudStopCmd,
+		upcloudStartCmd,
 		upcloudDeprovisionCmd,
 		upcloudWorkersCmd,
 		upcloudScaleCmd,

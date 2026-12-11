@@ -360,11 +360,12 @@ func (c *Client) ResyncAnkraCloudClusterSSHKeys(clusterID string) (*ResyncSSHKey
 }
 
 // ankraCloudCatalog reads one of the credential-scoped catalogs. Only the
-// networks catalog is zone-scoped; plans, templates and pricing are
-// account-wide, so the server ignores a zone on those.
+// networks and cpu-pools catalogs are zone-scoped; plans, templates and
+// pricing are account-wide, so the server ignores a zone on those. An empty
+// credentialID sends none, and the platform reads the catalog with the
+// organisation's built-in Ankra Cloud credential.
 func (c *Client) ankraCloudCatalog(catalog, credentialID, zone string) (*AnkraCloudCatalogResult, error) {
-	query := url.Values{}
-	query.Set("credential_id", credentialID)
+	query := optionalCredentialQuery(credentialID)
 	if zone != "" {
 		query.Set("zone", zone)
 	}

@@ -72,12 +72,24 @@ type ProxmoxStorage struct {
 	TotalBytes     int64    `json:"total_bytes"`
 }
 
+// ProxmoxBridge is one network a cluster's VMs can attach to. Source says
+// where it comes from: ProxmoxBridgeSourceHost for a Linux bridge on the
+// host node, ProxmoxBridgeSourceSDN for a Proxmox SDN vnet, which spans the
+// cluster's nodes and whose VM addresses the SDN IPAM allocates. A host
+// bridge without a CIDR cannot be told from a vnet any other way.
 type ProxmoxBridge struct {
 	Name     string  `json:"name"`
 	Active   bool    `json:"active"`
 	CIDR     *string `json:"cidr"`
 	Comments *string `json:"comments"`
+	Source   string  `json:"source"`
 }
+
+// ProxmoxBridge source values the platform sends.
+const (
+	ProxmoxBridgeSourceHost = "bridge"
+	ProxmoxBridgeSourceSDN  = "sdn"
+)
 
 type ProxmoxTemplate struct {
 	VMID int    `json:"vmid"`
