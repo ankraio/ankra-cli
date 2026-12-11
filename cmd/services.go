@@ -1104,6 +1104,8 @@ type APIClient interface {
 	GetAnkraCloudQuotas(clusterID string) (*client.ClusterQuotaReport, error)
 	GetAnkraCloudAccountQuotas(credentialID string) (*client.ClusterQuotaReport, error)
 	GetCredentialQuotas(provider, credentialID string) (*client.ClusterQuotaReport, error)
+	GetOvhQuotaTiers(credentialID, region string) (*client.OvhQuotaTierReport, error)
+	RequestOvhQuotaIncrease(ctx context.Context, credentialID string, request client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
 	GetCredentialCapacity(provider, credentialID string) (*client.CredentialCapacity, error)
 	GetClusterQuotas(kind, clusterID string) (*client.ClusterQuotaReport, error)
 	ListAnkraCloudQuotaRequests(credentialID string, limit int) (*client.AnkraCloudQuotaRequestPage, error)
