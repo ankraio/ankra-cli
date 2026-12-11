@@ -12,6 +12,10 @@
 
 - **`ankra cluster <provider> --help` points at the day-2 verbs that work on that provider's clusters.** Proxmox VE and HPE Morpheus said they could only be created, stopped, started and inspected, and DigitalOcean, Hetzner, OVH and UpCloud listed deprovision and scale commands that are deprecated and hidden. Each provider's help now says what its own group does and lists `ankra cluster node-group`, `scale`, `upgrade`, `ssh-keys`, `access-info`, `vms` (where the provider has them) and `deprovision`, which detect the provider from the cluster.
 
+### Fixed
+
+- **`ankra cluster <provider> control-plane set-count` takes every odd count a create takes: 1, 3 or 5 on Hetzner, Proxmox VE and HPE Morpheus, and 1, 3, 5, 7 or 9 on AWS, Ankra Cloud, Scaleway, OVH, UpCloud and DigitalOcean.** A create accepted up to nine controllers while `set-count` stopped at 3 (5 on Proxmox VE), so a cluster created with five controllers could never change its count again. An even count is still refused before anything is sent, because etcd needs an odd number of voting members. Needs the platform release that accepts the wider range; until then the platform refuses the new counts and says which it takes.
+
 ## v0.107.0 - 2026-12-11
 
 ### Added
