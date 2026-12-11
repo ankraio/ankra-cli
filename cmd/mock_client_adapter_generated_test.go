@@ -14,6 +14,14 @@ type mockClientAdapter struct{ target any }
 var _ APIClient = mockClientAdapter{}
 var _ APIClient = baseMock{}
 
+func (m mockClientAdapter) AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error) {
+	if target, ok := m.target.(interface {
+		AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error)
+	}); ok {
+		return target.AbandonNodeGroupResize(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.AbandonNodeGroupResize(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -102,6 +110,14 @@ func (m mockClientAdapter) AddOvhNodeGroup(a0 context.Context, a1 string, a2 cli
 	}
 	return baseMock{}.AddOvhNodeGroup(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		AddPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.AddPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.AddPagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error) {
 	if target, ok := m.target.(interface {
 		AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error)
@@ -133,6 +149,14 @@ func (m mockClientAdapter) AddServiceCredentialValue(a0 context.Context, a1 stri
 		return target.AddServiceCredentialValue(a0, a1, a2, a3)
 	}
 	return baseMock{}.AddServiceCredentialValue(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error)
+	}); ok {
+		return target.AddStandaloneVM(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.AddStandaloneVM(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) AddTicketLink(a0 string, a1 client.TicketLinkRequest) (*client.TicketLink, error) {
 	if target, ok := m.target.(interface {
@@ -3620,6 +3644,14 @@ func (m mockClientAdapter) GetClusterProviderIncidents(a0 string) (*client.Provi
 	}
 	return baseMock{}.GetClusterProviderIncidents(a0)
 }
+func (m mockClientAdapter) GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error) {
+	if target, ok := m.target.(interface {
+		GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+	}); ok {
+		return target.GetClusterQuotas(a0, a1)
+	}
+	return baseMock{}.GetClusterQuotas(a0, a1)
+}
 func (m mockClientAdapter) GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error) {
 	if target, ok := m.target.(interface {
 		GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
@@ -3684,6 +3716,14 @@ func (m mockClientAdapter) GetCredentialAnkraCloudAccount(a0 string) (*client.Cr
 	}
 	return baseMock{}.GetCredentialAnkraCloudAccount(a0)
 }
+func (m mockClientAdapter) GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error) {
+	if target, ok := m.target.(interface {
+		GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error)
+	}); ok {
+		return target.GetCredentialCapacity(a0, a1)
+	}
+	return baseMock{}.GetCredentialCapacity(a0, a1)
+}
 func (m mockClientAdapter) GetCredentialPropagation(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetCredentialPropagation(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -3691,6 +3731,14 @@ func (m mockClientAdapter) GetCredentialPropagation(a0 context.Context, a1 strin
 		return target.GetCredentialPropagation(a0, a1)
 	}
 	return baseMock{}.GetCredentialPropagation(a0, a1)
+}
+func (m mockClientAdapter) GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error) {
+	if target, ok := m.target.(interface {
+		GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+	}); ok {
+		return target.GetCredentialQuotas(a0, a1)
+	}
+	return baseMock{}.GetCredentialQuotas(a0, a1)
 }
 func (m mockClientAdapter) GetCredentialRepositories(a0 string) (*client.CredentialRepositoryCoverage, error) {
 	if target, ok := m.target.(interface {
@@ -4300,6 +4348,14 @@ func (m mockClientAdapter) GetOvhNodeGroupAutoscaling(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.GetOvhNodeGroupAutoscaling(a0, a1)
 }
+func (m mockClientAdapter) GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error) {
+	if target, ok := m.target.(interface {
+		GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error)
+	}); ok {
+		return target.GetOvhQuotaTiers(a0, a1)
+	}
+	return baseMock{}.GetOvhQuotaTiers(a0, a1)
+}
 func (m mockClientAdapter) GetOvhWorkerCount(a0 string) (*client.WorkerCountResult, error) {
 	if target, ok := m.target.(interface {
 		GetOvhWorkerCount(a0 string) (*client.WorkerCountResult, error)
@@ -4571,6 +4627,14 @@ func (m mockClientAdapter) GetProjectWAF(a0 context.Context, a1 string) (*client
 		return target.GetProjectWAF(a0, a1)
 	}
 	return baseMock{}.GetProjectWAF(a0, a1)
+}
+func (m mockClientAdapter) GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error) {
+	if target, ok := m.target.(interface {
+		GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error)
+	}); ok {
+		return target.GetProviderClusterAccessInfo(a0, a1)
+	}
+	return baseMock{}.GetProviderClusterAccessInfo(a0, a1)
 }
 func (m mockClientAdapter) GetProxmoxBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -6708,6 +6772,14 @@ func (m mockClientAdapter) ListOvhSSHKeyCredentials() ([]client.OvhCredentialLis
 	}
 	return baseMock{}.ListOvhSSHKeyCredentials()
 }
+func (m mockClientAdapter) ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesCustomDomains(a0 context.Context, a1 string) (*client.PagesCustomDomainList, error)
+	}); ok {
+		return target.ListPagesCustomDomains(a0, a1)
+	}
+	return baseMock{}.ListPagesCustomDomains(a0, a1)
+}
 func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error) {
 	if target, ok := m.target.(interface {
 		ListPagesDeployments(a0 context.Context, a1 string, a2 int) (*client.PagesDeploymentList, error)
@@ -7372,6 +7444,14 @@ func (m mockClientAdapter) ListStackSecurityWorkloads(a0 string, a1 string) (*cl
 	}
 	return baseMock{}.ListStackSecurityWorkloads(a0, a1)
 }
+func (m mockClientAdapter) ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error) {
+	if target, ok := m.target.(interface {
+		ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error)
+	}); ok {
+		return target.ListStandaloneVMs(a0, a1)
+	}
+	return baseMock{}.ListStandaloneVMs(a0, a1)
+}
 func (m mockClientAdapter) ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error) {
 	if target, ok := m.target.(interface {
 		ListStateSnapshots(a0 context.Context, a1 string, a2 string, a3 int) (*client.StateSnapshotList, error)
@@ -7690,6 +7770,46 @@ func (m mockClientAdapter) PreflightAwsCluster(a0 client.CreateAwsClusterRequest
 	}
 	return baseMock{}.PreflightAwsCluster(a0)
 }
+func (m mockClientAdapter) PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightDigitaloceanCluster(a0)
+	}
+	return baseMock{}.PreflightDigitaloceanCluster(a0)
+}
+func (m mockClientAdapter) PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightHetznerCluster(a0)
+	}
+	return baseMock{}.PreflightHetznerCluster(a0)
+}
+func (m mockClientAdapter) PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightMorpheusCluster(a0)
+	}
+	return baseMock{}.PreflightMorpheusCluster(a0)
+}
+func (m mockClientAdapter) PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightOvhCluster(a0)
+	}
+	return baseMock{}.PreflightOvhCluster(a0)
+}
+func (m mockClientAdapter) PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightProxmoxCluster(a0)
+	}
+	return baseMock{}.PreflightProxmoxCluster(a0)
+}
 func (m mockClientAdapter) PreflightScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error) {
 	if target, ok := m.target.(interface {
 		PreflightScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error)
@@ -7697,6 +7817,14 @@ func (m mockClientAdapter) PreflightScalewayCluster(a0 client.CreateScalewayClus
 		return target.PreflightScalewayCluster(a0)
 	}
 	return baseMock{}.PreflightScalewayCluster(a0)
+}
+func (m mockClientAdapter) PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error) {
+	if target, ok := m.target.(interface {
+		PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error)
+	}); ok {
+		return target.PreflightUpcloudCluster(a0)
+	}
+	return baseMock{}.PreflightUpcloudCluster(a0)
 }
 func (m mockClientAdapter) PrepareServiceDisconnection(a0 context.Context, a1 string, a2 client.ServiceDisconnectionRequest) (*client.ServiceDisconnection, error) {
 	if target, ok := m.target.(interface {
@@ -8078,6 +8206,22 @@ func (m mockClientAdapter) RemoveOrganisationCustomDNSZone(a0 string) (string, e
 	}
 	return baseMock{}.RemoveOrganisationCustomDNSZone(a0)
 }
+func (m mockClientAdapter) RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.RemovePagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.RemovePagesCustomDomain(a0, a1, a2)
+}
+func (m mockClientAdapter) RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error)
+	}); ok {
+		return target.RemoveStandaloneVM(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.RemoveStandaloneVM(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) RemoveTicketLink(a0 string, a1 string) error {
 	if target, ok := m.target.(interface {
 		RemoveTicketLink(a0 string, a1 string) error
@@ -8164,6 +8308,14 @@ func (m mockClientAdapter) ReplaceSecretSlot(a0 context.Context, a1 string, a2 c
 	}
 	return baseMock{}.ReplaceSecretSlot(a0, a1, a2)
 }
+func (m mockClientAdapter) RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error) {
+	if target, ok := m.target.(interface {
+		RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
+	}); ok {
+		return target.RequestOvhQuotaIncrease(a0, a1, a2)
+	}
+	return baseMock{}.RequestOvhQuotaIncrease(a0, a1, a2)
+}
 func (m mockClientAdapter) RerunApplicationWorkflowRun(a0 context.Context, a1 string, a2 int64) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		RerunApplicationWorkflowRun(a0 context.Context, a1 string, a2 int64) (json.RawMessage, error)
@@ -8219,6 +8371,14 @@ func (m mockClientAdapter) ResizePlaygroundDisk(a0 string, a1 int) (*client.Resi
 		return target.ResizePlaygroundDisk(a0, a1)
 	}
 	return baseMock{}.ResizePlaygroundDisk(a0, a1)
+}
+func (m mockClientAdapter) ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error) {
+	if target, ok := m.target.(interface {
+		ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error)
+	}); ok {
+		return target.ResizeStandaloneVM(a0, a1, a2, a3, a4, a5)
+	}
+	return baseMock{}.ResizeStandaloneVM(a0, a1, a2, a3, a4, a5)
 }
 func (m mockClientAdapter) ResolveAllClusterGitopsConflicts(a0 context.Context, a1 string, a2 string) (*client.GitopsConflictResolution, error) {
 	if target, ok := m.target.(interface {
@@ -9218,6 +9378,14 @@ func (m mockClientAdapter) SetPipelineMergeTrainSettings(a0 context.Context, a1 
 	}
 	return baseMock{}.SetPipelineMergeTrainSettings(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryActionCache(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryActionCache(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
 		SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
@@ -9225,6 +9393,14 @@ func (m mockClientAdapter) SetPipelineRepositoryAutomaticInfrastructureRerun(a0 
 		return target.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
 	}
 	return baseMock{}.SetPipelineRepositoryAutomaticInfrastructureRerun(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryCarProof(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryCarProof(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
@@ -11000,6 +11176,14 @@ func (m mockClientAdapter) VerifyOrganisationCustomDNSZones(a0 context.Context) 
 	}
 	return baseMock{}.VerifyOrganisationCustomDNSZones(a0)
 }
+func (m mockClientAdapter) VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.VerifyPagesCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.VerifyPagesCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) VerifyRegistryConnection(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		VerifyRegistryConnection(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -11340,6 +11524,9 @@ var _ interface {
 var _ interface {
 	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
 } = (*ankraCloudFailingMock)(nil)
+var _ interface {
+	ListAnkraCloudZones(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*ankraCloudNoBuiltInCredentialMock)(nil)
 var _ interface {
 	GetAnkraCloudQuotas(a0 string) (*client.ClusterQuotaReport, error)
 } = (*ankraCloudQuotaMock)(nil)
@@ -12478,6 +12665,69 @@ var _ interface {
 } = (*createLinkMock)(nil)
 var _ interface{ OrganisationOverride() string } = (*createLinkMock)(nil)
 var _ interface {
+	CreateAnkraCloudCluster(a0 client.CreateAnkraCloudClusterRequest) (*client.CreateAnkraCloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateAwsCluster(a0 client.CreateAwsClusterRequest) (*client.CreateAwsClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateScalewayCluster(a0 client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+} = (*createParityMock)(nil)
+var _ interface {
+	CreateDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreateDigitaloceanClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreateHetznerClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreateMorpheusClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreateOvhClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreateProxmoxClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightDigitaloceanCluster(a0 client.CreateDigitaloceanClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightMorpheusCluster(a0 client.CreateMorpheusClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightOvhCluster(a0 client.CreateOvhClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightProxmoxCluster(a0 client.CreateProxmoxClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
+	PreflightUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreatePreflightResult, error)
+} = (*createPreflightMock)(nil)
+var _ interface {
 	GetCredential(a0 string) (*client.CredentialDetail, error)
 } = (*credentialGetMock)(nil)
 var _ interface {
@@ -13097,6 +13347,21 @@ var _ interface {
 	DiagnoseClusterNode(a0 context.Context, a1 string, a2 string, a3 string) (*client.NodeDiagnoseResult, error)
 } = (*nodeDiagnoseMock)(nil)
 var _ interface {
+	AddAwsNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddHetznerNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddMorpheusNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	AddProxmoxNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddAutoscalingMock)(nil)
+var _ interface {
 	AddAnkraCloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
@@ -13377,6 +13642,12 @@ var _ interface {
 	ListOvhNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*ovhNodeGroupsListMock)(nil)
 var _ interface {
+	GetOvhQuotaTiers(a0 string, a1 string) (*client.OvhQuotaTierReport, error)
+} = (*ovhQuotaRequestMock)(nil)
+var _ interface {
+	RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
+} = (*ovhQuotaRequestMock)(nil)
+var _ interface {
 	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
 } = (*ovhRegionsNoDetailsMock)(nil)
 var _ interface {
@@ -13488,8 +13759,14 @@ var _ interface {
 	GetPipelineRunResourceSuggestions(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 int) (*client.PipelineResourceSuggestions, error)
 } = (*pipelineReadsMock)(nil)
 var _ interface {
+	SetPipelineRepositoryActionCache(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
+} = (*pipelineSetActionCacheMock)(nil)
+var _ interface {
 	SetPipelineRepositoryAutomaticInfrastructureRerun(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
 } = (*pipelineSetAutomaticRerunMock)(nil)
+var _ interface {
+	SetPipelineRepositoryCarProof(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+} = (*pipelineSetCarProofMock)(nil)
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*pipelineSetClusterMock)(nil)
@@ -13716,6 +13993,117 @@ var _ interface {
 	UpdateProject(a0 string, a1 client.UpdateProjectRequest) (*client.ProjectSummary, error)
 } = (*projectsMock)(nil)
 var _ interface {
+	AbandonNodeGroupResize(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	AddStandaloneVM(a0 context.Context, a1 string, a2 string, a3 client.AddStandaloneVMRequest, a4 bool) (*client.AddStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	GetProviderClusterAccessInfo(a0 string, a1 string) (*client.ProviderClusterAccessInfo, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	ListStandaloneVMs(a0 string, a1 string) (*client.StandaloneVMList, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	ResizeStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (*client.ResizeStandaloneVMResult, bool, error)
+} = (*providerAccessMock)(nil)
+var _ interface {
+	ListDigitaloceanRegions(a0 string) ([]client.DigitaloceanRegion, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerLocations(a0 string) ([]client.HetznerLocation, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusClouds(a0 string) ([]client.MorpheusCloud, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusGroups(a0 string) ([]client.MorpheusGroup, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusLayouts(a0 string) ([]client.MorpheusLayout, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusNetworks(a0 string) ([]client.MorpheusNetwork, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxBridges(a0 string, a1 string) ([]client.ProxmoxBridge, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxNodes(a0 string) ([]client.ProxmoxNode, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxSizes() ([]client.ProxmoxSize, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxStorages(a0 string, a1 string) ([]client.ProxmoxStorage, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	ListProxmoxTemplates(a0 string, a1 string) ([]client.ProxmoxTemplate, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartMorpheusCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartProxmoxCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartScalewayCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StartUpcloudCluster(a0 string, a1 client.StartClusterOptions) (*client.StartUpcloudClusterResult, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopDigitaloceanCluster(a0 string, a1 client.StopClusterOptions) (*client.StopDigitaloceanClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopMorpheusCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopProxmoxCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopScalewayCluster(a0 string, a1 client.StopClusterOptions) (*client.ProviderStopClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	StopUpcloudCluster(a0 string, a1 client.StopClusterOptions) (*client.StopUpcloudClusterResponse, error)
+} = (*providerCatalogOutputMock)(nil)
+var _ interface {
+	GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetClusterQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	GetCredentialQuotas(a0 string, a1 string) (*client.ClusterQuotaReport, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*providerQuotaMock)(nil)
+var _ interface {
 	GetClusterProviderIncidents(a0 string) (*client.ProviderIncidentsResponse, error)
 } = (*providerStatusMock)(nil)
 var _ interface {
@@ -13760,6 +14148,9 @@ var _ interface {
 var _ interface {
 	GetExecution(a0 string) (client.ExecutionDetail, error)
 } = (*refusedExecutionDetailMock)(nil)
+var _ interface {
+	PreflightHetznerCluster(a0 client.CreateHetznerClusterRequest) (*client.CreatePreflightResult, error)
+} = (*refusedPreflightMock)(nil)
 var _ interface {
 	ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error)
 } = (*registryImagesMock)(nil)

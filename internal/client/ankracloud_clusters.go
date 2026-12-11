@@ -97,6 +97,16 @@ type CreateAnkraCloudClusterRequest struct {
 	WorkerDiskTier            string                `json:"worker_disk_tier,omitempty"`
 	Environment               *string               `json:"environment,omitempty"`
 	Criticality               *string               `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateAnkraCloudClusterResponse struct {
@@ -350,11 +360,12 @@ func (c *Client) ResyncAnkraCloudClusterSSHKeys(clusterID string) (*ResyncSSHKey
 }
 
 // ankraCloudCatalog reads one of the credential-scoped catalogs. Only the
-// networks catalog is zone-scoped; plans, templates and pricing are
-// account-wide, so the server ignores a zone on those.
+// networks and cpu-pools catalogs are zone-scoped; plans, templates and
+// pricing are account-wide, so the server ignores a zone on those. An empty
+// credentialID sends none, and the platform reads the catalog with the
+// organisation's built-in Ankra Cloud credential.
 func (c *Client) ankraCloudCatalog(catalog, credentialID, zone string) (*AnkraCloudCatalogResult, error) {
-	query := url.Values{}
-	query.Set("credential_id", credentialID)
+	query := optionalCredentialQuery(credentialID)
 	if zone != "" {
 		query.Set("zone", zone)
 	}

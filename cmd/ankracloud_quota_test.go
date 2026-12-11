@@ -37,9 +37,9 @@ func quotaFloat(value float64) *float64 {
 }
 
 func nearlyFullQuotaReport() *client.ClusterQuotaReport {
-	storage := client.QuotaDimension{Dimension: "storage_gb", Unit: "GB", Used: 275, Limit: quotaFloat(300),
+	storage := client.QuotaDimension{Dimension: "storage_gb", Unit: "GB", Used: quotaFloat(275), Limit: quotaFloat(300),
 		Remaining: quotaFloat(25), UtilisationPercent: quotaFloat(91.7)}
-	servers := client.QuotaDimension{Dimension: "servers", Unit: "count", Used: 6, Limit: quotaFloat(6),
+	servers := client.QuotaDimension{Dimension: "servers", Unit: "count", Used: quotaFloat(6), Limit: quotaFloat(6),
 		Remaining: quotaFloat(0), UtilisationPercent: quotaFloat(100), Exhausted: true}
 	return &client.ClusterQuotaReport{
 		Provider:      "ankracloud",

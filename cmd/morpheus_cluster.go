@@ -17,7 +17,9 @@ import (
 var morpheusCmd = &cobra.Command{
 	Use:   "morpheus",
 	Short: "Manage HPE Morpheus clusters",
-	Long:  "Commands to create, stop, start, and inspect HPE Morpheus clusters.",
+	Long: providerGroupLong(`Create HPE Morpheus clusters, read the clouds, groups, layouts, networks and
+service plans a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, false),
 }
 
 var morpheusCreateCmd = &cobra.Command{
@@ -50,6 +52,17 @@ var morpheusCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if k3sError != nil {
+			return k3sError
+		}
+		nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, morpheusNodeGroupRules, distribution)
+		if nodeGroupsError != nil {
+			return nodeGroupsError
+		}
+		if workersError := checkCreateWorkers(cmd, morpheusNodeGroupRules, nodeGroups, distribution); workersError != nil {
+			return workersError
+		}
 
 		request := client.CreateMorpheusClusterRequest{
 			Name:               name,
@@ -75,6 +88,13 @@ var morpheusCreateCmd = &cobra.Command{
 		if description != "" {
 			request.Description = &description
 		}
+		request.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			request.NodeGroups = morpheusNodeGroupRequests(nodeGroups)
+			request.WorkerCount = 0
+		}
 		if kubernetesVersion != "" {
 			request.KubernetesVersion = &kubernetesVersion
 		}
@@ -92,6 +112,11 @@ var morpheusCreateCmd = &cobra.Command{
 		request.Environment = environment
 		request.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "HPE Morpheus", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightMorpheusCluster(request)
+			})
+		}
 		result, createError := apiClient.CreateMorpheusCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating HPE Morpheus cluster: %w", createError)
@@ -109,6 +134,11 @@ var morpheusCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// morpheusPreflightCmd runs the HPE Morpheus create's checks over the create's own
+// flags and request, without creating anything.
+var morpheusPreflightCmd = newCreatePreflightCommand(morpheusCreateCmd, "HPE Morpheus",
+	"the request's shape, the organisation's billing standing, whether the cloud, group and layout can provision every service plan the cluster uses, the Kubernetes version, the cluster name, the credential and the SSH key. The group, cloud, network, layout and image are checked when the cluster is built, as for a create")
 
 var morpheusStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
@@ -130,6 +160,9 @@ var morpheusStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		result, stopError := apiClient.StopMorpheusCluster(clusterID, stopOptions)
 		if stopError != nil {
 			return fmt.Errorf("stopping cluster: %w", stopError)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		if result.Success {
@@ -164,6 +197,9 @@ var morpheusStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		result, startError := apiClient.StartMorpheusCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if startError != nil {
 			return fmt.Errorf("starting cluster: %w", startError)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("HPE Morpheus cluster start initiated."))
@@ -246,6 +282,9 @@ var morpheusGroupsCmd = &cobra.Command{
 		if listError != nil {
 			return fmt.Errorf("listing groups: %w", listError)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(groups)); renderError != nil || handled {
+			return renderError
+		}
 		if len(groups) == 0 {
 			fmt.Println("No groups available for this credential.")
 			return nil
@@ -271,6 +310,9 @@ var morpheusCloudsCmd = &cobra.Command{
 		clouds, listError := apiClient.ListMorpheusClouds(credentialID)
 		if listError != nil {
 			return fmt.Errorf("listing clouds: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(clouds)); renderError != nil || handled {
+			return renderError
 		}
 		if len(clouds) == 0 {
 			fmt.Println("No clouds available for this credential.")
@@ -340,6 +382,9 @@ groups can take.`,
 		}
 		if listError != nil {
 			return fmt.Errorf("listing plans: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(plans)); renderError != nil || handled {
+			return renderError
 		}
 		if len(plans) == 0 {
 			if clusterID != "" {
@@ -454,6 +499,9 @@ var morpheusLayoutsCmd = &cobra.Command{
 		if listError != nil {
 			return fmt.Errorf("listing layouts: %w", listError)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(layouts)); renderError != nil || handled {
+			return renderError
+		}
 		if len(layouts) == 0 {
 			fmt.Println("No layouts available for this credential.")
 			return nil
@@ -480,6 +528,9 @@ var morpheusNetworksCmd = &cobra.Command{
 		networks, listError := apiClient.ListMorpheusNetworks(credentialID)
 		if listError != nil {
 			return fmt.Errorf("listing networks: %w", listError)
+		}
+		if handled, renderError := renderStructured(cmd, catalogItems(networks)); renderError != nil || handled {
+			return renderError
 		}
 		if len(networks) == 0 {
 			fmt.Println("No networks available for this credential.")
@@ -527,6 +578,8 @@ func init() {
 	registerGatewayAPIFlag(morpheusCreateCmd)
 	registerClusterClassificationFlags(morpheusCreateCmd)
 
+	registerK3sDisabledComponentsFlag(morpheusCreateCmd)
+	registerCreateNodeGroupFlag(morpheusNodeGroupRules, morpheusCreateCmd)
 	_ = morpheusCreateCmd.MarkFlagRequired("name")
 	_ = morpheusCreateCmd.MarkFlagRequired("credential-id")
 	_ = morpheusCreateCmd.MarkFlagRequired("group-id")
@@ -554,8 +607,15 @@ func init() {
 
 	registerStructuredOutputFlags(
 		morpheusCreateCmd,
+		morpheusStopCmd,
+		morpheusStartCmd,
 		morpheusWorkersCmd,
 		morpheusK8sVersionCmd,
+		morpheusGroupsCmd,
+		morpheusCloudsCmd,
+		morpheusPlansCmd,
+		morpheusLayoutsCmd,
+		morpheusNetworksCmd,
 	)
 
 	morpheusCmd.AddCommand(morpheusCreateCmd)
@@ -572,6 +632,8 @@ func init() {
 	morpheusCmd.AddCommand(morpheusStartCmd)
 	morpheusCmd.AddCommand(morpheusWorkersCmd)
 	morpheusCmd.AddCommand(morpheusK8sVersionCmd)
+
+	attachCreatePreflight(morpheusCmd, morpheusCreateCmd, morpheusPreflightCmd)
 
 	clusterCmd.AddCommand(morpheusCmd)
 }

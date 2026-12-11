@@ -14,7 +14,10 @@ import (
 var upcloudCmd = &cobra.Command{
 	Use:   "upcloud",
 	Short: "Manage UpCloud clusters",
-	Long:  "Commands to create, deprovision, and scale UpCloud clusters.",
+	Long: providerGroupLong(`Create UpCloud clusters, read the UpCloud catalog a create needs, stop and
+start a cluster, extend its zone pool, change its NAT gateway and load
+balancer plans, and manage its bastion, control plane, etcd members, nodes and
+OS patches.`, true),
 }
 
 var upcloudCreateCmd = &cobra.Command{
@@ -29,6 +32,8 @@ var upcloudCreateCmd = &cobra.Command{
 		networkMode, _ := cmd.Flags().GetString("network-mode")
 		networkIPRange, _ := cmd.Flags().GetString("network-ip-range")
 		bastionPlan, _ := cmd.Flags().GetString("bastion-plan")
+		gatewayPlan, _ := cmd.Flags().GetString("gateway-plan")
+		loadBalancerPlan, _ := cmd.Flags().GetString("load-balancer-plan")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
 		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
@@ -50,9 +55,25 @@ var upcloudCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, upcloudNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, upcloudNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		req := client.CreateUpcloudClusterRequest{
 			Name:                  name,
@@ -63,6 +84,8 @@ var upcloudCreateCmd = &cobra.Command{
 			NetworkMode:           networkMode,
 			NetworkIPRange:        networkIPRange,
 			BastionPlan:           bastionPlan,
+			GatewayPlan:           strings.TrimSpace(gatewayPlan),
+			LoadBalancerPlan:      strings.TrimSpace(loadBalancerPlan),
 			BastionAllowedIPs:     bastionAllowedIPs,
 			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
@@ -82,15 +105,18 @@ var upcloudCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.Description = createDescriptionFromFlags(cmd)
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = addNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerPlan = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -99,6 +125,11 @@ var upcloudCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "UpCloud", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightUpcloudCluster(req)
+			})
+		}
 		result, err := apiClient.CreateUpcloudCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating UpCloud cluster: %w", err)
@@ -116,6 +147,11 @@ var upcloudCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// upcloudPreflightCmd runs the UpCloud create's checks over the create's own
+// flags and request, without creating anything.
+var upcloudPreflightCmd = newCreatePreflightCommand(upcloudCreateCmd, "UpCloud",
+	"the request's shape, the organisation's billing standing, the account's credits, its core and memory limits, the load balancer plan, the zones, an overlap of --network-ip-range with the account's networks, the gateway plan, whether the zone offers every server plan the cluster uses, the Kubernetes version, the cluster name, the credential, the SSH key and the CNI features")
 
 var upcloudDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -193,6 +229,9 @@ var upcloudStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("UpCloud cluster stop initiated."))
@@ -226,6 +265,9 @@ var upcloudStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		result, err := apiClient.StartUpcloudCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("UpCloud cluster start initiated."))
@@ -659,6 +701,11 @@ func init() {
 	upcloudCreateCmd.Flags().String("network-mode", "", "Network mode: private_network or wireguard_mesh. Derived when omitted (wireguard_mesh for a multi-zone pool). Pass wireguard_mesh on a single-zone kubeadm cluster to make it mesh-capable so zones can be added later with 'ankra cluster upcloud zones'; a mesh cannot be retrofitted")
 	upcloudCreateCmd.Flags().String("network-ip-range", "", "Private network IP range (optional). Left unset, the platform derives a 10.x.y.0/24 from the cluster id and does not check it against your UpCloud account; set this flag when that range is already taken by one of your private networks. A range you pass is checked against your account's private networks in every zone, and one that overlaps is refused")
 	upcloudCreateCmd.Flags().String("bastion-plan", "", "Bastion plan (server default: STARTER-1xCPU-1GB)")
+	upcloudCreateCmd.Flags().String("gateway-plan", "", "NAT gateway plan the cluster's outbound traffic goes through (server default: standard, which runs two gateway servers so a rebuild of one fails over). "+
+		"List them with 'ankra cluster upcloud gateway-plans'. Pick it here: changing it later with 'ankra cluster upcloud gateway-plan' interrupts the cluster's outbound internet access for several minutes")
+	upcloudCreateCmd.Flags().String("load-balancer-plan", "", "Plan of the ingress load balancer (server default: production-small when the cluster's reporting level is production, from --environment production or --criticality production; development otherwise). "+
+		"List them with 'ankra cluster upcloud load-balancer-plans'; change it later with 'ankra cluster upcloud load-balancer-plan set'")
+	upcloudCreateCmd.Flags().String("description", "", "Cluster description")
 	upcloudCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	upcloudCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	upcloudCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
@@ -676,9 +723,10 @@ func init() {
 	registerIncludeDNSFlag(upcloudCreateCmd)
 	registerGatewayAPIFlag(upcloudCreateCmd)
 	registerClusterClassificationFlags(upcloudCreateCmd)
-	upcloudCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated upcloud-cloud-provider stack is committed to Git (optional)")
-	upcloudCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	upcloudCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	registerCreateGitopsFlags(upcloudCreateCmd)
+	registerCNIFeaturesFlag(upcloudCreateCmd)
+	registerK3sDisabledComponentsFlag(upcloudCreateCmd)
+	registerCreateNodeGroupFlag(upcloudNodeGroupRules, upcloudCreateCmd)
 
 	_ = upcloudCreateCmd.MarkFlagRequired("name")
 	_ = upcloudCreateCmd.MarkFlagRequired("credential-id")
@@ -710,6 +758,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		upcloudCreateCmd,
+		upcloudStopCmd,
+		upcloudStartCmd,
 		upcloudDeprovisionCmd,
 		upcloudWorkersCmd,
 		upcloudScaleCmd,
@@ -745,6 +795,8 @@ func init() {
 	upcloudCmd.AddCommand(upcloudK8sVersionCmd)
 	upcloudCmd.AddCommand(upcloudUpgradeCmd)
 	upcloudCmd.AddCommand(upcloudNodeGroupCmd)
+
+	attachCreatePreflight(upcloudCmd, upcloudCreateCmd, upcloudPreflightCmd)
 
 	clusterCmd.AddCommand(upcloudCmd)
 }
