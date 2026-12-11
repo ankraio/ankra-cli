@@ -76,13 +76,7 @@ func (c *Client) getSecurityLiveJSON(requestURL string, target any) error {
 		}
 	}
 	if response.StatusCode != http.StatusOK {
-		if denied := PermissionDeniedFromResponse(response.StatusCode, body); denied != nil {
-			return denied
-		}
-		if detail := detailFromBody(body); detail != "" {
-			return newBackendDetailError(response.StatusCode, detail)
-		}
-		return newUnexpectedResponseErrorWithMessage(response.StatusCode, fmt.Sprintf("unexpected status: %s", response.Status))
+		return readErrorFromResponse(response.StatusCode, response.Status, body)
 	}
 	return json.Unmarshal(body, target)
 }

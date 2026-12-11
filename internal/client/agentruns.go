@@ -124,19 +124,9 @@ func (c *Client) CancelAgentRun(runID string) (*CancelAgentRunResponse, error) {
 		return nil, fmt.Errorf("cancelling agent run: %w", sendError)
 	}
 	defer closeBody(response)
-	if response.StatusCode == http.StatusUnauthorized {
-		return nil, ErrUnauthorized
-	}
 	body, _ := readResponseBody(response)
 	if response.StatusCode != http.StatusOK {
-		if denied := PermissionDeniedFromResponse(response.StatusCode, body); denied != nil {
-			return nil, denied
-		}
-		message := detailFromBody(body)
-		if message == "" {
-			message = fmt.Sprintf("unexpected status: %s", response.Status)
-		}
-		return nil, newUnexpectedResponseErrorWithMessage(response.StatusCode, message)
+		return nil, readErrorFromResponse(response.StatusCode, response.Status, body)
 	}
 	var result CancelAgentRunResponse
 	if err := parseJSON(body, &result); err != nil {
