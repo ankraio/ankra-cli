@@ -128,6 +128,11 @@ var ovhCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "OVH", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightOvhCluster(req)
+			})
+		}
 		result, err := apiClient.CreateOvhCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating OVH cluster: %w", err)
@@ -145,6 +150,11 @@ var ovhCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// ovhPreflightCmd runs the OVH create's checks over the create's own
+// flags and request, without creating anything.
+var ovhPreflightCmd = newCreatePreflightCommand(ovhCreateCmd, "OVH",
+	"the request's shape, the organisation's billing standing, the Kubernetes version, the cluster name, the credential, whether the region offers every flavor the cluster uses, the availability zones, the SSH key and the CNI features")
 
 var ovhDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -1160,6 +1170,8 @@ func init() {
 	ovhCmd.AddCommand(ovhAccessInfoCmd)
 	ovhCmd.AddCommand(ovhSSHKeysCmd)
 	ovhCmd.AddCommand(ovhNodeGroupCmd)
+
+	attachCreatePreflight(ovhCmd, ovhCreateCmd, ovhPreflightCmd)
 
 	clusterCmd.AddCommand(ovhCmd)
 }
