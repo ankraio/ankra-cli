@@ -54,7 +54,7 @@ const awsQuotaConsoleURL = "https://console.aws.amazon.com/servicequotas/home/se
 // platform reads no AWS limits yet, so there is nothing to show, and the
 // place to look instead is named. A wrong target, so exit 2.
 var errAWSQuotaUnsupported = withExitCode(exitUsage, errors.New(
-	"Ankra does not report AWS quotas yet: read the account's EC2 limits, and ask for higher ones, in AWS Service Quotas ("+
+	"AWS quotas are not reported by Ankra yet: read the account's EC2 limits, and ask for higher ones, in AWS Service Quotas ("+
 		awsQuotaConsoleURL+")"))
 
 // quotaClusterKinds are the cluster kinds `ankra cluster quotas` reads: every
@@ -191,7 +191,9 @@ var awsCredentialQuotasCmd = &cobra.Command{
 	Use:   "quotas [credential]",
 	Short: "AWS quotas are not reported by Ankra yet; this says where to read them",
 	Long: "Ankra does not report AWS quotas yet. Read the account's EC2 limits, and ask for higher ones, in AWS " +
-		"Service Quotas (" + awsQuotaConsoleURL + "). The command exits 2.",
+		"Service Quotas (" + awsQuotaConsoleURL + "). The command exits 2. It takes the credential the other " +
+		"providers' quotas commands take, so a script that loops over credentials gets this answer instead of a " +
+		"usage error, and reads nothing for it.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return errAWSQuotaUnsupported

@@ -40,8 +40,9 @@ type CredentialCapacity struct {
 }
 
 func (c *Client) credentialReportURL(provider, credentialID, report string) string {
-	return fmt.Sprintf("%s/api/v1/credentials/%s/%s/%s?measurement_version=%s", c.BaseURL,
-		url.PathEscape(provider), url.PathEscape(credentialID), url.PathEscape(report), quotaMeasurementVersion)
+	return fmt.Sprintf("%s/api/v1/credentials/%s/%s/%s?%s", c.BaseURL,
+		url.PathEscape(provider), url.PathEscape(credentialID), url.PathEscape(report),
+		url.Values{"measurement_version": {quotaMeasurementVersion}}.Encode())
 }
 
 // GetCredentialQuotas reads the limits, usage and what is left of the
@@ -67,7 +68,8 @@ func (c *Client) GetCredentialCapacity(provider, credentialID string) (*Credenti
 // GetClusterQuotas reads the quota of the account a cluster Ankra built on
 // provider kind draws on, through the cluster's own credential.
 func (c *Client) GetClusterQuotas(kind, clusterID string) (*ClusterQuotaReport, error) {
-	endpoint := c.providerClusterURL(kind, clusterID, "quotas") + "?measurement_version=" + quotaMeasurementVersion
+	endpoint := c.providerClusterURL(kind, clusterID, "quotas") + "?" +
+		url.Values{"measurement_version": {quotaMeasurementVersion}}.Encode()
 	var report ClusterQuotaReport
 	if getError := c.sendJSON(http.MethodGet, endpoint, nil, &report); getError != nil {
 		return nil, getError
