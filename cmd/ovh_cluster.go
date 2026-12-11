@@ -15,7 +15,9 @@ import (
 var ovhCmd = &cobra.Command{
 	Use:   "ovh",
 	Short: "Manage OVH clusters",
-	Long:  "Commands to create, deprovision, and scale OVH Cloud clusters.",
+	Long: providerGroupLong(`Create OVHcloud clusters, read the OVH catalog a create needs, stop and start
+a cluster, change its managed gateway model, and manage its bastion, control
+plane, etcd members, nodes and OS patches.`, true),
 }
 
 var ovhCreateCmd = &cobra.Command{
@@ -128,6 +130,11 @@ var ovhCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "OVH", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightOvhCluster(req)
+			})
+		}
 		result, err := apiClient.CreateOvhCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating OVH cluster: %w", err)
@@ -145,6 +152,11 @@ var ovhCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// ovhPreflightCmd runs the OVH create's checks over the create's own
+// flags and request, without creating anything.
+var ovhPreflightCmd = newCreatePreflightCommand(ovhCreateCmd, "OVH",
+	"the request's shape, the organisation's billing standing, the Kubernetes version, the cluster name, the credential, whether the region offers every flavor the cluster uses, the availability zones, the SSH key and the CNI features")
 
 var ovhDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -1133,6 +1145,7 @@ func init() {
 		"ankra cluster node-group <list|add|scale|upgrade|delete>",
 		ovhNodeGroupListCmd, ovhNodeGroupAddCmd, ovhNodeGroupScaleCmd, ovhNodeGroupUpgradeCmd, ovhNodeGroupDeleteCmd,
 	)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", ovhAccessInfoCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys get <cluster_id>", ovhSSHKeysGetCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys set <cluster_id> --ssh-key-credential-ids ...", ovhSSHKeysSetCmd)
 	markDeprecatedForGenericVerb(
@@ -1160,6 +1173,8 @@ func init() {
 	ovhCmd.AddCommand(ovhAccessInfoCmd)
 	ovhCmd.AddCommand(ovhSSHKeysCmd)
 	ovhCmd.AddCommand(ovhNodeGroupCmd)
+
+	attachCreatePreflight(ovhCmd, ovhCreateCmd, ovhPreflightCmd)
 
 	clusterCmd.AddCommand(ovhCmd)
 }

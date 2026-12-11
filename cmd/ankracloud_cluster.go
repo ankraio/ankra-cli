@@ -20,11 +20,11 @@ var ankraCloudCmd = &cobra.Command{
 	Use:     "ankracloud",
 	Aliases: []string{"ankra-cloud"},
 	Short:   "Manage self-managed Ankra Cloud clusters",
-	Long: `Manage kubeadm or k3s clusters Ankra builds on Ankra Cloud servers.
+	Long: providerGroupLong(`Manage kubeadm or k3s clusters Ankra builds on Ankra Cloud servers.
 
 For Ankra Cloud Kubernetes, where the Ankra team runs the control plane, use
 'ankra cluster managed ... --provider ankracloud_k8s' instead. Both take the
-same Ankra Cloud credential ('ankra credentials ankracloud create').`,
+same Ankra Cloud credential ('ankra credentials ankracloud create').`, false),
 }
 
 var ankraCloudStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{

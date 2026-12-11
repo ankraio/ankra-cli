@@ -17,6 +17,9 @@ func TestSelfManagedCreatesLeaveThePersonalSSHKeyOptional(t *testing.T) {
 		"scaleway": scalewayCreateCmd, "scaleway preflight": scalewayPreflightCmd,
 		"proxmox": proxmoxCreateCmd, "morpheus": morpheusCreateCmd,
 		"aws": awsCreateCmd, "aws preflight": awsPreflightCmd,
+		"ovh preflight": ovhPreflightCmd, "upcloud preflight": upcloudPreflightCmd,
+		"digitalocean preflight": digitaloceanPreflightCmd, "proxmox preflight": proxmoxPreflightCmd,
+		"morpheus preflight": morpheusPreflightCmd,
 	} {
 		flag := command.Flags().Lookup("ssh-key-credential-id")
 		if flag == nil {
