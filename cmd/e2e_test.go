@@ -2907,6 +2907,10 @@ func (m baseMock) ListHetznerLocations(credentialID string) ([]client.HetznerLoc
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListHetznerClusterServerTypes(clusterID string) ([]client.HetznerServerType, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListHetznerServerTypes(credentialID, location string) ([]client.HetznerServerType, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3311,6 +3315,10 @@ func (m baseMock) ListDigitaloceanRegions(credentialID string) ([]client.Digital
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListDigitaloceanClusterSizes(clusterID string) ([]client.DigitaloceanSize, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListDigitaloceanSizes(credentialID, region string) ([]client.DigitaloceanSize, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3460,6 +3468,14 @@ func (m baseMock) ListScalewayLocations(credentialID string) (*client.ScalewayCa
 }
 
 func (m baseMock) ListScalewayInstanceTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListScalewayClusterInstanceTypes(clusterID string) (*client.ScalewayCatalogResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListScalewayClusterGatewayTypes(clusterID string) (*client.ScalewayCatalogResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -4164,6 +4180,18 @@ func (m baseMock) ListMorpheusGroups(credentialID string) ([]client.MorpheusGrou
 }
 
 func (m baseMock) ListMorpheusClouds(credentialID string) ([]client.MorpheusCloud, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusPlacementPlans(credentialID string, cloudID, groupID, layoutID int64) ([]client.MorpheusPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusClusterProvisionablePlans(clusterID string) ([]client.MorpheusPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusVirtualImages(credentialID, filterType, phrase string) ([]client.MorpheusVirtualImage, error) {
 	return nil, errors.New("not implemented")
 }
 
