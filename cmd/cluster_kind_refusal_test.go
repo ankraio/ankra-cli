@@ -188,6 +188,9 @@ func TestProviderCommandKeepsThePlatformAnswerWhenTheKindDoesNotExplainIt(t *tes
 // the raw 409 and exit 1.
 var notAClusterArgument = map[string]bool{
 	"<credential-id>": true,
+	// `ankra cluster ankracloud quota request withdraw <request-id>` acts on
+	// the Ankra Cloud account's quota request, not on a cluster.
+	"<request-id>": true,
 }
 
 func TestEveryProviderClusterCommandIsWrapped(t *testing.T) {

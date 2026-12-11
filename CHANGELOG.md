@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra credentials <provider> quotas` and `ankra cluster quotas` show the provider limits a create or a scale runs into, before it fails on one.** `ankra credentials hetzner|ovh|upcloud|digitalocean|scaleway|proxmox|morpheus|azure quotas <credential>` prints each limit of the account the credential reaches, what the account already holds and what is left, which limits are near or at their end, and how that provider's limits are raised (and what that costs, where it does). A limit enforced per region gets a Where column, and a limit or figure the provider does not report shows as `unknown`, which is not zero. `ankra credentials <provider> capacity <credential>` prints the provider's own capacity report behind it, as YAML or with `-o json`. `ankra cluster quotas <cluster>` reads the quota of the account a cluster Ankra built on Hetzner, OVHcloud, UpCloud, DigitalOcean, Scaleway, Ankra Cloud, Proxmox VE or HPE Morpheus draws on, through the cluster's own credential, and `ankra credentials ankracloud quotas [credential]` the Ankra Cloud account's. Name a credential by id or name. Ankra has no AWS quota report yet: `ankra credentials aws quotas` and `ankra cluster quotas` on an AWS cluster say so and point at AWS Service Quotas (exit 2), an imported cluster is refused the same way, and an Ankra Cloud Kubernetes cluster is pointed at `ankra cluster managed quota`. `-o json` and `-o yaml` print the platform's answer.
+- **`ankra cluster ankracloud quota request`, `requests` and `request withdraw` ask Ankra Cloud staff for higher limits for self-managed Ankra Cloud clusters.** Asking for more was only `ankra cluster managed quota request`, under the managed Kubernetes commands, although self-managed Ankra Cloud clusters draw on the same account. The verbs now hang under `ankra cluster ankracloud quota` too, with the same flags (`--cores`, `--memory-gb`, `--servers`, `--storage-gb`, `--floating-ips`, `--routers`, `--private-networks`, `--reason`, `--credential-id`), without `--provider`. `ankra cluster ankracloud quota <cluster>` reads a cluster's quota as before.
+
+### Changed
+
+- **Quota reports no longer show a figure the provider did not report as 0 used.** The quota reads ask the platform for the measurement that keeps such a figure empty, and the table prints it as `unknown`; `-o json` and `-o yaml` carry `null` there. This applies to `ankra cluster ankracloud quota`, `ankra cluster managed quota` and the new quota commands.
+
 ## v0.105.0 - 2026-12-10
 
 ### Added
