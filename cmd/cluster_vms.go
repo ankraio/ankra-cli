@@ -26,7 +26,25 @@ var standaloneVMKinds = map[string]bool{
 	string(cloudClusterKindProxmox):      true,
 }
 
-const standaloneVMKindsSentence = "Hetzner, OVH, UpCloud, DigitalOcean and Proxmox VE"
+// standaloneVMKindsSentence names the kinds standaloneVMKinds holds, by their
+// providerFamilies labels in allCloudClusterKinds order, so the refusal and
+// the help never name a kind the check does not accept.
+var standaloneVMKindsSentence = providerLabelsSentence(standaloneVMKinds)
+
+// providerLabelsSentence is "A, B and C" over the labels of the kinds in
+// kinds.
+func providerLabelsSentence(kinds map[string]bool) string {
+	var labels []string
+	for _, kind := range allCloudClusterKinds {
+		if kinds[string(kind)] {
+			labels = append(labels, providerFamilies[string(kind)].label)
+		}
+	}
+	if len(labels) < 2 {
+		return strings.Join(labels, "")
+	}
+	return strings.Join(labels[:len(labels)-1], ", ") + " and " + labels[len(labels)-1]
+}
 
 // standaloneVMNamePattern mirrors the platform's rule for a VM name, so a
 // name it would refuse is a usage error before anything is sent.

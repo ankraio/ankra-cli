@@ -46,16 +46,33 @@ func resolveCloudClusterKind(typed, clusterID, capability string) (string, error
 // login account and the standard SSH port, so the human answer and -o json
 // both name the account to use. The bastion host is its public IP when the
 // platform names no separate host.
+// scalewayGatewayPort and scalewayGatewayAccount are what a Scaleway public
+// gateway's SSH bastion answers on and logs in as. The platform fills both
+// in itself with these same values when the gateway's record lacks them, so
+// they apply here only to an answer that somehow carries neither: the
+// gateway is not a node, and the node account would be wrong for it.
+const (
+	scalewayGatewayPort    = 61000
+	scalewayGatewayAccount = "bastion"
+)
+
 func withAccessDefaults(kind string, info *client.ProviderClusterAccessInfo) *client.ProviderClusterAccessInfo {
 	filled := *info
+	gateway := kind == string(cloudClusterKindScaleway)
 	if filled.BastionHost == nil || *filled.BastionHost == "" {
 		filled.BastionHost = filled.BastionIP
 	}
 	if filled.BastionPort == 0 {
 		filled.BastionPort = 22
+		if gateway {
+			filled.BastionPort = scalewayGatewayPort
+		}
 	}
 	if filled.BastionUser == "" {
 		filled.BastionUser = providerLoginAccount[kind]
+		if gateway {
+			filled.BastionUser = scalewayGatewayAccount
+		}
 	}
 	if filled.TargetUser == "" {
 		filled.TargetUser = providerLoginAccount[kind]

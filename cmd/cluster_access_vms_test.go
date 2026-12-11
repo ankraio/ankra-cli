@@ -326,14 +326,26 @@ func TestClusterVMsRefuseAReferenceThatNamesTwoVMs(t *testing.T) {
 	}
 }
 
-func TestStandaloneVMKindsSentenceNamesExactlyTheKindsWithVMs(t *testing.T) {
-	for _, kind := range allCloudClusterKinds {
-		label := providerFamilies[string(kind)].label
-		if label == "" {
-			t.Fatalf("%s has no provider family label", kind)
-		}
-		if strings.Contains(standaloneVMKindsSentence, label) != standaloneVMKinds[string(kind)] {
-			t.Errorf("standaloneVMKindsSentence %q and standaloneVMKinds disagree about %s", standaloneVMKindsSentence, label)
-		}
+func TestStandaloneVMKindsSentenceNamesTheKindsWithVMs(t *testing.T) {
+	if want := "Hetzner, OVH, UpCloud, DigitalOcean and Proxmox VE"; standaloneVMKindsSentence != want {
+		t.Fatalf("standaloneVMKindsSentence = %q, want %q", standaloneVMKindsSentence, want)
+	}
+	if got := providerLabelsSentence(map[string]bool{"aws": true}); got != "AWS" {
+		t.Fatalf("one kind is its label alone, got %q", got)
+	}
+}
+
+func TestClusterAccessInfoFallsBackToTheScalewayGatewayAccount(t *testing.T) {
+	setMockClient(t, &providerAccessMock{kind: "scaleway", access: client.ProviderClusterAccessInfo{
+		BastionIP: stringPointer("192.0.2.4"), ControlPlaneIP: stringPointer("172.16.0.2"),
+		ControlPlaneIPs: []string{"172.16.0.2"},
+	}})
+	t.Cleanup(func() { resetTreeFlags(t, clusterAccessInfoCmd) })
+	output, runError := executeCommand("cluster", "access-info", testClusterID)
+	if runError != nil {
+		t.Fatalf("access-info: %v", runError)
+	}
+	if !strings.Contains(output, "ssh -J bastion@192.0.2.4:61000 root@172.16.0.2") {
+		t.Fatalf("a Scaleway answer without accounts must use the gateway's, not the node's:\n%s", output)
 	}
 }
