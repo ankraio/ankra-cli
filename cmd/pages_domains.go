@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"ankra/internal/client"
 	"ankra/internal/pages"
@@ -33,7 +34,9 @@ never checks a waiting hostname by itself: only verify does, so run it once
 the records are in place. A verified hostname serves the site's production
 alias over HTTPS.
 
-Internationalised hostnames are sent in their xn-- form.`,
+Internationalised hostnames are sent in their xn-- form, written as browsers
+write them (UTS #46: İstanbul.com is xn--istanbul-o0e.com, ｗｗｗ.example.com
+is www.example.com); a name a browser would not look up is refused.`,
 }
 
 var pagesDomainsListCmd = &cobra.Command{
@@ -261,8 +264,8 @@ type pagesRefusalDocument struct {
 }
 
 // pagesDomainHostname answers the hostname argument as the platform takes it,
-// and says on stderr when an internationalised name was written in its xn--
-// form.
+// and says on stderr when a name that was not plain ASCII was sent as
+// another, such as its xn-- form or fullwidth letters folded to ASCII.
 func pagesDomainHostname(cmd *cobra.Command, argument string) (string, error) {
 	hostname, convertError := pages.ASCIIHostname(argument)
 	if convertError != nil {
@@ -272,7 +275,11 @@ func pagesDomainHostname(cmd *cobra.Command, argument string) (string, error) {
 		return "", withExitCode(exitUsage, errors.New("the hostname is empty: name a full domain name such as www.example.com"))
 	}
 	if !isASCIIText(argument) {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Sending %s as %s, its xn-- form.\n", argument, hostname)
+		if strings.Contains(hostname, "xn--") {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Sending %s as %s, its xn-- form.\n", argument, hostname)
+		} else {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Sending %s as %s.\n", argument, hostname)
+		}
 	}
 	return hostname, nil
 }

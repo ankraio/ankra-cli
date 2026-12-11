@@ -83,6 +83,37 @@ func TestPagesDomainsAddSendsAnInternationalisedHostnameInItsXNForm(t *testing.T
 	}
 }
 
+func TestPagesDomainsAddFoldsFullwidthLettersAsBrowsersDo(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	stdout, stderr, runError := runPages(t, fake, "", "domains", "add", "docs", "ｗｗｗ.example.com")
+	if runError != nil {
+		t.Fatalf("add: %v\n%s%s", runError, stdout, stderr)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 1 || bodies[0]["hostname"] != "www.example.com" {
+		t.Errorf("bodies = %v", bodies)
+	}
+	if !strings.Contains(stderr, "Sending ｗｗｗ.example.com as www.example.com.\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestPagesDomainsAddRefusesANonASCIILabelAlreadyInItsXNForm(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	_, _, runError := runPages(t, fake, "", "domains", "add", "docs", "xn--bü.example")
+	if runError == nil || exitCodeFor(runError) != exitUsage {
+		t.Fatalf("add = %v, want a usage refusal", runError)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 0 {
+		t.Errorf("a refused hostname was sent: %v", bodies)
+	}
+}
+
 func TestPagesDomainsAddWithJSONOutputPrintsThePlatformsDocument(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("docs")
