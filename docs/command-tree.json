@@ -565,6 +565,7 @@
     "ankra cluster morpheus control-plane set-instance-type",
     "ankra cluster morpheus create",
     "ankra cluster morpheus groups",
+    "ankra cluster morpheus images",
     "ankra cluster morpheus k8s-version",
     "ankra cluster morpheus layouts",
     "ankra cluster morpheus networks",
