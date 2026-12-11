@@ -61,9 +61,26 @@ their monthly price, with '` + ovhFlavorsCatalogCommand + `'.`,
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cni, _ := cmd.Flags().GetString("cni")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, ovhNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, ovhNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		req := client.CreateOvhClusterRequest{
 			Name:                  name,
@@ -96,15 +113,18 @@ their monthly price, with '` + ovhFlavorsCatalogCommand + `'.`,
 			req.KubernetesVersion = &kubeVersion
 		}
 		req.Description = createDescriptionFromFlags(cmd)
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.CNI = cni
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = addNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerFlavorID = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -1041,9 +1061,11 @@ func init() {
 	registerIncludeDNSFlag(ovhCreateCmd)
 	registerGatewayAPIFlag(ovhCreateCmd)
 	registerClusterClassificationFlags(ovhCreateCmd)
-	ovhCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated ovh-cloud stack is committed to Git (optional)")
-	ovhCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	ovhCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	ovhCreateCmd.Flags().String("cni", "", createCNIFlagUsage)
+	registerCreateGitopsFlags(ovhCreateCmd)
+	registerCNIFeaturesFlag(ovhCreateCmd)
+	registerK3sDisabledComponentsFlag(ovhCreateCmd)
+	registerCreateNodeGroupFlag(ovhNodeGroupRules, ovhCreateCmd)
 
 	_ = ovhCreateCmd.MarkFlagRequired("name")
 	_ = ovhCreateCmd.MarkFlagRequired("credential-id")

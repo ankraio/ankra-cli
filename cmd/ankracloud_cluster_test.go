@@ -129,7 +129,7 @@ func runAnkraCloudCommand(t *testing.T, mock any, arguments ...string) (string, 
 			ankraCloudCmd, ankraCloudCreateCmd, ankraCloudPreflightCmd, ankraCloudDeprovisionCmd,
 			ankraCloudStopCmd, ankraCloudStartCmd, ankraCloudWorkersCmd, ankraCloudK8sVersionCmd,
 			ankraCloudZonesCmd, ankraCloudPlansCmd, ankraCloudCPUPoolsCmd, ankraCloudTemplatesCmd, ankraCloudNetworksCmd, ankraCloudPricingCmd,
-			ankraCloudQuotaCmd,
+			ankraCloudQuotaCmd, ankraCloudQuotaRequestCmd, ankraCloudQuotaRequestsCmd, ankraCloudQuotaRequestWithdrawCmd,
 		}, append([]string{"cluster", "ankracloud"}, arguments...)...)
 	})
 	return standardOutput + cobraOutput, runError

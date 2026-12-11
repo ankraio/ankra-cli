@@ -449,16 +449,79 @@ const nodeGroupInstanceTypeCatalogs = `The instance type is the provider's own n
   Proxmox VE    ankra cluster proxmox sizes
   HPE Morpheus  ankra cluster morpheus plans --credential-id <id>`
 
+// nodeGroupAddAutoscaling reads --autoscaling, --min and --max of a
+// node-group add, and the --count the group starts at. The bounds go in the
+// add request itself, so the group is never without them between two calls.
+// Left out, --min is 1 and --max 5, the bounds 'node-group autoscaling set'
+// gives a group with none recorded, and --count defaults to --min when that is
+// above 1. Everything the platform would refuse about the bounds is refused
+// here (exit 2): --min or --max without --autoscaling, a negative --min, a
+// --max below --min or above 100, and a --count outside them.
+func nodeGroupAddAutoscaling(cmd *cobra.Command) (*client.NodeGroupAutoscalingRequest, int, error) {
+	count, _ := cmd.Flags().GetInt("count")
+	enabled, _ := cmd.Flags().GetBool("autoscaling")
+	minGiven, maxGiven := cmd.Flags().Changed("min"), cmd.Flags().Changed("max")
+	if !enabled {
+		if minGiven || maxGiven {
+			return nil, count, withExitCode(exitUsage, errors.New(
+				"--min and --max are the autoscaling bounds: pass --autoscaling with them"))
+		}
+		return nil, count, nil
+	}
+	minCount, maxCount := autoscalingDefaultMinCount, autoscalingDefaultMaxCount
+	if minGiven {
+		minCount, _ = cmd.Flags().GetInt("min")
+	}
+	if maxGiven {
+		maxCount, _ = cmd.Flags().GetInt("max")
+	}
+	switch {
+	case minCount < 0:
+		return nil, count, withExitCode(exitUsage, errors.New("--min cannot be negative"))
+	case maxCount < minCount:
+		return nil, count, withExitCode(exitUsage, fmt.Errorf("--max %d is below --min %d", maxCount, minCount))
+	case maxCount > maxAutoscalingNodeCount:
+		return nil, count, withExitCode(exitUsage, fmt.Errorf(
+			"--max %d is above %d, the most nodes a group autoscales to", maxCount, maxAutoscalingNodeCount))
+	}
+	if !cmd.Flags().Changed("count") && count < minCount {
+		count = minCount
+	}
+	if count < minCount || count > maxCount {
+		return nil, count, withExitCode(exitUsage, fmt.Errorf(
+			"--count %d is outside the autoscaling bounds --min %d and --max %d: the group starts inside them", count, minCount, maxCount))
+	}
+	return &client.NodeGroupAutoscalingRequest{Enabled: true, MinCount: minCount, MaxCount: maxCount}, count, nil
+}
+
+// nodeGroupKindsWithoutAutoscaling are the kinds whose node groups the
+// platform's Cluster Autoscaler cannot drive, by the name they go by.
+var nodeGroupKindsWithoutAutoscaling = map[string]string{"proxmox": "Proxmox VE", "morpheus": "HPE Morpheus"}
+
 var clusterNodeGroupAddCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "add <cluster_id|name>",
 	Short: "Add a node group",
-	Long: `Add a node group to a cloud cluster. The cloud provider is detected from the
-cluster.
+	Long: `Add a node group to a cloud cluster.
+
+--autoscaling turns the Cluster Autoscaler on for the group in the same
+request that adds it, within --min and --max (default 1 and 5), so the group
+never runs without its bounds between two calls. The group starts at
+--count, which has to lie within them and defaults to --min when that is
+above 1. Proxmox VE and HPE Morpheus node groups cannot autoscale, so
+--autoscaling is refused on those clusters.
+
+Examples:
+  ankra cluster node-group add prod --name general --instance-type cx33 --count 3
+  ankra cluster node-group add prod --name batch --instance-type cx43 --autoscaling --min 1 --max 6
 
 ` + nodeGroupInstanceTypeCatalogs,
 	Args: nodeGroupAddArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
+		autoscaling, count, autoscalingError := nodeGroupAddAutoscaling(cmd)
+		if autoscalingError != nil {
+			return autoscalingError
+		}
 		clusterID, resolveError := resolveClusterArg(args[0])
 		if resolveError != nil {
 			return resolveError
@@ -467,8 +530,12 @@ cluster.
 		if kindError != nil {
 			return kindError
 		}
+		if provider, refused := nodeGroupKindsWithoutAutoscaling[kind]; refused && autoscaling != nil {
+			return withExitCode(exitUsage, fmt.Errorf(
+				"%s runs on %s, whose node groups cannot autoscale: the Cluster Autoscaler cannot add or remove their workers. "+
+					"Add the group without --autoscaling and size it with --count", args[0], provider))
+		}
 		instanceType, _ := cmd.Flags().GetString("instance-type")
-		count, _ := cmd.Flags().GetInt("count")
 		availabilityZone, _ := cmd.Flags().GetString("availability-zone")
 		zone, _ := cmd.Flags().GetString("zone")
 		userDataFile, _ := cmd.Flags().GetString("user-data-file")
@@ -517,6 +584,7 @@ cluster.
 			DiskGibibytes:    diskGibibytes,
 			DiskTier:         diskTier,
 			CPUPool:          cpuPool,
+			Autoscaling:      autoscaling,
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -544,6 +612,9 @@ cluster.
 			return nil
 		}
 		printNodeGroupAdded(result, clusterID)
+		if autoscaling != nil {
+			fmt.Printf("Autoscaling is on for the group: min %d, max %d.\n", autoscaling.MinCount, autoscaling.MaxCount)
+		}
 		return nil
 	},
 })
@@ -1093,7 +1164,12 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
 	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); --help names each provider's listing")
-	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes")
+	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes; left out with --autoscaling, the group starts at --min when that is above 1")
+	clusterNodeGroupAddCmd.Flags().Bool("autoscaling", false, "Turn the Cluster Autoscaler on for the group in the request that adds it, "+
+		"within --min and --max, so the group never runs without its bounds (not on Proxmox VE or HPE Morpheus clusters)")
+	clusterNodeGroupAddCmd.Flags().Int("min", autoscalingDefaultMinCount, "Minimum node count while autoscaling, with --autoscaling "+
+		"(0 allows scale-to-zero where the platform can size a node from the group's instance type)")
+	clusterNodeGroupAddCmd.Flags().Int("max", autoscalingDefaultMaxCount, fmt.Sprintf("Maximum node count while autoscaling, with --autoscaling (at most %d)", maxAutoscalingNodeCount))
 	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
 	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
 	clusterNodeGroupAddCmd.Flags().String("user-data-file", "", "Path to a cloud-init user-data file for the group (OVH clusters only). Applied verbatim at first boot by every instance the group ever creates, replacements included; Ankra sends no cloud-init of its own, so the document is not merged with anything. Max 65535 bytes. Use for provision-time disk layouts, e.g. carving a partition for LUKS before growpart runs")

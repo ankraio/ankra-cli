@@ -36,6 +36,7 @@ https://<site>.<pages domain>, and manage the sites of your organisation.
   ankra pages deployments docs
   ankra pages rollback docs
   ankra pages access docs organisation
+  ankra pages domains add docs www.example.com
 
 Every deploy is kept. An alias names the deployment it serves: production
 answers at the site's own address, any other alias at
@@ -104,7 +105,16 @@ instead.`,
 var pagesListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List your organisation's sites",
-	Args:  cobra.NoArgs,
+	Long: `List your organisation's sites with their address, status, who can open
+them and the bytes each served this month.
+
+Served bytes are a lower bound: each Pages edge reports what it served about
+once a minute, and bytes an edge has not reported yet are not counted. On a
+platform where no edge reports what it serves they show as "not measured",
+which is not zero.`,
+	Example: `  ankra pages list
+  ankra pages list -o json`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
 			return formatError
@@ -124,8 +134,14 @@ var pagesListCmd = &cobra.Command{
 }
 
 var pagesGetCmd = &cobra.Command{
-	Use:     "get <site>",
-	Short:   "Show a site and the deployment each of its aliases serves",
+	Use:   "get <site>",
+	Short: "Show a site and the deployment each of its aliases serves",
+	Long: `Show a site: its address, status, who can open it, the bytes it served this
+month and last month, and the deployment each of its aliases serves.
+
+Served bytes are a lower bound, as the Pages edges have reported them so far.
+On a platform where no edge reports what it serves they show as "not
+measured", which is not zero.`,
 	Example: `  ankra pages get docs`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -291,7 +307,9 @@ var pagesDeleteCmd = &cobra.Command{
 	Use:   "delete <site>",
 	Short: "Delete a site and every deployment of it",
 	Long: `Delete a site, its aliases and every deployment of it. Its addresses stop
-serving at once, and its name becomes free for any organisation to take.`,
+serving at once. Your organisation can take the name again at any time, and
+for 30 days no other organisation can, so a link to the deleted site never
+opens someone else's page.`,
 	Example: `  ankra pages delete docs
   ankra pages delete docs --yes`,
 	Args: cobra.ExactArgs(1),
@@ -459,6 +477,20 @@ func describeSkipped(skipped []string) string {
 	return description
 }
 
+// pagesNameHeldError says that another organisation deleted a site of the
+// name and keeps it until a date. A refusal that names no date says the
+// platform's own sentence.
+func pagesNameHeldError(siteName string, refusal *client.PagesError) error {
+	if refusal.HeldUntil.IsZero() {
+		if refusal.Message != "" {
+			return errors.New(refusal.Message)
+		}
+		return fmt.Errorf("%s was deleted by another organisation and stays theirs for now. Choose another name", siteName)
+	}
+	return fmt.Errorf("%s was deleted by another organisation and stays theirs until %s. Choose another name",
+		siteName, refusal.HeldUntil.UTC().Format("2 January 2006 15:04 MST"))
+}
+
 // pagesError turns a platform refusal into a sentence that says what to do,
 // with the exit code its class carries. siteName is the site the command
 // named, empty when it named none.
@@ -477,6 +509,8 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeSiteNameTaken:
 		return fmt.Errorf("%s: the name %q is taken by another organisation; choose another with --site", action, siteName)
+	case client.PagesCodeSiteNameHeld:
+		return withExitCode(exitUsage, pagesNameHeldError(siteName, pagesRefusal))
 	case client.PagesCodeSiteLimitReached:
 		return fmt.Errorf("%s: your organisation has as many sites as it may hold; delete one it no longer needs with 'ankra pages delete <site>'", action)
 	case client.PagesCodeSiteTakenDown:
@@ -530,6 +564,20 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitNotFound, fmt.Errorf("%s: site %q is not password protected, so it has no password; protect it with 'ankra pages access %s password'", action, siteName, siteName))
 	case client.PagesCodePasswordNotRetrievable:
 		return fmt.Errorf("%s: Ankra holds no copy of the password that opens site %q; set a new one with 'ankra pages access %s password --rotate'", action, siteName, siteName)
+	case client.PagesCodeCustomDomainsUnavailable:
+		return fmt.Errorf("%s: Custom domains are not available on this platform yet", action)
+	case client.PagesCodeDomainInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeDomainNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s has no such custom domain; run 'ankra pages domains list %s'", action, siteName, siteName))
+	case client.PagesCodeDomainClaimed:
+		return withExitCode(exitUsage, fmt.Errorf("%s: another site of your organisation already claims that hostname; remove it there first with 'ankra pages domains remove <site> <hostname>'", action))
+	case client.PagesCodeDomainTaken:
+		return withExitCode(exitUsage, fmt.Errorf("%s: that hostname already serves another Ankra Pages site", action))
+	case client.PagesCodeDomainLimitReached:
+		return fmt.Errorf("%s: the site or your organisation holds as many custom domains as it may (10 a site, 50 an organisation, verified or not); remove one it no longer needs with 'ankra pages domains remove <site> <hostname>'", action)
+	case client.PagesCodeDomainLookupFailed:
+		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
 	case client.PagesCodeUsageOrganisationOnly:
 		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
@@ -552,18 +600,43 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 	writer.SetOutputMirror(out)
 	writer.SetStyle(table.StyleRounded)
 	if !reportsAccess {
-		writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "CREATED"})
+		writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "SERVED THIS MONTH", "CREATED"})
 		for _, site := range sites {
-			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), site.CreatedAt})
+			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesServedThisMonth(site.Transfer),
+				site.CreatedAt})
 		}
 		writer.Render()
 		return
 	}
-	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "ACCESS", "CREATED"})
+	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "ACCESS", "SERVED THIS MONTH", "CREATED"})
 	for _, site := range sites {
-		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesAccessSummary(site.Access), site.CreatedAt})
+		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesAccessSummary(site.Access),
+			pagesServedThisMonth(site.Transfer), site.CreatedAt})
 	}
 	writer.Render()
+}
+
+// pagesNotMeasured is what a site's served bytes read when the platform does
+// not measure them: not known, which is not zero.
+const pagesNotMeasured = "not measured"
+
+// pagesServedThisMonth is the bytes a site served this month in a human
+// size, or pagesNotMeasured.
+func pagesServedThisMonth(transfer *client.PagesSiteTransfer) string {
+	if transfer == nil {
+		return pagesNotMeasured
+	}
+	return pagesUsageBytes(transfer.BytesServed)
+}
+
+// pagesServed is a site's served bytes this month and last, for 'pages get'.
+func pagesServed(transfer *client.PagesSiteTransfer) string {
+	if transfer == nil {
+		return pagesNotMeasured
+	}
+	return fmt.Sprintf("%s this month (%s, so far), %s last month (%s)", pagesUsageBytes(transfer.BytesServed),
+		transfer.Month.UTC().Format("January 2006"), pagesUsageBytes(transfer.PreviousMonthBytesServed),
+		transfer.PreviousMonth.UTC().Format("January 2006"))
 }
 
 // pagesAccessSummary is a site's access in a word or two: its mode, unknown
@@ -599,6 +672,7 @@ func renderPagesSite(out io.Writer, site *client.PagesSiteDetail) {
 	if site.Access != nil {
 		_, _ = fmt.Fprintf(out, "Access:  %s (%s)\n", pagesAccessSummary(site.Access), pagesAccessDecidedBy(site.Access.DecidedBy))
 	}
+	_, _ = fmt.Fprintf(out, "Served:  %s\n", pagesServed(site.Transfer))
 	_, _ = fmt.Fprintf(out, "Created: %s\n", site.CreatedAt)
 	if len(site.Aliases) == 0 {
 		_, _ = fmt.Fprintln(out, "\nNo alias serves a deployment yet.")
