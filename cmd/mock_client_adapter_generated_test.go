@@ -10568,6 +10568,14 @@ func (m mockClientAdapter) UpdateMorpheusNodeGroupTaints(a0 context.Context, a1 
 	}
 	return baseMock{}.UpdateMorpheusNodeGroupTaints(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+	}); ok {
+		return target.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error) {
 	if target, ok := m.target.(interface {
 		UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error)
@@ -12819,6 +12827,9 @@ var _ interface {
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
 	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*digitaloceanSizesCPUMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
 } = (*digitaloceanSizesMock)(nil)
 var _ interface {
 	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
@@ -12974,6 +12985,15 @@ var _ interface {
 	ChangeUpcloudControlPlaneInstanceType(a0 string, a1 string, a2 client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error)
 } = (*forceDrainControlPlaneMock)(nil)
 var _ interface {
+	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*forceDrainControlPlaneMock)(nil)
+var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
 } = (*forceDrainNodeGroupMock)(nil)
 var _ interface {
@@ -13064,6 +13084,9 @@ var _ interface {
 	ListHetznerNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*hetznerNodeGroupsListMock)(nil)
 var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*hetznerServerTypesCPUMock)(nil)
+var _ interface {
 	StartHetznerCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
 } = (*hetznerStateMock)(nil)
 var _ interface {
@@ -13084,6 +13107,33 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupAutoscaling(a0 context.Context, a1 string, a2 string, a3 client.NodeGroupAutoscalingRequest, a4 bool) (*client.NodeGroupAutoscalingResult, bool, error)
 } = (*inBoundsAutoscalingMock)(nil)
+var _ interface {
+	AddMorpheusNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ChangeAwsControlPlaneInstanceType(a0 string, a1 string, a2 client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	GetAwsControlPlane(a0 string) (*client.ControlPlaneInfo, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateAwsNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
+var _ interface {
+	UpdateUpcloudNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
+} = (*instanceTypeCheckMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*k8sResourcesMock)(nil)
@@ -13290,10 +13340,16 @@ var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
+	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
 	AddUpcloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupAddPlacementMock)(nil)
+var _ interface {
+	ListUpcloudClusterPlans(a0 context.Context, a1 string) ([]client.UpcloudPlan, error)
 } = (*nodeGroupAddPlacementMock)(nil)
 var _ interface {
 	DeleteHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error)
@@ -13364,6 +13420,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*nodeGroupSubmittedMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupUpdateMock)(nil)
+var _ interface {
+	UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+} = (*nodeGroupUpdateMock)(nil)
 var _ interface {
 	RestartHetznerClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error)
 } = (*nodeRestartMock)(nil)
@@ -13544,6 +13606,9 @@ var _ interface {
 } = (*ovhDeprovisionMock)(nil)
 var _ interface {
 	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
+} = (*ovhFlavorsCPUMock)(nil)
+var _ interface {
+	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
 } = (*ovhFlavorsMock)(nil)
 var _ interface {
 	AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
@@ -13569,6 +13634,9 @@ var _ interface {
 var _ interface {
 	RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
 } = (*ovhQuotaRequestMock)(nil)
+var _ interface {
+	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
+} = (*ovhRegionsComputeMock)(nil)
 var _ interface {
 	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
 } = (*ovhRegionsNoDetailsMock)(nil)

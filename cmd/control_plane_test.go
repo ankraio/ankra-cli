@@ -251,13 +251,13 @@ func TestSetInstanceTypeHelpWarnsAndNamesTheCatalogCommand(t *testing.T) {
 	}
 }
 
-// OVH and UpCloud have no instance-type listing command in the CLI. Pointing at
-// one that does not exist is worse than saying nothing, so the warning stands
-// alone for them.
+// A provider with no instance-type listing command gets the warning alone:
+// pointing at a command that does not exist is worse than saying nothing.
+// (Every provider has one now; the help still must not invent one.)
 func TestSetInstanceTypeHelpOmitsTheCatalogLineWhenThereIsNoCommand(t *testing.T) {
-	long := setInstanceTypeLong("UpCloud", "")
+	long := setInstanceTypeLong("Hetzner", "")
 
-	if !strings.Contains(long, "it is not checked against UpCloud's catalog") {
+	if !strings.Contains(long, "it is not checked against Hetzner's catalog") {
 		t.Errorf("expected the warning regardless of catalog support, got: %s", long)
 	}
 	if strings.Contains(long, "List the instance types") || strings.Contains(long, "ankra cluster ") {

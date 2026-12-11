@@ -9,19 +9,48 @@ import (
 	"net/url"
 )
 
+// OvhRegionListResult is the platform's OVH region catalogue. Regions names
+// the regions a cluster can be created in (instance service up, or not
+// readable); RegionDetails describes every region the project has. An
+// Ankra API older than the compute marker sends RegionDetails only when
+// details were requested, and no Compute on them.
 type OvhRegionListResult struct {
-	Regions []string `json:"regions"`
-	// RegionDetails is populated only when details were requested.
+	Regions       []string          `json:"regions"`
 	RegionDetails []OvhRegionDetail `json:"region_details,omitempty"`
 }
 
-// OvhRegionDetail carries a region's placement shape. Zone names are
-// region-scoped ("eu-west-par-a"), so listing them is what lets a caller
-// spell an --availability-zone correctly without reading OVH's API docs.
+// The Compute values of an OvhRegionDetail.
+const (
+	OvhRegionComputeAvailable   = "available"
+	OvhRegionComputeUnavailable = "unavailable"
+	OvhRegionComputeNone        = "none"
+	OvhRegionComputeUnknown     = "unknown"
+)
+
+// OvhRegionDetail carries a region's placement shape and whether it can
+// host servers. Zone names are region-scoped ("eu-west-par-a"), so listing
+// them is what lets a caller spell an --availability-zone correctly without
+// reading OVH's API docs. Compute is available, unavailable (instance
+// service or region down or in maintenance), none (OVH lists the region for
+// other services only, such as Object Storage) or unknown (not readable);
+// empty from an Ankra API that predates it. ComputeRegions names, for a
+// region without compute, the compute regions in the same location.
 type OvhRegionDetail struct {
-	Name              string   `json:"name"`
-	Type              string   `json:"type"`
-	AvailabilityZones []string `json:"availability_zones"`
+	Name               string             `json:"name"`
+	Type               string             `json:"type"`
+	AvailabilityZones  []string           `json:"availability_zones"`
+	Status             string             `json:"status,omitempty"`
+	DatacenterLocation string             `json:"datacenter_location,omitempty"`
+	Services           []OvhRegionService `json:"services,omitempty"`
+	Compute            string             `json:"compute,omitempty"`
+	ComputeRegions     []string           `json:"compute_regions,omitempty"`
+}
+
+// OvhRegionService is one Public Cloud service OVH runs in a region;
+// "instance" is compute.
+type OvhRegionService struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 type CreateOvhClusterRequest struct {
@@ -216,10 +245,10 @@ func (c *Client) DeprovisionOvhCluster(clusterID string, options DeprovisionOpti
 	return &result, nil
 }
 
-// ListOvhRegions lists the regions a credential's project can deploy in.
-// withDetails additionally resolves each region's type and availability
-// zones, which costs one OVH call per region server-side and so stays
-// opt-in.
+// ListOvhRegions lists the regions a credential's project can create a
+// cluster in. withDetails asks an older Ankra API for each region's type and
+// availability zones; a current one sends them, and each region's compute
+// marker, on every answer.
 func (c *Client) ListOvhRegions(credentialID string, withDetails bool) (*OvhRegionListResult, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/ovh/regions?credential_id=%s", c.BaseURL, url.QueryEscape(credentialID))
 	if withDetails {

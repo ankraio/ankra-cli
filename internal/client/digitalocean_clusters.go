@@ -328,7 +328,10 @@ type DigitaloceanRegion struct {
 // DigitalOcean's own hourly list price, nil when the platform did not send
 // one (an API that predates the field, or a size DigitalOcean listed
 // unpriced). Regions are the region slugs DigitalOcean lists the size in,
-// nil when the platform did not send the list.
+// nil when the platform did not send the list. CPUVendor, CPUModel,
+// X86_64Level and CPUType are what DigitalOcean documents about the CPU
+// behind the size's plan, nil when it documents nothing (and always from an
+// older Ankra API).
 type DigitaloceanSize struct {
 	Slug         string   `json:"slug"`
 	Description  string   `json:"description"`
@@ -339,6 +342,10 @@ type DigitaloceanSize struct {
 	PriceHourly  *float64 `json:"price_hourly"`
 	Regions      []string `json:"regions"`
 	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
+	CPUType      *string  `json:"cpu_type"`
 }
 
 func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanRegion, error) {

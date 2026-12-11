@@ -42,6 +42,10 @@ type NodeSummary struct {
 	// against a platform that does not serve the fields yet.
 	AvailabilityZone       *string `json:"availability_zone"`
 	AvailabilityZoneSource *string `json:"availability_zone_source"`
+	// CPUPool is the Ankra Cloud CPU pool the Cloud placed the server in,
+	// which decides the CPU its workloads see; nil on other providers, for
+	// a server whose create recorded no pool, and from an older Ankra API.
+	CPUPool *string `json:"cpu_pool"`
 }
 
 // AvailabilityZoneSourceRequested is the availability_zone_source the
