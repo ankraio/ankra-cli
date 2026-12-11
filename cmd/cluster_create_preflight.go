@@ -45,6 +45,13 @@ Takes the same flags as 'create'.`, providerLabel, checks),
 // attachCreatePreflight gives preflightCommand every flag of createCommand
 // and adds it under providerCommand. Call it at the end of the provider's
 // init, once the create flags are declared.
+//
+// The two commands share the very same *pflag.Flag values on purpose, not
+// copies: preflight runs the create's RunE, whose request builder reads the
+// variables the create's flags are bound to, so a copied flag would parse
+// into a variable the builder never reads and preflight would send the
+// create's defaults. A process runs one command line, so the sharing is safe;
+// tests that run both reset the flags between runs (resetTreeFlags).
 func attachCreatePreflight(providerCommand *cobra.Command, createCommand *cobra.Command, preflightCommand *cobra.Command) {
 	preflightCommand.Flags().AddFlagSet(createCommand.Flags())
 	providerCommand.AddCommand(preflightCommand)

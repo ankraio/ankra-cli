@@ -1,9 +1,6 @@
 package client
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"net/http"
 )
 
@@ -79,36 +76,9 @@ func (c *Client) PreflightMorpheusCluster(request CreateMorpheusClusterRequest) 
 // missing permission) is an error; a check the create would fail is an item
 // of the answer, not an error.
 func (c *Client) preflightProviderCluster(path string, request interface{}) (*CreatePreflightResult, error) {
-	endpoint := c.BaseURL + path
-	payload, marshalError := json.Marshal(request)
-	if marshalError != nil {
-		return nil, fmt.Errorf("marshal request: %w", marshalError)
-	}
-
-	httpRequest, requestError := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
-	if requestError != nil {
-		return nil, fmt.Errorf("create request: %w", requestError)
-	}
-	httpRequest.Header.Set("Content-Type", "application/json")
-	httpRequest.Header.Set("Authorization", "Bearer "+c.Token)
-
-	httpResponse, sendError := c.HTTP.Do(httpRequest)
-	if sendError != nil {
-		return nil, fmt.Errorf("request failed: %w", sendError)
-	}
-	defer closeBody(httpResponse)
-
-	body, readError := readResponseBody(httpResponse)
-	if readError != nil {
-		return nil, fmt.Errorf("read response: %w", readError)
-	}
-	if httpResponse.StatusCode != http.StatusOK {
-		return nil, newUnexpectedResponseError("preflight failed", httpResponse.StatusCode, redactedBodyForError(body, 500))
-	}
-
 	var result CreatePreflightResult
-	if decodeError := json.Unmarshal(body, &result); decodeError != nil {
-		return nil, fmt.Errorf("parse response: %w", decodeError)
+	if postError := c.postClusterJSON(c.BaseURL+path, request, &result, "preflight failed", http.StatusOK); postError != nil {
+		return nil, postError
 	}
 	return &result, nil
 }
