@@ -654,7 +654,9 @@ var digitaloceanRegionsCmd = &cobra.Command{
 var digitaloceanSizesCmd = &cobra.Command{
 	Use:   "sizes",
 	Short: "List DigitalOcean droplet sizes",
-	Long: "List DigitalOcean droplet sizes. Pass --region to filter by region availability. " +
+	Long: "List DigitalOcean droplet sizes with their monthly and hourly list prices and how many regions " +
+		"DigitalOcean offers each in. Pass --region to mark the sizes that region cannot create as unavailable; " +
+		"-o json lists each size's regions. " +
 		"Each size shows the CPU DigitalOcean's documentation gives for its plan, the x86-64 level that CPU meets (v3 and up have AVX2) " +
 		"and whether its vCPUs are shared or dedicated; 'CPU not documented' where DigitalOcean says nothing.",
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -687,12 +689,36 @@ var digitaloceanSizesCmd = &cobra.Command{
 			if !size.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, available: %s; CPU: %s)\n",
+			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, %s, %s, available: %s; CPU: %s)\n",
 				size.Slug, orDash(size.Description), size.Vcpus, digitaloceanMemory(size.Memory), size.Disk,
-				size.PriceMonthly, available, documentedCPUSummary(size.CPUVendor, size.CPUModel, size.X86_64Level, size.CPUType))
+				size.PriceMonthly, digitaloceanHourlyPrice(size.PriceHourly), digitaloceanRegionCount(size.Regions),
+				available, documentedCPUSummary(size.CPUVendor, size.CPUModel, size.X86_64Level, size.CPUType))
 		}
 		return nil
 	},
+}
+
+// digitaloceanHourlyPrice writes DigitalOcean's hourly list price of a size,
+// "$-/h" when the platform sent none: unknown is not free.
+func digitaloceanHourlyPrice(priceHourly *float64) string {
+	if priceHourly == nil {
+		return "$-/h"
+	}
+	return fmt.Sprintf("$%.4f/h", *priceHourly)
+}
+
+// digitaloceanRegionCount writes how many regions DigitalOcean lists a size
+// in, "regions: -" when the platform sent no region list (the list itself is
+// in -o json).
+func digitaloceanRegionCount(regions []string) string {
+	switch {
+	case regions == nil:
+		return "regions: -"
+	case len(regions) == 1:
+		return "1 region"
+	default:
+		return fmt.Sprintf("%d regions", len(regions))
+	}
 }
 
 // digitaloceanMemory writes a size's memory, which DigitalOcean gives in
