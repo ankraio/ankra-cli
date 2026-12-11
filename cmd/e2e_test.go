@@ -4035,6 +4035,18 @@ func (m baseMock) UpdateProxmoxCredentialTailscale(credentialID string, settings
 	return errors.New("not implemented")
 }
 
+func (m baseMock) GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error) {
 	return nil, errors.New("not implemented")
 }

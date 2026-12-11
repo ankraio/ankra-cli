@@ -1248,6 +1248,9 @@ type APIClient interface {
 	ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxCredential(request client.CreateProxmoxCredentialRequest) (*client.CreateProxmoxCredentialResponse, error)
 	UpdateProxmoxCredentialTailscale(credentialID string, settings *client.ProxmoxTailscale) error
+	GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error)
+	UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error
+	EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error
 	ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 

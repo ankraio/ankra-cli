@@ -2548,6 +2548,14 @@ func (m mockClientAdapter) EnsureApplicationRegistryRobot(a0 context.Context, a1
 	}
 	return baseMock{}.EnsureApplicationRegistryRobot(a0, a1, a2)
 }
+func (m mockClientAdapter) EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error
+	}); ok {
+		return target.EnsureProxmoxCredentialInfrastructure(a0, a1)
+	}
+	return baseMock{}.EnsureProxmoxCredentialInfrastructure(a0, a1)
+}
 func (m mockClientAdapter) EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
@@ -4667,6 +4675,14 @@ func (m mockClientAdapter) GetProxmoxControlPlane(a0 string) (*client.ControlPla
 		return target.GetProxmoxControlPlane(a0)
 	}
 	return baseMock{}.GetProxmoxControlPlane(a0)
+}
+func (m mockClientAdapter) GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error) {
+	if target, ok := m.target.(interface {
+		GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error)
+	}); ok {
+		return target.GetProxmoxCredentialLoadBalancer(a0)
+	}
+	return baseMock{}.GetProxmoxCredentialLoadBalancer(a0)
 }
 func (m mockClientAdapter) GetProxmoxK8sVersion(a0 string) (*client.K8sVersionInfo, error) {
 	if target, ok := m.target.(interface {
@@ -10784,6 +10800,14 @@ func (m mockClientAdapter) UpdateProxmoxClusterSSHKeys(a0 string, a1 []string) (
 	}
 	return baseMock{}.UpdateProxmoxClusterSSHKeys(a0, a1)
 }
+func (m mockClientAdapter) UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error {
+	if target, ok := m.target.(interface {
+		UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error
+	}); ok {
+		return target.UpdateProxmoxCredentialLoadBalancer(a0, a1)
+	}
+	return baseMock{}.UpdateProxmoxCredentialLoadBalancer(a0, a1)
+}
 func (m mockClientAdapter) UpdateProxmoxCredentialTailscale(a0 string, a1 *client.ProxmoxTailscale) error {
 	if target, ok := m.target.(interface {
 		UpdateProxmoxCredentialTailscale(a0 string, a1 *client.ProxmoxTailscale) error
@@ -14233,6 +14257,18 @@ var _ interface {
 var _ interface {
 	ListProxmoxNodes(a0 string) ([]client.ProxmoxNode, error)
 } = (*proxmoxHostsMock)(nil)
+var _ interface {
+	EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error)
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error
+} = (*proxmoxLoadBalancerMock)(nil)
 var _ interface {
 	ListProxmoxSizes() ([]client.ProxmoxSize, error)
 } = (*proxmoxSizesMock)(nil)
