@@ -641,6 +641,9 @@ var hetznerLocationsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing locations: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(locations)); renderError != nil || handled {
+			return renderError
+		}
 		if len(locations) == 0 {
 			fmt.Println("No locations available for this credential.")
 			return nil
@@ -665,6 +668,10 @@ var hetznerServerTypesCmd = &cobra.Command{
 		serverTypes, err := apiClient.ListHetznerServerTypes(credentialID, location)
 		if err != nil {
 			return fmt.Errorf("listing server types: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(serverTypes, availableOnly,
+			func(serverType client.HetznerServerType) bool { return serverType.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(serverTypes) == 0 {
 			fmt.Println("No server types available for this credential.")
@@ -758,6 +765,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		hetznerCreateCmd,
+		hetznerLocationsCmd,
+		hetznerServerTypesCmd,
 		hetznerDeprovisionCmd,
 		hetznerWorkersCmd,
 		hetznerScaleCmd,

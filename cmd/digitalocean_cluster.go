@@ -188,6 +188,9 @@ var digitaloceanStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		if result.Success {
 			fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster stop initiated."))
@@ -221,6 +224,9 @@ var digitaloceanStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 		result, err := apiClient.StartDigitaloceanCluster(clusterID, client.StartClusterOptions{Scope: scope, RestoreState: restoreStateFlag(cmd), RestoreSnapshotID: restoreSnapshotIDFlag(cmd), RestoreOverKeptEtcd: restoreOverKeptEtcdFlag(cmd)})
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster start initiated."))
@@ -596,6 +602,9 @@ var digitaloceanRegionsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing regions: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(regions)); renderError != nil || handled {
+			return renderError
+		}
 		if len(regions) == 0 {
 			fmt.Println("No regions available for this credential.")
 			return nil
@@ -624,6 +633,10 @@ var digitaloceanSizesCmd = &cobra.Command{
 		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(sizes, availableOnly,
+			func(size client.DigitaloceanSize) bool { return size.Available })); renderError != nil || handled {
+			return renderError
 		}
 		if len(sizes) == 0 {
 			fmt.Println("No sizes found.")
@@ -714,6 +727,10 @@ func init() {
 
 	registerStructuredOutputFlags(
 		digitaloceanCreateCmd,
+		digitaloceanRegionsCmd,
+		digitaloceanSizesCmd,
+		digitaloceanStopCmd,
+		digitaloceanStartCmd,
 		digitaloceanDeprovisionCmd,
 		digitaloceanWorkersCmd,
 		digitaloceanScaleCmd,
