@@ -416,7 +416,7 @@ func init() {
 	morpheusCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
 	morpheusCreateCmd.Flags().Int64("etcd-plan-id", 0, "Service plan ID for dedicated etcd nodes when --etcd-topology=external (optional)")
 	morpheusCreateCmd.Flags().String("cni", "", "CNI plugin (optional; the platform default is used when omitted)")
-	morpheusCreateCmd.Flags().Bool("include-networking", true, "Install Traefik + cert-manager as Ankra-managed stacks for ingress (exposed via the built-in k3s service load balancer; default on)")
+	morpheusCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(morpheusCreateCmd)
 	registerGatewayAPIFlag(morpheusCreateCmd)
 	registerClusterClassificationFlags(morpheusCreateCmd)

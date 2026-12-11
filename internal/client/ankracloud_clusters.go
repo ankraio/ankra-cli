@@ -136,6 +136,11 @@ type AnkraCloudPlan struct {
 	PriceMonthlyCents     int    `json:"price_monthly_cents"`
 	PriceHourlyMillicents int    `json:"price_hourly_millicents"`
 	Available             bool   `json:"available"`
+	// FillsHost marks the host-sized plan: the server takes a whole host
+	// of the account's own, so its cores and memory are 0 (the host
+	// decides them) and its price is 0 (the host's platform fee pays for
+	// it), and neither is a missing value.
+	FillsHost bool `json:"fills_host"`
 }
 
 // AnkraCloudTemplate is one operating-system template a server boots.
