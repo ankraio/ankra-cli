@@ -36,6 +36,10 @@ func newApplicationPreviewsCommand() *cobra.Command {
 		Long: `Show whether Ankra deploys each of this application's pull requests to its own
 temporary address and posts the link on the pull request.
 
+The status also says who may open a preview: anyone with the link, or only
+members of the organisation who sign in with Ankra ('ankra application demo
+config set --access' changes it).
+
 Previews follow the source-control connection's default until the repository
 has its own rule. 'previews enable' and 'previews disable' set that rule and
 change nothing else; 'previews follow' removes it again. Previews also need the
@@ -58,7 +62,8 @@ organisation's staging cluster, which 'ankra org ai-environment set --staging-cl
 			if getError != nil {
 				return getError
 			}
-			return renderApplicationPreviews(command, format, payload)
+			return renderApplicationPreviewsWithAccess(command, format, payload,
+				previewAccessOf(command, applicationID))
 		},
 	}
 	registerStructuredOutputFlags(previewsCommand)
@@ -103,7 +108,23 @@ func newApplicationPreviewsSetCommand(verb string, short string, patch map[strin
 	return setCommand
 }
 
+// previewAccessOf reads who may open the application's previews from its
+// demo configuration. It is a status detail, not the command's subject, so a
+// platform that cannot answer it leaves the line out instead of failing.
+func previewAccessOf(command *cobra.Command, applicationID string) string {
+	payload, getError := apiClient.GetApplicationDemoConfig(command.Context(), applicationID)
+	if getError != nil {
+		return ""
+	}
+	return demoConfigAccess(payload)
+}
+
 func renderApplicationPreviews(command *cobra.Command, format outputFormat, payload json.RawMessage) error {
+	return renderApplicationPreviewsWithAccess(command, format, payload, "")
+}
+
+func renderApplicationPreviewsWithAccess(command *cobra.Command, format outputFormat,
+	payload json.RawMessage, access string) error {
 	var config applicationAIConfigView
 	if decodeError := json.Unmarshal(payload, &config); decodeError != nil {
 		return fmt.Errorf("parsing the AI configuration: %w", decodeError)
@@ -121,12 +142,16 @@ func renderApplicationPreviews(command *cobra.Command, format outputFormat, payl
 			continue
 		}
 		if format != outputDefault {
-			_, renderError := renderStructured(command, map[string]any{
+			view := map[string]any{
 				"repository":                 config.Binding.RepoFullName,
 				"enabled":                    lane.Enabled,
 				"overridden_for_application": lane.OverriddenForApplication,
 				"connection_default":         lane.OrganisationEnabled,
-			})
+			}
+			if access != "" {
+				view["access"] = access
+			}
+			_, renderError := renderStructured(command, view)
 			return renderError
 		}
 		state := "off"
@@ -142,6 +167,9 @@ func renderApplicationPreviews(command *cobra.Command, format outputFormat, payl
 			source = "set by this repository's rule; the connection's default is " + connectionDefault
 		}
 		_, _ = fmt.Fprintf(out, "Previews for %s: %s (%s).\n", config.Binding.RepoFullName, state, source)
+		if access != "" {
+			_, _ = fmt.Fprintf(out, "Access: %s.\n", demoAccessDescription(access))
+		}
 		return nil
 	}
 	return errors.New("this platform offers no previews switch for this application")
