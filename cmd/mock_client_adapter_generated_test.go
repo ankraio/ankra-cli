@@ -5492,6 +5492,14 @@ func (m mockClientAdapter) ImportClaudeDesignApplication(a0 context.Context, a1 
 	}
 	return baseMock{}.ImportClaudeDesignApplication(a0, a1)
 }
+func (m mockClientAdapter) ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error) {
+	if target, ok := m.target.(interface {
+		ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error)
+	}); ok {
+		return target.ImportGithubApplications(a0, a1)
+	}
+	return baseMock{}.ImportGithubApplications(a0, a1)
+}
 func (m mockClientAdapter) ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error) {
 	if target, ok := m.target.(interface {
 		ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
@@ -7953,6 +7961,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 		return target.PreviewApplicationPromotion(a0, a1, a2)
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
+}
+func (m mockClientAdapter) PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error) {
+	if target, ok := m.target.(interface {
+		PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error)
+	}); ok {
+		return target.PreviewGithubImport(a0, a1, a2)
+	}
+	return baseMock{}.PreviewGithubImport(a0, a1, a2)
 }
 func (m mockClientAdapter) PreviewNotificationRoutes(a0 client.PreviewNotificationRoutesRequest) (*client.NotificationRoutePreview, error) {
 	if target, ok := m.target.(interface {
