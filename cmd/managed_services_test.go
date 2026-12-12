@@ -147,6 +147,22 @@ type fakeServicesPlatform struct {
 	// rotationAskFailures answers that many repeated confirmations with a
 	// 502 before answering them.
 	rotationAskFailures int
+	// The reconfiguration lane (managed_services_reconfigure_test.go):
+	// reconfigurationRefusal makes every prepare answer the platform's 422
+	// with this detail; reconfigurationConfirmConflict answers every confirm
+	// with the platform's 409; reconfigurationConfirmStatus, when set,
+	// answers every confirm with that status instead;
+	// reconfigurationNoDigest prepares reviews that carry no digest;
+	// reconfigurationNoOperation answers a confirm that started no
+	// operation; parametersUnchangeable answers the parameters read of a
+	// service whose package version has no input for them.
+	reconfigurationRefusal         string
+	reconfigurationConfirmConflict bool
+	reconfigurationConfirmStatus   int
+	reconfigurationNoDigest        bool
+	reconfigurationNoOperation     bool
+	reconfigurations               map[string]map[string]any
+	parametersUnchangeable         bool
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
@@ -640,6 +656,12 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		platform.servePrepareRotation(writer, bodyBytes)
 	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/credential-rotations/") && strings.HasSuffix(path, "/confirm"):
 		platform.serveConfirmRotation(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/credential-rotations/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodPost && path == instancePath+"/reconfigurations":
+		platform.servePrepareReconfiguration(writer, bodyBytes)
+	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/reconfigurations/") && strings.HasSuffix(path, "/confirm"):
+		platform.serveConfirmReconfiguration(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/reconfigurations/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodGet && path == instancePath+"/postgresql-parameters":
+		platform.servePostgreSQLParameters(writer)
 	case request.Method == http.MethodPost && path == instancePath+"/retirements":
 		var body client.ServiceRetirementRequest
 		_ = json.Unmarshal(bodyBytes, &body)
@@ -828,7 +850,8 @@ func runServicesCommand(t *testing.T, platform *fakeServicesPlatform, input stri
 
 func TestServicesCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
-		"":            {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "packages", "policy", "consumers", "reviews", "retirements"},
+		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "postgresql-parameters", "packages", "policy",
+			"consumers", "reviews", "retirements"},
 		"packages":    {"list", "get", "init", "publish", "propose", "probe", "collisions"},
 		"policy":      {"get", "set"},
 		"consumers":   {"list", "get", "bind", "unbind"},
