@@ -72,6 +72,7 @@ exits 3 saying so and everything else works as before.
 | AI review of pull requests | `ankra org ai-review repos\|related-repos ...` | `ankra-ai-gateway` |
 | Managed services, image registry | `ankra services ...`, `ankra registry projects\|robots\|storage ...` | `ankra-app-integrations`, `ankra-applications` |
 | Reusable parameterised stacks | `ankra stack-profiles ...` | `ankra-stack-profiles` |
+| A one-click install link for an app | `ankra stack-profiles drafts\|update --visibility public`, then `.ankra/deploy.yaml` | `ankra-one-click-deploy` |
 | Cloud clusters Ankra provisions | `ankra cluster hetzner\|ovh\|upcloud\|digitalocean\|scaleway\|ankracloud\|aws\|proxmox\|morpheus ...` (incl. `etcd members\|remove`, `os-patches status\|plan\|run\|policy\|node-policy`), `ankra cluster scale\|upgrade\|node-group\|power-schedules\|mesh ...` | `ankra-cloud-clusters` |
 | Provider-managed Kubernetes | `ankra cluster managed ... --provider doks\|uks\|gke\|ovh_mks\|aks\|eks\|kapsule\|ankracloud_k8s\|transip` (`transip` is a closed beta behind the `transip_provider` feature flag; until it is on for your organisation the commands answer not found) | `ankra-managed-kubernetes` |
 | A playground cluster to try things | `ankra cluster playground create\|status\|destroy` | `ankra-getting-started` |

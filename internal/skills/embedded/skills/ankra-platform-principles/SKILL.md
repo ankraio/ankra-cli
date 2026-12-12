@@ -56,6 +56,7 @@ Route to the golden-path owner first, then to its detail skill.
 | Secrets in Git, SOPS, AGE, `encrypted_paths` | `ankra-sops-secrets` | `ankra-security` |
 | Private chart sources and their credentials | `ankra-helm-registries` | `ankra-stacks-addons` |
 | One stack across many clusters, parameterised | `ankra-stack-profiles` | `ankra-stacks-addons` |
+| A one-click install link or Deploy on Ankra button; `.ankra/deploy.yaml` | `ankra-one-click-deploy` | `ankra-stack-profiles` |
 | Building a cluster: provider, region, instance family, scaling, upgrades | `ankra-cloud-clusters` | `ankra-domains-dns` |
 | A control plane the provider runs (DOKS, GKE, AKS, EKS, Kapsule, ...) | `ankra-managed-kubernetes` | `ankra-cloud-clusters` |
 | Planning a multi-cluster estate or an infrastructure (hub) cluster | `ankra-cloud-clusters` | `ankra-observability`, `ankra-backups` |
