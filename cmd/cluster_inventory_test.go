@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,61 @@ func TestClusterInventory_RefusesWithoutANamespace(t *testing.T) {
 	}
 	if len(mock.requests) != 0 {
 		t.Fatalf("nothing is read before the namespaces are named: %+v", mock.requests)
+	}
+}
+
+func TestClusterInventory_RefusesMoreThanTwentyNamespaces(t *testing.T) {
+	names := make([]string, 0, 21)
+	for index := 1; index <= 21; index++ {
+		names = append(names, fmt.Sprintf("ns-%d", index))
+	}
+	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
+
+	_, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID, "--namespace", strings.Join(names, ","))
+	if executeError == nil || exitCodeFor(executeError) != exitUsage {
+		t.Fatalf("21 namespaces is a usage error (exit 2), got %v", executeError)
+	}
+	if !strings.Contains(executeError.Error(), "at most 20") {
+		t.Fatalf("the error names the bound: %v", executeError)
+	}
+	if len(mock.requests) != 0 {
+		t.Fatalf("nothing is read when too many namespaces are named: %+v", mock.requests)
+	}
+}
+
+func TestClusterInventory_CountsANamespaceNamedTwiceOnce(t *testing.T) {
+	names := make([]string, 0, 21)
+	for index := 1; index <= 20; index++ {
+		names = append(names, fmt.Sprintf("ns-%d", index))
+	}
+	names = append(names, "ns-1")
+	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
+
+	_, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID,
+		"--namespace", strings.Join(names, ","), "-o", "json")
+	if executeError != nil {
+		t.Fatalf("20 distinct namespaces, one named twice, is accepted as the platform counts them: %v", executeError)
+	}
+	if len(mock.requests) != 1 || len(mock.requests[0].Namespaces) != 20 {
+		t.Fatalf("the repeat is sent once: %+v", mock.requests)
+	}
+}
+
+func TestClusterInventory_RefusesAPageSizeOutsideThePlatformsRange(t *testing.T) {
+	for _, pageSize := range []string{"-1", "5001"} {
+		mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
+		_, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID,
+			"--namespace", "shop", "--page-size", pageSize)
+		if executeError == nil || exitCodeFor(executeError) != exitUsage {
+			t.Fatalf("--page-size %s is a usage error (exit 2), got %v", pageSize, executeError)
+		}
+		if !strings.Contains(executeError.Error(), "between 1 and 5000") ||
+			!strings.Contains(executeError.Error(), "platform's default") {
+			t.Fatalf("the error says the range and how to get the default: %v", executeError)
+		}
+		if len(mock.requests) != 0 {
+			t.Fatalf("nothing is read with --page-size %s: %+v", pageSize, mock.requests)
+		}
 	}
 }
 

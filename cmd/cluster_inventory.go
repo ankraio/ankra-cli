@@ -54,9 +54,15 @@ kubernetes.read on the cluster.`,
 		if len(namespaces) == 0 {
 			return withExitCode(exitUsage, errors.New("name the namespaces to read with --namespace"))
 		}
+		if len(namespaces) > namespaceInventoryMaximumNamespaces {
+			return withExitCode(exitUsage, fmt.Errorf("name at most %d namespaces in one read; you named %d",
+				namespaceInventoryMaximumNamespaces, len(namespaces)))
+		}
 		pageSize, _ := cmd.Flags().GetInt("page-size")
-		if pageSize < 0 {
-			return withExitCode(exitUsage, errors.New("--page-size must be 1 or more"))
+		if pageSize < 0 || pageSize > namespaceInventoryMaximumPageSize {
+			return withExitCode(exitUsage, fmt.Errorf(
+				"--page-size must be between 1 and %d; leave it out (or 0) for the platform's default",
+				namespaceInventoryMaximumPageSize))
 		}
 		typed, clusterID, resolveError := resolveOptionalClusterArg(cmd, args)
 		if resolveError != nil {
@@ -79,13 +85,26 @@ kubernetes.read on the cluster.`,
 // serves, so reaching it means the cursor is not advancing.
 const namespaceInventoryMaximumPages = 200
 
-// nonEmptyNamespaces drops blank entries a trailing comma leaves.
+// The platform's bounds for one read (namespaceinventory.MaximumNamespaces
+// and MaximumLimit in cluster), checked here so a mistake is a usage error
+// before anything is sent.
+const (
+	namespaceInventoryMaximumNamespaces = 20
+	namespaceInventoryMaximumPageSize   = 5000
+)
+
+// nonEmptyNamespaces drops blank entries a trailing comma leaves, and
+// repeats, which the platform drops too before it counts the namespaces.
 func nonEmptyNamespaces(namespaces []string) []string {
 	kept := make([]string, 0, len(namespaces))
+	seen := make(map[string]bool, len(namespaces))
 	for _, namespace := range namespaces {
-		if trimmed := strings.TrimSpace(namespace); trimmed != "" {
-			kept = append(kept, trimmed)
+		trimmed := strings.TrimSpace(namespace)
+		if trimmed == "" || seen[trimmed] {
+			continue
 		}
+		seen[trimmed] = true
+		kept = append(kept, trimmed)
 	}
 	return kept
 }
