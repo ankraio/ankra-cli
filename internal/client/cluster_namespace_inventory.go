@@ -19,7 +19,7 @@ type NamespaceInventory struct {
 	// Digest identifies every object version the platform read in the
 	// namespaces (uid and resourceVersion of each), not only this page's
 	// objects. 'ankra cluster inventory' keeps the first page's digest and
-	// ReadAt; a later page whose object set changed is the platform's 409.
+	// ReadAt.
 	Digest             string                       `json:"digest"`
 	Summary            map[string]int               `json:"summary"`
 	Releases           []NamespaceInventoryRelease  `json:"releases"`
@@ -114,7 +114,7 @@ type NamespaceInventoryOptions struct {
 
 // GetNamespaceInventory reads one page of the namespace inventory of a
 // cluster. The platform answers 404 for an organisation the feature is not
-// open to, and 409 when the namespaces changed between pages.
+// open to, and 409 or 503 when the pages of a read cannot be followed.
 func (c *Client) GetNamespaceInventory(clusterID string, options NamespaceInventoryOptions) (*NamespaceInventory, error) {
 	query := url.Values{}
 	for _, namespace := range options.Namespaces {

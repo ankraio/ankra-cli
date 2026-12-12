@@ -111,8 +111,9 @@ func nonEmptyNamespaces(namespaces []string) []string {
 
 // readWholeNamespaceInventory reads every page of the inventory and returns
 // it as one answer with every object. The first page's summary, releases and
-// notes already cover every object; a later page adds only objects. A change
-// to the namespaces between pages is the platform's 409, returned as is.
+// notes already cover every object; a later page adds only objects. A page
+// the platform cannot continue (its 409 or 503) is returned as is, and the
+// whole read is run again by running the command again.
 func readWholeNamespaceInventory(clusterID string, namespaces []string, pageSize int) (*client.NamespaceInventory, error) {
 	options := client.NamespaceInventoryOptions{Namespaces: namespaces, Limit: pageSize}
 	first, readError := apiClient.GetNamespaceInventory(clusterID, options)
