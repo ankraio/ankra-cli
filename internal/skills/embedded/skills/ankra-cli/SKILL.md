@@ -97,7 +97,8 @@ exits 3 saying so and everything else works as before.
 | Host deploy targets (machines, not clusters) | `ankra targets ...`, `ankra deployments ...` | `ankra-applications` |
 | Cloud cost and Ankra usage | `ankra cost ...`, `ankra org usage\|limits\|billing standing\|billing wallet` | below |
 | Heavy local commands in a workspace pod | `ankra exec`, `ankra workspace up\|status\|down`, `ankra dev install\|mode\|status` | below |
-| Sharing a page at a public URL | `ankra canvas publish\|list\|unpublish` | below |
+| Storyboards and static design previews | `ankra pages deploy` | `ankra-page-handoff`, `ankra-pages` |
+| Publishing an Ankra canvas | `ankra canvas publish\|list\|unpublish` | below |
 | Saved canvases, their revisions and comments | `ankra canvas library\|get\|create\|update\|delete`, `ankra canvas revisions\|comments ...` | below |
 | Agent skills for assistants | `ankra skills install\|list\|clients\|uninstall` | below |
 | Support requests | `ankra support create\|list\|get\|comment\|attach\|close` | below |
@@ -473,6 +474,7 @@ syncing) - never zeros. Add `-o json` to script against the same document the po
 ankra exec -- go test ./...              # a heavy command for this checkout, run in its Ankra Workspace pod
 ankra workspace up --wait                # bring the workspace up ahead of time (status, down)
 ankra dev install                        # shims so plain go test / golangci-lint / pnpm typecheck go to the workspace
+ankra pages deploy ./site --site report --access organisation  # share a static build with the team
 ankra canvas publish report.html         # an HTML, SVG or Markdown page at a public, unguessable URL (list, unpublish)
 ankra canvas library                     # the saved canvases you can see (get --content, create, update, delete, revisions, comments)
 ankra skills install                     # these skills plus the /ankra-* workflow commands, into every assistant found

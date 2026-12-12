@@ -168,6 +168,20 @@ Doing this at create time means the cluster's definition is reviewable in a pull
 start, rather than living only in the platform. Always pass `--gitops-branch`: the default is
 `master`. `ankra cluster gitops status` shows what a cluster syncs from. See `ankra-gitops`.
 
+### Ingress, TLS and a public domain come with the create
+
+A managed create takes the same batteries as a cluster Ankra builds itself. Once the cluster's
+agent is online, Ankra installs a `networking` stack: Traefik behind the provider's load balancer,
+cert-manager and the `letsencrypt-prod` ClusterIssuer on the `traefik` class. An Ankra Cloud
+`--dev-cluster` keeps its bundled k3s Traefik and gets cert-manager and the issuer only. The cluster
+also gets its own generated subdomain with external-dns, so an Ingress host under it resolves and
+gets a certificate with no domain of your own (`ankra cluster domain <cluster>` shows it).
+
+Opt out with `--include-networking=false` (you bring your own ingress and certificates) or
+`--include-dns=false`. A cluster that already runs its own cert-manager is never published onto.
+Clusters created before this existed, and adopted ones, get neither: compose the stack yourself
+(see `ankra-stacks-addons`) and turn the domain on with `ankra cluster domain <cluster> --enable`.
+
 ### Sizes, regions and versions
 
 Read what a create can name at the provider before you create:

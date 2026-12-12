@@ -112,8 +112,21 @@ func (options StopClusterOptions) query() string {
 // The zero value asks for nothing, and the request then carries no
 // force_drain at all, so it is byte-identical to one sent to a platform
 // that predates the field.
+//
+// RemoveNodes names the nodes a node-group scale-down removes (remove_nodes)
+// instead of the ones the platform picks: each node's server name,
+// Kubernetes node name, providerID or server id, exactly as many as the
+// scale-down removes. Only the node-group scale sends it; empty sends no
+// remove_nodes.
 type DrainOptions struct {
-	ForceDrain bool
+	ForceDrain  bool
+	RemoveNodes []string
+}
+
+// scaleNodeGroupRequest is the node-group scale body for count with these
+// options.
+func (options DrainOptions) scaleNodeGroupRequest(count int) ScaleNodeGroupRequest {
+	return ScaleNodeGroupRequest{Count: count, ForceDrain: options.ForceDrain, RemoveNodes: options.RemoveNodes}
 }
 
 // query is the node-group delete's force_drain query string ("" or
@@ -262,6 +275,15 @@ func (c *Client) providerClusterURL(kind, clusterID, suffix string) string {
 
 func (c *Client) createProviderCluster(kind string, request interface{}, result interface{}) error {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/%s", c.BaseURL, url.PathEscape(kind))
+	return c.postClusterJSON(endpoint, request, result, "create failed", http.StatusOK, http.StatusCreated)
+}
+
+// postClusterJSON posts request as JSON to endpoint and decodes an answer
+// with one of the accepted statuses into result. Any other status is an
+// error led by failure, with the platform's reason redacted of secrets. The
+// provider creates and their preflights share it, so the two send the same
+// headers and read an answer the same way.
+func (c *Client) postClusterJSON(endpoint string, request interface{}, result interface{}, failure string, accepted ...int) error {
 	payload, marshalError := json.Marshal(request)
 	if marshalError != nil {
 		return fmt.Errorf("marshal request: %w", marshalError)
@@ -284,13 +306,23 @@ func (c *Client) createProviderCluster(kind string, request interface{}, result 
 	if readError != nil {
 		return fmt.Errorf("read response: %w", readError)
 	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		return newUnexpectedResponseError("create failed", response.StatusCode, redactedBodyForError(body, 500))
+	if !statusAccepted(response.StatusCode, accepted) {
+		return newUnexpectedResponseError(failure, response.StatusCode, redactedBodyForError(body, 500))
 	}
 	if parseError := json.Unmarshal(body, result); parseError != nil {
 		return fmt.Errorf("parse response: %w", parseError)
 	}
 	return nil
+}
+
+// statusAccepted reports whether status is one of accepted.
+func statusAccepted(status int, accepted []int) bool {
+	for _, candidate := range accepted {
+		if status == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) deprovisionProviderCluster(kind, clusterID string, options DeprovisionOptions) (*ProviderDeprovisionClusterResponse, error) {
@@ -421,7 +453,7 @@ func (c *Client) addProviderNodeGroup(ctx context.Context, kind, clusterID strin
 }
 
 func (c *Client) scaleProviderNodeGroup(ctx context.Context, kind, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
-	payload, marshalError := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, marshalError := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if marshalError != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", marshalError)
 	}

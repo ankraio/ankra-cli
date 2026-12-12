@@ -9,8 +9,10 @@ import (
 
 func TestGetAnkraCloudAccountQuotasReadsTheOrganisationAccount(t *testing.T) {
 	testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodGet || request.URL.Path != "/api/v1/clusters/ankracloud/quotas" || request.URL.RawQuery != "" {
-			t.Errorf("request = %s %s?%s, want GET the account quotas with no credential", request.Method, request.URL.Path, request.URL.RawQuery)
+		if request.Method != http.MethodGet || request.URL.Path != "/api/v1/clusters/ankracloud/quotas" ||
+			request.URL.Query().Has("credential_id") || request.URL.Query().Get("measurement_version") != "1" {
+			t.Errorf("request = %s %s?%s, want GET the account quotas with no credential, measurement version 1",
+				request.Method, request.URL.Path, request.URL.RawQuery)
 		}
 		jsonResponse(t, responseWriter, http.StatusOK, map[string]any{
 			"provider": "ankracloud", "limits_exposed": true,

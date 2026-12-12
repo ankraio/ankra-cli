@@ -62,20 +62,77 @@ func (c *Client) getJSON(url string, target interface{}) error {
 		return err
 	}
 	defer closeBody(resp)
-	if resp.StatusCode == http.StatusUnauthorized {
-		return ErrUnauthorized
-	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := readResponseBody(resp)
-		if denied := PermissionDeniedFromResponse(resp.StatusCode, body); denied != nil {
-			return denied
-		}
-		if restricted := BillingRestrictedFromResponse(body); restricted != nil {
-			return restricted
-		}
-		return newUnexpectedResponseErrorWithMessage(resp.StatusCode, fmt.Sprintf("unexpected status: %s", resp.Status))
+		return readErrorFromResponse(resp.StatusCode, resp.Status, body)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, maxResponseBodySize)).Decode(target)
+}
+
+// readErrorFromResponse is the error a read (getJSON and the reads built
+// like it) answers for any status but 200: ErrUnauthorized for a 401, the
+// RBAC and billing refusals, then the platform's own reason, so the user
+// reads why the read failed and not only that it did. The reason is the
+// body's `detail` sentence, else its problem+json `title` when that says
+// more than the status line, else the redacted, truncated body. Only an
+// empty body leaves the bare "unexpected status: <status>". The status
+// code rides on the *UnexpectedResponseError either way, so the exit code
+// a script sees does not change.
+//
+// getJSON answered the bare status line for every refusal from the first
+// release on, so `ankra cluster proxmox hosts` printed "unexpected status:
+// 400 Bad Request" where the platform had said the Proxmox VE API refused
+// the connection (ankra-ujbj6s.1; ankra-fx388 was closed against a platform
+// pull request that never changed the CLI).
+func readErrorFromResponse(statusCode int, status string, body []byte) error {
+	if statusCode == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if denied := PermissionDeniedFromResponse(statusCode, body); denied != nil {
+		return denied
+	}
+	if restricted := BillingRestrictedFromResponse(body); restricted != nil {
+		return restricted
+	}
+	if strings.TrimSpace(status) == "" {
+		status = strings.TrimSpace(fmt.Sprintf("%d %s", statusCode, http.StatusText(statusCode)))
+	}
+	unexpected := "unexpected status: " + status
+	if detail := strings.TrimSpace(detailFromBody(body)); detail != "" {
+		if statusCode == http.StatusNotFound && detail == RouterNotFoundDetail {
+			// The router's answer for a path it does not serve says
+			// nothing on its own, so the message keeps the status line;
+			// Detail still records it for the callers that tell a
+			// route the platform does not serve from a handler's 404.
+			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
+		}
+		return newBackendDetailError(statusCode, detail)
+	}
+	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
+		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
+	}
+	if trimmed := strings.TrimSpace(string(body)); trimmed != "" {
+		return newUnexpectedResponseErrorWithMessage(statusCode,
+			unexpected+": "+redactedBodyForError([]byte(trimmed), readErrorBodyLimit))
+	}
+	return newUnexpectedResponseErrorWithMessage(statusCode, unexpected)
+}
+
+// readErrorBodyLimit caps the body a read's error quotes when the body
+// carries no detail or title: enough for a proxy's one-line answer, short
+// enough that an HTML error page does not bury the status line.
+const readErrorBodyLimit = 300
+
+// titleFromBody extracts the problem+json (RFC 9457) `title` string from an
+// error body, "" when the body is not JSON or has no string title.
+func titleFromBody(body []byte) string {
+	var parsed struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Title)
 }
 
 func parseJSON(data []byte, target interface{}) error {

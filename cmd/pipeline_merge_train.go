@@ -218,6 +218,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	_, _ = fmt.Fprintf(output, "Merge train: %s, %d car(s) tested at once%s.\n", state, train.Settings.MaxCars,
 		pipelineTrainAutoSuffix(train.Settings.MaxCars, train.Settings.MaxCarsAuto, train.Settings.MaxCarsReason))
 	printPipelineTrainAutoAdmit(output, train.Settings, nil)
+	if sentence := pipelineTrainMainSentence(train.Main); sentence != "" {
+		_, _ = fmt.Fprintln(output, sentence)
+	}
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
 	} else {
@@ -351,8 +354,10 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainInfrastructureRecoverySentence(settings),
 		pipelineTrainTrustedHeadRunSentence(settings),
 		pipelineTrainTreeVerifiedCarsSentence(settings),
+		pipelineTrainRedMainModeSentence(settings),
 		pipelineTrainSideLanesSentence(settings),
 		pipelineTrainParallelCarsSentence(settings),
+		pipelineTrainBatchWhenCongestedSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -637,6 +642,102 @@ func pipelineTrainTreeVerifiedCarsNotStored(request client.SetPipelineMergeTrain
 		"the other settings shown were stored")
 }
 
+// pipelineTrainRedMainModeSentence says whether the train parks cars that fail
+// only where the base branch fails. It is empty for a platform that sent no
+// value, which predates red main mode.
+func pipelineTrainRedMainModeSentence(settings client.PipelineMergeTrainSettings) string {
+	if settings.RedMainMode == nil {
+		return ""
+	}
+	if !*settings.RedMainMode {
+		return "Red main mode: off; a car that fails is judged on its own run whatever main's run says."
+	}
+	return "Red main mode: on; while main's push run is red, a car that fails only where main fails waits for " +
+		"main instead of leaving, main's fix goes ahead of the queue, and the waiting cars resume when main is green."
+}
+
+// pipelineTrainMainSentence is the train's line about a red main: the
+// platform's summary, "Main is red: <summary>", or "" while main is not red
+// or the platform predates red main mode.
+func pipelineTrainMainSentence(main *client.PipelineMergeTrainMain) string {
+	if main == nil || !main.IsRed {
+		return ""
+	}
+	if main.Summary != nil && *main.Summary != "" {
+		return "Main is red: " + *main.Summary + "."
+	}
+	return fmt.Sprintf("Main is red on %s; %d entries waiting.", strings.Join(main.FailingSteps, ", "),
+		main.WaitingForMain)
+}
+
+// pipelineTrainRedMainModeFromFlag reads --red-main-mode, nil when it is not
+// named.
+func pipelineTrainRedMainModeFromFlag(command *cobra.Command) (*bool, error) {
+	if command.Flags().Lookup("red-main-mode") == nil || !command.Flags().Changed("red-main-mode") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("red-main-mode")
+	switch strings.ToLower(strings.TrimSpace(named)) {
+	case "on":
+		isOn := true
+		return &isOn, nil
+	case "off":
+		isOn := false
+		return &isOn, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--red-main-mode must be on or off, got %q", named))
+}
+
+// pipelineTrainRedMainModeNotStored is pipelineTrainCriterionNotStored for
+// --red-main-mode.
+func pipelineTrainRedMainModeNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.RedMainMode == nil || settings.RedMainMode != nil {
+		return nil
+	}
+	return errors.New("the platform did not store --red-main-mode: it predates red main mode; " +
+		"the other settings shown were stored")
+}
+
+// pipelineTrainBatchWhenCongestedSentence says whether auto-admit boards a
+// ready pull request before its own run passed while CI is congested. It is
+// empty for a platform that sent no value, which predates the setting.
+func pipelineTrainBatchWhenCongestedSentence(settings client.PipelineMergeTrainSettings) string {
+	switch settings.BatchWhenCongested {
+	case "off":
+		return "Batch when congested: off; a pull request waits for its own run as its criterion says."
+	case "on":
+		return "Batch when congested: on; while 20 or more runs are queued in CI, auto-admit boards a ready pull " +
+			"request before its own run passed, and its car run is its test."
+	}
+	return ""
+}
+
+// pipelineTrainBatchWhenCongestedFromFlag reads --batch-when-congested, nil
+// when it is not named.
+func pipelineTrainBatchWhenCongestedFromFlag(command *cobra.Command) (*string, error) {
+	if command.Flags().Lookup("batch-when-congested") == nil || !command.Flags().Changed("batch-when-congested") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("batch-when-congested")
+	value := strings.ToLower(strings.TrimSpace(named))
+	if value == "on" || value == "off" {
+		return &value, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--batch-when-congested must be on or off, got %q", named))
+}
+
+// pipelineTrainBatchWhenCongestedNotStored is pipelineTrainCriterionNotStored
+// for --batch-when-congested.
+func pipelineTrainBatchWhenCongestedNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.BatchWhenCongested == nil || settings.BatchWhenCongested != "" {
+		return nil
+	}
+	return errors.New("the platform did not store --batch-when-congested: it predates batching when congested; " +
+		"the other settings shown were stored")
+}
+
 // pipelineTrainSideLanesSentence says how many suspects of a failed car run
 // the train tests alone at once. It is empty for a platform that sent no
 // value, which predates the setting.
@@ -732,7 +833,7 @@ func pipelineTrainAutoNotStored(flagName string, requested *client.PipelineMerge
 // The platform's bounds on max_cars and side_lanes.
 const (
 	pipelineTrainMinCars      = 1
-	pipelineTrainMaxCars      = 8
+	pipelineTrainMaxCars      = 16
 	pipelineTrainMaxSideLanes = 8
 )
 
@@ -1074,7 +1175,7 @@ const pipelineTrainEnableLong = `Switch the merge train on and set how it runs. 
 current value.
 
 --max-cars <n>|auto sets how many pull requests are tested at once, each
-stacked on the ones ahead of it, from 1 to 8. auto has the train pick it on
+stacked on the ones ahead of it, from 1 to 16. auto has the train pick it on
 every pass as the batch size that merges the most per car run, from the share
 of the last 30 pull requests to leave the train that failed on their own work;
 with fewer than 10 of them it keeps the number last set. A number takes it out
@@ -1188,6 +1289,15 @@ get; every batch, and a car whose base branch moved since that run, runs those
 stages in full. The car's check says why. A service account token may switch
 it on but not off.
 
+--red-main-mode on|off decides what the train does while the base branch's own
+push run is red. Off by default. On, a car that fails only on steps or tests
+main also fails waits for main (queued, waiting_for_main) with its attempt
+given back instead of leaving the train, a queued pull request labelled
+fixes-main, titled "fix(ci): red main" or changing a failing test's file is
+moved ahead of the queue, the organisation is notified once when main turns
+red and once when it recovers, and the waiting entries resume by themselves.
+ankra pipeline train list says "Main is red: ..." while it is.
+
 --side-lanes <n> sets how many suspects of a failed car run the train tests
 alone at once, beside the train, from 0 to 8. 0, the default, is no side lane:
 a car whose run failed on its own work leaves the train, and a failed batch is
@@ -1216,7 +1326,18 @@ up to --parallel-cars-ceiling (1 to 8, 4 by default). It adds no batch while a
 step waits on a CI slot, while the CI pool is losing runs or while the pool
 cannot be read, and it never cuts a batch already testing, so a full pool only
 stops new batches. 'ankra pipeline train list' shows the number it chose and
-why; a number for --parallel-cars takes the train out of auto.`
+why; a number for --parallel-cars takes the train out of auto.
+
+--batch-when-congested on|off lets auto-admit board a ready pull request before
+its own run passed while the organisation has 20 or more runs queued in CI: the
+pull request's car run is its test, and its own run is stopped while it is still
+queued, never once a step started. Every other auto-admit rule still holds (not
+a draft, not held, no excluded label, path or size, author trusted, review
+clear, dependencies landed, merges cleanly, no step of its run failed), and a
+pull request touching a protected path still waits for its own run. Below 20
+queued runs nothing changes. Off by default; it acts only while --auto-admit is
+on. 'ankra pipeline train list' notes an entry that boarded without its own run.
+A service account token may switch it off but not on.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --max-cars auto --side-lanes auto
@@ -1234,9 +1355,11 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --infrastructure-recovery on
   ankra pipeline train enable --trusted-head-run on
   ankra pipeline train enable --tree-verified-cars on
+  ankra pipeline train enable --red-main-mode on
   ankra pipeline train enable --side-lanes 3
   ankra pipeline train enable --parallel-cars 2
-  ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6`
+  ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6
+  ankra pipeline train enable --batch-when-congested on`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1432,6 +1555,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if treeVerifiedCarsError != nil {
 				return treeVerifiedCarsError
 			}
+			redMainMode, redMainModeError := pipelineTrainRedMainModeFromFlag(command)
+			if redMainModeError != nil {
+				return redMainModeError
+			}
 			maxCars, maxCarsError := pipelineTrainCountFromFlag(command, "max-cars", pipelineTrainMinCars,
 				pipelineTrainMaxCars)
 			if maxCarsError != nil {
@@ -1441,6 +1568,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxSideLanes)
 			if sideLanesError != nil {
 				return sideLanesError
+			}
+			batchWhenCongested, batchWhenCongestedError := pipelineTrainBatchWhenCongestedFromFlag(command)
+			if batchWhenCongestedError != nil {
+				return batchWhenCongestedError
 			}
 			parallelCars, parallelCarsCeiling, parallelCarsError := pipelineTrainParallelCarsFromFlags(command)
 			if parallelCarsError != nil {
@@ -1479,8 +1610,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
-				TreeVerifiedCars: treeVerifiedCars, MaxCars: maxCars, SideLanes: sideLanes,
-				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling}
+				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
+				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling,
+				BatchWhenCongested: batchWhenCongested}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -1504,9 +1636,11 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxChangedLinesNotStored(request, settings),
 				pipelineTrainStaleGreenNotStored(request, settings),
 				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
+				pipelineTrainRedMainModeNotStored(request, settings),
 				pipelineTrainSideLanesNotStored(request, settings),
 				pipelineTrainMaxCarsNotStored(request, settings),
-				pipelineTrainParallelCarsNotStored(request, settings))
+				pipelineTrainParallelCarsNotStored(request, settings),
+				pipelineTrainBatchWhenCongestedNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1590,6 +1724,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("tree-verified-cars", "",
 			"Whether a car counts on its pull request's own run only when that run tested exactly the car's "+
 				"tree: on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("red-main-mode", "",
+			"Whether a car that fails only where main's own push run fails waits for main instead of leaving the "+
+				"train, and main's fix goes ahead: on or off; omitted keeps the current value")
 		settingsCommand.Flags().String("side-lanes", "",
 			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
 				"train goes on: 0-8 (0 for no side lane), or auto for the train to pick it on every pass from the "+
@@ -1597,6 +1734,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("parallel-cars", "",
 			"How many batches of --max-cars pull requests are tested at once, each built on the one ahead (1-4), "+
 				"or auto to let the train choose from free CI capacity; omitted keeps the current value")
+		settingsCommand.Flags().String("batch-when-congested", "",
+			"Whether auto-admit boards a ready pull request before its own run passed while 20 or more runs are "+
+				"queued in CI, its car run being its test: on or off; omitted keeps the current value")
 		settingsCommand.Flags().Int("parallel-cars-ceiling", 0,
 			"The most batches --parallel-cars auto may choose (1-8); omitted keeps the current value")
 	}
@@ -1619,8 +1759,16 @@ func pipelineTrainPullRequestLabel(entry client.PipelineMergeTrainEntry) string 
 }
 
 func pipelineTrainStatusLabel(entry client.PipelineMergeTrainEntry) string {
+	isBoardedWithoutOwnRun := entry.BoardedWithoutOwnRun != nil && *entry.BoardedWithoutOwnRun != "" &&
+		(entry.Status == "queued" || entry.Status == "testing")
 	if entry.Status == "queued" && entry.Reason != nil && *entry.Reason != "" {
+		if isBoardedWithoutOwnRun {
+			return "queued (" + *entry.Reason + "; boarded without its own run)"
+		}
 		return "queued (" + *entry.Reason + ")"
+	}
+	if isBoardedWithoutOwnRun {
+		return entry.Status + " (boarded without its own run)"
 	}
 	if entry.Status == "passed" && entry.Reason != nil && *entry.Reason == "head_run_reused" {
 		return "passed (head_run_reused)"

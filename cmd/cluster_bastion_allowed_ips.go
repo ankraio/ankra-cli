@@ -27,11 +27,20 @@ const bastionSSHRestrictedFlagUsage = "Restrict the bastion's SSH to the platfor
 	"Add addresses later with 'bastion allowed-ips'. " +
 	"A platform that does not support it yet ignores it: check the result with 'bastion allowed-ips <cluster>'."
 
+// providerFirewallBastionProviders are the providers whose bastion
+// allowlist is the provider's own firewall in front of the bastion (the AWS
+// security group, the Scaleway gateway's allowlist, the Ankra Cloud
+// firewall) rather than a guard on the host. A provider firewall has no
+// platform-only state: the platform refuses a restriction without an address
+// there, so the command refuses it before anything is sent.
+var providerFirewallBastionProviders = map[string]bool{"aws": true, "scaleway": true, "ankracloud": true}
+
 // withBastionAllowedIPs adds the allowed-ips subcommand to a provider's
-// bastion group. Only Hetzner, OVHcloud, UpCloud and DigitalOcean carry it:
-// Ankra Cloud and AWS take their allowlist at create time and enforce it at
-// the provider firewall, and the remaining providers' bastions are not on
-// the public internet in the same way.
+// bastion group. Hetzner, OVHcloud, UpCloud and DigitalOcean enforce the
+// list with a guard on the bastion host; AWS, Scaleway and Ankra Cloud at
+// the provider's firewall (providerFirewallBastionProviders). Proxmox VE and
+// HPE Morpheus bastions are not on the public internet in the same way, so
+// they do not carry it.
 func withBastionAllowedIPs(bastionCmd *cobra.Command, opsFn func() bastionOps) *cobra.Command {
 	allowedIPsCmd := withClusterArgumentBeforeItems(clusterMustBeNamed, isAllowedIPsEntry, &cobra.Command{
 		Use:   "allowed-ips <cluster_id|name> [ip-or-cidr ...]",
@@ -54,8 +63,15 @@ list: entries may be separated by spaces or commas. IPv6 entries and
 with no address of your own. It needs a platform that supports it: on one
 that does not, the command refuses and changes nothing. --clear removes the
 restriction and makes the bastion reachable from anywhere again (key-only
-SSH, rate-limited). Neither flag takes addresses, and the two cannot be
-combined.
+SSH). Neither flag takes addresses, and the two cannot be combined.
+
+On AWS, Scaleway and Ankra Cloud the list is the provider's firewall in
+front of the bastion: the AWS security group, the Scaleway public gateway's
+allowlist, the Ankra Cloud firewall. The platform's own egress addresses are
+added to it there too. A provider firewall has no platform-only state, so
+--platform-only is refused on those clusters: list at least one address. AWS
+takes at most 40 entries, the room its security group has for them, and an
+Ankra Cloud cluster whose bastion is IPv6-only cannot change its list.
 
 The platform applies a change through the bastion update operation reported
 on success. Follow it with 'ankra cluster operations list <operation_id>'.
@@ -64,7 +80,8 @@ Examples:
   ankra cluster hetzner bastion allowed-ips my-cluster
   ankra cluster hetzner bastion allowed-ips my-cluster 203.0.113.7 198.51.100.0/24
   ankra cluster hetzner bastion allowed-ips my-cluster --platform-only
-  ankra cluster ovh bastion allowed-ips my-cluster --clear`,
+  ankra cluster ovh bastion allowed-ips my-cluster --clear
+  ankra cluster aws bastion allowed-ips my-cluster 203.0.113.0/24`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			shouldClear, _ := cmd.Flags().GetBool("clear")
@@ -72,6 +89,12 @@ Examples:
 			request, parseError := bastionAllowedIPsArgs(args[1:], shouldClear, isPlatformOnly)
 			if parseError != nil {
 				return parseError
+			}
+			if provider := opsFn().provider; isPlatformOnly && providerFirewallBastionProviders[provider] {
+				return withExitCode(exitUsage, fmt.Errorf(
+					"--platform-only is not supported on %s clusters: the bastion's SSH sources are the provider's firewall, "+
+						"which has no platform-only state. List at least one IPv4 address or CIDR of your own; "+
+						"the platform's own egress is added to it", provider))
 			}
 			clusterID, resolveError := resolveClusterArg(args[0])
 			if resolveError != nil {
@@ -266,12 +289,13 @@ func printBastionAllowedIPs(result *client.UpdateBastionAllowedIPsResult, provid
 	switch isRestricted := result.IsRestricted(); {
 	case isRestricted && len(result.BastionAllowedIPs) > 0:
 		fmt.Printf("Bastion/gateway '%s' SSH restricted to: %s\n", result.Name, strings.Join(result.BastionAllowedIPs, ", "))
-		fmt.Println("The platform's own egress addresses and private network sources stay allowed.")
+		fmt.Println(bastionAlwaysAllowedLine(provider, "stay allowed."))
 	case isRestricted:
 		fmt.Printf("Bastion/gateway '%s' SSH restricted to the platform and private networks only, with no address of your own.\n", result.Name)
 		fmt.Printf("Add addresses of your own with: %s\n", bastionAllowedIPsCommand(provider, target, nil))
 	default:
-		fmt.Printf("Bastion/gateway '%s' SSH allowlist cleared: SSH is reachable from anywhere again (key-only, rate-limited).\n", result.Name)
+		fmt.Printf("Bastion/gateway '%s' SSH allowlist cleared: SSH is reachable from anywhere again (%s).\n", result.Name,
+			bastionOpenSSHDescription(provider))
 	}
 	if result.OperationID != nil && *result.OperationID != "" {
 		fmt.Printf("Track progress with: ankra cluster operations list %s\n", *result.OperationID)
@@ -287,15 +311,34 @@ func printBastionAllowedIPsPolicy(policy *client.BastionAllowedIPsPolicy, provid
 	switch isRestricted := policy.IsRestricted(); {
 	case isRestricted && len(policy.BastionAllowedIPs) > 0:
 		fmt.Printf("Bastion/gateway '%s' SSH is restricted to: %s\n", policy.Name, strings.Join(policy.BastionAllowedIPs, ", "))
-		fmt.Println("The platform's own egress addresses and private network sources are allowed too.")
+		fmt.Println(bastionAlwaysAllowedLine(provider, "are allowed too."))
 	case isRestricted:
 		fmt.Printf("Bastion/gateway '%s' SSH is restricted to the platform and private networks only, with no address of your own.\n", policy.Name)
 		fmt.Printf("Add addresses of your own with: %s\n", bastionAllowedIPsCommand(provider, target, nil))
 	default:
-		fmt.Printf("Bastion/gateway '%s' SSH is reachable from anywhere (key-only, rate-limited).\n", policy.Name)
+		fmt.Printf("Bastion/gateway '%s' SSH is reachable from anywhere (%s).\n", policy.Name, bastionOpenSSHDescription(provider))
 		fmt.Printf("Restrict it with: %s\n", bastionAllowedIPsCommand(provider, target, nil))
-		if policy.BastionSSHRestricted != nil {
+		if policy.BastionSSHRestricted != nil && !providerFirewallBastionProviders[provider] {
 			fmt.Println("Pass --platform-only instead of addresses to allow only the platform and private networks.")
 		}
 	}
+}
+
+// bastionAlwaysAllowedLine says which sources a restricted bastion admits
+// besides the list: the platform's egress everywhere, and the private
+// networks where the guard on the host admits them.
+func bastionAlwaysAllowedLine(provider string, verb string) string {
+	if providerFirewallBastionProviders[provider] {
+		return "The platform's own egress addresses " + verb
+	}
+	return "The platform's own egress addresses and private network sources " + verb
+}
+
+// bastionOpenSSHDescription words how an open bastion still guards SSH:
+// key-only everywhere, and rate-limited where the guard on the host does it.
+func bastionOpenSSHDescription(provider string) string {
+	if providerFirewallBastionProviders[provider] {
+		return "key-only"
+	}
+	return "key-only, rate-limited"
 }

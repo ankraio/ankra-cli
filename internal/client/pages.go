@@ -33,6 +33,24 @@ type PagesSite struct {
 	// Access is who can open the site. Nil on a platform older than site
 	// access settings, which answers no access field.
 	Access *PagesSiteAccess `json:"access,omitempty" yaml:"access,omitempty"`
+	// Transfer is what the site served this month and last. Nil when the
+	// platform does not measure it (no Pages edge reports what it serves,
+	// or a platform older than per-site transfer), which means not known,
+	// never zero.
+	Transfer *PagesSiteTransfer `json:"transfer,omitempty" yaml:"transfer,omitempty"`
+}
+
+// PagesSiteTransfer is the bytes a site served in the current UTC month and
+// the one before, as the Pages edges have reported them so far: a lower
+// bound. Zero is a month the edges reported nothing of the site, which is
+// measured, not unknown.
+type PagesSiteTransfer struct {
+	// Month is the first instant (UTC) of the month BytesServed counts.
+	Month       time.Time `json:"month" yaml:"month"`
+	BytesServed int64     `json:"bytes_served" yaml:"bytes_served"`
+	// PreviousMonth is the first instant (UTC) of the month before Month.
+	PreviousMonth            time.Time `json:"previous_month" yaml:"previous_month"`
+	PreviousMonthBytesServed int64     `json:"previous_month_bytes_served" yaml:"previous_month_bytes_served"`
 }
 
 // The audiences a site can answer.
@@ -291,9 +309,12 @@ type PagesUsage struct {
 
 // The platform's Pages error codes, the stable reason a caller branches on.
 const (
-	PagesCodeSiteNotFound           = "pages_site_not_found"
-	PagesCodeSiteNameInvalid        = "pages_site_name_invalid"
-	PagesCodeSiteNameTaken          = "pages_site_name_taken"
+	PagesCodeSiteNotFound    = "pages_site_not_found"
+	PagesCodeSiteNameInvalid = "pages_site_name_invalid"
+	PagesCodeSiteNameTaken   = "pages_site_name_taken"
+	// PagesCodeSiteNameHeld refuses a name another organisation deleted a
+	// site of within the hold period; PagesError.HeldUntil says until when.
+	PagesCodeSiteNameHeld           = "pages_site_name_held"
 	PagesCodeSiteLimitReached       = "pages_site_limit_reached"
 	PagesCodeSiteTakenDown          = "pages_site_taken_down"
 	PagesCodeAliasNameInvalid       = "pages_alias_name_invalid"
@@ -331,6 +352,21 @@ const (
 	PagesCodePasswordStoreUnavailable = "pages_password_store_unavailable"
 	PagesCodeSiteNotPasswordProtected = "pages_site_not_password_protected"
 	PagesCodePasswordNotRetrievable   = "pages_password_not_retrievable"
+	// The codes of the routes that attach custom domains to a site.
+	PagesCodeDomainInvalid      = "pages_domain_invalid"
+	PagesCodeDomainNotFound     = "pages_domain_not_found"
+	PagesCodeDomainClaimed      = "pages_domain_claimed"
+	PagesCodeDomainTaken        = "pages_domain_taken"
+	PagesCodeDomainLimitReached = "pages_domain_limit_reached"
+	// PagesCodeDomainNotVerified is a verification that did not find every
+	// record; PagesError.Missing says what, one sentence each. The hostname
+	// stays pending.
+	PagesCodeDomainNotVerified  = "pages_domain_not_verified"
+	PagesCodeDomainLookupFailed = "pages_domain_lookup_failed"
+	// PagesCodeCustomDomainsUnavailable is the platform's own answer while
+	// it has custom domains switched off, and the CLI's for a platform with
+	// no custom domain routes at all.
+	PagesCodeCustomDomainsUnavailable = "pages_custom_domains_unavailable"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
@@ -349,6 +385,15 @@ type PagesError struct {
 	// MissingSHA256 lists, on PagesCodeUploadsMissing, the hashes the
 	// platform still waits for.
 	MissingSHA256 []string
+	// Missing says, on PagesCodeDomainNotVerified, what the check did not
+	// find, one sentence each.
+	Missing []string
+	// HeldUntil is, on PagesCodeSiteNameHeld, when the name is free to every
+	// organisation again; zero when the platform did not say.
+	HeldUntil time.Time
+	// Document is the refusal as the platform answered it, for structured
+	// output; nil for a refusal the CLI made up.
+	Document json.RawMessage
 }
 
 func (pagesError *PagesError) Error() string {
@@ -442,7 +487,9 @@ func (c *Client) GetPagesUsage(ctx context.Context) (*PagesUsage, error) {
 }
 
 // CreatePagesSite creates a site. A name another live site holds, in any
-// organisation, is PagesCodeSiteNameTaken.
+// organisation, is PagesCodeSiteNameTaken; a name another organisation
+// deleted a site of within the hold period is PagesCodeSiteNameHeld, with
+// PagesError.HeldUntil.
 func (c *Client) CreatePagesSite(ctx context.Context, name string) (*PagesSite, error) {
 	var out PagesSite
 	if requestError := c.doPagesJSON(ctx, http.MethodPost, c.BaseURL+pagesSitesPath,
@@ -511,8 +558,8 @@ func pagesAccessRouteError(requestError error) error {
 	return requestError
 }
 
-// DeletePagesSite deletes the site: its name is released and it stops being
-// served.
+// DeletePagesSite deletes the site: it stops being served, and its name stays
+// the organisation's for the hold period before any other may take it.
 func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
 	return c.doPagesJSON(ctx, http.MethodDelete, c.pagesSiteURL(siteName), nil, nil)
 }
@@ -723,11 +770,18 @@ func pagesErrorFromResponse(statusCode int, body []byte) error {
 		return &PagesError{StatusCode: statusCode, Code: PagesCodeNotAvailable,
 			Message: "Ankra Pages is not available on this Ankra platform."}
 	case isPagesCode:
-		var missing struct {
-			MissingSHA256 []string `json:"missing_sha256"`
+		var details struct {
+			MissingSHA256 []string  `json:"missing_sha256"`
+			Missing       []string  `json:"missing"`
+			HeldUntil     time.Time `json:"held_until"`
 		}
-		_ = json.Unmarshal(body, &missing)
-		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: missing.MissingSHA256}
+		_ = json.Unmarshal(body, &details)
+		var document json.RawMessage
+		if json.Valid(body) {
+			document = append(json.RawMessage(nil), body...)
+		}
+		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: details.MissingSHA256,
+			Missing: details.Missing, HeldUntil: details.HeldUntil, Document: document}
 	}
 	return newUnexpectedResponseError("Ankra Pages request failed", statusCode, truncateForError(body, 500))
 }
