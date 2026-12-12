@@ -36,7 +36,8 @@ alias over HTTPS.
 
 Internationalised hostnames are sent in their xn-- form, written as browsers
 write them (UTS #46: İstanbul.com is xn--istanbul-o0e.com, ｗｗｗ.example.com
-is www.example.com); a name a browser would not look up is refused.`,
+is www.example.com); a name a browser would not look up is refused. verify and
+remove take a plain-ASCII name exactly as the site holds it.`,
 }
 
 var pagesDomainsListCmd = &cobra.Command{
@@ -147,7 +148,7 @@ func runPagesDomainsAdd(cmd *cobra.Command, args []string) error {
 		return formatError
 	}
 	siteName := args[0]
-	hostname, hostnameError := pagesDomainHostname(cmd, args[1])
+	hostname, hostnameError := pagesDomainHostname(cmd, args[1], pages.ASCIIHostname)
 	if hostnameError != nil {
 		return hostnameError
 	}
@@ -172,7 +173,7 @@ func runPagesDomainsVerify(cmd *cobra.Command, args []string) error {
 		return formatError
 	}
 	siteName := args[0]
-	hostname, hostnameError := pagesDomainHostname(cmd, args[1])
+	hostname, hostnameError := pagesDomainHostname(cmd, args[1], pages.ClaimedHostname)
 	if hostnameError != nil {
 		return hostnameError
 	}
@@ -236,7 +237,7 @@ func renderPendingPagesDomainRecords(cmd *cobra.Command, siteName string, hostna
 
 func runPagesDomainsRemove(cmd *cobra.Command, args []string) error {
 	siteName := args[0]
-	hostname, hostnameError := pagesDomainHostname(cmd, args[1])
+	hostname, hostnameError := pagesDomainHostname(cmd, args[1], pages.ClaimedHostname)
 	if hostnameError != nil {
 		return hostnameError
 	}
@@ -266,8 +267,12 @@ type pagesRefusalDocument struct {
 // pagesDomainHostname answers the hostname argument as the platform takes it,
 // and says on stderr when a name that was not plain ASCII was sent as
 // another, such as its xn-- form or fullwidth letters folded to ASCII.
-func pagesDomainHostname(cmd *cobra.Command, argument string) (string, error) {
-	hostname, convertError := pages.ASCIIHostname(argument)
+//
+// add maps with pages.ASCIIHostname; verify and remove with
+// pages.ClaimedHostname, which passes a plain-ASCII name through so a domain
+// an earlier CLI claimed can still be verified and removed.
+func pagesDomainHostname(cmd *cobra.Command, argument string, mapping func(string) (string, error)) (string, error) {
+	hostname, convertError := mapping(argument)
 	if convertError != nil {
 		return "", withExitCode(exitUsage, convertError)
 	}

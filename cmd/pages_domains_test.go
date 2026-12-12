@@ -313,6 +313,32 @@ func TestPagesDomainsRemoveAsksFirstAndNeedsYesWithoutATerminal(t *testing.T) {
 	}
 }
 
+// A domain an earlier CLI claimed for ｗｗｗ.example.com was sent as
+// xn--8i7caa.example.com, a label UTS #46 refuses: verify and remove still
+// name it as the platform holds it (ankra-pwj130.93.13).
+func TestPagesDomainsVerifyAndRemoveTakeADomainAnEarlierCLIClaimed(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+	fake.AddCustomDomain("docs", "xn--8i7caa.example.com", false)
+	fake.PublishRecords("xn--8i7caa.example.com")
+
+	stdout, stderr, verifyError := runPages(t, fake, "", "domains", "verify", "docs", "XN--8I7CAA.example.com")
+	if verifyError != nil || !strings.Contains(stdout, "xn--8i7caa.example.com is verified") {
+		t.Fatalf("verify: %v\n%s%s", verifyError, stdout, stderr)
+	}
+	stdout, stderr, removeError := runPages(t, fake, "", "domains", "remove", "docs", "xn--8i7caa.example.com", "--yes")
+	if removeError != nil || len(fake.CustomDomains("docs")) != 0 ||
+		!strings.Contains(stdout, "Removed xn--8i7caa.example.com from site docs.") {
+		t.Fatalf("remove: %v\n%s%s", removeError, stdout, stderr)
+	}
+
+	_, _, addError := runPages(t, fake, "", "domains", "add", "docs", "xn--8i7caa.example.com")
+	if exitCodeFor(addError) != exitUsage {
+		t.Errorf("add of the old form = %v, want a usage refusal", addError)
+	}
+}
+
 func TestPagesListAndGetShowServedBytesAndNeverZeroForUnmeasured(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("docs")

@@ -36,6 +36,11 @@ func TestASCIIHostnameWritesInternationalisedLabelsInTheirXNForm(t *testing.T) {
 		// Hyphens in the third and fourth position are in common use and
 		// browsers accept them.
 		{"r3---sn-abc.example.com", "r3---sn-abc.example.com"},
+		// ASCII a hostname cannot carry is passed on for the platform to
+		// refuse with its own sentence (a wildcard, an IP address).
+		{"_dmarc.Example.com", "_dmarc.example.com"},
+		{"*.example.com", "*.example.com"},
+		{"[::1]", "[::1]"},
 	} {
 		got, convertError := ASCIIHostname(testCase.hostname)
 		if convertError != nil || got != testCase.want {
@@ -53,8 +58,6 @@ func TestASCIIHostnameRefusesNamesABrowserWouldNotLookUp(t *testing.T) {
 		// plain ASCII.
 		"xn--a.example",
 		"xn--abc-.example",
-		"www.exa_mple.com",
-		"www.exa mple.com",
 	} {
 		got, convertError := ASCIIHostname(hostname)
 		if convertError == nil {
@@ -64,6 +67,32 @@ func TestASCIIHostnameRefusesNamesABrowserWouldNotLookUp(t *testing.T) {
 		if !strings.Contains(convertError.Error(), "is not a domain name a browser can look up") {
 			t.Errorf("ASCIIHostname(%q) refused with %q, which does not say why", hostname, convertError)
 		}
+	}
+}
+
+func TestClaimedHostnamePassesAPlainASCIINameThroughForVerifyAndRemove(t *testing.T) {
+	for _, testCase := range []struct {
+		hostname string
+		want     string
+	}{
+		// What the earlier encoder claimed for ｗｗｗ.example.com: its
+		// xn-- label decodes to fullwidth letters UTS #46 maps away, so
+		// ASCIIHostname refuses it, but the platform holds it by this name.
+		{"xn--8i7caa.example.com", "xn--8i7caa.example.com"},
+		{"  WWW.Example.COM. ", "www.example.com"},
+		{"bücher.example", "xn--bcher-kva.example"},
+		{"ｗｗｗ.example.com", "www.example.com"},
+	} {
+		got, convertError := ClaimedHostname(testCase.hostname)
+		if convertError != nil || got != testCase.want {
+			t.Errorf("ClaimedHostname(%q) = %q, %v; want %q", testCase.hostname, got, convertError, testCase.want)
+		}
+	}
+	if _, convertError := ASCIIHostname("xn--8i7caa.example.com"); convertError == nil {
+		t.Error("ASCIIHostname accepted xn--8i7caa.example.com, so this test no longer covers the old claims")
+	}
+	if _, convertError := ClaimedHostname("xn--bü.example"); convertError == nil {
+		t.Error("ClaimedHostname accepted a non-ASCII label already in its xn-- form")
 	}
 }
 
