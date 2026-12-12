@@ -612,12 +612,18 @@ shared by every shell and agent session on the machine.`,
 				return fmt.Errorf("deprovisioning Proxmox VE cluster: %w", deprovisionError)
 			}
 			if format != outputDefault {
+				if force {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), proxmoxForcedDeprovisionHint(clusterID))
+				}
 				return encodeStructured(cmd.OutOrStdout(), format, result)
 			}
 			fmt.Printf("Proxmox VE cluster deprovision initiated.\n")
 			fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
 			if result.OperationID != nil && *result.OperationID != "" {
 				fmt.Printf("  Operation ID: %s\n", *result.OperationID)
+			}
+			if force {
+				fmt.Println(proxmoxForcedDeprovisionHint(clusterID))
 			}
 			return nil
 		case cloudClusterKindMorpheus:
@@ -755,7 +761,7 @@ func init() {
 	// so existing scripts don't break on an unknown flag; see DEPRECATIONS.md.
 	_ = clusterDeprovisionCmd.Flags().MarkDeprecated("auto-delete",
 		"the backend does not support it; deprovision never deletes the cluster record (use 'ankra delete cluster' afterwards)")
-	clusterDeprovisionCmd.Flags().Bool("force", false, "Force the teardown of a cloud cluster of any kind: skip the in-cluster agent's uninstall of the stack resources and tolerate infrastructure that can no longer be reached. On UpCloud, Hetzner, OVH, DigitalOcean and AWS it also deletes leftover load balancers; on Proxmox it finishes the teardown when the host or jumphost is unreachable, leaving the VMs behind. It never decides the persistent volumes: they are deleted only with --accept-volume-data-loss or a yes at the prompt, and a cluster whose retention_policy is retain keeps them. No effect on an imported cluster")
+	clusterDeprovisionCmd.Flags().Bool("force", false, "Force the teardown of a cloud cluster of any kind: skip the in-cluster agent's uninstall of the stack resources and tolerate infrastructure that can no longer be reached. On UpCloud, Hetzner, OVH, DigitalOcean and AWS it also deletes leftover load balancers; on Proxmox it finishes the teardown when the host or jumphost is unreachable, leaving the VMs behind ('ankra cluster proxmox left-behind-vms <cluster_id>' lists them). It never decides the persistent volumes: they are deleted only with --accept-volume-data-loss or a yes at the prompt, and a cluster whose retention_policy is retain keeps them. No effect on an imported cluster")
 	clusterDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt (not the persistent volume acknowledgement)")
 	registerAcceptVolumeDataLossFlag(clusterDeprovisionCmd)
 

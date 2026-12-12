@@ -1251,6 +1251,7 @@ type APIClient interface {
 	ListProxmoxBridges(credentialID, node string) ([]client.ProxmoxBridge, error)
 	ListProxmoxTemplates(credentialID, node string) ([]client.ProxmoxTemplate, error)
 	ListProxmoxSizes() ([]client.ProxmoxSize, error)
+	ListProxmoxLeftBehindVMs(clusterID string) (*client.ProxmoxLeftBehindVMs, error)
 
 	ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxCredential(request client.CreateProxmoxCredentialRequest) (*client.CreateProxmoxCredentialResponse, error)
