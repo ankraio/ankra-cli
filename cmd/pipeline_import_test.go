@@ -355,7 +355,7 @@ func (call importToolCall) String() string {
 // host the import is told it is on.
 type importTools struct {
 	remoteURL string
-	// pushURL is what origin pushes to, when not remoteURL.
+	// pushURL is what origin pushes to, when not remoteURL: one URL a line.
 	pushURL string
 	// beforePush runs just before the import's push, as something else
 	// changing origin meanwhile would; afterFetch just after its fetch.
@@ -394,9 +394,9 @@ func stubImportTools(t *testing.T, tools *importTools) *importTools {
 		switch {
 		case full == "git remote get-url origin" && tools.remoteURL != "":
 			return tools.remoteURL + "\n", "", nil
-		case full == "git remote get-url --push origin" && tools.pushURL != "":
+		case full == "git remote get-url --push --all origin" && tools.pushURL != "":
 			return tools.pushURL + "\n", "", nil
-		case full == "git remote get-url --push origin" && tools.remoteURL != "":
+		case full == "git remote get-url --push --all origin" && tools.remoteURL != "":
 			return tools.remoteURL + "\n", "", nil
 		case name == "git":
 			if arguments[0] == "push" && tools.beforePush != nil {
@@ -2481,4 +2481,259 @@ func TestPipelineImportRecognisesASelfManagedGitLab(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestPipelineImportPushesToExactlyOneRepository(t *testing.T) {
+	addElsewhere := func(t *testing.T) string {
+		t.Helper()
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.git")
+		runImportTestGit(t, filepath.Dir(elsewhere), "init", "--quiet", "--bare", elsewhere)
+		return elsewhere
+	}
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, fixture *importGitFixture, elsewhere string)
+	}{
+		{name: "a second url", prepare: func(t *testing.T, fixture *importGitFixture, elsewhere string) {
+			fixture.git(t, "config", "--add", "remote.origin.url", elsewhere)
+		}},
+		{name: "two pushurl entries, one of them origin itself", prepare: func(t *testing.T, fixture *importGitFixture, elsewhere string) {
+			fixture.git(t, "config", "--add", "remote.origin.pushurl", fixture.origin)
+			fixture.git(t, "config", "--add", "remote.origin.pushurl", elsewhere)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+			elsewhere := addElsewhere(t)
+			tc.prepare(t, fixture, elsewhere)
+			tools := stubImportTools(t, &importTools{})
+			mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+			_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+			if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+				!strings.Contains(executeError.Error(), "origin pushes to 2 URLs ("+fixture.origin+", "+elsewhere+")") {
+				t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+			}
+			if mock.convertCalls != 0 || len(tools.writingCalls()) != 0 || fixture.originRefs(t) != "refs/heads/main" ||
+				runImportTestGit(t, elsewhere, "for-each-ref") != "" {
+				t.Fatalf("a refusal comes before anything: convert %d, %v", mock.convertCalls, tools.writingCalls())
+			}
+		})
+	}
+}
+
+func TestPipelineImportComparesPushAndFetchURLs(t *testing.T) {
+	cases := []struct {
+		fetch string
+		push  string
+		same  bool
+	}{
+		{"https://github.com/Acme/shop.git", "git@github.com:acme/shop", true},
+		{"ssh://git@ssh.github.com:443/acme/shop.git", "https://github.com/acme/shop", true},
+		{"https://github.com/acme/shop.git", "https://github.com/acme/other.git", false},
+		{"ssh://git@git.example.com:2222/team/app.git", "git@git.example.com:team/app.git", false},
+		{"ssh://git@git.example.com:2222/team/app.git", "ssh://git@git.example.com:2222/team/app", true},
+		{"http://git.example.com:8080/team/app.git", "https://git.example.com/team/app.git", false},
+		{"https://bitbucket.corp.example/scm/proj/repo.git", "ssh://git@bitbucket.corp.example:7999/proj/repo.git", true},
+		{"https://bitbucket.corp.example/scm/proj/repo.git", "ssh://git@bitbucket.corp.example:7999/proj/other.git", false},
+		{"https://gitlab.corp.example/team/app.git", "ssh://git@gitlab.corp.example:2222/team/app.git", true},
+		{"https://gitlab.corp.example/team/app.git", "https://gitlab.corp.example/team/App.git", false},
+		{"file:///srv/git/app.git", "/srv/git/app.git", true},
+		{"file:///srv/git/app.git", "/srv/git/../git/app.git/", true},
+		{"/srv/git/app.git", "/srv/git/other.git", false},
+		{"/srv/git/app.git", "ssh://srv/git/app.git", false},
+	}
+	for _, tc := range cases {
+		if got := importSameRepository(tc.fetch, tc.push, ""); got != tc.same {
+			t.Errorf("importSameRepository(%q, %q) = %v, want %v", tc.fetch, tc.push, got, tc.same)
+		}
+	}
+	t.Run("a port-only difference is refused", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		stubImportTools(t, &importTools{remoteURL: "ssh://git@git.example.com:2222/team/app.git",
+			pushURL: "git@git.example.com:team/app.git"})
+		_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout)
+		if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+			!strings.Contains(executeError.Error(), "origin is fetched from ssh://git.example.com:2222/team/app.git but pushes "+
+				"to git.example.com:team/app.git") {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+	})
+	t.Run("file:// and the plain path of the same repository", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		fixture.git(t, "remote", "set-url", "origin", "file://"+fixture.origin)
+		fixture.git(t, "config", "remote.origin.pushurl", fixture.origin)
+		stubImportTools(t, &importTools{})
+		if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout); executeError != nil {
+			t.Fatal(executeError)
+		}
+		if fixture.originRefs(t) != "refs/heads/ankra/import-github-actions\nrefs/heads/main" {
+			t.Fatalf("origin = %s", fixture.originRefs(t))
+		}
+	})
+}
+
+func TestPipelineImportRedactsRemoteURLs(t *testing.T) {
+	for _, tc := range []struct{ remoteURL, want string }{
+		{"https://ghp_tokenvalue@github.com/acme/shop.git", "https://github.com/acme/shop.git"},
+		{"https://bot:ghp_tokenvalue@github.com/acme/shop.git", "https://github.com/acme/shop.git"},
+		{"ssh://ghp_tokenvalue@git.example.com:2222/team/app.git", "ssh://git.example.com:2222/team/app.git"},
+		{"ghp_tokenvalue@git.example.com:team/app.git", "git.example.com:team/app.git"},
+		{"https://ghp_tokenvalue@git.example.com/%zz", "<unparseable remote>"},
+		{"/srv/git/app.git", "/srv/git/app.git"},
+		{"file:///srv/git/app.git", "file:///srv/git/app.git"},
+	} {
+		if got := importRedactRemoteURL(tc.remoteURL); got != tc.want {
+			t.Errorf("importRedactRemoteURL(%q) = %q, want %q", tc.remoteURL, got, tc.want)
+		}
+	}
+	t.Run("a token as the user name is not printed", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		stubImportTools(t, &importTools{remoteURL: "https://github.com/acme/shop.git",
+			pushURL: "https://ghp_tokenvalue@github.com/acme/other.git"})
+		output, errorOutput, executeError := runPipelineImportTest(t,
+			&pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}, "--directory", fixture.checkout)
+		if executeError == nil || !strings.Contains(executeError.Error(), "https://github.com/acme/other.git") {
+			t.Fatalf("error = %v", executeError)
+		}
+		if strings.Contains(executeError.Error()+output+errorOutput, "ghp_tokenvalue") {
+			t.Fatal("the token was printed")
+		}
+	})
+}
+
+func TestPipelineImportBlamesTheHookOnlyForAHookRefusal(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	// Husky v9: core.hooksPath points at .husky/_, whose pre-push runs the
+	// project's hook and passes when there is none.
+	if makeError := os.MkdirAll(filepath.Join(fixture.checkout, ".husky", "_"), 0o755); makeError != nil {
+		t.Fatal(makeError)
+	}
+	writeImportHook(t, filepath.Join(fixture.checkout, ".husky", "_", "pre-push"), "exit 0\n")
+	fixture.git(t, "config", "core.hooksPath", ".husky/_")
+	tools := stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	tools.beforePush = func() {
+		// The repository is gone from origin's end, as with an expired token
+		// or a deleted repository: git exits 128 before any status line.
+		if renameError := os.Rename(fixture.origin, fixture.origin+".gone"); renameError != nil {
+			t.Fatal(renameError)
+		}
+	}
+	mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+	_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+	if executeError == nil || strings.Contains(executeError.Error(), "pre-push hook") ||
+		!strings.Contains(executeError.Error(), "(exit status 128): fatal:") ||
+		!strings.Contains(executeError.Error(), "nothing was pushed, and nothing on Ankra Pipelines was changed") {
+		t.Fatalf("error = %v, want git's own error and no blame on the hook", executeError)
+	}
+	if mock.platformCalls() != 0 {
+		t.Fatalf("platform calls = %d", mock.platformCalls())
+	}
+}
+
+func TestPipelineImportCapsWhatAHookSays(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	writeImportHook(t, filepath.Join(fixture.checkout, ".git", "hooks", "pre-push"),
+		"i=0\nwhile [ $i -lt 60 ]; do echo \"line $i $(printf '%0400d' 0)\" >&2; i=$((i+1)); done\nexit 1\n")
+	stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+		"--directory", fixture.checkout)
+	if executeError == nil || !strings.Contains(executeError.Error(), "your pre-push hook (.git/hooks/pre-push) refused the push") ||
+		!strings.Contains(executeError.Error(), "(40 earlier lines left out)") || strings.Contains(executeError.Error(), "line 39 ") ||
+		!strings.Contains(executeError.Error(), "line 59 ") || len(executeError.Error()) > 20*320+400 {
+		t.Fatalf("error (%d characters) = %.400s", len(executeError.Error()), executeError)
+	}
+}
+
+func TestPipelineImportReadsEveryPushStatusLine(t *testing.T) {
+	const reference = "refs/heads/ankra/import-github-actions"
+	porcelain := "To first.example:acme/shop.git\n*\tabc:" + reference + "\t[new branch]\nDone\n" +
+		"To second.example:acme/shop.git\n!\tabc:" + reference + "\t[remote rejected] (pre-receive hook declined)\nDone\n"
+	outcome := readImportPushOutcome(porcelain, reference)
+	if !outcome.reached || len(outcome.statuses) != 2 || outcome.stale {
+		t.Fatalf("outcome = %+v, want the created branch seen", outcome)
+	}
+	if rejected := readImportPushOutcome("!\tabc:"+reference+"\t[rejected] (stale info)\n", reference); rejected.reached ||
+		!rejected.stale {
+		t.Fatalf("outcome = %+v", rejected)
+	}
+}
+
+func TestPipelineImportNeverReadsThroughALinkedDirectory(t *testing.T) {
+	for _, arguments := range [][]string{{"--no-pull-request"}, {"--dry-run"}} {
+		t.Run(arguments[0], func(t *testing.T) {
+			root := repositoryWithFiles(t, "README.md")
+			outside := t.TempDir()
+			writeImportFiles(t, outside, "workflows/ci.yml")
+			if linkError := os.Symlink(outside, filepath.Join(root, ".github")); linkError != nil {
+				t.Fatal(linkError)
+			}
+			stubImportTools(t, &importTools{})
+			mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+			_, _, executeError := runPipelineImportTest(t, mock, append([]string{"--directory", root}, arguments...)...)
+			if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+				!strings.Contains(executeError.Error(), root+"'s .github is a symbolic link (to "+outside+")") {
+				t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+			}
+			if mock.convertCalls != 0 {
+				t.Fatal("a file outside the repository was sent to the platform")
+			}
+		})
+	}
+	t.Run("a linked workflow in the checkout is named as not compared", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		workflow := filepath.Join(fixture.checkout, ".github", "workflows", "ci.yml")
+		if removeError := os.Remove(workflow); removeError != nil {
+			t.Fatal(removeError)
+		}
+		if linkError := os.Symlink("../../README.md", workflow); linkError != nil {
+			t.Fatal(linkError)
+		}
+		stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		output, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout, "--dry-run", "-o", "json")
+		if executeError != nil {
+			t.Fatal(executeError)
+		}
+		decoded := decodeImportResult(t, output)
+		if fmt.Sprint(decoded["local_skipped"]) != "[.github/workflows/ci.yml]" ||
+			!strings.Contains(fmt.Sprint(decoded["source_note"]), "This checkout's .github/workflows/ci.yml is a symbolic link "+
+				"the import does not follow, so it was not compared with origin/main's.") {
+			t.Fatalf("local_skipped = %v, source_note = %v", decoded["local_skipped"], decoded["source_note"])
+		}
+	})
+}
+
+func TestPipelineImportCleansUpItsReferenceWhenInterrupted(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tools := stubImportTools(t, &importTools{})
+	tools.afterFetch = cancel
+	_, _ = fetchImportBase(ctx, fixture.checkout, "main")
+	if leftover := fixture.git(t, "for-each-ref", "refs/ankra-import"); leftover != "" {
+		t.Fatalf("an interrupted import left its reference behind: %s", leftover)
+	}
+}
+
+func TestPipelineImportKeepsNoCopyWhenNothingIsReplaced(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions),
+		repositories:      []client.PipelineRepository{{ID: "r1", Provider: "github", Owner: "acme", Name: "shop"}},
+		currentDefinition: &client.PipelineDefinition{Source: "generated", SpecYAML: "kind: Pipeline\n"},
+		putError:          errors.New("the pipeline cannot be planned")}
+	output, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout, "-o", "json")
+	if executeError != nil {
+		t.Fatal(executeError)
+	}
+	decoded := decodeImportResult(t, output)
+	if decoded["definition_recorded"] != false || decoded["previous_definition_path"] != nil {
+		t.Fatalf("definition_recorded = %v, previous_definition_path = %v", decoded["definition_recorded"],
+			decoded["previous_definition_path"])
+	}
+	if kept, _ := os.ReadDir(filepath.Join(fixture.checkout, ".git", "ankra-import")); len(kept) != 0 {
+		t.Fatalf("a copy was kept of a definition that was not replaced: %v", kept)
+	}
 }

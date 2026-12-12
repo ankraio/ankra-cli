@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -98,12 +99,24 @@ func importAllLines(output string) string {
 	return strings.Join(lines, " / ")
 }
 
-// importSymbolicLinkRefusal refuses a CI file that is a symbolic link: the
-// import reads files as the repository holds them and never follows a link,
-// which may point out of the repository.
+// importLinkError is a CI file, or a directory on the way to one, that is a
+// symbolic link: the import reads files as the repository holds them and
+// never follows a link, which may point out of the repository.
+type importLinkError struct {
+	where  string
+	path   string
+	target string
+}
+
+func (linkError *importLinkError) Error() string {
+	return fmt.Sprintf("%s %s is a symbolic link (to %s), and the import does not follow symbolic links, so it cannot "+
+		"convert it: commit what it points at in its place; nothing was read from it or written", linkError.where,
+		linkError.path, linkError.target)
+}
+
+// importSymbolicLinkRefusal refuses a symbolic link on a CI file's path.
 func importSymbolicLinkRefusal(where string, repositoryPath string, target string) error {
-	return withExitCode(exitBlocked, fmt.Errorf("%s %s is a symbolic link (to %s), and the import does not follow symbolic "+
-		"links, so it cannot convert it: commit the file itself in its place; nothing was written", where, repositoryPath, target))
+	return withExitCode(exitBlocked, &importLinkError{where: where, path: repositoryPath, target: target})
 }
 
 // importTree is where the import reads a CI configuration from: the
@@ -126,16 +139,41 @@ type importDirectoryTree struct {
 	root string
 }
 
-func (tree importDirectoryTree) readFile(repositoryPath string) ([]byte, error) {
-	filePath := filepath.Join(tree.root, filepath.FromSlash(repositoryPath))
-	if info, statError := os.Lstat(filePath); statError == nil && info.Mode()&os.ModeSymlink != 0 {
-		target, _ := os.Readlink(filePath)
-		return nil, importSymbolicLinkRefusal(tree.root+"'s", repositoryPath, target)
+// refuseLinks refuses a path inside the root on which any component, the
+// last one included, is a symbolic link: .github, .github/workflows or the
+// file itself could point out of the repository, and what is read is sent to
+// the platform. A missing component is left to the read to report.
+func (tree importDirectoryTree) refuseLinks(repositoryPath string) error {
+	current, walked := tree.root, ""
+	for _, component := range strings.Split(repositoryPath, "/") {
+		current = filepath.Join(current, component)
+		if walked != "" {
+			walked += "/"
+		}
+		walked += component
+		info, statError := os.Lstat(current)
+		if statError != nil {
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, _ := os.Readlink(current)
+			return importSymbolicLinkRefusal(tree.root+"'s", walked, target)
+		}
 	}
-	return os.ReadFile(filePath)
+	return nil
+}
+
+func (tree importDirectoryTree) readFile(repositoryPath string) ([]byte, error) {
+	if linkError := tree.refuseLinks(repositoryPath); linkError != nil {
+		return nil, linkError
+	}
+	return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(repositoryPath)))
 }
 
 func (tree importDirectoryTree) listFiles(repositoryPath string) ([]string, error) {
+	if linkError := tree.refuseLinks(repositoryPath); linkError != nil {
+		return nil, linkError
+	}
 	entries, readError := os.ReadDir(filepath.Join(tree.root, filepath.FromSlash(repositoryPath)))
 	if readError != nil {
 		if errors.Is(readError, os.ErrNotExist) {
@@ -290,10 +328,13 @@ func (tree importCommitTree) missingHint() string {
 // repository's root, and the reader that finds it. A reader answers no files
 // and no error when the format is not there.
 type pipelineImportSource struct {
-	Format    string
-	Label     string
-	LooksFor  string
-	readFiles func(tree importTree) ([]client.CISourceFile, error)
+	Format   string
+	Label    string
+	LooksFor string
+	// singlePath is the one file of a format whose configuration is one file;
+	// "" for GitHub Actions, which reads every workflow in its directory.
+	singlePath string
+	readFiles  func(tree importTree) ([]client.CISourceFile, error)
 }
 
 // pipelineImportSources is every format the import converts, in the order
@@ -301,11 +342,11 @@ type pipelineImportSource struct {
 var pipelineImportSources = []pipelineImportSource{
 	{Format: client.CIFormatGitHubActions, Label: "GitHub Actions", LooksFor: ".github/workflows/*.yml or *.yaml",
 		readFiles: readGitHubWorkflowFiles},
-	{Format: client.CIFormatGitLabCI, Label: "GitLab CI", LooksFor: ".gitlab-ci.yml",
+	{Format: client.CIFormatGitLabCI, Label: "GitLab CI", LooksFor: ".gitlab-ci.yml", singlePath: ".gitlab-ci.yml",
 		readFiles: singleCIFileReader(".gitlab-ci.yml")},
 	{Format: client.CIFormatBitbucketPipelines, Label: "Bitbucket Pipelines", LooksFor: "bitbucket-pipelines.yml",
-		readFiles: singleCIFileReader("bitbucket-pipelines.yml")},
-	{Format: client.CIFormatCircleCI, Label: "CircleCI", LooksFor: ".circleci/config.yml",
+		singlePath: "bitbucket-pipelines.yml", readFiles: singleCIFileReader("bitbucket-pipelines.yml")},
+	{Format: client.CIFormatCircleCI, Label: "CircleCI", LooksFor: ".circleci/config.yml", singlePath: ".circleci/config.yml",
 		readFiles: singleCIFileReader(".circleci/config.yml")},
 }
 
@@ -587,6 +628,7 @@ type pipelineImportResult struct {
 	Base                   string               `json:"base,omitempty" yaml:"base,omitempty"`
 	BaseCommit             string               `json:"base_commit,omitempty" yaml:"base_commit,omitempty"`
 	LocalDifferences       []string             `json:"local_differences,omitempty" yaml:"local_differences,omitempty"`
+	LocalSkipped           []string             `json:"local_skipped,omitempty" yaml:"local_skipped,omitempty"`
 	SourceNote             string               `json:"source_note,omitempty" yaml:"source_note,omitempty"`
 	Conversion             *client.CIConversion `json:"conversion" yaml:"conversion"`
 	Report                 string               `json:"report" yaml:"report"`
@@ -730,12 +772,18 @@ func (run *pipelineImportRun) execute() error {
 	if run.checkout != nil {
 		run.result.Base, run.result.BaseCommit = run.checkout.base, run.checkout.baseCommit
 		run.result.Host, run.result.Provider = run.checkout.remote.Host, run.checkout.remote.provider()
-		run.result.LocalDifferences = importLocalDifferences(source, files, options.directory)
+		run.result.LocalDifferences, run.result.LocalSkipped = importLocalDifferences(source, files, options.directory)
+		var notes []string
 		if len(run.result.LocalDifferences) > 0 {
-			run.result.SourceNote = fmt.Sprintf("This checkout's %s files differ from origin/%s's (%s): the %s converts "+
+			notes = append(notes, fmt.Sprintf("This checkout's %s files differ from origin/%s's (%s): the %s converts "+
 				"origin/%s's, so push those changes first if they belong in it.", source.Label, run.checkout.base,
-				strings.Join(run.result.LocalDifferences, ", "), run.checkout.remote.reviewNoun(), run.checkout.base)
+				strings.Join(run.result.LocalDifferences, ", "), run.checkout.remote.reviewNoun(), run.checkout.base))
 		}
+		if len(run.result.LocalSkipped) > 0 {
+			notes = append(notes, fmt.Sprintf("This checkout's %s is a symbolic link the import does not follow, so it was "+
+				"not compared with origin/%s's.", strings.Join(run.result.LocalSkipped, ", "), run.checkout.base))
+		}
+		run.result.SourceNote = strings.Join(notes, " ")
 	}
 
 	conversion, convertError := apiClient.ConvertCIConfiguration(run.ctx, client.CIConversionRequest{
@@ -954,7 +1002,11 @@ func (run *pipelineImportRun) openPullRequest(conversion *client.CIConversion, b
 
 	// 1. The push. Until it lands nothing has changed anywhere but in this
 	// checkout's object store.
-	pushOutput, pushError := pushImportCommit(run.ctx, options.directory, commit, branch)
+	pushOutput, pushed, pushError := pushImportCommit(run.ctx, options.directory, commit, branch)
+	if pushError != nil && pushed {
+		run.result.Pushed = true
+		return run.fail(fmt.Errorf("%w; nothing on Ankra Pipelines was changed", pushError))
+	}
 	if pushError != nil {
 		return run.fail(withExitCode(exitCodeFor(pushError), fmt.Errorf(
 			"%w; nothing was pushed, and nothing on Ankra Pipelines was changed", pushError)))
@@ -1095,15 +1147,12 @@ func prepareImportCheckout(ctx context.Context, options pipelineImportOptions) (
 		return nil, withExitCode(exitUsage, fmt.Errorf("--provider %s, but origin is on %s, which the import knows as %s; "+
 			"drop --provider", options.provider, checkout.remote.Host, checkout.remote.Kind))
 	}
-	// A pushurl or pushInsteadOf can send the push to another repository
-	// than the one the base is fetched from: the pull request would then be
-	// built on one repository and opened from another.
-	if pushURL, pushError := importGit(ctx, directory, nil, "remote", "get-url", "--push", "origin"); pushError == nil &&
-		pushURL != "" && importRepositoryIdentity(pushURL, options.provider) != importRepositoryIdentity(remoteURL, options.provider) {
-		return nil, withExitCode(exitBlocked, fmt.Errorf("origin is fetched from %s but pushes to %s (a pushurl or "+
-			"pushInsteadOf setting), so the import would build on one repository and push to another; it stopped before "+
-			"writing anything: make origin push where it fetches, or run it from a checkout whose origin does",
-			importRedactRemoteURL(remoteURL), importRedactRemoteURL(pushURL)))
+	// A pushurl or pushInsteadOf can send the push to another repository than
+	// the one the base is fetched from, and a second url or pushurl sends it
+	// to every one of them: the pull request would then be built on one
+	// repository and its branch pushed to others.
+	if pushRefusal := importCheckPushURLs(ctx, directory, remoteURL, options.provider); pushRefusal != nil {
+		return nil, pushRefusal
 	}
 	if options.branch != "" {
 		if branchError := validateImportBranch(ctx, directory, "--branch", options.branch); branchError != nil {
@@ -1139,14 +1188,53 @@ func prepareImportCheckout(ctx context.Context, options pipelineImportOptions) (
 	return checkout, nil
 }
 
+// importCheckPushURLs refuses an origin that does not push to exactly one
+// repository, the one its fetch URL names.
+func importCheckPushURLs(ctx context.Context, directory string, remoteURL string, provider string) error {
+	listing, listError := importGit(ctx, directory, nil, "remote", "get-url", "--push", "--all", "origin")
+	if listError != nil {
+		return fmt.Errorf("could not read where origin pushes to: %w", listError)
+	}
+	var pushURLs []string
+	for _, line := range strings.Split(listing, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			pushURLs = append(pushURLs, trimmed)
+		}
+	}
+	switch {
+	case len(pushURLs) > 1:
+		printed := make([]string, 0, len(pushURLs))
+		for _, pushURL := range pushURLs {
+			printed = append(printed, importRedactRemoteURL(pushURL))
+		}
+		return withExitCode(exitBlocked, fmt.Errorf("origin pushes to %d URLs (%s), and the import pushes its branch to "+
+			"exactly one, the repository it fetches the base from; it stopped before writing anything: leave origin one "+
+			"push URL, or run it from a checkout whose origin has one", len(pushURLs), strings.Join(printed, ", ")))
+	case len(pushURLs) == 1 && !importSameRepository(remoteURL, pushURLs[0], provider):
+		return withExitCode(exitBlocked, fmt.Errorf("origin is fetched from %s but pushes to %s (a pushurl or "+
+			"pushInsteadOf setting), so the import would build on one repository and push to another; it stopped before "+
+			"writing anything: make origin push where it fetches, or run it from a checkout whose origin does",
+			importRedactRemoteURL(remoteURL), importRedactRemoteURL(pushURLs[0])))
+	}
+	return nil
+}
+
 // fetchImportBase fetches origin's base branch into a reference of the
-// import's own and answers the commit it names, then deletes the reference.
-// FETCH_HEAD is never read: anything else that fetches in this checkout at
-// the same time rewrites it. --refmap= keeps the fetch from moving the
-// checkout's remote-tracking branches.
+// import's own and answers the commit it names, then deletes the reference,
+// also when the command is interrupted. FETCH_HEAD is never read: anything
+// else that fetches in this checkout at the same time rewrites it. --refmap=
+// keeps the fetch from moving the checkout's remote-tracking branches.
 func fetchImportBase(ctx context.Context, directory string, base string) (string, error) {
-	reference := fmt.Sprintf("refs/ankra-import/base-%d", os.Getpid())
-	defer func() { _, _ = importGit(ctx, directory, nil, "update-ref", "-d", reference) }()
+	suffix := make([]byte, 6)
+	if _, randomError := cryptorand.Read(suffix); randomError != nil {
+		return "", randomError
+	}
+	reference := fmt.Sprintf("refs/ankra-import/base-%d-%x", os.Getpid(), suffix)
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_, _ = importGit(cleanup, directory, nil, "update-ref", "-d", reference)
+	}()
 	if _, fetchError := importGit(ctx, directory, nil, "fetch", "--quiet", "--no-tags", "--refmap=", "origin",
 		"+refs/heads/"+base+":"+reference); fetchError != nil {
 		return "", fetchError
@@ -1158,30 +1246,124 @@ func fetchImportBase(ctx context.Context, directory string, base string) (string
 	return baseCommit, nil
 }
 
-// importRepositoryIdentity is the repository a remote URL names, so the same
-// one over SSH and HTTPS compares equal: host and path on a known host,
-// host and path without ".git" on another, the cleaned path otherwise.
-func importRepositoryIdentity(remoteURL string, provider string) string {
-	if remote, parseError := parseImportRemoteAs(remoteURL, provider); parseError == nil {
-		return strings.ToLower(remote.webHost() + "/" + remote.Repository.FullName())
-	}
-	if host, repositoryPath, splitError := splitRemoteURL(remoteURL); splitError == nil && host != "" {
-		return strings.ToLower(host) + "/" + strings.TrimSuffix(strings.Trim(repositoryPath, "/"), ".git")
-	}
-	return filepath.Clean(strings.TrimSpace(remoteURL))
+// importPublicHosts are the hosted services whose SSH aliases and ports
+// (ssh.github.com:443, altssh.gitlab.com:443) all reach the same repository.
+var importPublicHosts = map[string]bool{"github.com": true, "gitlab.com": true, "bitbucket.org": true}
+
+// importRemoteLocation is where a remote URL points: the transport (ssh,
+// http, git, file), the host, the port (the transport's default when the
+// URL names none) and the repository path.
+type importRemoteLocation struct {
+	transport string
+	host      string
+	port      string
+	path      string
 }
 
-// importRedactRemoteURL drops a password or token from a remote URL before
-// it is printed.
+// readImportRemoteLocation reads a remote URL the way git does: a URL with a
+// scheme, an scp-like host:path, or a local path. ok is false for a URL it
+// cannot read.
+func readImportRemoteLocation(remoteURL string) (importRemoteLocation, bool) {
+	trimmed := strings.TrimSpace(remoteURL)
+	trimRepository := func(repositoryPath string) string {
+		return strings.TrimSuffix(strings.Trim(repositoryPath, "/"), ".git")
+	}
+	if strings.Contains(trimmed, "://") {
+		parsed, parseError := url.Parse(trimmed)
+		if parseError != nil {
+			return importRemoteLocation{}, false
+		}
+		location := importRemoteLocation{host: strings.ToLower(parsed.Hostname()), port: parsed.Port()}
+		defaults := map[string]string{"ssh": "22", "http": "80", "https": "443", "git": "9418"}
+		switch scheme := strings.ToLower(parsed.Scheme); scheme {
+		case "ssh", "git+ssh", "ssh+git":
+			location.transport, location.path = "ssh", trimRepository(parsed.Path)
+			if location.port == "" {
+				location.port = defaults["ssh"]
+			}
+		case "http", "https":
+			// Bitbucket Data Center serves a repository over HTTPS under
+			// /scm/ and over SSH without it.
+			location.transport = "http"
+			location.path = strings.TrimPrefix(trimRepository(parsed.Path), "scm/")
+			if location.port == "" {
+				location.port = defaults[scheme]
+			}
+		case "git":
+			location.transport, location.path = "git", trimRepository(parsed.Path)
+			if location.port == "" {
+				location.port = defaults["git"]
+			}
+		case "file":
+			return importRemoteLocation{transport: "file", path: filepath.Clean(parsed.Path)}, true
+		default:
+			return importRemoteLocation{}, false
+		}
+		return location, location.host != ""
+	}
+	colon, slash := strings.Index(trimmed, ":"), strings.Index(trimmed, "/")
+	if colon > 0 && (slash < 0 || colon < slash) && !filepath.IsAbs(trimmed) {
+		host := trimmed[:colon]
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			host = host[at+1:]
+		}
+		return importRemoteLocation{transport: "ssh", host: strings.ToLower(host), port: "22",
+			path: trimRepository(trimmed[colon+1:])}, host != ""
+	}
+	if trimmed == "" {
+		return importRemoteLocation{}, false
+	}
+	return importRemoteLocation{transport: "file", path: filepath.Clean(trimmed)}, true
+}
+
+// importSameRepository answers whether two remote URLs name the same
+// repository, so the same one over SSH and HTTPS is not refused. On GitHub,
+// GitLab.com and Bitbucket Cloud the repository is its owner and name. On any
+// other host it is the host and the path, and two URLs over the same
+// transport must use the same port too: two ports of one host may be two
+// servers. A URL it cannot read is the same only as itself. When in doubt the
+// answer is no, and the import refuses.
+func importSameRepository(left string, right string, provider string) bool {
+	leftRemote, leftError := parseImportRemoteAs(left, provider)
+	rightRemote, rightError := parseImportRemoteAs(right, provider)
+	if leftError == nil && rightError == nil && importPublicHosts[leftRemote.webHost()] &&
+		importPublicHosts[rightRemote.webHost()] {
+		return strings.EqualFold(leftRemote.webHost()+"/"+leftRemote.Repository.FullName(),
+			rightRemote.webHost()+"/"+rightRemote.Repository.FullName())
+	}
+	leftLocation, leftRead := readImportRemoteLocation(left)
+	rightLocation, rightRead := readImportRemoteLocation(right)
+	if !leftRead || !rightRead {
+		return strings.TrimSpace(left) == strings.TrimSpace(right)
+	}
+	if leftLocation.host != rightLocation.host || leftLocation.path != rightLocation.path ||
+		(leftLocation.transport == "file") != (rightLocation.transport == "file") {
+		return false
+	}
+	return leftLocation.transport != rightLocation.transport || leftLocation.port == rightLocation.port
+}
+
+// importRedactRemoteURL is a remote URL fit to print: with no user name or
+// password, either of which may be a token. A URL it cannot read prints as
+// its host, or not at all.
 func importRedactRemoteURL(remoteURL string) string {
-	parsed, parseError := url.Parse(strings.TrimSpace(remoteURL))
-	if parseError != nil || parsed.User == nil {
-		return remoteURL
+	trimmed := strings.TrimSpace(remoteURL)
+	if strings.Contains(trimmed, "://") {
+		parsed, parseError := url.Parse(trimmed)
+		if parseError != nil {
+			return "<unparseable remote>"
+		}
+		parsed.User = nil
+		return parsed.String()
 	}
-	if _, hasPassword := parsed.User.Password(); hasPassword {
-		parsed.User = url.UserPassword(parsed.User.Username(), "redacted")
+	location, isRead := readImportRemoteLocation(trimmed)
+	switch {
+	case !isRead:
+		return "<unparseable remote>"
+	case location.transport == "file":
+		return trimmed
 	}
-	return parsed.String()
+	return location.host + ":" + trimmed[strings.Index(trimmed, ":")+1:]
 }
 
 // validateImportBranch refuses a branch name git would not take as one, and
@@ -1224,28 +1406,52 @@ func importDefaultBranch(ctx context.Context, directory string, askRemote bool) 
 }
 
 // importLocalDifferences names the source's files that the working tree holds
-// differently from the base branch: edited, added or removed and not pushed.
-func importLocalDifferences(source pipelineImportSource, baseFiles []client.CISourceFile, directory string) []string {
-	localFiles, readError := source.readFiles(importDirectoryTree{root: directory})
-	if readError != nil {
-		return nil
-	}
-	local := map[string]string{}
-	for _, file := range localFiles {
-		local[file.Path] = file.Content
-	}
-	var differing []string
+// differently from the base branch (edited, added, or removed and not
+// pushed), and, apart, the ones it did not compare because they, or a
+// directory on their path, are a symbolic link it does not follow.
+func importLocalDifferences(source pipelineImportSource, baseFiles []client.CISourceFile,
+	directory string) (differing []string, skipped []string) {
+	tree := importDirectoryTree{root: directory}
+	base := map[string]string{}
+	candidates := map[string]bool{}
 	for _, file := range baseFiles {
-		if content, isLocal := local[file.Path]; !isLocal || content != file.Content {
-			differing = append(differing, file.Path)
-		}
-		delete(local, file.Path)
+		base[file.Path] = file.Content
+		candidates[file.Path] = true
 	}
-	for localPath := range local {
-		differing = append(differing, localPath)
+	if source.singlePath != "" {
+		candidates[source.singlePath] = true
+	} else {
+		names, listError := tree.listFiles(githubWorkflowsDirectory)
+		var linkError *importLinkError
+		if errors.As(listError, &linkError) {
+			return nil, []string{linkError.path}
+		}
+		for _, name := range names {
+			if extension := filepath.Ext(name); extension == ".yml" || extension == ".yaml" {
+				candidates[githubWorkflowsDirectory+"/"+name] = true
+			}
+		}
+	}
+	for candidate := range candidates {
+		content, readError := tree.readFile(candidate)
+		var linkError *importLinkError
+		_, isBase := base[candidate]
+		switch {
+		case errors.As(readError, &linkError):
+			skipped = append(skipped, linkError.path)
+		case errors.Is(readError, os.ErrNotExist):
+			if isBase {
+				differing = append(differing, candidate)
+			}
+		case readError != nil:
+			skipped = append(skipped, candidate)
+		case !isBase || string(content) != base[candidate]:
+			differing = append(differing, candidate)
+		}
 	}
 	sort.Strings(differing)
-	return differing
+	sort.Strings(skipped)
+	return differing, skipped
 }
 
 // importCheckRemovable refuses --remove-workflows without a pull request when
@@ -1347,52 +1553,123 @@ func buildImportCommit(ctx context.Context, directory string, baseCommit string,
 // tag along (one may start a release); and the lease with an empty expected
 // value makes the push fail, rather than fast-forward, a branch origin got
 // after the import looked. The checkout's pre-push hook runs: it is the
-// repository's own policy. The answer is what the push printed: GitLab and
-// Bitbucket print the page that opens the review request on remote: lines.
-func pushImportCommit(ctx context.Context, directory string, commit string, branch string) (string, error) {
+// repository's own policy. It answers what the push printed (GitLab and
+// Bitbucket print the page that opens the review request on remote: lines)
+// and whether the branch reached origin, which a failed push may still have
+// done.
+func pushImportCommit(ctx context.Context, directory string, commit string, branch string) (string, bool, error) {
 	reference := "refs/heads/" + branch
 	refspec := commit + ":" + reference
 	output, errorOutput, pushError := importCommandRunner(ctx, directory, nil, "git", "push", "--porcelain",
 		"--no-follow-tags", "--force-with-lease="+reference+":", "origin", refspec)
 	printed := strings.TrimSpace(output + "\n" + errorOutput)
 	if pushError == nil {
-		return printed, nil
+		return printed, true, nil
 	}
-	said := importAllLines(importWithoutPushSummary(errorOutput))
-	status := importPushStatus(output, reference)
+	said := importTailLines(importWithoutPushSummary(errorOutput), 20, 300)
+	outcome := readImportPushOutcome(output, reference)
 	switch {
-	case strings.Contains(status, "stale info"):
-		return printed, withExitCode(exitBlocked, fmt.Errorf("origin got a branch %s while the import was running, so the "+
-			"push was refused and that branch was left as it is; name another with --branch", branch))
-	case status != "":
-		refusal := fmt.Sprintf("origin refused the push of %s: %s", branch, status)
-		if said != "" {
-			refusal += " (" + said + ")"
-		}
-		return printed, errors.New(refusal)
+	case outcome.reached:
+		return printed, true, fmt.Errorf("git push put the branch %s on origin but did not finish cleanly (%s)%s", branch,
+			strings.Join(outcome.statuses, "; "), importParenthesised(said))
+	case outcome.stale:
+		return printed, false, withExitCode(exitBlocked, fmt.Errorf("origin got a branch %s while the import was running, "+
+			"so the push was refused and that branch was left as it is; name another with --branch", branch))
+	case len(outcome.statuses) > 0:
+		return printed, false, fmt.Errorf("origin refused the push of %s: %s%s", branch, strings.Join(outcome.statuses, "; "),
+			importParenthesised(said))
 	}
-	if hook := importPrePushHook(ctx, directory); hook != "" {
-		refusal := fmt.Sprintf("your pre-push hook (%s) refused the push of %s", hook, branch)
-		if said != "" {
-			refusal += ": " + said
+	// No status line: the push stopped before sending anything. Only a hook
+	// that exits non-zero ends a push with status 1 and no fatal: line; a
+	// lost connection, an expired token or a missing repository end with a
+	// fatal: line and status 128, whatever hooks the checkout has.
+	var exitError *exec.ExitError
+	if errors.As(pushError, &exitError) && exitError.ExitCode() == 1 && !importHasFatalLine(errorOutput) {
+		if hook := importPrePushHook(ctx, directory); hook != "" {
+			refusal := fmt.Sprintf("your pre-push hook (%s) refused the push of %s", hook, branch)
+			if said != "" {
+				refusal += ": " + said
+			}
+			return printed, false, withExitCode(exitBlocked, errors.New(refusal))
 		}
-		return printed, withExitCode(exitBlocked, errors.New(refusal))
 	}
-	return printed, fmt.Errorf("git push origin %s failed: %w: %s", refspec, pushError, importFirstLine(errorOutput, output))
+	if said == "" {
+		said = importTailLines(output, 20, 300)
+	}
+	return printed, false, fmt.Errorf("git push origin %s failed (%v): %s", refspec, pushError, said)
 }
 
-// importPushStatus is what git push --porcelain says about one reference:
-// "[rejected] (stale info)", "[remote rejected] (pre-receive hook
-// declined)". "" when it printed no line for it, as when the push stopped
-// before talking to origin.
-func importPushStatus(porcelain string, reference string) string {
+// importPushOutcome is what git push --porcelain said about the import's
+// reference, on every line that names it.
+type importPushOutcome struct {
+	// reached is a line saying the branch is on origin: created, updated or
+	// already there.
+	reached bool
+	// stale is a lease that found the branch already there.
+	stale    bool
+	statuses []string
+}
+
+// readImportPushOutcome reads every porcelain status line for reference
+// ("<flag>\t<from>:<to>\t<summary>"), so a push that created the branch is
+// never reported as one that pushed nothing.
+func readImportPushOutcome(porcelain string, reference string) importPushOutcome {
+	var outcome importPushOutcome
 	for _, line := range strings.Split(porcelain, "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) >= 3 && strings.HasSuffix(fields[1], ":"+reference) {
-			return strings.TrimSpace(strings.Join(fields[2:], " "))
+		if len(fields) < 3 || !strings.HasSuffix(fields[1], ":"+reference) {
+			continue
+		}
+		summary := strings.TrimSpace(strings.Join(fields[2:], " "))
+		outcome.statuses = append(outcome.statuses, summary)
+		switch fields[0] {
+		case "*", " ", "+", "=":
+			outcome.reached = true
+		}
+		if strings.Contains(summary, "stale info") {
+			outcome.stale = true
 		}
 	}
-	return ""
+	return outcome
+}
+
+// importHasFatalLine is a git error output with a fatal: line.
+func importHasFatalLine(errorOutput string) bool {
+	for _, line := range strings.Split(errorOutput, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "fatal:") {
+			return true
+		}
+	}
+	return false
+}
+
+// importTailLines is the last lines with text in output, each cut to at most
+// width characters, joined: what a hook or git said, without letting a
+// chatty hook flood the error.
+func importTailLines(output string, lines int, width int) string {
+	var kept []string
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if runes := []rune(trimmed); len(runes) > width {
+			trimmed = string(runes[:width]) + "..."
+		}
+		kept = append(kept, trimmed)
+	}
+	if len(kept) > lines {
+		kept = append([]string{fmt.Sprintf("(%d earlier lines left out)", len(kept)-lines)}, kept[len(kept)-lines:]...)
+	}
+	return strings.Join(kept, " / ")
+}
+
+// importParenthesised is " (text)", or "" for no text.
+func importParenthesised(text string) string {
+	if text == "" {
+		return ""
+	}
+	return " (" + text + ")"
 }
 
 // importWithoutPushSummary drops git's closing "failed to push some refs"
@@ -2261,6 +2538,11 @@ func (outcome *importPipelines) record(ctx context.Context, request importPipeli
 		outcome.previousDefinitionPath = keptPath
 	}
 	stored, putError := apiClient.PutPipelineDefinition(ctx, selector, request.pipelineYAML)
+	if putError != nil && outcome.previousDefinitionPath != "" {
+		// Nothing was replaced, so there is nothing to put back.
+		_ = os.Remove(outcome.previousDefinitionPath)
+		outcome.previousDefinitionPath = ""
+	}
 	if putError != nil {
 		outcome.recordNote = fmt.Sprintf("Recording the pipeline as %s's definition failed (%v), so the %s may get no run before it merges.",
 			fullName, putError, noun)
