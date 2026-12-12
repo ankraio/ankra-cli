@@ -163,6 +163,25 @@ func TestClusterInventory_RefusesPagesThatDoNotAddUpToTheCount(t *testing.T) {
 	}
 }
 
+// TestClusterInventory_IsHiddenUntilThePreviewOpens pins that the command
+// stays out of `ankra cluster --help` and the command tree while the
+// platform's namespace_to_stack preview is closed to customers, and still
+// runs when typed. The pull request that opens the flag flips this test.
+func TestClusterInventory_IsHiddenUntilThePreviewOpens(t *testing.T) {
+	if !clusterInventoryCmd.Hidden {
+		t.Fatal("ankra cluster inventory must stay hidden until namespace_to_stack opens for customers")
+	}
+	for _, path := range runnableCommandPaths(rootCmd) {
+		if path == "ankra cluster inventory" {
+			t.Fatal("a hidden command must not be in the command tree")
+		}
+	}
+	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
+	if _, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID, "--namespace", "shop"); executeError != nil {
+		t.Fatalf("a hidden command still runs when typed: %v", executeError)
+	}
+}
+
 func TestClusterInventory_RefusesWithoutANamespace(t *testing.T) {
 	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
 
