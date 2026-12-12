@@ -6888,6 +6888,18 @@ func (m baseMock) ConfirmServiceOwnerCredentialRotation(context.Context, string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PrepareServiceReconfiguration(context.Context, string, client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string, string) (*client.ServiceReconfiguration, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*client.ServicePostgreSQLParameters, error) {
+	return nil, errors.New("not implemented")
+}
+
 // TestClusterAgentStatusSecurityUpgradeNote pins the security-upgrade note: it
 // shows only when the platform says the upgrade is required. An agent already
 // on the scoped grant, and an answer the platform could not decide (nil), show

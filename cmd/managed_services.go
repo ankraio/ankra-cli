@@ -79,7 +79,12 @@ application on another cluster is not connected for you.
 deployment state, health, readiness (a consumer-path canary connects with the
 generated credentials, for every engine) and connection: its endpoints, the
 Secret holding its credentials, and how each consumer receives them.
-Credential values are never shown; they stay in the cluster.`,
+Credential values are never shown; they stay in the cluster.
+
+'ankra services reconfigure <name>' changes a running service's size, or the
+server parameters of a PostgreSQL service, through a review you confirm;
+'ankra services postgresql-parameters <name>' lists the parameters it may
+set.`,
 		Example: `  ankra services packages list
   ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-...
   ankra services list
@@ -87,6 +92,7 @@ Credential values are never shown; they stay in the cluster.`,
   ankra services connect orders-db --consumer 0b7c4d19-...
   ankra services disconnect orders-db --application storefront
   ankra services rotate-credential orders-db
+  ankra services reconfigure orders-db --size memory_mib=2048 --postgresql-parameter work_mem=16MB
   ankra services delete orders-db --acknowledge-data-loss`,
 	}
 	servicesCommand.AddCommand(newServicesListCommand())
@@ -96,6 +102,8 @@ Credential values are never shown; they stay in the cluster.`,
 	servicesCommand.AddCommand(newServicesConnectCommand())
 	servicesCommand.AddCommand(newServicesDisconnectCommand())
 	servicesCommand.AddCommand(newServicesRotateCredentialCommand())
+	servicesCommand.AddCommand(newServicesReconfigureCommand())
+	servicesCommand.AddCommand(newServicesPostgreSQLParametersCommand())
 	servicesCommand.AddCommand(newServicesPackagesCommand())
 	servicesCommand.AddCommand(newServicesPolicyCommand())
 	servicesCommand.AddCommand(newServicesConsumersCommand())
