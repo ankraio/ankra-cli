@@ -7130,3 +7130,27 @@ func (m baseMock) GetClusterCostEstimate(ctx context.Context, clusterID string) 
 func (m baseMock) EstimateClusterCost(ctx context.Context, clusterID string, draft map[string]any) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
+
+func (m baseMock) ListCloudWaste(ctx context.Context, clusterID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetTicketDeskSettings(ctx context.Context) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTicketDeskSettings(ctx context.Context, changes map[string]any) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetTicketBoardSummary(ctx context.Context, filter client.TicketSummaryFilter) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListTicketChanges(ctx context.Context, ticketID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTicket(ctx context.Context, ticketID string, changes map[string]any) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
