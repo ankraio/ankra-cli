@@ -931,6 +931,7 @@ type APIClient interface {
 	ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error)
 	ListHetznerLocations(credentialID string) ([]client.HetznerLocation, error)
 	ListHetznerServerTypes(credentialID, location string) ([]client.HetznerServerType, error)
+	ListHetznerClusterServerTypes(clusterID string) ([]client.HetznerServerType, error)
 	ListK3sVersions() (*client.ListVersionsResult, error)
 	ListKubeadmVersions() (*client.ListVersionsResult, error)
 
@@ -1056,6 +1057,7 @@ type APIClient interface {
 	ResyncDigitaloceanClusterSSHKeys(clusterID string) (*client.ResyncSSHKeysResult, error)
 	ListDigitaloceanRegions(credentialID string) ([]client.DigitaloceanRegion, error)
 	ListDigitaloceanSizes(credentialID, region string) ([]client.DigitaloceanSize, error)
+	ListDigitaloceanClusterSizes(clusterID string) ([]client.DigitaloceanSize, error)
 
 	ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error)
 	CreateDigitaloceanCredential(req client.CreateDigitaloceanCredentialRequest) (*client.CreateDigitaloceanCredentialResponse, error)
@@ -1099,6 +1101,8 @@ type APIClient interface {
 	ListScalewayLocations(credentialID string) (*client.ScalewayCatalogResult, error)
 	ListScalewayInstanceTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
 	ListScalewayGatewayTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
+	ListScalewayClusterInstanceTypes(clusterID string) (*client.ScalewayCatalogResult, error)
+	ListScalewayClusterGatewayTypes(clusterID string) (*client.ScalewayCatalogResult, error)
 	ListScalewayNetworks(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
 
 	CreateAnkraCloudCluster(request client.CreateAnkraCloudClusterRequest) (*client.CreateAnkraCloudClusterResponse, error)
@@ -1244,6 +1248,9 @@ type APIClient interface {
 	ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxCredential(request client.CreateProxmoxCredentialRequest) (*client.CreateProxmoxCredentialResponse, error)
 	UpdateProxmoxCredentialTailscale(credentialID string, settings *client.ProxmoxTailscale) error
+	GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error)
+	UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error
+	EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error
 	ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 
@@ -1279,6 +1286,9 @@ type APIClient interface {
 	ListMorpheusGroups(credentialID string) ([]client.MorpheusGroup, error)
 	ListMorpheusClouds(credentialID string) ([]client.MorpheusCloud, error)
 	ListMorpheusPlans(credentialID string) ([]client.MorpheusPlan, error)
+	ListMorpheusPlacementPlans(credentialID string, cloudID, groupID, layoutID int64) ([]client.MorpheusPlan, error)
+	ListMorpheusClusterProvisionablePlans(clusterID string) ([]client.MorpheusPlan, error)
+	ListMorpheusVirtualImages(credentialID, filterType, phrase string) ([]client.MorpheusVirtualImage, error)
 	ListMorpheusLayouts(credentialID string) ([]client.MorpheusLayout, error)
 	ListMorpheusNetworks(credentialID string) ([]client.MorpheusNetwork, error)
 

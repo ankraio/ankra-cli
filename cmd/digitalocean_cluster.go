@@ -654,13 +654,28 @@ var digitaloceanRegionsCmd = &cobra.Command{
 var digitaloceanSizesCmd = &cobra.Command{
 	Use:   "sizes",
 	Short: "List DigitalOcean droplet sizes",
-	Long:  "List DigitalOcean droplet sizes. Pass --region to filter by region availability.",
+	Long: "List DigitalOcean droplet sizes with their monthly and hourly list prices and how many regions " +
+		"DigitalOcean offers each in. Pass --region to mark the sizes that region cannot create as unavailable; " +
+		"-o json lists each size's regions. " +
+		"Each size shows the CPU DigitalOcean's documentation gives for its plan, the x86-64 level that CPU meets (v3 and up have AVX2) " +
+		"and whether its vCPUs are shared or dedicated; 'CPU not documented' where DigitalOcean says nothing.\n\n" +
+		"Pass --cluster instead of --credential-id to list the sizes under an existing cluster's own credential, " +
+		"with availability in the cluster's own region: the sizes its node groups can take.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
 		region, _ := cmd.Flags().GetString("region")
 		availableOnly, _ := cmd.Flags().GetBool("available-only")
 
-		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
+		var sizes []client.DigitaloceanSize
+		var err error
+		if clusterID != "" {
+			sizes, err = apiClient.ListDigitaloceanClusterSizes(clusterID)
+		} else {
+			sizes, err = apiClient.ListDigitaloceanSizes(credentialID, region)
+		}
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
 		}
@@ -669,12 +684,20 @@ var digitaloceanSizesCmd = &cobra.Command{
 			return renderError
 		}
 		if len(sizes) == 0 {
-			fmt.Println("No sizes found.")
+			if clusterID != "" {
+				fmt.Println("No droplet sizes available to this cluster in its region.")
+			} else {
+				fmt.Println("No sizes found.")
+			}
 			return nil
 		}
-		fmt.Printf("Droplet sizes for credential %s", credentialID)
-		if region != "" {
-			fmt.Printf(" in region %s", region)
+		if clusterID != "" {
+			fmt.Print("Droplet sizes in the cluster's region")
+		} else {
+			fmt.Printf("Droplet sizes for credential %s", credentialID)
+			if region != "" {
+				fmt.Printf(" in region %s", region)
+			}
 		}
 		fmt.Println(":")
 		for _, size := range sizes {
@@ -685,12 +708,36 @@ var digitaloceanSizesCmd = &cobra.Command{
 			if !size.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, available: %s)\n",
+			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, %s, %s, available: %s; CPU: %s)\n",
 				size.Slug, orDash(size.Description), size.Vcpus, digitaloceanMemory(size.Memory), size.Disk,
-				size.PriceMonthly, available)
+				size.PriceMonthly, digitaloceanHourlyPrice(size.PriceHourly), digitaloceanRegionCount(size.Regions),
+				available, documentedCPUSummary(size.CPUVendor, size.CPUModel, size.X86_64Level, size.CPUType))
 		}
 		return nil
 	},
+}
+
+// digitaloceanHourlyPrice writes DigitalOcean's hourly list price of a size,
+// "$-/h" when the platform sent none: unknown is not free.
+func digitaloceanHourlyPrice(priceHourly *float64) string {
+	if priceHourly == nil {
+		return "$-/h"
+	}
+	return fmt.Sprintf("$%.4f/h", *priceHourly)
+}
+
+// digitaloceanRegionCount writes how many regions DigitalOcean lists a size
+// in, "regions: -" when the platform sent no region list (the list itself is
+// in -o json).
+func digitaloceanRegionCount(regions []string) string {
+	switch {
+	case regions == nil:
+		return "regions: -"
+	case len(regions) == 1:
+		return "1 region"
+	default:
+		return fmt.Sprintf("%d regions", len(regions))
+	}
 }
 
 // digitaloceanMemory writes a size's memory, which DigitalOcean gives in
@@ -790,10 +837,9 @@ func init() {
 
 	digitaloceanRegionsCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
 	_ = digitaloceanRegionsCmd.MarkFlagRequired("credential-id")
-	digitaloceanSizesCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
+	registerCatalogSourceFlags("DigitalOcean API credential ID", digitaloceanSizesCmd)
 	digitaloceanSizesCmd.Flags().String("region", "", "Filter by region slug")
-	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region")
-	_ = digitaloceanSizesCmd.MarkFlagRequired("credential-id")
+	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region (or the cluster's, with --cluster)")
 
 	digitaloceanCmd.AddCommand(digitaloceanCreateCmd)
 	digitaloceanCmd.AddCommand(digitaloceanRegionsCmd)
