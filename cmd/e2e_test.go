@@ -173,6 +173,10 @@ func (m baseMock) RenameCluster(context.Context, string, string) (*client.Cluste
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetClusterDescription(context.Context, string, string) (*client.ClusterDescriptionResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeprovisionCluster(ctx context.Context, clusterID string) (*client.DeprovisionClusterResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2687,6 +2691,10 @@ func (m baseMock) RemoveNodeGroupNode(ctx context.Context, kind, clusterID, grou
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) UpdateNodeGroupNewNodeSettings(ctx context.Context, kind, clusterID, groupName string, request client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetHetznerControlPlane(clusterID string) (*client.ControlPlaneInfo, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2741,6 +2749,14 @@ func (m baseMock) ScalewayNodeCloudInitLog(clusterID, nodeID string) (*client.No
 
 func (m baseMock) UpdateScalewayBastionInstanceType(context.Context, string, string, bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
@@ -2875,7 +2891,23 @@ func (m baseMock) ListOvhRegions(credentialID string, withDetails bool) (*client
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListOvhFlavors(context.Context, string, string) (*client.OvhFlavorList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudPlans(context.Context, string, string) ([]client.UpcloudPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListUpcloudClusterPlans(context.Context, string) ([]client.UpcloudPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListHetznerLocations(credentialID string) ([]client.HetznerLocation, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListHetznerClusterServerTypes(clusterID string) ([]client.HetznerServerType, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3283,6 +3315,10 @@ func (m baseMock) ListDigitaloceanRegions(credentialID string) ([]client.Digital
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListDigitaloceanClusterSizes(clusterID string) ([]client.DigitaloceanSize, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListDigitaloceanSizes(credentialID, region string) ([]client.DigitaloceanSize, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3432,6 +3468,14 @@ func (m baseMock) ListScalewayLocations(credentialID string) (*client.ScalewayCa
 }
 
 func (m baseMock) ListScalewayInstanceTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListScalewayClusterInstanceTypes(clusterID string) (*client.ScalewayCatalogResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListScalewayClusterGatewayTypes(clusterID string) (*client.ScalewayCatalogResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3631,6 +3675,14 @@ func (m baseMock) UpdateAnkraCloudBastionInstanceType(ctx context.Context, clust
 	return nil, false, errors.New("not implemented")
 }
 
+func (m baseMock) GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetAnkraCloudBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3759,6 +3811,14 @@ func (m baseMock) UpdateAwsBastionInstanceType(context.Context, string, string, 
 	return nil, false, errors.New("not implemented")
 }
 
+func (m baseMock) GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetAwsBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3781,6 +3841,30 @@ func (m baseMock) ResyncAwsClusterSSHKeys(clusterID string) (*client.ResyncSSHKe
 
 func (m baseMock) GetAwsAccessInfo(clusterID string) (*client.AwsAccessInfo, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetProviderClusterAccessInfo(provider, clusterID string) (*client.ProviderClusterAccessInfo, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListStandaloneVMs(provider, clusterID string) (*client.StandaloneVMList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddStandaloneVM(ctx context.Context, provider, clusterID string, request client.AddStandaloneVMRequest, wait bool) (*client.AddStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveStandaloneVM(ctx context.Context, provider, clusterID, vmID string, wait bool) (*client.RemoveStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) ResizeStandaloneVM(ctx context.Context, provider, clusterID, vmID, instanceType string, wait bool) (*client.ResizeStandaloneVMResult, bool, error) {
+	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) AbandonNodeGroupResize(ctx context.Context, provider, clusterID, groupName string, wait bool) (*client.UpdateNodeGroupResult, bool, error) {
+	return nil, false, errors.New("not implemented")
 }
 
 func (m baseMock) ListAwsRegions(credentialID string) (*client.AwsRegionsCatalog, error) {
@@ -3979,6 +4063,18 @@ func (m baseMock) UpdateProxmoxCredentialTailscale(credentialID string, settings
 	return errors.New("not implemented")
 }
 
+func (m baseMock) GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4100,6 +4196,18 @@ func (m baseMock) ListMorpheusGroups(credentialID string) ([]client.MorpheusGrou
 }
 
 func (m baseMock) ListMorpheusClouds(credentialID string) ([]client.MorpheusCloud, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusPlacementPlans(credentialID string, cloudID, groupID, layoutID int64) ([]client.MorpheusPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusClusterProvisionablePlans(clusterID string) ([]client.MorpheusPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListMorpheusVirtualImages(credentialID, filterType, phrase string) ([]client.MorpheusVirtualImage, error) {
 	return nil, errors.New("not implemented")
 }
 

@@ -83,6 +83,54 @@ func TestPagesDomainsAddSendsAnInternationalisedHostnameInItsXNForm(t *testing.T
 	}
 }
 
+func TestPagesDomainsAddFoldsFullwidthLettersAsBrowsersDo(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	stdout, stderr, runError := runPages(t, fake, "", "domains", "add", "docs", "ｗｗｗ.example.com")
+	if runError != nil {
+		t.Fatalf("add: %v\n%s%s", runError, stdout, stderr)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 1 || bodies[0]["hostname"] != "www.example.com" {
+		t.Errorf("bodies = %v", bodies)
+	}
+	if !strings.Contains(stderr, "Sending ｗｗｗ.example.com as www.example.com.\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestPagesDomainsAddSaysXNFormOnlyForALabelItEncoded(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	stdout, stderr, runError := runPages(t, fake, "", "domains", "add", "docs", "ｗｗｗ.xn--bcher-kva.example")
+	if runError != nil {
+		t.Fatalf("add: %v\n%s%s", runError, stdout, stderr)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 1 || bodies[0]["hostname"] != "www.xn--bcher-kva.example" {
+		t.Errorf("bodies = %v", bodies)
+	}
+	if !strings.Contains(stderr, "Sending ｗｗｗ.xn--bcher-kva.example as www.xn--bcher-kva.example.\n") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestPagesDomainsAddRefusesANonASCIILabelAlreadyInItsXNForm(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+
+	_, _, runError := runPages(t, fake, "", "domains", "add", "docs", "xn--bü.example")
+	if runError == nil || exitCodeFor(runError) != exitUsage {
+		t.Fatalf("add = %v, want a usage refusal", runError)
+	}
+	if bodies := fake.DomainBodies(); len(bodies) != 0 {
+		t.Errorf("a refused hostname was sent: %v", bodies)
+	}
+}
+
 func TestPagesDomainsAddWithJSONOutputPrintsThePlatformsDocument(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("docs")
@@ -262,6 +310,32 @@ func TestPagesDomainsRemoveAsksFirstAndNeedsYesWithoutATerminal(t *testing.T) {
 	if runError != nil || len(fake.CustomDomains("docs")) != 0 ||
 		!strings.Contains(stdout, "Removed www.example.com from site docs.") {
 		t.Fatalf("remove --yes: %v\n%s", runError, stdout)
+	}
+}
+
+// A domain an earlier CLI claimed for ｗｗｗ.example.com was sent as
+// xn--8i7caa.example.com, a label UTS #46 refuses: verify and remove still
+// name it as the platform holds it (ankra-pwj130.93.13).
+func TestPagesDomainsVerifyAndRemoveTakeADomainAnEarlierCLIClaimed(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.EnableCustomDomains()
+	fake.AddCustomDomain("docs", "xn--8i7caa.example.com", false)
+	fake.PublishRecords("xn--8i7caa.example.com")
+
+	stdout, stderr, verifyError := runPages(t, fake, "", "domains", "verify", "docs", "XN--8I7CAA.example.com")
+	if verifyError != nil || !strings.Contains(stdout, "xn--8i7caa.example.com is verified") {
+		t.Fatalf("verify: %v\n%s%s", verifyError, stdout, stderr)
+	}
+	stdout, stderr, removeError := runPages(t, fake, "", "domains", "remove", "docs", "xn--8i7caa.example.com", "--yes")
+	if removeError != nil || len(fake.CustomDomains("docs")) != 0 ||
+		!strings.Contains(stdout, "Removed xn--8i7caa.example.com from site docs.") {
+		t.Fatalf("remove: %v\n%s%s", removeError, stdout, stderr)
+	}
+
+	_, _, addError := runPages(t, fake, "", "domains", "add", "docs", "xn--8i7caa.example.com")
+	if exitCodeFor(addError) != exitUsage {
+		t.Errorf("add of the old form = %v, want a usage refusal", addError)
 	}
 }
 

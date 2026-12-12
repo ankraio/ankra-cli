@@ -244,6 +244,9 @@ Re-run with --%s to proceed, or scale to 3 controllers first for a resize withou
 // goes out as given and the platform's own refusal (a 409) explains.
 func runControlPlaneSetInstanceType(cmd *cobra.Command, opsFn func() controlPlaneOps, clusterID, instanceType string) error {
 	ops := opsFn()
+	if checkError := checkInstanceType(cmd, ops.provider, clusterID, instanceType); checkError != nil {
+		return checkError
+	}
 	options := instanceTypeOptionsFromFlags(cmd)
 	if !options.AcceptAPIDowntime && ops.get != nil {
 		// Only a lane that is on offer is refused here. A disallowed answer
@@ -344,6 +347,29 @@ The instance type is stored as given; it is not checked against %s's catalog.
 A name that does not exist is rejected by %s itself, which on a stopped
 cluster is at the next start - after this command has already reported
 success.`, provider, provider, provider)
+	catalog, known := instanceTypeCatalogForProvider(provider)
+	if known && catalog.read == nil && catalog.numericID {
+		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
+
+%s sizes a controller by %s, an integer, not by the plan's name: a value
+that is not one is refused before anything is sent. The ID is not yet checked
+against the cluster's catalog, so one the cluster cannot use is rejected by
+%s itself, which on a stopped cluster is at the next start - after this
+command has already reported success.`, provider, provider, catalog.noun, provider)
+	}
+	if known && catalog.read != nil {
+		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
+
+The CLI checks the %s against %s's catalog for the cluster before sending
+anything, and refuses one it does not offer, naming the near matches. The
+platform stores the value as given, so one sent with --%s (for when the
+catalog cannot be read) that does not exist is rejected by %s itself, which on
+a stopped cluster is at the next start - after this command has already
+reported success.`, provider, catalog.noun, provider, skipTypeCheckFlag, provider)
+		if catalog.numericID {
+			long += fmt.Sprintf("\n\n%s sizes a controller by %s, an integer, not by the plan's name.", provider, catalog.noun)
+		}
+	}
 	long += "\n\n" + controlPlaneForceDrainHelp
 	long += "\n\n" + controlPlaneAPIDowntimeHelp
 	if catalogCommand != "" {
@@ -436,6 +462,9 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 		},
 	})
 
+	if catalog, known := instanceTypeCatalogForProvider(provider); known && catalog.read != nil {
+		registerSkipTypeCheckFlag(setInstanceTypeCmd)
+	}
 	registerForceDrainFlag(setInstanceTypeCmd, forceDrainControlPlaneResizeUsage)
 	setInstanceTypeCmd.Flags().Bool(acceptAPIDowntimeFlag, false, acceptAPIDowntimeUsage)
 	registerStructuredOutputFlags(getCmd, setCountCmd, setInstanceTypeCmd)
@@ -444,12 +473,12 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 }
 
 func init() {
-	// The third argument is the provider's own instance-type listing command.
-	// OVH and UpCloud have none, so their help stops after the warning rather
-	// than pointing at a command that does not exist.
+	// The third argument is the provider's own instance-type listing command,
+	// with the flags it needs: OVH lists a credential's flavors per region,
+	// and UpCloud lists the plans under the cluster's own credential.
 	hetznerCmd.AddCommand(newControlPlaneCmd(hetznerControlPlaneOps, "Hetzner", "hetzner server-types"))
-	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", ""))
-	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", ""))
+	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", "ovh flavors --credential-id <id> --region <region>"))
+	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", "upcloud plans --cluster <cluster_id|name>"))
 	digitaloceanCmd.AddCommand(newControlPlaneCmd(digitaloceanControlPlaneOps, "DigitalOcean", "digitalocean sizes"))
 	proxmoxCmd.AddCommand(newControlPlaneCmd(proxmoxControlPlaneOps, proxmoxControlPlaneProvider, "proxmox sizes"))
 	morpheusCmd.AddCommand(newControlPlaneCmd(morpheusControlPlaneOps, "HPE Morpheus", "morpheus plans"))

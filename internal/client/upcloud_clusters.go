@@ -14,7 +14,10 @@ type CreateUpcloudClusterRequest struct {
 	Description        *string `json:"description,omitempty"`
 	CredentialID       string  `json:"credential_id"`
 	SSHKeyCredentialID string  `json:"ssh_key_credential_id,omitempty"`
-	Zone               string  `json:"zone"`
+	// SSHKeyCredentialIDs are further SSH key credentials installed beside
+	// SSHKeyCredentialID, each once.
+	SSHKeyCredentialIDs []string `json:"ssh_key_credential_ids,omitempty"`
+	Zone                string   `json:"zone"`
 	// Zones is the multi-zone pool (primary first, at least three zones with
 	// three control planes); NetworkMode is private_network or
 	// wireguard_mesh (derived when empty). Both need the organisation's
@@ -213,7 +216,7 @@ func (c *Client) AddUpcloudNodeGroup(ctx context.Context, clusterID string, req 
 
 func (c *Client) ScaleUpcloudNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/upcloud/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}

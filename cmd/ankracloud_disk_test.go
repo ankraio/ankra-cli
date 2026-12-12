@@ -87,7 +87,22 @@ func (m *nodeGroupAddDiskMock) record(request client.AddNodeGroupRequest) (*clie
 	return &client.AddNodeGroupResult{GroupName: request.Name, Count: request.Count}, false, nil
 }
 
+func (m *nodeGroupAddDiskMock) ListAnkraCloudClusterPlans(clusterID string) (*client.AnkraCloudCatalogResult, error) {
+	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "starter-16c-32g"}}}, nil
+}
+
+// ListAwsClusterInstanceTypes answers the stock check node-group add runs
+// on AWS before it sends anything (instance_type_check.go).
+func (m *nodeGroupAddDiskMock) ListAwsClusterInstanceTypes(string) (*client.AwsInstanceTypesCatalog, error) {
+	return &client.AwsInstanceTypesCatalog{InstanceTypes: []client.AwsInstanceType{{Name: "starter-16c-32g"}}}, nil
+}
+
 func (m *nodeGroupAddDiskMock) AddAnkraCloudNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
+	_ bool) (*client.AddNodeGroupResult, bool, error) {
+	return m.record(request)
+}
+
+func (m *nodeGroupAddDiskMock) AddAwsNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
 	_ bool) (*client.AddNodeGroupResult, bool, error) {
 	return m.record(request)
 }
@@ -187,6 +202,8 @@ func TestNodeGroupDiskSuffix(t *testing.T) {
 		{client.NodeGroupInfo{DiskGibibytes: 30}, "  disk=30GiB"},
 		{client.NodeGroupInfo{DiskTier: "local-nvme"}, "  disk=local-nvme"},
 		{client.NodeGroupInfo{DiskGibibytes: 30, DiskTier: "maxiops"}, "  disk=30GiB/maxiops"},
+		{client.NodeGroupInfo{DiskGibibytes: 100, DiskType: "gp2"}, "  disk=100GiB/gp2"},
+		{client.NodeGroupInfo{DiskGibibytes: 40}, "  disk=40GiB"},
 	}
 	for _, testCase := range cases {
 		if suffix := nodeGroupDiskSuffix(testCase.nodeGroup); suffix != testCase.want {
@@ -194,4 +211,66 @@ func TestNodeGroupDiskSuffix(t *testing.T) {
 		}
 	}
 
+}
+
+// AWS node groups take a root volume size and an EBS type at add
+// (ankra-ujbj6s.23): the size within the platform's 20-2000 GiB, the type gp3
+// or gp2, and neither Ankra Cloud's storage tier nor a size the platform
+// would refuse is sent.
+func TestClusterNodeGroupAddSendsTheRootVolumeOnAws(t *testing.T) {
+	mock := &nodeGroupAddDiskMock{kind: "aws"}
+	if runError := runNodeGroupAddWithDisk(t, mock, "--disk-gib", "200", "--disk-type", " GP2 "); runError != nil {
+		t.Fatalf("add: %v", runError)
+	}
+	if mock.gotRequest == nil || mock.gotRequest.DiskGibibytes != 200 || mock.gotRequest.DiskType != "gp2" ||
+		mock.gotRequest.DiskTier != "" {
+		t.Fatalf("request = %+v", mock.gotRequest)
+	}
+	body, _ := json.Marshal(mock.gotRequest)
+	if !strings.Contains(string(body), `"disk_type":"gp2"`) || strings.Contains(string(body), "disk_tier") {
+		t.Fatalf("body = %s", body)
+	}
+}
+
+func TestClusterNodeGroupAddRefusesWhatAnAwsRootVolumeCannotBe(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		arguments []string
+		want      string
+	}{
+		"a size below the floor":   {[]string{"--disk-gib", "10"}, "between 20 and 2000"},
+		"a size above the ceiling": {[]string{"--disk-gib", "3000"}, "between 20 and 2000"},
+		"an io1 volume":            {[]string{"--disk-type", "io1"}, "gp3, gp2"},
+		"an Ankra Cloud tier":      {[]string{"--disk-tier", "maxiops"}, "On AWS choose --disk-type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &nodeGroupAddDiskMock{kind: "aws"}
+			runError := runNodeGroupAddWithDisk(t, mock, testCase.arguments...)
+			if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), testCase.want) {
+				t.Fatalf("error = %v, want a usage error naming %q", runError, testCase.want)
+			}
+			if mock.gotRequest != nil {
+				t.Fatalf("a request was sent: %+v", mock.gotRequest)
+			}
+		})
+	}
+}
+
+func TestClusterNodeGroupAddRefusesTheDiskTypeOffAws(t *testing.T) {
+	for _, kind := range []string{"ankracloud", "hetzner"} {
+		mock := &nodeGroupAddDiskMock{kind: kind}
+		runError := runNodeGroupAddWithDisk(t, mock, "--disk-type", "gp3")
+		if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--disk-type") {
+			t.Fatalf("%s: error = %v, want a usage error", kind, runError)
+		}
+		if mock.gotRequest != nil {
+			t.Fatalf("%s: a request was sent: %+v", kind, mock.gotRequest)
+		}
+	}
+}
+
+func TestNodeGroupAddAvailabilityZoneHelpNamesAws(t *testing.T) {
+	usage := clusterNodeGroupAddCmd.Flags().Lookup("availability-zone").Usage
+	if !strings.Contains(usage, "AWS") || !strings.Contains(usage, "OVH 3-AZ") {
+		t.Fatalf("--availability-zone help = %q, want it to name OVH 3-AZ regions and AWS", usage)
+	}
 }

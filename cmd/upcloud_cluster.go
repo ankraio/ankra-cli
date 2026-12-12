@@ -14,16 +14,25 @@ import (
 var upcloudCmd = &cobra.Command{
 	Use:   "upcloud",
 	Short: "Manage UpCloud clusters",
-	Long:  "Commands to create, deprovision, and scale UpCloud clusters.",
+	Long: providerGroupLong(`Create UpCloud clusters, read the UpCloud catalog a create needs, stop and
+start a cluster, extend its zone pool, change its NAT gateway and load
+balancer plans, and manage its bastion, control plane, etcd members, nodes and
+OS patches.`, true),
 }
 
 var upcloudCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new UpCloud cluster",
+	Long: `Create an UpCloud cluster in a zone the credential's account can deploy in.
+
+List the zones with 'ankra cluster upcloud available-zones --credential-id <id>',
+and the server plans with their monthly price in a zone with
+'ankra cluster upcloud plans --credential-id <id> --zone <zone>'. ` + upcloudPlanAvailabilityNotice,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		sshKeyCredentialID, _ := cmd.Flags().GetString("ssh-key-credential-id")
+		sshKeyCredentialIDs, _ := cmd.Flags().GetStringSlice("ssh-key-credential-ids")
 		zone, _ := cmd.Flags().GetString("zone")
 		zones, _ := cmd.Flags().GetStringSlice("zones")
 		networkMode, _ := cmd.Flags().GetString("network-mode")
@@ -72,10 +81,13 @@ var upcloudCreateCmd = &cobra.Command{
 			return err
 		}
 
+		primarySSHKeyCredentialID, additionalSSHKeyCredentialIDs := upcloudSSHKeyCredentialIDs(sshKeyCredentialIDs, sshKeyCredentialID)
+
 		req := client.CreateUpcloudClusterRequest{
 			Name:                  name,
 			CredentialID:          credentialID,
-			SSHKeyCredentialID:    sshKeyCredentialID,
+			SSHKeyCredentialID:    primarySSHKeyCredentialID,
+			SSHKeyCredentialIDs:   additionalSSHKeyCredentialIDs,
 			Zone:                  zone,
 			Zones:                 zones,
 			NetworkMode:           networkMode,
@@ -143,6 +155,22 @@ var upcloudCreateCmd = &cobra.Command{
 		fmt.Printf("\nView it in the UI:\n  %s\n", portalClusterURLByID(result.ClusterID))
 		return nil
 	},
+}
+
+// upcloudSSHKeyCredentialIDs splits the SSH keys an UpCloud create installs
+// (mergeSSHKeyCredentialIDs over both flags) into the one the
+// ssh_key_credential_id field carries and the rest for
+// ssh_key_credential_ids. A create naming one key therefore sends only the
+// single field, which every platform version accepts.
+func upcloudSSHKeyCredentialIDs(listed []string, single string) (string, []string) {
+	merged := mergeSSHKeyCredentialIDs(listed, single)
+	if len(merged) == 0 {
+		return "", nil
+	}
+	if len(merged) == 1 {
+		return merged[0], nil
+	}
+	return merged[0], merged[1:]
 }
 
 // upcloudPreflightCmd runs the UpCloud create's checks over the create's own
@@ -693,11 +721,12 @@ func init() {
 	upcloudCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	upcloudCreateCmd.Flags().String("credential-id", "", "UpCloud API credential ID (required)")
 	upcloudCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
+	upcloudCreateCmd.Flags().StringSlice("ssh-key-credential-ids", nil, "SSH key credential IDs to authorise on the servers (comma-separated or repeated); --ssh-key-credential-id adds one more")
 	upcloudCreateCmd.Flags().String("zone", "", "UpCloud zone (required); the primary zone of a multi-zone cluster (bastion, first control plane, default network)")
 	upcloudCreateCmd.Flags().StringSlice("zones", nil, "Zone pool for a multi-zone cluster (e.g. fi-hel1,fi-hel2,se-sto1). Must include --zone. Needs at least 3 zones and --control-plane-count=3 so the control plane survives the loss of any one zone; each extra zone gets its own private network and NAT gateway, and the nodes are joined by a platform-managed WireGuard mesh. kubeadm only. Omitted keeps the cluster in --zone")
 	upcloudCreateCmd.Flags().String("network-mode", "", "Network mode: private_network or wireguard_mesh. Derived when omitted (wireguard_mesh for a multi-zone pool). Pass wireguard_mesh on a single-zone kubeadm cluster to make it mesh-capable so zones can be added later with 'ankra cluster upcloud zones'; a mesh cannot be retrofitted")
 	upcloudCreateCmd.Flags().String("network-ip-range", "", "Private network IP range (optional). Left unset, the platform derives a 10.x.y.0/24 from the cluster id and does not check it against your UpCloud account; set this flag when that range is already taken by one of your private networks. A range you pass is checked against your account's private networks in every zone, and one that overlaps is refused")
-	upcloudCreateCmd.Flags().String("bastion-plan", "", "Bastion plan (server default: STARTER-1xCPU-1GB)")
+	upcloudCreateCmd.Flags().String("bastion-plan", "", "Bastion plan (server default: STARTER-1xCPU-1GB). List the plans with 'ankra cluster upcloud plans'")
 	upcloudCreateCmd.Flags().String("gateway-plan", "", "NAT gateway plan the cluster's outbound traffic goes through (server default: standard, which runs two gateway servers so a rebuild of one fails over). "+
 		"List them with 'ankra cluster upcloud gateway-plans'. Pick it here: changing it later with 'ankra cluster upcloud gateway-plan' interrupts the cluster's outbound internet access for several minutes")
 	upcloudCreateCmd.Flags().String("load-balancer-plan", "", "Plan of the ingress load balancer (server default: production-small when the cluster's reporting level is production, from --environment production or --criticality production; development otherwise). "+
@@ -706,14 +735,14 @@ func init() {
 	upcloudCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	upcloudCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	upcloudCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
-	upcloudCreateCmd.Flags().String("control-plane-plan", "", "Control plane plan (server default: PREMIUM-2xCPU-4GB)")
+	upcloudCreateCmd.Flags().String("control-plane-plan", "", "Control plane plan (server default: PREMIUM-2xCPU-4GB). List the plans with 'ankra cluster upcloud plans'")
 	upcloudCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
-	upcloudCreateCmd.Flags().String("worker-plan", "", "Worker plan (server default: PREMIUM-2xCPU-4GB)")
+	upcloudCreateCmd.Flags().String("worker-plan", "", "Worker plan (server default: PREMIUM-2xCPU-4GB). List the plans with 'ankra cluster upcloud plans'")
 	upcloudCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
 	upcloudCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	upcloudCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control planes) or external (dedicated VMs)")
 	upcloudCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
-	upcloudCreateCmd.Flags().String("etcd-plan", "", "Plan for dedicated etcd nodes when --etcd-topology=external (server default: PREMIUM-2xCPU-4GB)")
+	upcloudCreateCmd.Flags().String("etcd-plan", "", "Plan for dedicated etcd nodes when --etcd-topology=external (server default: PREMIUM-2xCPU-4GB). List the plans with 'ankra cluster upcloud plans'")
 	upcloudCreateCmd.Flags().Bool("external-cloud-provider", true, "Install the UpCloud CCM and CSI (cloud-provider=external) for LoadBalancers and persistent volumes (default on; pass --external-cloud-provider=false to skip, which also disables --include-networking)")
 	upcloudCreateCmd.Flags().String("cni", "", "CNI plugin: flannel, calico, or cilium (optional; the platform default is used when omitted)")
 	upcloudCreateCmd.Flags().Bool("include-networking", true, "Install Traefik + cert-manager for ingress (default on; pass --include-networking=false to skip). Requires --external-cloud-provider (the ingress LoadBalancer is provisioned by the cloud controller manager)")
@@ -745,7 +774,7 @@ func init() {
 	upcloudZonesCmd.Flags().StringSlice("zones", nil, "The desired zone pool, primary zone first (required). Every current zone must still be listed; new zones are added in the given order")
 	_ = upcloudZonesCmd.MarkFlagRequired("zones")
 	registerAsyncWriteFlags(upcloudZonesCmd)
-	upcloudNodeGroupAddCmd.Flags().String("instance-type", upcloudDefaultNodeGroupPlan, "Server plan for nodes")
+	upcloudNodeGroupAddCmd.Flags().String("instance-type", upcloudDefaultNodeGroupPlan, "Server plan for nodes. List the plans with 'ankra cluster upcloud plans'")
 	upcloudNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes (0-100)")
 	_ = upcloudNodeGroupAddCmd.MarkFlagRequired("name")
 	registerNodeGroupWriteFlags(upcloudNodeGroupAddCmd)
