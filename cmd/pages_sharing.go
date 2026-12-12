@@ -165,12 +165,16 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 
 // renderPagesShareReach says, after a share, whether the grants decide who
 // opens the site yet: only a named site opens to the people it is shared
-// with. A read that fails says nothing; the share itself succeeded.
+// with. A read that fails says so on stderr, as not known rather than as
+// nothing to report; the share itself succeeded either way.
 func renderPagesShareReach(cmd *cobra.Command, siteName string) {
 	ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
 	defer cancel()
 	sharing, sharingError := apiClient.GetPagesSharing(ctx, siteName)
 	if sharingError != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"The share is saved, but whether it opens the site yet could not be read (%v); 'ankra pages sharing %s' shows it.\n",
+			sharingError, siteName)
 		return
 	}
 	out := cmd.OutOrStdout()

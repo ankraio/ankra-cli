@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -302,5 +303,38 @@ func TestPagesDeployDoesNotTakeNamed(t *testing.T) {
 	_, _, runError := runPages(t, fake, "", "deploy", root, "--site", "docs", "--access", "named")
 	if runError == nil || exitCodeFor(runError) != exitUsage {
 		t.Fatalf("deploy --access named: %v (exit %d)", runError, exitCodeFor(runError))
+	}
+}
+
+// pagesSharingReadFails answers every sharing read with a server error, and
+// shares as the platform does.
+type pagesSharingReadFails struct{}
+
+func (pagesSharingReadFails) ListPagesShareCandidates(context.Context, string) (*client.PagesShareCandidates, error) {
+	return &client.PagesShareCandidates{Roles: []client.PagesShareCandidateRole{{Role: "admin", Name: "Admin"}}}, nil
+}
+
+func (pagesSharingReadFails) AddPagesGrants(context.Context, string, client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error) {
+	return &client.PagesAddGrantsResult{Grants: []client.PagesGrant{{ID: "g-1", Kind: client.PagesGrantRole}}}, nil
+}
+
+func (pagesSharingReadFails) GetPagesSharing(context.Context, string) (*client.PagesSharing, error) {
+	return nil, &client.PagesError{StatusCode: 500, Message: "boom"}
+}
+
+func TestPagesShareSaysWhenWhetherItOpensTheSiteIsNotKnown(t *testing.T) {
+	setMockClient(t, pagesSharingReadFails{})
+	resetPagesFlags(t)
+	stdout, stderr := new(strings.Builder), new(strings.Builder)
+	rootCmd.SetOut(stdout)
+	rootCmd.SetErr(stderr)
+	t.Cleanup(func() { rootCmd.SetOut(nil); rootCmd.SetErr(nil) })
+	rootCmd.SetArgs([]string{"pages", "share", "docs", "role:admin"})
+	if runError := rootCmd.Execute(); runError != nil {
+		t.Fatalf("a share that succeeded must exit 0: %v", runError)
+	}
+	if !strings.Contains(stdout.String(), "Shared site docs with role Admin, with no end.") ||
+		!strings.Contains(stderr.String(), "whether it opens the site yet could not be read (boom)") {
+		t.Errorf("stdout = %q\nstderr = %q", stdout.String(), stderr.String())
 	}
 }
