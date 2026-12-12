@@ -94,6 +94,8 @@ func serviceRotationFlagsError(command *cobra.Command) error {
 		return withExitCode(exitUsage, errors.New("--review-only confirms nothing, so it cannot be combined with --yes"))
 	case reviewOnly && wait:
 		return withExitCode(exitUsage, errors.New("--review-only confirms nothing, so there is nothing for --wait to follow"))
+	case !wait && command.Flags().Changed("timeout"):
+		return withExitCode(exitUsage, errors.New("--timeout bounds --wait, so it needs --wait"))
 	case wait:
 		if timeout, _ := command.Flags().GetDuration("timeout"); timeout <= 0 {
 			return withExitCode(exitUsage, fmt.Errorf("--timeout must be positive, got %s", timeout))
@@ -147,20 +149,22 @@ func runServicesRotateCredential(command *cobra.Command, arguments []string) err
 	if confirmError != nil {
 		var unexpected *client.UnexpectedResponseError
 		if errors.As(confirmError, &unexpected) && unexpected.StatusCode == http.StatusConflict {
-			return fmt.Errorf("%w - nothing changed: the service changed since the rotation was reviewed, or the review expired; "+
-				"run the command again to review it again", confirmError)
+			return fmt.Errorf("%w - nothing changed: the platform refused the confirmation for the reason above; when the service "+
+				"changed since the rotation was reviewed or the review expired, run the command again to review it again", confirmError)
 		}
 		return confirmError
 	}
 	if confirmed.ConfirmedAt == nil {
 		// A 200 that does not record the confirmation is not read as one.
 		return fmt.Errorf("the platform answered the confirmation of rotation %s without recording it as confirmed (state %s); "+
-			"run the command again with --review-only before trying again", confirmed.ID, confirmed.State)
+			"check with 'ankra services get %s' before rotating again", confirmed.ID, confirmed.State, instance.Name)
 	}
 	var waitError error
 	if wait, _ := command.Flags().GetBool("wait"); wait {
 		timeout, _ := command.Flags().GetDuration("timeout")
 		confirmed, waitError = waitForServiceCredentialRotation(command, instance.ID, *confirmed, timeout)
+	} else {
+		waitError = serviceRotationLapsedError(*confirmed)
 	}
 	if rendered, renderError := renderStructured(command, confirmed); rendered || renderError != nil {
 		return errors.Join(waitError, renderError)
@@ -203,45 +207,81 @@ func serviceRotationBreakingSummary(plan client.ServiceOwnerCredentialRotationPl
 	case 0:
 		return "No connected application breaks."
 	case 1:
-		return "1 connected application environment breaks until its next deploy."
+		return "1 connected application environment breaks (marked above)."
 	}
-	return fmt.Sprintf("%d connected application environments break until their next deploy.", plan.Breaking)
+	return fmt.Sprintf("%d connected application environments break (marked above).", plan.Breaking)
 }
+
+// serviceRotationConsumerBreaks is how long a breaking environment stays
+// broken: until its next deploy, or, on another cluster where Ankra delivers
+// no connection, until the new credential is copied to it by hand.
+func serviceRotationConsumerBreaks(consumer client.ServiceOwnerCredentialRotationConsumer) string {
+	if consumer.Credential == serviceRotationOtherCluster {
+		return "BREAKS until the new credential is copied to it by hand"
+	}
+	return "BREAKS until its next deploy"
+}
+
+// serviceRotationOtherCluster is the credential of an environment on another
+// cluster than the service's.
+const serviceRotationOtherCluster = "other_cluster"
 
 // waitForServiceCredentialRotation asks where a confirmed rotation has got to
 // (the platform answers a repeated confirmation with the rotation as it is
 // now, and rotates nothing) until it has settled and its effect is known.
-// Running past the timeout exits with the wait code; a rotation that settled
-// without taking effect exits non-zero with what it came back with.
+// An ask that fails is asked again until the deadline: the rotation is
+// confirmed whatever the network does, and a script that read a failure as
+// "nothing happened" would rotate a second time. Running past the timeout
+// exits with the wait code; a rotation that lapsed exits non-zero with what
+// it came back with.
 func waitForServiceCredentialRotation(command *cobra.Command, instanceID string, rotation client.ServiceOwnerCredentialRotation,
 	timeout time.Duration) (*client.ServiceOwnerCredentialRotation, error) {
 	deadline := time.Now().Add(timeout)
 	current := rotation
+	var lastReadError error
 	for {
 		effect := valueOr(current.Effect, "")
-		switch {
-		case effect == client.ServiceOwnerCredentialRotationLapsed:
-			return &current, fmt.Errorf("rotation %s did not take effect (%s): the credential did not change", current.ID,
-				serviceRotationOutcomeText(current))
-		case current.State == client.ServiceOwnerCredentialRotationSettled && effect == client.ServiceOwnerCredentialRotationTaken:
+		if lapsedError := serviceRotationLapsedError(current); lapsedError != nil {
+			return &current, lapsedError
+		}
+		if current.State == client.ServiceOwnerCredentialRotationSettled && effect == client.ServiceOwnerCredentialRotationTaken {
 			return &current, nil
-		case time.Now().After(deadline):
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			reason := fmt.Sprintf("it is still %s (effect %s)", current.State, valueOr(current.Effect, "unknown"))
+			if lastReadError != nil {
+				reason = fmt.Sprintf("the last ask failed: %v", lastReadError)
+			}
 			return &current, withExitCode(exitWaitTimeout, fmt.Errorf(
-				"rotation %s is still %s (effect %s) after %s; run 'ankra services rotate-credential' again only to rotate once more, "+
-					"and 'ankra services get %s' to see whether its applications need a deploy", current.ID, current.State,
-				valueOr(current.Effect, "unknown"), timeout, current.Plan.ServiceName))
+				"rotation %s of service %q was confirmed, and after %s %s; do not rotate again to find out: 'ankra services get %s' "+
+					"shows whether its applications need a deploy", current.ID, current.Plan.ServiceName, timeout, reason, current.Plan.ServiceName))
 		}
 		select {
 		case <-command.Context().Done():
-			return &current, command.Context().Err()
-		case <-time.After(serviceRotationPollInterval):
+			return &current, fmt.Errorf("rotation %s was confirmed; following it stopped: %w", current.ID, command.Context().Err())
+		case <-time.After(min(serviceRotationPollInterval, remaining)):
 		}
 		next, readError := apiClient.ConfirmServiceOwnerCredentialRotation(command.Context(), instanceID, current.ID, current.Digest)
 		if readError != nil {
-			return &current, readError
+			lastReadError = readError
+			_, _ = fmt.Fprintf(command.ErrOrStderr(), "Rotation %s is confirmed; asking where it has got to failed (%v), asking again.\n",
+				current.ID, readError)
+			continue
 		}
+		lastReadError = nil
 		current = *next
 	}
+}
+
+// serviceRotationLapsedError is the failure of a rotation that lapsed: it
+// never takes effect, and the credential did not change. nil for any other.
+func serviceRotationLapsedError(rotation client.ServiceOwnerCredentialRotation) error {
+	if valueOr(rotation.Effect, "") != client.ServiceOwnerCredentialRotationLapsed {
+		return nil
+	}
+	return fmt.Errorf("rotation %s did not take effect (%s): nothing changed, and the old credential still works", rotation.ID,
+		serviceRotationOutcomeText(rotation))
 }
 
 // serviceRotationOutcomeText is what a settled rotation came back with, or
@@ -273,7 +313,12 @@ func printServiceOwnerCredentialRotationPlan(out io.Writer, names *serviceNames,
 		rotates += fmt.Sprintf(", by raising the credential generation to %d on stack %s", plan.CredentialGeneration, plan.StackName)
 	}
 	serviceRotationLine(out, "Rotates", rotates)
-	serviceRotationLine(out, "Earlier", fmt.Sprintf("%d rotations of this credential took effect before this one", plan.Rotations))
+	switch {
+	case plan.Rotations == 1:
+		serviceRotationLine(out, "Earlier", "1 rotation of this credential took effect before this one")
+	case plan.Rotations > 1:
+		serviceRotationLine(out, "Earlier", fmt.Sprintf("%d rotations of this credential took effect before this one", plan.Rotations))
+	}
 	statements := plan.Statements
 	serviceRotationLine(out, "What happens", statements.WhatHappens)
 	serviceRotationLine(out, "Breaks", statements.Breaks)
@@ -288,7 +333,7 @@ func printServiceOwnerCredentialRotationPlan(out io.Writer, names *serviceNames,
 			applicationName := consumer.ApplicationName
 			breaks := "not affected"
 			if consumer.Breaks {
-				breaks = "BREAKS until its next deploy"
+				breaks = serviceRotationConsumerBreaks(consumer)
 			}
 			_, _ = fmt.Fprintf(out, "    %s  application %s, cluster %s, namespace %s: %s (%s)\n", consumer.ID,
 				names.consumerApplication(consumer.ApplicationID, &applicationName), names.cluster(consumer.ClusterID),
@@ -318,11 +363,14 @@ func printServiceCredentialRotationReceipt(out io.Writer, serviceName string, ro
 	switch valueOr(rotation.Effect, "") {
 	case client.ServiceOwnerCredentialRotationTaken:
 		if rotation.Plan.Breaking > 0 {
-			_, _ = fmt.Fprintf(out, "Deploy each application marked as breaking above now: until its next deploy it cannot connect to %q.\n", serviceName)
+			_, _ = fmt.Fprintf(out, "Deploy each application marked as breaking above now: until its next deploy it cannot connect to %q. "+
+				"One on another cluster needs the new credential copied to it by hand.\n", serviceName)
 		}
 		if rotation.State != client.ServiceOwnerCredentialRotationSettled {
 			_, _ = fmt.Fprintln(out, "The rotation settles once the service's readiness check has passed with the new Secret; --wait follows it there.")
 		}
+	case client.ServiceOwnerCredentialRotationLapsed:
+		_, _ = fmt.Fprintln(out, "The rotation did not take effect: nothing changed, and the old credential still works.")
 	case client.ServiceOwnerCredentialRotationAwaiting:
 		_, _ = fmt.Fprintf(out, "Ankra has not seen the new Secret yet. Once it has, 'ankra services get %s' marks each application on the "+
 			"owner credential as needing a deploy; --wait follows the rotation there.\n", serviceName)

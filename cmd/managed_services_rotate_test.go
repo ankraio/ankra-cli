@@ -81,6 +81,11 @@ func (platform *fakeServicesPlatform) serveConfirmRotation(writer http.ResponseW
 		fakeServiceJSON(t, writer, http.StatusConflict, map[string]any{"detail": "The rotation changed since it was reviewed; review it again"})
 		return
 	}
+	if platform.rotationConfirms > 0 && platform.rotationAskFailures > 0 {
+		platform.rotationAskFailures--
+		fakeServiceJSON(t, writer, http.StatusBadGateway, map[string]any{"detail": "Bad gateway"})
+		return
+	}
 	progress := [2]string{"in_progress", "awaiting"}
 	if len(platform.rotationProgress) > 0 {
 		progress = platform.rotationProgress[min(platform.rotationConfirms, len(platform.rotationProgress)-1)]
@@ -152,7 +157,7 @@ func TestServicesRotateCredentialConfirmsOnlyWithAYes(t *testing.T) {
 	}
 	interactivePrompt(t)
 	_, stderr, runError := runServicesCommand(t, platform, "n\n", "rotate-credential", "orders-db")
-	if !errors.Is(runError, errCancelled) || !strings.Contains(stderr, "1 connected application environment breaks until its next deploy") {
+	if !errors.Is(runError, errCancelled) || !strings.Contains(stderr, "1 connected application environment breaks (marked above)") {
 		t.Fatalf("a declined prompt = %v\n%s", runError, stderr)
 	}
 	if confirms := platform.requests(http.MethodPost, "/confirm"); len(confirms) != 0 {
@@ -209,13 +214,40 @@ func TestServicesRotateCredentialWaitFollowsTheRotationUntilItSettles(t *testing
 	if runError == nil || !strings.Contains(runError.Error(), "did not take effect") || !strings.Contains(runError.Error(), "refused") {
 		t.Fatalf("a lapsed rotation = %v", runError)
 	}
+	// Without --wait a rotation the confirmation already answers as lapsed
+	// (a PostgreSQL delete the cluster refused) fails too: nothing changed.
+	stdout, _, runError = runServicesCommand(t, lapsed, "", "rotate-credential", "orders-db", "--yes")
+	if runError == nil || !strings.Contains(runError.Error(), "nothing changed") || !strings.Contains(stdout, "did not take effect") {
+		t.Fatalf("a lapsed rotation without --wait = %v\n%s", runError, stdout)
+	}
+}
+
+// TestServicesRotateCredentialWaitFollowsAPostgreSQLRotationAndOutlastsAFailedAsk
+// proves --wait in the order a PostgreSQL rotation takes (settled as soon as
+// its delete answered, its effect awaiting, then taken) and that an ask that
+// fails is asked again rather than read as a failed rotation.
+func TestServicesRotateCredentialWaitFollowsAPostgreSQLRotationAndOutlastsAFailedAsk(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	platform.rotationProgress = [][2]string{{"settled", "awaiting"}, {"settled", "awaiting"}, {"settled", "taken"}}
+	platform.rotationAskFailures = 1
+	stdout, stderr, runError := runServicesCommand(t, platform, "", "rotate-credential", "orders-db", "--yes", "--wait")
+	if runError != nil {
+		t.Fatalf("--wait: %v\n%s", runError, stderr)
+	}
+	if confirms := platform.requests(http.MethodPost, "/confirm"); len(confirms) != 4 {
+		t.Fatalf("--wait asks until the effect is taken, once more after the failed ask: %d confirmations", len(confirms))
+	}
+	if !strings.Contains(stderr, "asking where it has got to failed") || !strings.Contains(stdout, "taken") {
+		t.Fatalf("a failed ask is said and asked again:\n%s\n%s", stderr, stdout)
+	}
 }
 
 // TestServicesRotateCredentialRefusesFlagsThatCannotGoTogether proves the
 // usage refusals exit 2 before anything is prepared.
 func TestServicesRotateCredentialRefusesFlagsThatCannotGoTogether(t *testing.T) {
 	platform := newFakeServicesPlatform(t)
-	for _, arguments := range [][]string{{"--review-only", "--yes"}, {"--review-only", "--wait"}, {"--yes", "--wait", "--timeout", "0s"}} {
+	for _, arguments := range [][]string{{"--review-only", "--yes"}, {"--review-only", "--wait"}, {"--yes", "--wait", "--timeout", "0s"},
+		{"--yes", "--timeout", "1m"}} {
 		_, _, runError := runServicesCommand(t, platform, "", append([]string{"rotate-credential", "orders-db"}, arguments...)...)
 		if exitCodeFor(runError) != exitUsage {
 			t.Fatalf("%v = %v, want exit 2", arguments, runError)
@@ -223,5 +255,17 @@ func TestServicesRotateCredentialRefusesFlagsThatCannotGoTogether(t *testing.T) 
 	}
 	if prepares := platform.requests(http.MethodPost, "/credential-rotations"); len(prepares) != 0 {
 		t.Fatalf("a usage refusal prepared a review: %+v", prepares)
+	}
+}
+
+// TestServiceRotationSaysHowEachEnvironmentRecovers proves the review does
+// not tell a person to deploy an environment a deploy cannot fix: one on
+// another cluster breaks until the new credential is copied to it by hand.
+func TestServiceRotationSaysHowEachEnvironmentRecovers(t *testing.T) {
+	if breaks := serviceRotationConsumerBreaks(client.ServiceOwnerCredentialRotationConsumer{Credential: "owner"}); breaks != "BREAKS until its next deploy" {
+		t.Fatalf("an environment on the owner credential: %q", breaks)
+	}
+	if breaks := serviceRotationConsumerBreaks(client.ServiceOwnerCredentialRotationConsumer{Credential: "other_cluster"}); !strings.Contains(breaks, "copied to it by hand") {
+		t.Fatalf("an environment on another cluster: %q", breaks)
 	}
 }

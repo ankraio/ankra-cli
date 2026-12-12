@@ -144,6 +144,9 @@ type fakeServicesPlatform struct {
 	rotationProgress        [][2]string
 	rotations               map[string]map[string]any
 	rotationConfirms        int
+	// rotationAskFailures answers that many repeated confirmations with a
+	// 502 before answering them.
+	rotationAskFailures int
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
