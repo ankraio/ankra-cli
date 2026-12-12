@@ -1495,4 +1495,7 @@ type APIClient interface {
 	ConfirmServiceDisconnection(ctx context.Context, instanceID string, disconnectionID string, digest string) (*client.ServiceDisconnection, error)
 	PrepareServiceOwnerCredentialRotation(ctx context.Context, instanceID string, request client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
 	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
+	PrepareServiceReconfiguration(ctx context.Context, instanceID string, request client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
+	ConfirmServiceReconfiguration(ctx context.Context, instanceID string, reconfigurationID string, digest string) (*client.ServiceReconfiguration, error)
+	GetServicePostgreSQLParameters(ctx context.Context, instanceID string) (*client.ServicePostgreSQLParameters, error)
 }
