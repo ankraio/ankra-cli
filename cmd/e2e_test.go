@@ -1804,6 +1804,10 @@ func (m baseMock) GetCredential(credentialID string) (*client.CredentialDetail, 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetCredentialCallUsage(credentialID string, windowHours int) (*client.CredentialCallUsage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetCredentialRepositories(credentialID string) (*client.CredentialRepositoryCoverage, error) {
 	return nil, errors.New("not implemented")
 }
