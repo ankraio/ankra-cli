@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.109.0 - 2026-12-12
+
 ### Added
 
 - **`ankra services reconfigure <service>` changes a running managed service's size or a PostgreSQL service's server parameters through a review.** A resize could be made only in the web app or the API, and PostgreSQL parameters changed only through the API or the MCP tools. `--size memory_mib=2048` (and `instances`, `tier`, `storage_gib`, `cpu_millicores`, or Valkey's `replicas`) changes a size setting, `--postgresql-parameter work_mem=16MB` sets a PostgreSQL parameter and `--reset-postgresql-parameter <name>` returns one to its default, all in one review. The platform's review is shown before anything changes: each value from and to, whether the change restarts every instance or only reloads PostgreSQL's configuration, the libraries it loads or unloads, the shared memory before and after, a warning when `work_mem` across `max_connections` could outgrow the memory, and every effect in the platform's words. It changes the service only after a yes at the prompt or `--yes`; `--review-only` changes nothing, and the receipt names the deploy to follow. `ankra services resize` is the same command.
