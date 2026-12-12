@@ -13,6 +13,11 @@ import (
 	"ankra/internal/client"
 )
 
+// clusterInventoryCmd is hidden from help and the command tree until the
+// platform opens the Namespaces to a Stack preview (namespace_to_stack) to
+// customers: until then it can only answer "not enabled" (exit 3). It runs
+// when typed. The pull request that opens the flag unhides it and carries
+// its CHANGELOG.md line (the flag-on checklist of ankra-ekcw03).
 var clusterInventoryCmd = withClusterArgument(clusterSelectionAllowed, &cobra.Command{
 	Use:   "inventory [cluster]",
 	Short: "Show every object in chosen namespaces and how it would become part of a Stack",
@@ -46,6 +51,7 @@ organisation the preview is not open to, the platform answers not found
 Name 1 to 20 namespaces with --namespace, repeated or comma-separated. Left
 out, the cluster is --cluster or the one 'ankra cluster select' saved. Needs
 kubernetes.read on the cluster.`,
+	Hidden: true,
 	Example: `  ankra cluster inventory prod --namespace shop
   ankra cluster inventory --namespace shop --namespace billing -o json`,
 	Args: cobra.MaximumNArgs(1),
