@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -71,6 +72,10 @@ var proxmoxCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		gitops, gitopsError := onPremisesGitopsSourceFromFlags(cmd, includeNetworking)
+		if gitopsError != nil {
+			return gitopsError
+		}
 		if validationError := validateProxmoxOverlayFlags(networkMode, sitePublicIP); validationError != nil {
 			return validationError
 		}
@@ -110,6 +115,12 @@ var proxmoxCreateCmd = &cobra.Command{
 			IncludeNetworking:        includeNetworking,
 			GatewayAPI:               gatewayAPI,
 			IncludeDNS:               includeDNS,
+			GitopsCredentialName:     gitops.CredentialName,
+			GitopsRepository:         gitops.Repository,
+			GitopsBranch:             gitops.Branch,
+			GitopsProvider:           gitops.Provider,
+			GitopsWorkspace:          gitops.Workspace,
+			GitopsRepoSlug:           gitops.RepoSlug,
 		}
 		if description != "" {
 			request.Description = &description
@@ -474,6 +485,23 @@ func proxmoxBridgeSourceLabel(source string) string {
 	}
 }
 
+// onPremisesGitopsSourceFromFlags reads the GitOps source flags of a Proxmox
+// VE or HPE Morpheus create. The platform connects the cluster to its
+// repository when it publishes the networking stack, so a repository without
+// --include-networking is refused here (exit 2), as the platform refuses it.
+func onPremisesGitopsSourceFromFlags(cmd *cobra.Command, includeNetworking bool) (createGitopsSource, error) {
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return createGitopsSource{}, gitopsError
+	}
+	if gitops.Repository != nil && !includeNetworking {
+		return createGitopsSource{}, withExitCode(exitUsage, errors.New("a GitOps repository needs the networking stack on "+
+			"Proxmox VE and HPE Morpheus: the cluster is connected to its repository when Ankra publishes that stack. "+
+			"Drop --include-networking=false, or create the cluster without the --gitops-* flags and connect the repository afterwards"))
+	}
+	return gitops, nil
+}
+
 // includeNetworkingOnPremisesFlagUsage is --include-networking on Proxmox VE
 // and HPE Morpheus, which have no cloud load balancer: Traefik is exposed the
 // way the distribution can serve it (scheduler cloudprovstack
@@ -510,6 +538,7 @@ func init() {
 	proxmoxCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(proxmoxCreateCmd)
 	registerGatewayAPIFlag(proxmoxCreateCmd)
+	registerCreateGitopsFlags(proxmoxCreateCmd)
 	registerClusterClassificationFlags(proxmoxCreateCmd)
 
 	registerK3sDisabledComponentsFlag(proxmoxCreateCmd)

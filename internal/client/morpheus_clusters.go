@@ -49,6 +49,16 @@ type CreateMorpheusClusterRequest struct {
 	Environment        *string `json:"environment,omitempty"`
 	Criticality        *string `json:"criticality,omitempty"`
 
+	// GitOps source the generated stack is committed to (ankra-ujbj6s.18).
+	// It needs IncludeNetworking: the cluster is connected to the repository
+	// when the networking stack is published.
+	GitopsCredentialName *string `json:"gitops_credential_name,omitempty"`
+	GitopsRepository     *string `json:"gitops_repository,omitempty"`
+	GitopsBranch         *string `json:"gitops_branch,omitempty"`
+	GitopsProvider       *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace      *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug       *string `json:"gitops_repo_slug,omitempty"`
+
 	K3sDisabledComponents []string `json:"k3s_disabled_components,omitempty"`
 	// NodeGroups names the cluster's workers as groups instead of the
 	// worker_count pool, each sized by a service plan id. The platform

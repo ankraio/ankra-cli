@@ -52,6 +52,10 @@ var morpheusCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		gitops, gitopsError := onPremisesGitopsSourceFromFlags(cmd, includeNetworking)
+		if gitopsError != nil {
+			return gitopsError
+		}
 		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
 		if k3sError != nil {
 			return k3sError
@@ -65,25 +69,31 @@ var morpheusCreateCmd = &cobra.Command{
 		}
 
 		request := client.CreateMorpheusClusterRequest{
-			Name:               name,
-			CredentialID:       credentialID,
-			SSHKeyCredentialID: sshKeyCredentialID,
-			GroupID:            groupID,
-			CloudID:            cloudID,
-			NetworkID:          networkID,
-			LayoutID:           layoutID,
-			BastionPlanID:      bastionPlanID,
-			ControlPlaneCount:  controlPlaneCount,
-			ControlPlanePlanID: controlPlanePlanID,
-			WorkerCount:        workerCount,
-			WorkerPlanID:       workerPlanID,
-			Distribution:       distribution,
-			EtcdTopology:       etcdTopology,
-			EtcdNodeCount:      etcdNodeCount,
-			CNI:                cni,
-			IncludeNetworking:  includeNetworking,
-			GatewayAPI:         gatewayAPI,
-			IncludeDNS:         includeDNS,
+			Name:                 name,
+			CredentialID:         credentialID,
+			SSHKeyCredentialID:   sshKeyCredentialID,
+			GroupID:              groupID,
+			CloudID:              cloudID,
+			NetworkID:            networkID,
+			LayoutID:             layoutID,
+			BastionPlanID:        bastionPlanID,
+			ControlPlaneCount:    controlPlaneCount,
+			ControlPlanePlanID:   controlPlanePlanID,
+			WorkerCount:          workerCount,
+			WorkerPlanID:         workerPlanID,
+			Distribution:         distribution,
+			EtcdTopology:         etcdTopology,
+			EtcdNodeCount:        etcdNodeCount,
+			CNI:                  cni,
+			IncludeNetworking:    includeNetworking,
+			GatewayAPI:           gatewayAPI,
+			IncludeDNS:           includeDNS,
+			GitopsCredentialName: gitops.CredentialName,
+			GitopsRepository:     gitops.Repository,
+			GitopsBranch:         gitops.Branch,
+			GitopsProvider:       gitops.Provider,
+			GitopsWorkspace:      gitops.Workspace,
+			GitopsRepoSlug:       gitops.RepoSlug,
 		}
 		if description != "" {
 			request.Description = &description
@@ -579,6 +589,7 @@ func init() {
 	morpheusCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(morpheusCreateCmd)
 	registerGatewayAPIFlag(morpheusCreateCmd)
+	registerCreateGitopsFlags(morpheusCreateCmd)
 	registerClusterClassificationFlags(morpheusCreateCmd)
 
 	registerK3sDisabledComponentsFlag(morpheusCreateCmd)
