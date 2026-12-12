@@ -149,6 +149,20 @@ func TestClusterInventory_ReadsEveryPageIntoOneAnswer(t *testing.T) {
 	}
 }
 
+func TestClusterInventory_RefusesPagesThatDoNotAddUpToTheCount(t *testing.T) {
+	first := shopInventory()
+	second := shopInventory()
+	first.Objects, second.Objects = first.Objects[:2], second.Objects[1:]
+	first.Truncated, first.Continue = true, "cursor-2"
+	mock := &inventoryMock{pages: []client.NamespaceInventory{first, second}}
+
+	output, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID,
+		"--namespace", "shop", "--page-size", "2", "-o", "json")
+	if executeError == nil || !strings.Contains(executeError.Error(), "added up to 5 objects, not the 4") {
+		t.Fatalf("pages that repeat an object must be refused, got %v\n%s", executeError, output)
+	}
+}
+
 func TestClusterInventory_RefusesWithoutANamespace(t *testing.T) {
 	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
 

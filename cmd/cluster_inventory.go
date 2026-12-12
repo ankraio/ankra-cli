@@ -111,7 +111,9 @@ func nonEmptyNamespaces(namespaces []string) []string {
 
 // readWholeNamespaceInventory reads every page of the inventory and returns
 // it as one answer with every object. The first page's summary, releases and
-// notes already cover every object; a later page adds only objects. A page
+// notes already cover every object; a later page adds only objects, and the
+// pages must add up to the total the platform counted, or the answer is
+// refused rather than printed with counts its objects do not match. A page
 // the platform cannot continue (its 409 or 503) is returned as is, and the
 // whole read is run again by running the command again.
 func readWholeNamespaceInventory(clusterID string, namespaces []string, pageSize int) (*client.NamespaceInventory, error) {
@@ -134,6 +136,10 @@ func readWholeNamespaceInventory(clusterID string, namespaces []string, pageSize
 		}
 		whole.Objects = append(whole.Objects, next.Objects...)
 		page = next
+	}
+	if len(whole.Objects) != whole.TotalObjects {
+		return nil, fmt.Errorf("the pages added up to %d objects, not the %d the platform counted; run the command again",
+			len(whole.Objects), whole.TotalObjects)
 	}
 	whole.Truncated = false
 	whole.Continue = ""
