@@ -674,6 +674,14 @@ func (m mockClientAdapter) ConfirmServiceDisconnection(a0 context.Context, a1 st
 	}
 	return baseMock{}.ConfirmServiceDisconnection(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ConfirmServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceOwnerCredentialRotation, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceOwnerCredentialRotation, error)
+	}); ok {
+		return target.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
 		ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error)
@@ -7905,6 +7913,14 @@ func (m mockClientAdapter) PrepareServiceDisconnection(a0 context.Context, a1 st
 		return target.PrepareServiceDisconnection(a0, a1, a2)
 	}
 	return baseMock{}.PrepareServiceDisconnection(a0, a1, a2)
+}
+func (m mockClientAdapter) PrepareServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
+	}); ok {
+		return target.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
 }
 func (m mockClientAdapter) PrepareServiceRetirement(a0 context.Context, a1 string, a2 client.ServiceRetirementRequest) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {

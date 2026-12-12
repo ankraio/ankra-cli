@@ -83,6 +83,7 @@ Credential values are never shown; they stay in the cluster.`,
   ankra services get orders-db
   ankra services connect orders-db --consumer 0b7c4d19-...
   ankra services disconnect orders-db --application storefront
+  ankra services rotate-credential orders-db
   ankra services delete orders-db --acknowledge-data-loss`,
 	}
 	servicesCommand.AddCommand(newServicesListCommand())
@@ -91,6 +92,7 @@ Credential values are never shown; they stay in the cluster.`,
 	servicesCommand.AddCommand(newServicesDeleteCommand())
 	servicesCommand.AddCommand(newServicesConnectCommand())
 	servicesCommand.AddCommand(newServicesDisconnectCommand())
+	servicesCommand.AddCommand(newServicesRotateCredentialCommand())
 	servicesCommand.AddCommand(newServicesPackagesCommand())
 	servicesCommand.AddCommand(newServicesPolicyCommand())
 	servicesCommand.AddCommand(newServicesConsumersCommand())

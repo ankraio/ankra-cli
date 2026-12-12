@@ -1484,4 +1484,6 @@ type APIClient interface {
 	ConfirmServiceRetirement(ctx context.Context, instanceID string, retirementID string, digest string) (*client.ServiceRetirement, error)
 	PrepareServiceDisconnection(ctx context.Context, instanceID string, request client.ServiceDisconnectionRequest) (*client.ServiceDisconnection, error)
 	ConfirmServiceDisconnection(ctx context.Context, instanceID string, disconnectionID string, digest string) (*client.ServiceDisconnection, error)
+	PrepareServiceOwnerCredentialRotation(ctx context.Context, instanceID string, request client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
+	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
 }
