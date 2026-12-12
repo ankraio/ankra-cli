@@ -357,6 +357,17 @@ func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanReg
 	return result, nil
 }
 
+// ListDigitaloceanClusterSizes reads the droplet sizes under an existing
+// cluster's own credential, with availability in the cluster's region.
+func (c *Client) ListDigitaloceanClusterSizes(clusterID string) ([]DigitaloceanSize, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/sizes", c.BaseURL, url.PathEscape(clusterID))
+	var result []DigitaloceanSize
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
+	}
+	return result, nil
+}
+
 func (c *Client) ListDigitaloceanSizes(credentialID, region string) ([]DigitaloceanSize, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/sizes?credential_id=%s", c.BaseURL, url.QueryEscape(credentialID))
 	if region != "" {
