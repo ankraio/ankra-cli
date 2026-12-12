@@ -1,11 +1,15 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 
 	"ankra/internal/client"
 
+	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/jedib0t/go-pretty/v6/text"
 	"github.com/spf13/cobra"
 )
@@ -13,7 +17,9 @@ import (
 var morpheusCmd = &cobra.Command{
 	Use:   "morpheus",
 	Short: "Manage HPE Morpheus clusters",
-	Long:  "Commands to create, stop, start, and inspect HPE Morpheus clusters.",
+	Long: providerGroupLong(`Create HPE Morpheus clusters, read the clouds, groups, layouts, networks and
+service plans a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, false),
 }
 
 var morpheusCreateCmd = &cobra.Command{
@@ -46,6 +52,10 @@ var morpheusCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		gitops, gitopsError := onPremisesGitopsSourceFromFlags(cmd, includeNetworking)
+		if gitopsError != nil {
+			return gitopsError
+		}
 		k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
 		if k3sError != nil {
 			return k3sError
@@ -59,25 +69,31 @@ var morpheusCreateCmd = &cobra.Command{
 		}
 
 		request := client.CreateMorpheusClusterRequest{
-			Name:               name,
-			CredentialID:       credentialID,
-			SSHKeyCredentialID: sshKeyCredentialID,
-			GroupID:            groupID,
-			CloudID:            cloudID,
-			NetworkID:          networkID,
-			LayoutID:           layoutID,
-			BastionPlanID:      bastionPlanID,
-			ControlPlaneCount:  controlPlaneCount,
-			ControlPlanePlanID: controlPlanePlanID,
-			WorkerCount:        workerCount,
-			WorkerPlanID:       workerPlanID,
-			Distribution:       distribution,
-			EtcdTopology:       etcdTopology,
-			EtcdNodeCount:      etcdNodeCount,
-			CNI:                cni,
-			IncludeNetworking:  includeNetworking,
-			GatewayAPI:         gatewayAPI,
-			IncludeDNS:         includeDNS,
+			Name:                 name,
+			CredentialID:         credentialID,
+			SSHKeyCredentialID:   sshKeyCredentialID,
+			GroupID:              groupID,
+			CloudID:              cloudID,
+			NetworkID:            networkID,
+			LayoutID:             layoutID,
+			BastionPlanID:        bastionPlanID,
+			ControlPlaneCount:    controlPlaneCount,
+			ControlPlanePlanID:   controlPlanePlanID,
+			WorkerCount:          workerCount,
+			WorkerPlanID:         workerPlanID,
+			Distribution:         distribution,
+			EtcdTopology:         etcdTopology,
+			EtcdNodeCount:        etcdNodeCount,
+			CNI:                  cni,
+			IncludeNetworking:    includeNetworking,
+			GatewayAPI:           gatewayAPI,
+			IncludeDNS:           includeDNS,
+			GitopsCredentialName: gitops.CredentialName,
+			GitopsRepository:     gitops.Repository,
+			GitopsBranch:         gitops.Branch,
+			GitopsProvider:       gitops.Provider,
+			GitopsWorkspace:      gitops.Workspace,
+			GitopsRepoSlug:       gitops.RepoSlug,
 		}
 		if description != "" {
 			request.Description = &description
@@ -106,6 +122,11 @@ var morpheusCreateCmd = &cobra.Command{
 		request.Environment = environment
 		request.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "HPE Morpheus", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightMorpheusCluster(request)
+			})
+		}
 		result, createError := apiClient.CreateMorpheusCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating HPE Morpheus cluster: %w", createError)
@@ -123,6 +144,11 @@ var morpheusCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// morpheusPreflightCmd runs the HPE Morpheus create's checks over the create's own
+// flags and request, without creating anything.
+var morpheusPreflightCmd = newCreatePreflightCommand(morpheusCreateCmd, "HPE Morpheus",
+	"the request's shape, the organisation's billing standing, whether the cloud, group and layout can provision every service plan the cluster uses, the Kubernetes version, the cluster name, the credential and the SSH key. The group, cloud, network, layout and image are checked when the cluster is built, as for a create")
 
 var morpheusStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
@@ -317,10 +343,53 @@ var morpheusCloudsCmd = &cobra.Command{
 var morpheusPlansCmd = &cobra.Command{
 	Use:   "plans",
 	Short: "List HPE Morpheus service plans available to a credential",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+	Long: `List HPE Morpheus service plans. Plan IDs are numeric: pass the number in
+the first column to --bastion-plan-id, --control-plane-plan-id, --worker-plan-id
+and --etcd-plan-id, or as a node group's plan.
 
-		plans, listError := apiClient.ListMorpheusPlans(credentialID)
+With --credential-id alone this lists every plan the credential sees, and a
+create refuses a plan the chosen cloud, group and layout cannot provision.
+Add --cloud-id, --group-id and --layout-id (all three) to list only the plans
+that placement can provision: Morpheus' own answer, the one a create checks
+its plans against.
+
+Pass --cluster instead of --credential-id to list the plans an existing
+cluster's own cloud, group and layout can provision: the plans its node
+groups can take.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "cloud-id", "group-id", "layout-id")
+		if sourceError != nil {
+			return sourceError
+		}
+		cloudID, _ := cmd.Flags().GetInt64("cloud-id")
+		groupID, _ := cmd.Flags().GetInt64("group-id")
+		layoutID, _ := cmd.Flags().GetInt64("layout-id")
+		placementFlags := 0
+		for _, flagName := range []string{"cloud-id", "group-id", "layout-id"} {
+			if cmd.Flags().Changed(flagName) {
+				placementFlags++
+			}
+		}
+		if placementFlags != 0 && placementFlags != 3 {
+			return withExitCode(exitUsage, errors.New("pass all of --cloud-id, --group-id and --layout-id, or none of them"))
+		}
+		if placementFlags == 3 && (cloudID < 1 || groupID < 1 || layoutID < 1) {
+			return withExitCode(exitUsage, errors.New("--cloud-id, --group-id and --layout-id must be positive Morpheus IDs"))
+		}
+
+		var plans []client.MorpheusPlan
+		var listError error
+		header := fmt.Sprintf("Service plans available to credential %s", credentialID)
+		switch {
+		case clusterID != "":
+			plans, listError = apiClient.ListMorpheusClusterProvisionablePlans(clusterID)
+			header = "Service plans the cluster's cloud, group and layout can provision"
+		case placementFlags == 3:
+			plans, listError = apiClient.ListMorpheusPlacementPlans(credentialID, cloudID, groupID, layoutID)
+			header = fmt.Sprintf("Service plans HPE Morpheus can provision in cloud %d, group %d and layout %d", cloudID, groupID, layoutID)
+		default:
+			plans, listError = apiClient.ListMorpheusPlans(credentialID)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing plans: %w", listError)
 		}
@@ -328,10 +397,14 @@ var morpheusPlansCmd = &cobra.Command{
 			return renderError
 		}
 		if len(plans) == 0 {
-			fmt.Println("No plans available for this credential.")
+			if clusterID != "" {
+				fmt.Println("No plans available to this cluster.")
+			} else {
+				fmt.Println("No plans available for this credential.")
+			}
 			return nil
 		}
-		fmt.Printf("Service plans available to credential %s:\n", credentialID)
+		fmt.Printf("%s:\n", header)
 		for _, plan := range plans {
 			details := []string{}
 			if plan.MaxCores != nil {
@@ -348,6 +421,85 @@ var morpheusPlansCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+var morpheusImagesCmd = &cobra.Command{
+	Use:   "images",
+	Short: "List HPE Morpheus virtual images available to a credential",
+	Long: `List the HPE Morpheus virtual images a credential can see, sorted by name.
+Image IDs are numeric: pass the number in the ID column to
+'ankra cluster morpheus create --virtual-image-id'.
+
+All images are listed by default; --filter-type narrows the list to Morpheus'
+user, system or synced images, and --phrase to a partial name or description
+match. The Clouds column lists the clouds each image has a copy in; an image
+can only be provisioned in a cloud that has one.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		credentialID, _ := cmd.Flags().GetString("credential-id")
+		filterType, _ := cmd.Flags().GetString("filter-type")
+		phrase, _ := cmd.Flags().GetString("phrase")
+		// "all" is the flag's default and the one value meaning every
+		// image; it is sent as given, so the platform's own default never
+		// decides what is listed.
+		switch filterType {
+		case "all", "user", "system", "synced":
+		default:
+			return withExitCode(exitUsage, fmt.Errorf("--filter-type must be all, user, system or synced, got %q", filterType))
+		}
+
+		images, listError := apiClient.ListMorpheusVirtualImages(credentialID, filterType, phrase)
+		if listError != nil {
+			return fmt.Errorf("listing virtual images: %w", listError)
+		}
+
+		if handled, renderError := renderStructured(cmd, images); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+
+		if len(images) == 0 {
+			fmt.Println("No virtual images match for this credential.")
+			return nil
+		}
+		imagesTable := table.NewWriter()
+		imagesTable.SetOutputMirror(os.Stdout)
+		imagesTable.SetStyle(table.StyleRounded)
+		imagesTable.AppendHeader(table.Row{"ID", "Name", "Type", "OS", "Visibility", "Status", "Clouds"})
+		for _, image := range images {
+			imagesTable.AppendRow(table.Row{
+				image.ID, image.Name, morpheusOptionalText(image.ImageType), morpheusOptionalText(image.OSType),
+				morpheusOptionalText(image.Visibility), morpheusOptionalText(image.Status), morpheusImageClouds(image.CloudIDs),
+			})
+		}
+		imagesTable.Render()
+		return nil
+	},
+}
+
+// morpheusOptionalText renders a field Morpheus may leave out: "-" when it
+// sent nothing, which is not the same as an empty value.
+func morpheusOptionalText(value *string) string {
+	if value == nil {
+		return "-"
+	}
+	return *value
+}
+
+// morpheusImageClouds renders an image's cloud IDs: "-" when Morpheus sent
+// no locations, "none" when it sent an empty list.
+func morpheusImageClouds(cloudIDs []int64) string {
+	if cloudIDs == nil {
+		return "-"
+	}
+	if len(cloudIDs) == 0 {
+		return "none"
+	}
+	rendered := make([]string, 0, len(cloudIDs))
+	for _, cloudID := range cloudIDs {
+		rendered = append(rendered, strconv.FormatInt(cloudID, 10))
+	}
+	return strings.Join(rendered, ", ")
 }
 
 var morpheusLayoutsCmd = &cobra.Command{
@@ -422,7 +574,7 @@ func init() {
 	morpheusCreateCmd.Flags().Int64("cloud-id", 0, "Morpheus cloud ID (required; see 'ankra cluster morpheus clouds')")
 	morpheusCreateCmd.Flags().Int64("network-id", 0, "Morpheus network ID (required; see 'ankra cluster morpheus networks')")
 	morpheusCreateCmd.Flags().Int64("layout-id", 0, "Morpheus instance-type layout ID (required; see 'ankra cluster morpheus layouts')")
-	morpheusCreateCmd.Flags().Int64("virtual-image-id", 0, "Morpheus virtual image ID (optional)")
+	morpheusCreateCmd.Flags().Int64("virtual-image-id", 0, "Morpheus virtual image ID (optional; see 'ankra cluster morpheus images')")
 	morpheusCreateCmd.Flags().Int64("bastion-plan-id", 0, "Service plan ID for the bastion (required; see 'ankra cluster morpheus plans')")
 	morpheusCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	morpheusCreateCmd.Flags().Int64("control-plane-plan-id", 0, "Service plan ID for control plane nodes (required)")
@@ -437,6 +589,7 @@ func init() {
 	morpheusCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(morpheusCreateCmd)
 	registerGatewayAPIFlag(morpheusCreateCmd)
+	registerCreateGitopsFlags(morpheusCreateCmd)
 	registerClusterClassificationFlags(morpheusCreateCmd)
 
 	registerK3sDisabledComponentsFlag(morpheusCreateCmd)
@@ -454,10 +607,17 @@ func init() {
 	morpheusStartCmd.Flags().String("scope", "all", "Provisioning scope: 'all' or 'control_plane'")
 	registerRestoreFlags(morpheusStartCmd)
 
-	for _, catalogCmd := range []*cobra.Command{morpheusGroupsCmd, morpheusCloudsCmd, morpheusPlansCmd, morpheusLayoutsCmd, morpheusNetworksCmd} {
+	for _, catalogCmd := range []*cobra.Command{morpheusGroupsCmd, morpheusCloudsCmd, morpheusLayoutsCmd, morpheusNetworksCmd, morpheusImagesCmd} {
 		catalogCmd.Flags().String("credential-id", "", "HPE Morpheus API credential ID (required)")
 		_ = catalogCmd.MarkFlagRequired("credential-id")
 	}
+	registerCatalogSourceFlags("HPE Morpheus API credential ID", morpheusPlansCmd)
+	morpheusPlansCmd.Flags().Int64("cloud-id", 0, "Morpheus cloud ID; with --group-id and --layout-id, list only the plans that placement can provision")
+	morpheusPlansCmd.Flags().Int64("group-id", 0, "Morpheus group ID (with --cloud-id and --layout-id)")
+	morpheusPlansCmd.Flags().Int64("layout-id", 0, "Morpheus instance layout ID (with --cloud-id and --group-id)")
+	morpheusImagesCmd.Flags().String("filter-type", "all", "Which images to list: all, user, system or synced")
+	morpheusImagesCmd.Flags().String("phrase", "", "Only images whose name or description contains this text")
+	registerStructuredOutputFlags(morpheusImagesCmd)
 
 	registerStructuredOutputFlags(
 		morpheusCreateCmd,
@@ -476,6 +636,7 @@ func init() {
 	morpheusCmd.AddCommand(morpheusGroupsCmd)
 	morpheusCmd.AddCommand(morpheusCloudsCmd)
 	morpheusCmd.AddCommand(morpheusPlansCmd)
+	morpheusCmd.AddCommand(morpheusImagesCmd)
 	morpheusCmd.AddCommand(morpheusLayoutsCmd)
 	morpheusCmd.AddCommand(morpheusNetworksCmd)
 	morpheusStopCmd.Flags().Bool("force", false, "Force stop: cancel every in-flight operation and block new operations for 60 seconds while the stop lands (also stops a cluster that is still being created)")
@@ -485,6 +646,8 @@ func init() {
 	morpheusCmd.AddCommand(morpheusStartCmd)
 	morpheusCmd.AddCommand(morpheusWorkersCmd)
 	morpheusCmd.AddCommand(morpheusK8sVersionCmd)
+
+	attachCreatePreflight(morpheusCmd, morpheusCreateCmd, morpheusPreflightCmd)
 
 	clusterCmd.AddCommand(morpheusCmd)
 }

@@ -397,17 +397,22 @@ func nodeGroupCPUPoolSuffix(nodeGroup client.NodeGroupInfo) string {
 	return "  cpu-pool=" + nodeGroup.CPUPool
 }
 
-// nodeGroupDiskSuffix renders a node group's root disk size and tier for a
-// list line, or "" when the group chose neither, so the line is unchanged for every
-// provider without the field and every group on its plan's included disk.
+// nodeGroupDiskSuffix renders a node group's root disk size and its Ankra
+// Cloud tier or AWS volume type for a list line, or "" when the group chose
+// none of them, so the line is unchanged for every provider without the
+// field and every group on its plan's included disk.
 func nodeGroupDiskSuffix(nodeGroup client.NodeGroupInfo) string {
+	kind := nodeGroup.DiskTier
+	if kind == "" {
+		kind = nodeGroup.DiskType
+	}
 	switch {
-	case nodeGroup.DiskGibibytes > 0 && nodeGroup.DiskTier != "":
-		return fmt.Sprintf("  disk=%dGiB/%s", nodeGroup.DiskGibibytes, nodeGroup.DiskTier)
+	case nodeGroup.DiskGibibytes > 0 && kind != "":
+		return fmt.Sprintf("  disk=%dGiB/%s", nodeGroup.DiskGibibytes, kind)
 	case nodeGroup.DiskGibibytes > 0:
 		return fmt.Sprintf("  disk=%dGiB", nodeGroup.DiskGibibytes)
-	case nodeGroup.DiskTier != "":
-		return "  disk=" + nodeGroup.DiskTier
+	case kind != "":
+		return "  disk=" + kind
 	}
 	return ""
 }
@@ -433,6 +438,21 @@ func readNodeGroupUserDataFile(path string) (string, error) {
 	}
 	return string(content), nil
 }
+
+// nodeGroupInstanceTypeCatalogs names each provider's own listing of the
+// names --instance-type and 'node-group upgrade' take. The platform stores an
+// instance type as given and the provider is the first to refuse one that
+// does not exist, so the listing is the one place to check a name first.
+const nodeGroupInstanceTypeCatalogs = `The instance type is the provider's own name for a node size. List them with:
+  Hetzner       ankra cluster hetzner server-types --credential-id <id>
+  OVH           ankra cluster ovh flavors --credential-id <id> --region <region>
+  UpCloud       ankra cluster upcloud plans --cluster <cluster_id|name>
+  DigitalOcean  ankra cluster digitalocean sizes --credential-id <id>
+  Scaleway      ankra cluster scaleway instance-types
+  Ankra Cloud   ankra cluster ankracloud plans --cluster <cluster_id|name>
+  AWS           ankra cluster aws instance-types
+  Proxmox VE    ankra cluster proxmox sizes
+  HPE Morpheus  ankra cluster morpheus plans --credential-id <id>`
 
 // nodeGroupAddAutoscaling reads --autoscaling, --min and --max of a
 // node-group add, and the --count the group starts at. The bounds go in the
@@ -497,7 +517,9 @@ above 1. Proxmox VE and HPE Morpheus node groups cannot autoscale, so
 
 Examples:
   ankra cluster node-group add prod --name general --instance-type cx33 --count 3
-  ankra cluster node-group add prod --name batch --instance-type cx43 --autoscaling --min 1 --max 6`,
+  ankra cluster node-group add prod --name batch --instance-type cx43 --autoscaling --min 1 --max 6
+
+` + nodeGroupInstanceTypeCatalogs,
 	Args: nodeGroupAddArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
@@ -526,17 +548,9 @@ Examples:
 		if userDataError != nil {
 			return userDataError
 		}
-		diskGibibytes, diskError := ankraCloudDiskFlag(cmd, "disk-gib")
-		if diskError != nil {
-			return diskError
-		}
-		diskTier, diskTierError := ankraCloudDiskTierFlag(cmd, "disk-tier")
-		if diskTierError != nil {
-			return diskTierError
-		}
-		if (diskGibibytes > 0 || diskTier != "") && kind != "ankracloud" {
-			return withExitCode(exitUsage, fmt.Errorf(
-				"--disk-gib and --disk-tier are supported only on Ankra Cloud clusters; cluster %q is %s", clusterID, kind))
+		diskGibibytes, diskTier, diskType, diskFlagsError := nodeGroupDiskFlags(cmd, clusterID, kind)
+		if diskFlagsError != nil {
+			return diskFlagsError
 		}
 		cpuPool, _ := cmd.Flags().GetString("cpu-pool")
 		cpuPool = strings.TrimSpace(cpuPool)
@@ -554,6 +568,9 @@ Examples:
 		if taintsError != nil {
 			return withExitCode(exitUsage, fmt.Errorf("invalid --taints: %w", taintsError))
 		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
+		}
 
 		req := client.AddNodeGroupRequest{
 			Name:             name,
@@ -566,6 +583,7 @@ Examples:
 			UserData:         userData,
 			DiskGibibytes:    diskGibibytes,
 			DiskTier:         diskTier,
+			DiskType:         diskType,
 			CPUPool:          cpuPool,
 			Autoscaling:      autoscaling,
 		}
@@ -607,7 +625,10 @@ var clusterNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Co
 	Short: "Scale a node group",
 	Long: `Scale a node group up or down to <count> nodes.
 
-A scale-down picks the nodes to remove. ` + guardedDrainHelp + `
+A scale-down picks the nodes to remove: nodes that never joined the cluster
+first, then cordoned nodes, then the highest-numbered ones. To remove
+particular nodes instead, name them with --remove-nodes, exactly as many as
+the scale-down removes. ` + guardedDrainHelp + `
 
 On a group with autoscaling enabled, <count> must be inside its autoscaling
 min and max: a count outside them changes nothing and exits 8, naming the
@@ -615,7 +636,8 @@ bound and the 'ankra cluster node-group autoscaling set' command that moves it.
 
 Examples:
   ankra cluster node-group scale <cluster_id> workers 2
-  ankra cluster node-group scale <cluster_id> workers 2 --force-drain`,
+  ankra cluster node-group scale <cluster_id> workers 2 --force-drain
+  ankra cluster node-group scale <cluster_id> workers 2 --remove-nodes workers-3,workers-4`,
 	Args: nodeGroupArgs(3, 1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -626,6 +648,10 @@ Examples:
 		count, convertError := strconv.Atoi(args[2])
 		if convertError != nil {
 			return fmt.Errorf("invalid count: %w", convertError)
+		}
+		removeNodes, removeNodesError := removeNodesFromFlags(cmd)
+		if removeNodesError != nil {
+			return removeNodesError
 		}
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
@@ -642,7 +668,9 @@ Examples:
 		}
 		defer cancelRequestContext()
 
-		result, submitted, scaleError := nodeGroupCallsFor(kind).scale(requestContext, clusterID, groupName, count, drainOptionsFromFlags(cmd), wait)
+		drainOptions := drainOptionsFromFlags(cmd)
+		drainOptions.RemoveNodes = removeNodes
+		result, submitted, scaleError := nodeGroupCallsFor(kind).scale(requestContext, clusterID, groupName, count, drainOptions, wait)
 		if scaleError != nil {
 			return asyncWriteError("scaling node group", wait, scaleError)
 		}
@@ -728,6 +756,15 @@ A new plan from another family replaces each node instead - drained, deleted
 and re-provisioned with the new plan - and the command says so. A control
 plane cannot be replaced that way, so a cross-family change there is refused.
 
+On AWS, Ankra Cloud and UpCloud clusters the instance type is checked against
+the cluster's catalog before anything is sent, and one the provider does not
+offer is refused with the near matches; --skip-type-check sends the value
+unchecked, for when the catalog cannot be read. HPE Morpheus takes a service
+plan ID, an integer, not the plan's name, and a value that is not one is
+refused.
+
+` + nodeGroupInstanceTypeCatalogs + `
+
 Examples:
   ankra cluster node-group upgrade <cluster_id> workers <instance_type>
   ankra cluster node-group upgrade <cluster_id> workers <instance_type> --force-drain`,
@@ -742,6 +779,9 @@ Examples:
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
+		}
+		if checkError := checkInstanceType(cmd, kind, clusterID, instanceType); checkError != nil {
+			return checkError
 		}
 
 		requestContext, cancelRequestContext, wait, err := nodeGroupAsyncContext(cmd)
@@ -922,15 +962,23 @@ the cluster's ankra-agent to be recent enough to serve the autoscaler, and
 installs the Cluster Autoscaler on first enable.
 
 Enabling with bounds the group is outside moves it inside them: a --max
-below the group's node count scales it down to --max, removing the least
-busy nodes first, each cordoned and drained once the pipeline steps running
-on it finish (up to 15 minutes per node), one node at a time; a --min above
-the node count scales it up to --min. The command says what will happen and
-names the operation doing it; --wait waits for that operation to finish.
+below the group's node count scales it down to --max, removing nodes that
+never joined first, then cordoned nodes, then the least busy ones, each
+cordoned and drained once the pipeline steps running on it finish (up to 15
+minutes per node), one node at a time; a --min above the node count scales
+it up to --min. The command says what will happen and names the operation
+doing it; --wait waits for that operation to finish.
+
+To choose the nodes that scale-down removes, name them with --remove-nodes,
+exactly as many as it removes (the group's node count minus --max). This is
+also how to take chosen nodes out of a group whose min would refuse
+'node-group remove-node': lower --min and --max and name the nodes in one
+write.
 
 Examples:
   ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3
-  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3 --wait --timeout 1h`,
+  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 3 --wait --timeout 1h
+  ankra cluster node-group autoscaling set ankra-ci ci-large --enabled --min 1 --max 2 --remove-nodes ci-large-3,ci-large-4`,
 	Args: nodeGroupArgs(2, 1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -939,6 +987,10 @@ Examples:
 		}
 		groupName := args[1]
 		enabled, _ := cmd.Flags().GetBool("enabled")
+		removeNodes, removeNodesError := removeNodesFromFlags(cmd)
+		if removeNodesError != nil {
+			return removeNodesError
+		}
 		kind, kindError := resolveNodeGroupClusterKind(args[0], clusterID)
 		if kindError != nil {
 			return kindError
@@ -964,6 +1016,7 @@ Examples:
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
 		}
 		req := bounds.request(enabled)
+		req.RemoveNodes = removeNodes
 
 		result, submitted, setError := autoscalingSet(requestContext, clusterID, groupName, req, wait)
 		if setError != nil {
@@ -1144,14 +1197,15 @@ var clusterNodeGroupTaintsCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 func init() {
 	clusterNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required)")
+	clusterNodeGroupAddCmd.Flags().String("instance-type", "", "Server type / flavor / plan for nodes (required); on HPE Morpheus the service plan ID, an integer. "+
+		"Checked against the cluster's catalog on AWS, Ankra Cloud and UpCloud clusters; --help names each provider's listing")
 	clusterNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes; left out with --autoscaling, the group starts at --min when that is above 1")
 	clusterNodeGroupAddCmd.Flags().Bool("autoscaling", false, "Turn the Cluster Autoscaler on for the group in the request that adds it, "+
 		"within --min and --max, so the group never runs without its bounds (not on Proxmox VE or HPE Morpheus clusters)")
 	clusterNodeGroupAddCmd.Flags().Int("min", autoscalingDefaultMinCount, "Minimum node count while autoscaling, with --autoscaling "+
 		"(0 allows scale-to-zero where the platform can size a node from the group's instance type)")
 	clusterNodeGroupAddCmd.Flags().Int("max", autoscalingDefaultMaxCount, fmt.Sprintf("Maximum node count while autoscaling, with --autoscaling (at most %d)", maxAutoscalingNodeCount))
-	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone, on OVH 3-AZ regions (e.g. eu-west-par-b). See 'ankra cluster ovh regions --with-zones'. Pin the group when it runs zonal storage: an OVH volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool OVH chooses")
+	clusterNodeGroupAddCmd.Flags().String("availability-zone", "", "Pin every node of the group to one availability zone: on OVH 3-AZ regions (e.g. eu-west-par-b, see 'ankra cluster ovh regions --with-zones') and on AWS, where it must be a zone of the cluster's node subnets (e.g. eu-north-1b). Pin the group when it runs zonal storage: an OVH volume or an EBS volume cannot attach from another zone. Omitted on a zone-spread cluster, each node takes the zone with the fewest instances cluster-wide, so a one-node group lands wherever the cluster is thinnest, not where its name suggests; on a cluster with no zone pool the provider chooses")
 	clusterNodeGroupAddCmd.Flags().String("zone", "", "Pin every node of the group to one zone or location. On an UpCloud multi-zone cluster: a zone of the cluster's pool (e.g. se-sto1); pin the group when it runs zonal storage, since an UpCloud volume cannot attach from another zone. Omitted spreads the group across the pool; refused on a single-zone cluster. On a Hetzner cluster: a location in the network zone of the cluster's private network (fsn1, nbg1 or hel1 for eu-central), so the group runs on hardware in another location. Each node gets a public IPv4 of its own, closed inbound, so the group keeps its way out when the cluster's location loses its own; the load balancer stays in the cluster's location, and a volume attaches only in the location it was created in. Omitted places the group in the cluster's location")
 	clusterNodeGroupAddCmd.Flags().String("user-data-file", "", "Path to a cloud-init user-data file for the group (OVH clusters only). Applied verbatim at first boot by every instance the group ever creates, replacements included; Ankra sends no cloud-init of its own, so the document is not merged with anything. Max 65535 bytes. Use for provision-time disk layouts, e.g. carving a partition for LUKS before growpart runs")
 	clusterNodeGroupAddCmd.Flags().String("labels", "",
@@ -1160,8 +1214,9 @@ func init() {
 		"Comma-separated key=value:Effect taints every node of the group registers with (value optional, "+
 			"effect defaults to NoSchedule); a tainted group runs only pods that tolerate them, such as "+
 			"pipeline pods placed with 'ankra cluster agent ci set --node-group'")
-	clusterNodeGroupAddCmd.Flags().Int("disk-gib", 0, "Root disk size in GiB of every server the group creates, scale-ups included (Ankra Cloud clusters only; default: the plan's included disk). Ankra Cloud refuses a size below the plan's and the template's minimum")
+	clusterNodeGroupAddCmd.Flags().Int("disk-gib", 0, "Root disk size in GiB of every server the group creates, scale-ups included (Ankra Cloud and AWS clusters). Ankra Cloud: default the plan's included disk, and a size below the plan's and the template's minimum is refused. AWS: 20-2000, default the cluster's root volume size")
 	clusterNodeGroupAddCmd.Flags().String("disk-tier", "", "Storage tier of the root disk of every server the group creates, scale-ups included (Ankra Cloud clusters only): local-nvme (the node's own disks, the choice for CI nodes), standard, maxiops or hdd (the zone's Ankra Storage). Default: the zone's default tier")
+	clusterNodeGroupAddCmd.Flags().String("disk-type", "", "EBS volume type of the root volume of every server the group creates, scale-ups included (AWS clusters only): gp3 or gp2. Default: gp3")
 	clusterNodeGroupAddCmd.Flags().String("cpu-pool", "", "CPU pool of the cluster's zone every server the group creates is pinned to, scale-ups included (Ankra Cloud clusters only). Pick one with 'ankra cluster ankracloud cpu-pools --cluster <cluster>': a pool of x86-64 level 3 has AVX2, which images built with current Python, Rust or Go wheels may need (they crash with an illegal instruction, exit 132, on a lower level). Default: the Cloud places each server")
 	_ = clusterNodeGroupAddCmd.MarkFlagRequired("name")
 	_ = clusterNodeGroupAddCmd.MarkFlagRequired("instance-type")
@@ -1178,6 +1233,7 @@ func init() {
 	registerNodeGroupWriteFlags(clusterNodeGroupAddCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupScaleCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupUpgradeCmd)
+	registerSkipTypeCheckFlag(clusterNodeGroupAddCmd, clusterNodeGroupUpgradeCmd)
 	registerNodeGroupWriteFlags(clusterNodeGroupDeleteCmd)
 	registerAsyncWriteFlags(clusterNodeGroupRemoveNodeCmd)
 	clusterNodeGroupRemoveNodeCmd.Flags().Lookup("wait").Usage = removeNodeWaitUsage
@@ -1192,6 +1248,8 @@ func init() {
 	registerForceDrainFlag(clusterNodeGroupUpgradeCmd, forceDrainResizeUsage)
 	registerForceDrainFlag(clusterNodeGroupDeleteCmd, forceDrainDeleteUsage)
 	registerForceDrainFlag(clusterNodeGroupRemoveNodeCmd, forceDrainRemoveNodeUsage)
+	registerRemoveNodesFlag(clusterNodeGroupScaleCmd, removeNodesScaleUsage)
+	registerRemoveNodesFlag(clusterNodeGroupAutoscalingSetCmd, removeNodesAutoscalingUsage)
 
 	registerStructuredOutputFlags(
 		clusterNodeGroupListCmd,

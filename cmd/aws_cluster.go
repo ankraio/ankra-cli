@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,13 +16,13 @@ import (
 var awsCmd = &cobra.Command{
 	Use:   "aws",
 	Short: "Manage self-managed AWS clusters",
-	Long: `Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
+	Long: providerGroupLong(`Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
 
 These are k3s (or kubeadm) clusters on plain EC2 instances, not EKS. By
 default Ankra creates the whole network for the cluster (VPC, subnets,
 internet gateway, route tables, NAT) and removes it with the cluster; pass
 --vpc-id to build inside a VPC you already own instead. For an EKS control
-plane use 'ankra cluster managed'.`,
+plane use 'ankra cluster managed'.`, false),
 }
 
 var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -115,7 +116,9 @@ func init() {
 	awsStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerAwsCreateFlags(awsCreateCmd, awsPreflightCmd)
 	registerAwsCatalogFlags(false, false, awsRegionsCmd)
-	registerAwsCatalogFlags(true, false, awsInstanceTypesCmd, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerAwsCatalogFlags(true, false, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerCatalogSourceFlags("AWS credential ID", awsInstanceTypesCmd)
+	awsInstanceTypesCmd.Flags().String("region", "", "AWS region, e.g. eu-north-1 (required with --credential-id)")
 	registerAwsCatalogFlags(true, true, awsSubnetsCmd)
 	awsDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	awsDeprovisionCmd.Flags().Bool("force", false, "Force teardown: also delete the cluster's load balancers even when retention_policy is retain, and tolerate unreachable infrastructure - the agent's dependency chain is skipped so the EC2 teardown runs even when the cluster can no longer be reached. It never deletes the persistent volumes of a retain cluster; a delete cluster's volumes need --accept-volume-data-loss, forced or not")
@@ -135,6 +138,7 @@ func init() {
 	awsCmd.AddCommand(awsWorkersCmd)
 	awsCmd.AddCommand(awsK8sVersionCmd)
 	awsCmd.AddCommand(awsAccessInfoCmd)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", awsAccessInfoCmd)
 	awsCmd.AddCommand(awsRegionsCmd)
 	awsCmd.AddCommand(awsInstanceTypesCmd)
 	awsCmd.AddCommand(awsVpcsCmd)
@@ -794,10 +798,28 @@ func renderAwsPricingWarning(pricingComplete bool, incompleteReasons []string) {
 
 var awsInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
-	Short: "List EC2 instance types available in a region",
+	Short: "List EC2 instance types available in a region or to an existing cluster",
+	Long: `List the EC2 instance types the create and node-group flags take.
+
+Pass --credential-id and --region to browse before creating a cluster, or
+--cluster instead of both to list the types available to an existing cluster,
+under its own credential and region (for node groups and control-plane resizes).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, region, _ := awsCatalogArgs(cmd)
-		result, listError := apiClient.ListAwsInstanceTypes(credentialID, region)
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
+		var result *client.AwsInstanceTypesCatalog
+		var listError error
+		if clusterID != "" {
+			result, listError = apiClient.ListAwsClusterInstanceTypes(clusterID)
+		} else {
+			region, _ := cmd.Flags().GetString("region")
+			if region == "" {
+				return withExitCode(exitUsage, errors.New("--region is required with --credential-id"))
+			}
+			result, listError = apiClient.ListAwsInstanceTypes(credentialID, region)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing AWS instance types: %w", listError)
 		}
@@ -807,8 +829,11 @@ var awsInstanceTypesCmd = &cobra.Command{
 		} else if handled {
 			return nil
 		}
-		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons,
-			"No instance types available for this credential and region.")
+		emptyMessage := "No instance types available for this credential and region."
+		if clusterID != "" {
+			emptyMessage = "No instance types available to this cluster in its region."
+		}
+		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons, emptyMessage)
 		return nil
 	},
 }

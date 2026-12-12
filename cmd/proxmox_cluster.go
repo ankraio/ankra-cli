@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,7 +15,9 @@ var proxmoxCmd = &cobra.Command{
 	Use:     "proxmox",
 	Aliases: []string{"pve"},
 	Short:   "Manage Proxmox VE clusters",
-	Long:    "Commands to create, stop, start, and inspect Proxmox VE clusters.",
+	Long: providerGroupLong(`Create Proxmox VE clusters, read the hosts, bridges, storages, templates and
+size presets a create needs, stop and start a cluster, and manage its
+bastion, control plane, nodes and OS patches.`, true),
 }
 
 // validateProxmoxOverlayFlags refuses the overlay flag pairs the platform
@@ -69,6 +72,10 @@ var proxmoxCreateCmd = &cobra.Command{
 			return gatewayAPIError
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
+		gitops, gitopsError := onPremisesGitopsSourceFromFlags(cmd, includeNetworking)
+		if gitopsError != nil {
+			return gitopsError
+		}
 		if validationError := validateProxmoxOverlayFlags(networkMode, sitePublicIP); validationError != nil {
 			return validationError
 		}
@@ -108,6 +115,12 @@ var proxmoxCreateCmd = &cobra.Command{
 			IncludeNetworking:        includeNetworking,
 			GatewayAPI:               gatewayAPI,
 			IncludeDNS:               includeDNS,
+			GitopsCredentialName:     gitops.CredentialName,
+			GitopsRepository:         gitops.Repository,
+			GitopsBranch:             gitops.Branch,
+			GitopsProvider:           gitops.Provider,
+			GitopsWorkspace:          gitops.Workspace,
+			GitopsRepoSlug:           gitops.RepoSlug,
 		}
 		if description != "" {
 			request.Description = &description
@@ -131,6 +144,11 @@ var proxmoxCreateCmd = &cobra.Command{
 		request.Environment = environment
 		request.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "Proxmox VE", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightProxmoxCluster(request)
+			})
+		}
 		result, createError := apiClient.CreateProxmoxCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating Proxmox VE cluster: %w", createError)
@@ -148,6 +166,11 @@ var proxmoxCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// proxmoxPreflightCmd runs the Proxmox VE create's checks over the create's own
+// flags and request, without creating anything.
+var proxmoxPreflightCmd = newCreatePreflightCommand(proxmoxCreateCmd, "Proxmox VE",
+	"the request's shape, the organisation's billing standing, the network mode, the credential, every placement host (online, room for the cluster's VMs, the storage, the bridge and a clone template), the Kubernetes version, the cluster name and the SSH key")
 
 var proxmoxStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
@@ -462,6 +485,23 @@ func proxmoxBridgeSourceLabel(source string) string {
 	}
 }
 
+// onPremisesGitopsSourceFromFlags reads the GitOps source flags of a Proxmox
+// VE or HPE Morpheus create. The platform connects the cluster to its
+// repository when it publishes the networking stack, so a repository without
+// --include-networking is refused here (exit 2), as the platform refuses it.
+func onPremisesGitopsSourceFromFlags(cmd *cobra.Command, includeNetworking bool) (createGitopsSource, error) {
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return createGitopsSource{}, gitopsError
+	}
+	if gitops.Repository != nil && !includeNetworking {
+		return createGitopsSource{}, withExitCode(exitUsage, errors.New("a GitOps repository needs the networking stack on "+
+			"Proxmox VE and HPE Morpheus: the cluster is connected to its repository when Ankra publishes that stack. "+
+			"Drop --include-networking=false, or create the cluster without the --gitops-* flags and connect the repository afterwards"))
+	}
+	return gitops, nil
+}
+
 // includeNetworkingOnPremisesFlagUsage is --include-networking on Proxmox VE
 // and HPE Morpheus, which have no cloud load balancer: Traefik is exposed the
 // way the distribution can serve it (scheduler cloudprovstack
@@ -498,6 +538,7 @@ func init() {
 	proxmoxCreateCmd.Flags().Bool("include-networking", true, includeNetworkingOnPremisesFlagUsage)
 	registerIncludeDNSFlag(proxmoxCreateCmd)
 	registerGatewayAPIFlag(proxmoxCreateCmd)
+	registerCreateGitopsFlags(proxmoxCreateCmd)
 	registerClusterClassificationFlags(proxmoxCreateCmd)
 
 	registerK3sDisabledComponentsFlag(proxmoxCreateCmd)
@@ -545,6 +586,8 @@ func init() {
 	proxmoxCmd.AddCommand(proxmoxStartCmd)
 	proxmoxCmd.AddCommand(proxmoxWorkersCmd)
 	proxmoxCmd.AddCommand(proxmoxK8sVersionCmd)
+
+	attachCreatePreflight(proxmoxCmd, proxmoxCreateCmd, proxmoxPreflightCmd)
 
 	clusterCmd.AddCommand(proxmoxCmd)
 }

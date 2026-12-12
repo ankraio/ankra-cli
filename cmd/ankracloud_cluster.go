@@ -20,11 +20,11 @@ var ankraCloudCmd = &cobra.Command{
 	Use:     "ankracloud",
 	Aliases: []string{"ankra-cloud"},
 	Short:   "Manage self-managed Ankra Cloud clusters",
-	Long: `Manage kubeadm or k3s clusters Ankra builds on Ankra Cloud servers.
+	Long: providerGroupLong(`Manage kubeadm or k3s clusters Ankra builds on Ankra Cloud servers.
 
 For Ankra Cloud Kubernetes, where the Ankra team runs the control plane, use
 'ankra cluster managed ... --provider ankracloud_k8s' instead. Both take the
-same Ankra Cloud credential ('ankra credentials ankracloud create').`,
+same Ankra Cloud credential ('ankra credentials ankracloud create').`, false),
 }
 
 var ankraCloudStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -595,7 +595,12 @@ With --zone, the Available column says whether that zone has room for a new
 server of each plan now, the answer the create preflight refuses on, and why
 not when it has none. "unknown" means the room could not be read; Ankra Cloud
 still checks room as it creates each server. Without --zone a plan is
-available when it is still sold.`,
+available when it is still sold.
+
+CPU pool is the pool a plan pins its servers to, which decides the CPU they
+get; '-' means the plan pins none and a server may land in any pool of its
+zone. 'ankra cluster ankracloud cpu-pools' shows each pool's CPU model and
+x86-64 level.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		clusterArgument, _ := cmd.Flags().GetString("cluster")
@@ -632,7 +637,7 @@ available when it is still sold.`,
 			return nil
 		}
 		plansTable := newAnkraCloudTable()
-		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory", "Disk (GiB)", "Hourly", "Monthly", "Available"})
+		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory", "Disk (GiB)", "Hourly", "Monthly", "CPU pool", "Available"})
 		anyFillsHost := false
 		for _, plan := range result.Plans {
 			cores, memory := strconv.Itoa(plan.Cores), "-"
@@ -646,7 +651,7 @@ available when it is still sold.`,
 				hourly, monthly = "host fee", "host fee"
 			}
 			plansTable.AppendRow(table.Row{
-				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, ankraCloudPlanAvailability(plan),
+				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, ankraCloudPlanPool(plan), ankraCloudPlanAvailability(plan),
 			})
 		}
 		plansTable.Render()
@@ -715,6 +720,18 @@ func printAnkraCloudRoomNote(result *client.AnkraCloudCatalogResult) {
 		note += "\nRoom unknown: " + reason
 	}
 	fmt.Fprintln(os.Stderr, text.FgYellow.Sprint(note))
+}
+
+// ankraCloudPlanPool renders the CPU pool a plan pins its servers to, the
+// preferred one marked as such when it pins none, and "-" for neither.
+func ankraCloudPlanPool(plan client.AnkraCloudPlan) string {
+	if plan.CPUPool != nil && *plan.CPUPool != "" {
+		return *plan.CPUPool
+	}
+	if plan.PreferredCPUPool != nil && *plan.PreferredCPUPool != "" {
+		return *plan.PreferredCPUPool + " (preferred)"
+	}
+	return "-"
 }
 
 var ankraCloudCPUPoolsCmd = &cobra.Command{

@@ -244,6 +244,9 @@ Re-run with --%s to proceed, or scale to 3 controllers first for a resize withou
 // goes out as given and the platform's own refusal (a 409) explains.
 func runControlPlaneSetInstanceType(cmd *cobra.Command, opsFn func() controlPlaneOps, clusterID, instanceType string) error {
 	ops := opsFn()
+	if checkError := checkInstanceType(cmd, ops.provider, clusterID, instanceType); checkError != nil {
+		return checkError
+	}
 	options := instanceTypeOptionsFromFlags(cmd)
 	if !options.AcceptAPIDowntime && ops.get != nil {
 		// Only a lane that is on offer is refused here. A disallowed answer
@@ -302,17 +305,29 @@ func runControlPlaneSetInstanceType(cmd *cobra.Command, opsFn func() controlPlan
 }
 
 // proxmoxControlPlaneProvider is the display name newControlPlaneCmd gets for
-// Proxmox VE, the one provider whose host-spread scaling also allows five
-// controllers.
+// Proxmox VE.
 const proxmoxControlPlaneProvider = "Proxmox VE"
 
+// fiveControlPlaneProviders are the providers, by the display name
+// newControlPlaneCmd gets, whose create takes at most five controllers. Every
+// other provider's create takes up to nine.
+var fiveControlPlaneProviders = map[string]bool{
+	"Hetzner":                   true,
+	proxmoxControlPlaneProvider: true,
+	"HPE Morpheus":              true,
+}
+
 // controlPlaneSupportedCounts is the controller counts the platform accepts
-// for a provider, and how to say them.
+// for a provider, and how to say them: every odd count up to the most
+// controllers its create takes, since etcd needs an odd number of voting
+// members. A count change used to stop at 3 (5 on Proxmox VE) while a create
+// went to 9, so a cluster created with five controllers could never change
+// its count.
 func controlPlaneSupportedCounts(provider string) ([]int, string) {
-	if provider == proxmoxControlPlaneProvider {
+	if fiveControlPlaneProviders[provider] {
 		return []int{1, 3, 5}, "1, 3 or 5"
 	}
-	return []int{1, 3}, "1 or 3"
+	return []int{1, 3, 5, 7, 9}, "1, 3, 5, 7 or 9"
 }
 
 // setInstanceTypeLong says where an instance type that does not exist is
@@ -332,6 +347,29 @@ The instance type is stored as given; it is not checked against %s's catalog.
 A name that does not exist is rejected by %s itself, which on a stopped
 cluster is at the next start - after this command has already reported
 success.`, provider, provider, provider)
+	catalog, known := instanceTypeCatalogForProvider(provider)
+	if known && catalog.read == nil && catalog.numericID {
+		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
+
+%s sizes a controller by %s, an integer, not by the plan's name: a value
+that is not one is refused before anything is sent. The ID is not yet checked
+against the cluster's catalog, so one the cluster cannot use is rejected by
+%s itself, which on a stopped cluster is at the next start - after this
+command has already reported success.`, provider, provider, catalog.noun, provider)
+	}
+	if known && catalog.read != nil {
+		long = fmt.Sprintf(`Change the instance type of every controller in a %s cluster.
+
+The CLI checks the %s against %s's catalog for the cluster before sending
+anything, and refuses one it does not offer, naming the near matches. The
+platform stores the value as given, so one sent with --%s (for when the
+catalog cannot be read) that does not exist is rejected by %s itself, which on
+a stopped cluster is at the next start - after this command has already
+reported success.`, provider, catalog.noun, provider, skipTypeCheckFlag, provider)
+		if catalog.numericID {
+			long += fmt.Sprintf("\n\n%s sizes a controller by %s, an integer, not by the plan's name.", provider, catalog.noun)
+		}
+	}
 	long += "\n\n" + controlPlaneForceDrainHelp
 	long += "\n\n" + controlPlaneAPIDowntimeHelp
 	if catalogCommand != "" {
@@ -345,9 +383,9 @@ func newControlPlaneCmd(opsFn func() controlPlaneOps, provider, catalogCommand s
 	cmd := &cobra.Command{
 		Use:   "control-plane",
 		Short: fmt.Sprintf("Manage the control plane for a %s cluster", provider),
-		Long: `Inspect and change the control plane configuration. The controller count
-is 1 or 3 (1, 3 or 5 on Proxmox VE): etcd needs an odd number of voting
-members for quorum.
+		Long: fmt.Sprintf(`Inspect and change the control plane configuration. The controller count
+is %s: etcd needs an odd number of voting members for quorum, and the
+highest count is the most controllers a create takes on %s.
 
 Growing the control plane may happen live on a running cluster: the new
 controllers join it one at a time, keeping the Kubernetes API up. The platform
@@ -363,7 +401,7 @@ up. With a single controller, resizing the only controller takes the API down
 for a few minutes while it reboots: where the platform supports that live
 resize it needs --accept-api-downtime, otherwise it needs a stopped cluster.
 
-Run "control-plane get" to see which of the two is available right now.`,
+Run "control-plane get" to see which of the two is available right now.`, supportedCountsText, provider),
 	}
 
 	getCmd := withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -424,6 +462,9 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 		},
 	})
 
+	if catalog, known := instanceTypeCatalogForProvider(provider); known && catalog.read != nil {
+		registerSkipTypeCheckFlag(setInstanceTypeCmd)
+	}
 	registerForceDrainFlag(setInstanceTypeCmd, forceDrainControlPlaneResizeUsage)
 	setInstanceTypeCmd.Flags().Bool(acceptAPIDowntimeFlag, false, acceptAPIDowntimeUsage)
 	registerStructuredOutputFlags(getCmd, setCountCmd, setInstanceTypeCmd)
@@ -432,12 +473,12 @@ Run "control-plane get" to see whether a count change is possible right now.`, s
 }
 
 func init() {
-	// The third argument is the provider's own instance-type listing command.
-	// OVH and UpCloud have none, so their help stops after the warning rather
-	// than pointing at a command that does not exist.
+	// The third argument is the provider's own instance-type listing command,
+	// with the flags it needs: OVH lists a credential's flavors per region,
+	// and UpCloud lists the plans under the cluster's own credential.
 	hetznerCmd.AddCommand(newControlPlaneCmd(hetznerControlPlaneOps, "Hetzner", "hetzner server-types"))
-	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", ""))
-	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", ""))
+	ovhCmd.AddCommand(newControlPlaneCmd(ovhControlPlaneOps, "OVH", "ovh flavors --credential-id <id> --region <region>"))
+	upcloudCmd.AddCommand(newControlPlaneCmd(upcloudControlPlaneOps, "UpCloud", "upcloud plans --cluster <cluster_id|name>"))
 	digitaloceanCmd.AddCommand(newControlPlaneCmd(digitaloceanControlPlaneOps, "DigitalOcean", "digitalocean sizes"))
 	proxmoxCmd.AddCommand(newControlPlaneCmd(proxmoxControlPlaneOps, proxmoxControlPlaneProvider, "proxmox sizes"))
 	morpheusCmd.AddCommand(newControlPlaneCmd(morpheusControlPlaneOps, "HPE Morpheus", "morpheus plans"))

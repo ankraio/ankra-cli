@@ -160,6 +160,12 @@ func (m *nodeGroupAddPlacementMock) GetClusterByID(clusterID string) (client.Clu
 	return client.ClusterListItem{ID: clusterID, Kind: "upcloud"}, nil
 }
 
+// ListUpcloudClusterPlans offers the plan the add uses, which node-group add
+// checks before sending (ankra-ujbj6s.16).
+func (m *nodeGroupAddPlacementMock) ListUpcloudClusterPlans(context.Context, string) ([]client.UpcloudPlan, error) {
+	return []client.UpcloudPlan{{Name: "4xCPU-8GB"}}, nil
+}
+
 func (m *nodeGroupAddPlacementMock) AddUpcloudNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
 	_ bool) (*client.AddNodeGroupResult, bool, error) {
 	m.gotRequest = request

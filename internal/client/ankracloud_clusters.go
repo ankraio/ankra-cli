@@ -153,6 +153,13 @@ type AnkraCloudPlan struct {
 	// decides them) and its price is 0 (the host's platform fee pays for
 	// it), and neither is a missing value.
 	FillsHost bool `json:"fills_host"`
+	// CPUPool is the CPU pool the plan pins every new server to, nil when
+	// the plan pins none (the Cloud chooses) and from an older Ankra API.
+	// The pool's CPU model and x86-64 level are in 'ankra cluster ankracloud
+	// cpu-pools'. PreferredCPUPool is the pool its servers go to first when
+	// it has room; it never refuses a placement.
+	CPUPool          *string `json:"cpu_pool"`
+	PreferredCPUPool *string `json:"preferred_cpu_pool"`
 	// AvailabilityStatus is the zone's answer for the plan when the plans
 	// were read for a zone: available, unavailable or unknown (the room was
 	// not read). Empty without a zone.

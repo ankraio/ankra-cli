@@ -201,7 +201,7 @@ func (c *Client) AddDigitaloceanNodeGroup(ctx context.Context, clusterID string,
 
 func (c *Client) ScaleDigitaloceanNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}
@@ -324,14 +324,28 @@ type DigitaloceanRegion struct {
 	Sizes     []string `json:"sizes"`
 }
 
+// DigitaloceanSize is one Droplet size the platform lists. PriceHourly is
+// DigitalOcean's own hourly list price, nil when the platform did not send
+// one (an API that predates the field, or a size DigitalOcean listed
+// unpriced). Regions are the region slugs DigitalOcean lists the size in,
+// nil when the platform did not send the list. CPUVendor, CPUModel,
+// X86_64Level and CPUType are what DigitalOcean documents about the CPU
+// behind the size's plan, nil when it documents nothing (and always from an
+// older Ankra API).
 type DigitaloceanSize struct {
-	Slug         string  `json:"slug"`
-	Description  string  `json:"description"`
-	Vcpus        int     `json:"vcpus"`
-	Memory       int     `json:"memory"`
-	Disk         int     `json:"disk"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Slug         string   `json:"slug"`
+	Description  string   `json:"description"`
+	Vcpus        int      `json:"vcpus"`
+	Memory       int      `json:"memory"`
+	Disk         int      `json:"disk"`
+	PriceMonthly float64  `json:"price_monthly"`
+	PriceHourly  *float64 `json:"price_hourly"`
+	Regions      []string `json:"regions"`
+	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
+	CPUType      *string  `json:"cpu_type"`
 }
 
 func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanRegion, error) {
@@ -339,6 +353,17 @@ func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanReg
 	var result []DigitaloceanRegion
 	if err := c.getJSON(endpoint, &result); err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+// ListDigitaloceanClusterSizes reads the droplet sizes under an existing
+// cluster's own credential, with availability in the cluster's region.
+func (c *Client) ListDigitaloceanClusterSizes(clusterID string) ([]DigitaloceanSize, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/sizes", c.BaseURL, url.PathEscape(clusterID))
+	var result []DigitaloceanSize
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
 	}
 	return result, nil
 }

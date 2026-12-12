@@ -27,13 +27,16 @@ the cluster.
   and `ankra_node_group` - see `ankra-terraform`; keep one source of truth per cluster.
 
 Providers: `hetzner`, `ovh`, `upcloud`, `digitalocean`, `scaleway`, `aws`, `proxmox`, `morpheus`,
-`ankracloud`. Every one has `create`; `scaleway`, `aws` and `ankracloud` also have `preflight`,
-which checks the same flags without building anything. Scaleway builds on Instances behind a Public
-Gateway, and `aws` builds k3s/kubeadm on plain EC2 inside a VPC you already own (never EKS - for
-EKS use `ankra cluster managed`). The AWS create adopts your networking, so it takes `--vpc-id`,
-`--node-subnet-ids`, `--bastion-subnet-id` and `--bastion-allowed-ips` on top of the usual flags;
-list them with `ankra cluster aws vpcs|subnets|availability-zones --credential-id <id> --region
-<r>` (`subnets` shows each subnet's egress kind, which is what decides `--egress-mode`). The AWS
+`ankracloud`. Every one has `create` and `preflight`: `ankra cluster <provider> preflight` takes
+the create's own flags, runs the checks the create makes without building anything, and exits 8
+naming the check that would refuse it. Scaleway builds on Instances behind a Public Gateway, and
+`aws` builds k3s/kubeadm on plain EC2 (never EKS - for EKS use `ankra cluster managed`). By default
+the AWS create builds the whole network itself (a VPC from `--network-ip-range`, a bastion subnet
+and private node subnets per zone, NAT) and deletes it with the cluster. To build inside a VPC you
+already own, pass `--vpc-id` with `--node-subnet-ids` and `--bastion-subnet-id`: Ankra adopts that
+networking and never creates or deletes anything in it. List them with `ankra cluster aws
+vpcs|subnets|availability-zones --credential-id <id> --region <r>` (`subnets` shows each subnet's
+egress kind, which is what decides `--egress-mode`). The AWS
 credential is the organisation's existing AWS credential - an assumable role connected with
 `ankra credentials aws onboarding --scope self_managed` then `create-role`, or an access key pair
 with `create-keys`; `ankra credentials aws list` shows the ids. A role onboarded with scope `cost`
@@ -45,9 +48,11 @@ instance type: `--bastion-plan`, `--control-plane-plan`, `--worker-plan`, `--etc
 with `ankra cluster ankracloud zones|plans|templates|networks|pricing --credential-id <id>`
 (`plans --cluster <id>` for day-2 resizes). The credential is an Ankra Cloud API token:
 `ankra credentials ankracloud create --name <n> --token-stdin` (or `ANKRA_CLOUD_API_TOKEN`).
-`--network-mode ipv4_nat|ipv6_only` picks the network layout (omit it for the server default,
-`ipv4_nat`): a zone with no public IPv4 left needs `ipv6_only`, and the `preflight` says so — rerun
-`ankra cluster ankracloud preflight ... --network-mode ipv6_only`, then `create` with the same flag.
+`--network-mode ipv6_only|ipv4_nat` picks the network layout. Omitted, it is `ipv6_only` (the CLI
+and platform default): no NAT router, the bastion is reached over IPv6 through the Cloud's port
+forward, and the nodes reach IPv4 through the zone's NAT64. `ipv4_nat` adds a NAT router and a
+bastion with a public IPv4 address, which is a paid add-on and needs a zone with public IPv4 left:
+`ankra cluster ankracloud preflight ... --network-mode ipv4_nat` says whether the zone has one.
 
 For a control plane the *provider* runs - DOKS, UKS, GKE, OVH MKS, AKS, EKS, Kapsule, Ankra Cloud
 Kubernetes, TransIP Kubernetes (closed beta) - use `ankra cluster managed ...` and the `ankra-managed-kubernetes` skill instead. Rule
@@ -100,15 +105,26 @@ each has a discovery command that lists what the credential can actually deploy:
 |----------|-----------------|-----------------|----------------------|
 | Hetzner | `ankra cluster hetzner locations` | `ankra cluster hetzner server-types --location <loc> --available-only` | `--worker-server-type`, `--control-plane-server-type` |
 | DigitalOcean | `ankra cluster digitalocean regions` | `ankra cluster digitalocean sizes --region <r> --available-only` | `--worker-size`, `--control-plane-size` |
-| OVH | `ankra cluster ovh regions [--with-zones]` | flavors (`b2-*`, `c2-*`, `r2-*`, `t1/t2-*` GPU) | `--worker-flavor-id`, `--control-plane-flavor-id` |
-| UpCloud | zones (`--zone`) | plans (`2xCPU-4GB`, …) | `--worker-plan`, `--control-plane-plan` |
-| Scaleway | `ankra cluster scaleway locations` | `scaleway instance-types`, `gateway-types` | `--worker-type`, `--control-plane-type`, `--gateway-type` |
+| OVH | `ankra cluster ovh regions [--with-zones]` | `ankra cluster ovh flavors --region <r> [--available-only]` (`b3-*`, `c3-*`, `r3-*`, `t1/t2-*` GPU) | `--worker-flavor-id`, `--control-plane-flavor-id` |
+| UpCloud | zones (`--zone`) | `ankra cluster upcloud plans --zone <z>` (`PREMIUM-*`, `STARTER-*`, …) | `--worker-plan`, `--control-plane-plan` |
+| Scaleway | `ankra cluster scaleway locations` | `scaleway instance-types --zone <z>`, `gateway-types --zone <z>` | `--worker-type`, `--control-plane-type`, `--gateway-type` |
 | AWS (EC2) | `ankra cluster aws regions`, `availability-zones` | `aws instance-types`, `images`, `pricing` | `--worker-type`, `--control-plane-type` |
 | Ankra Cloud | `ankra cluster ankracloud zones` | `ankracloud plans`, `pricing` | `--worker-plan`, `--control-plane-plan` |
 | Proxmox VE | `ankra cluster proxmox hosts`, `storages`, `bridges`, `templates` | `ankra cluster proxmox sizes` (presets) | `--worker-instance-type`, `--control-plane-instance-type` |
 | Morpheus | `ankra cluster morpheus clouds` / `groups` / `networks` | `ankra cluster morpheus plans`, `layouts` | `--worker-plan-id`, `--control-plane-plan-id` |
 
-All discovery commands take `--credential-id`. **Hetzner's `cx` line is often unavailable** (on
+All discovery commands take `--credential-id`. OVH's `flavors --available-only` hides what OVH
+reports out of stock in the region (a region the project has not activated lists nothing). UpCloud
+publishes no per-zone stock: `upcloud plans` says whether UpCloud still sells a plan to new servers
+(the legacy `2xCPU-4GB`-style General Purpose plans are not), and whether a zone has room shows only
+when the servers are created. Scaleway's `instance-types` and `gateway-types` need `--zone`, because
+types and prices differ per zone.
+
+Before the create, read the account's limits with `ankra credentials <provider> quotas
+<credential>` (and `capacity <credential>` where the provider reports one), then run the create's
+flags through `ankra cluster <provider> preflight`.
+
+**Hetzner's `cx` line is often unavailable** (on
 2026-10-28 `fsn1` offered only `cpx`, `ccx` and `cax`): run `ankra cluster hetzner server-types
 --credential-id <id> --location <loc>` and pass `--bastion-server-type`,
 `--control-plane-server-type` and `--worker-server-type` from rows with `AVAILABLE=yes`. A cheap set
@@ -152,12 +168,17 @@ ankra cluster digitalocean create \
 
 ankra cluster upcloud create \
   --name prod --credential-id <uc_cred_id> --ssh-key-credential-id <ssh_key_id> \
-  --zone fi-hel1 --control-plane-plan 2xCPU-4GB --worker-plan 4xCPU-8GB --cni cilium
+  --zone fi-hel1 --control-plane-plan PREMIUM-2xCPU-4GB --worker-plan PREMIUM-4xCPU-8GB --cni cilium
 
 ankra cluster ovh create \
   --name prod --credential-id <ovh_cred_id> --ssh-key-credential-id <ssh_key_id> \
-  --region GRA9 --control-plane-flavor-id b2-15 --worker-flavor-id b2-30
+  --region DE1 --control-plane-flavor-id b3-16 --worker-flavor-id b3-16
 ```
+
+Take the OVH flavors from `ankra cluster ovh flavors --credential-id <id> --region DE1
+--available-only` and the UpCloud plans from `ankra cluster upcloud plans --credential-id <id>
+--zone fi-hel1`. Run the same command with `preflight` in place of `create` first: it checks the
+request without building anything.
 
 `create` submits and returns; it does not take `--wait`. Track it with
 `ankra cluster operations list` and `ankra cluster list` until the cluster reads online.
@@ -170,9 +191,9 @@ etcd on the control planes; `external` gives it dedicated VMs (`--etcd-node-coun
 `--etcd-server-type` / `--etcd-flavor-id` / `--etcd-plan` / `--etcd-size`).
 
 **`--control-plane-count 3` is what makes a cluster survive losing a node** - one control plane is
-fine for dev and is a single point of failure everywhere else. Count is 1 or 3;
-`ankra cluster <provider> control-plane set-count <cluster> 1|3` can change it later, but choose
-3 at create for the hub and production. The distribution, CNI (`--cni`), etcd topology and network
+fine for dev and is a single point of failure everywhere else. Count is odd (1, 3 or 5; up to 9
+outside Hetzner, Proxmox VE and HPE Morpheus); `ankra cluster <provider> control-plane set-count
+<cluster> <count>` takes the same counts later, but choose 3 at create for the hub and production. The distribution, CNI (`--cni`), etcd topology and network
 mode cannot be changed after create.
 
 ### The batteries - take them at create time
@@ -251,9 +272,12 @@ Do this on the first create rather than wiring GitOps afterwards: it is the diff
 cluster whose base layer is reviewable in a pull request and one whose base layer only exists in
 the platform. Ankra writes each cluster to `clusters/<name>-<short-id>/` in the repository, so
 every cluster of the estate can share one repository. Always pass `--gitops-branch`: the server
-default is `master`. The flags exist on Hetzner, DigitalOcean, OVH, UpCloud, AWS and Ankra Cloud;
-for Scaleway, Proxmox and Morpheus connect the repository after create (see `ankra-gitops`).
-`ankra cluster gitops status` shows what a cluster syncs from.
+default is `master`. The flags exist on every self-managed create: Hetzner, DigitalOcean, OVH,
+UpCloud, Scaleway, AWS, Ankra Cloud, Proxmox VE and HPE Morpheus. On Proxmox VE and Morpheus the
+repository needs the networking stack (the default; `--include-networking=false` refuses it): a
+cluster created without networking connects its repository afterwards (see `ankra-gitops`). A Bitbucket
+Cloud repository takes `--gitops-provider bitbucket_cloud` with `--gitops-workspace` and
+`--gitops-repo-slug`. `ankra cluster gitops status` shows what a cluster syncs from.
 
 ### OVH availability zones
 
@@ -263,7 +287,7 @@ ankra cluster ovh create --name prod --region EU-WEST-PAR \
   --availability-zones eu-west-par-a,eu-west-par-b,eu-west-par-c \
   --control-plane-count 3
 ankra cluster node-group add <cluster_id> --name db-par-a \
-  --instance-type b2-15 --availability-zone eu-west-par-b
+  --instance-type b3-16 --availability-zone eu-west-par-b
 ```
 
 Zone names are region-scoped — read them from `--with-zones`, never guess. Spreading needs
@@ -287,7 +311,7 @@ ankra cluster upcloud create --name prod --zone fi-hel1 \
   --zones fi-hel1,fi-hel2,se-sto1 --control-plane-count 3 \
   --credential-id <id> --ssh-key-credential-id <id>
 ankra cluster upcloud zones <cluster_id> --zones fi-hel1,fi-hel2,se-sto1,de-fra1   # grow the pool
-ankra cluster node-group add <cluster_id> --name db-sto --instance-type 4xCPU-8GB --count 2 --zone se-sto1
+ankra cluster node-group add <cluster_id> --name db-sto --instance-type PREMIUM-4xCPU-8GB --count 2 --zone se-sto1
 ```
 
 `--zone` is the primary (bastion, first control plane, default network) and must be in `--zones`. A
@@ -384,7 +408,7 @@ ankra cluster <provider> control-plane get|set-count|set-instance-type <cluster_
 ankra cluster <provider> bastion ...
 ankra cluster <provider> stop <cluster_id>            # terminate the VMs after capturing state (--mode pause keeps them)
 ankra cluster <provider> start <cluster_id>
-ankra cluster ovh access-info <cluster_id>            # bastion/control-plane IPs, ssh -J commands
+ankra cluster access-info <cluster_id>                # any provider: bastion/control-plane IPs, ssh -J commands
 ankra cluster power-schedules ...                     # scheduled stop/start
 ```
 
@@ -452,7 +476,7 @@ and AWS; on Proxmox it finishes when the host is unreachable and leaves the VMs 
 - **Discover, then create.** Region and instance family come from the provider's own listing for
   that credential, not from memory.
 - **Credential IDs, not names**, on `create`.
-- **`--control-plane-count 3` for anything that must survive a node loss.** 1 or 3, nothing else.
+- **`--control-plane-count 3` for anything that must survive a node loss.** Always odd: 1, 3 or 5 (7 or 9 for very large clusters where the provider takes them), never 2 or 4.
 - **Take the batteries on the first create.** Retrofitting CCM, ingress and external-dns onto a
   running cluster is strictly more work than asking for them.
 - **Wire GitOps at create time** so the base layer is reviewable from day one.

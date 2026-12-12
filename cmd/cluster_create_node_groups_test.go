@@ -117,11 +117,11 @@ func createParityCases() []createParityCase {
 			size:     "instance-type=type-a", sizeJSON: instanceType, cniFeatures: true, gitops: true},
 		{provider: "proxmox", command: proxmoxCreateCmd, rules: proxmoxNodeGroupRules,
 			required: []string{"--name", "prod", "--credential-id", "cred", "--node", "pve1", "--bridge", "vmbr0"},
-			size:     "instance-type=type-a", sizeJSON: instanceType, workerCountSent: true},
+			size:     "instance-type=type-a", sizeJSON: instanceType, workerCountSent: true, gitops: true},
 		{provider: "morpheus", command: morpheusCreateCmd, rules: morpheusNodeGroupRules,
 			required: []string{"--name", "prod", "--credential-id", "cred", "--group-id", "1", "--cloud-id", "2",
 				"--network-id", "3", "--layout-id", "4", "--bastion-plan-id", "5", "--control-plane-plan-id", "6", "--worker-plan-id", "7"},
-			size: "plan-id=42", sizeJSON: [2]any{"plan_id", float64(42)}, workerCountSent: true},
+			size: "plan-id=42", sizeJSON: [2]any{"plan_id", float64(42)}, workerCountSent: true, gitops: true},
 	}
 }
 

@@ -15,12 +15,19 @@ import (
 var ovhCmd = &cobra.Command{
 	Use:   "ovh",
 	Short: "Manage OVH clusters",
-	Long:  "Commands to create, deprovision, and scale OVH Cloud clusters.",
+	Long: providerGroupLong(`Create OVHcloud clusters, read the OVH catalog a create needs, stop and start
+a cluster, change its managed gateway model, and manage its bastion, control
+plane, etcd members, nodes and OS patches.`, true),
 }
 
 var ovhCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new OVH cluster",
+	Long: `Create an OVH Cloud cluster in a region the credential's project can deploy in.
+
+List the regions with 'ankra cluster ovh regions --credential-id <id>', and the
+instance flavors the region offers, with whether OVH has them in stock and
+their monthly price, with '` + ovhFlavorsCatalogCommand + `'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
 		credentialID, _ := cmd.Flags().GetString("credential-id")
@@ -128,6 +135,11 @@ var ovhCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "OVH", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightOvhCluster(req)
+			})
+		}
 		result, err := apiClient.CreateOvhCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating OVH cluster: %w", err)
@@ -145,6 +157,11 @@ var ovhCreateCmd = &cobra.Command{
 		return nil
 	},
 }
+
+// ovhPreflightCmd runs the OVH create's checks over the create's own
+// flags and request, without creating anything.
+var ovhPreflightCmd = newCreatePreflightCommand(ovhCreateCmd, "OVH",
+	"the request's shape, the organisation's billing standing, the Kubernetes version, the cluster name, the credential, whether the region offers every flavor the cluster uses, the availability zones, the SSH key and the CNI features")
 
 var ovhDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
@@ -335,8 +352,16 @@ var ovhUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 
 var ovhRegionsCmd = &cobra.Command{
 	Use:   "regions",
-	Short: "List OVH regions available to a credential",
-	Long:  "List the OVH Cloud regions the supplied credential's project can deploy in. Only these regions are valid for cluster creation.",
+	Short: "List the OVH regions a credential can create a cluster in",
+	Long: `List the OVH Cloud regions the credential's project can create a cluster in: the regions whose
+compute (instance) service is up.
+
+OVH's own region list also names regions that host no servers, above all its Object Storage regions
+(GRA beside GRA9, DE beside DE1, SBG beside SBG5, RBX-ARCHIVE). Those are listed apart, with the
+reason and, where OVH reports one, the compute region of the same location to use instead. A region
+marked "compute unknown" could not be read from OVH and may still work. A create in a region OVH has no
+flavors for (one the project has not activated, or a storage region) is refused before anything is
+built.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		withZones, _ := cmd.Flags().GetBool("with-zones")
@@ -348,6 +373,10 @@ var ovhRegionsCmd = &cobra.Command{
 		if handled, err := renderStructured(cmd, result); err != nil {
 			return err
 		} else if handled {
+			return nil
+		}
+		if ovhRegionDetailsCarryCompute(result.RegionDetails) {
+			printOvhRegionsByCompute(credentialID, result, withZones)
 			return nil
 		}
 		if len(result.Regions) == 0 {
@@ -368,15 +397,105 @@ var ovhRegionsCmd = &cobra.Command{
 			return nil
 		}
 		for _, detail := range result.RegionDetails {
-			if len(detail.AvailabilityZones) == 0 {
-				fmt.Printf("  %-16s %s\n", detail.Name, detail.Type)
-				continue
-			}
-			fmt.Printf("  %-16s %-14s zones: %s\n",
-				detail.Name, detail.Type, strings.Join(detail.AvailabilityZones, ", "))
+			printOvhRegionZones(detail)
 		}
 		return nil
 	},
+}
+
+// ovhRegionDetailsCarryCompute reports whether the Ankra API marked each
+// region's compute; an older one sends no marker and its regions list is
+// OVH's unfiltered one.
+func ovhRegionDetailsCarryCompute(details []client.OvhRegionDetail) bool {
+	for _, detail := range details {
+		if detail.Compute != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// printOvhRegionsByCompute prints the regions a cluster can be created in,
+// then the ones it cannot, each with the reason.
+func printOvhRegionsByCompute(credentialID string, result *client.OvhRegionListResult, withZones bool) {
+	var hosting, notHosting []client.OvhRegionDetail
+	for _, detail := range result.RegionDetails {
+		switch detail.Compute {
+		case client.OvhRegionComputeAvailable, client.OvhRegionComputeUnknown:
+			hosting = append(hosting, detail)
+		default:
+			notHosting = append(notHosting, detail)
+		}
+	}
+	if len(hosting) == 0 {
+		fmt.Printf("No region of credential %s's project can host servers.\n", credentialID)
+	} else {
+		fmt.Printf("Regions credential %s can create a cluster in:\n", credentialID)
+		for _, detail := range hosting {
+			if withZones {
+				printOvhRegionZones(detail)
+				continue
+			}
+			fmt.Printf("  %-16s %s\n", detail.Name, ovhRegionComputeNote(detail))
+		}
+	}
+	if len(notHosting) == 0 {
+		return
+	}
+	fmt.Println("\nNot for servers:")
+	for _, detail := range notHosting {
+		fmt.Printf("  %-16s %s\n", detail.Name, ovhRegionComputeNote(detail))
+	}
+}
+
+// printOvhRegionZones prints one region with its type and, for a 3-AZ
+// region, its zones.
+func printOvhRegionZones(detail client.OvhRegionDetail) {
+	note := ""
+	if detail.Compute == client.OvhRegionComputeUnknown {
+		note = "  " + ovhRegionComputeNote(detail)
+	}
+	if len(detail.AvailabilityZones) == 0 {
+		fmt.Printf("  %-16s %s%s\n", detail.Name, detail.Type, note)
+		return
+	}
+	fmt.Printf("  %-16s %-14s zones: %s%s\n",
+		detail.Name, detail.Type, strings.Join(detail.AvailabilityZones, ", "), note)
+}
+
+// ovhRegionComputeNote says why a region can or cannot host a cluster's
+// servers, empty for one whose instance service is up.
+func ovhRegionComputeNote(detail client.OvhRegionDetail) string {
+	switch detail.Compute {
+	case client.OvhRegionComputeAvailable:
+		return ""
+	case client.OvhRegionComputeUnknown:
+		return "compute unknown: OVH did not describe this region; it may still work"
+	case client.OvhRegionComputeUnavailable:
+		instanceStatus := "unknown"
+		for _, service := range detail.Services {
+			if service.Name == "instance" {
+				instanceStatus = service.Status
+			}
+		}
+		return fmt.Sprintf("compute down: instance service %s, region %s", instanceStatus, ovhStatusOrUnknown(detail.Status))
+	case client.OvhRegionComputeNone:
+		if len(detail.ComputeRegions) > 0 {
+			return "no instance service (OVH lists it for other services, e.g. Object Storage); servers here: " +
+				strings.Join(detail.ComputeRegions, ", ")
+		}
+		return "no instance service (OVH lists it for other services, e.g. Object Storage)"
+	}
+	return "compute " + detail.Compute
+}
+
+// ovhStatusOrUnknown renders an OVH status the platform could not read as
+// "unknown".
+func ovhStatusOrUnknown(status string) string {
+	if status == "" {
+		return "unknown"
+	}
+	return status
 }
 
 var ovhStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -1043,14 +1162,14 @@ func init() {
 	ovhCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
 	ovhCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	ovhCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
-	ovhCreateCmd.Flags().String("control-plane-flavor-id", "", "Control plane instance flavor (server default: b3-16)")
+	ovhCreateCmd.Flags().String("control-plane-flavor-id", "", "Control plane instance flavor (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
-	ovhCreateCmd.Flags().String("worker-flavor-id", "", "Worker instance flavor (server default: b3-16)")
+	ovhCreateCmd.Flags().String("worker-flavor-id", "", "Worker instance flavor (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
 	ovhCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	ovhCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control planes) or external (dedicated VMs)")
 	ovhCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
-	ovhCreateCmd.Flags().String("etcd-flavor-id", "", "Instance flavor for dedicated etcd nodes when --etcd-topology=external (server default: b3-16)")
+	ovhCreateCmd.Flags().String("etcd-flavor-id", "", "Instance flavor for dedicated etcd nodes when --etcd-topology=external (server default: b3-16). List the flavors with 'ankra cluster ovh flavors'")
 	ovhCreateCmd.Flags().Bool("external-cloud-provider", true, "Install the OpenStack CCM and Cinder CSI (cloud-provider=external) for LoadBalancers and persistent volumes (default on; pass --external-cloud-provider=false to skip, which also disables --include-networking)")
 	ovhCreateCmd.Flags().Bool("include-networking", true, "Install Traefik + cert-manager for ingress (default on; pass --include-networking=false to skip). Requires --external-cloud-provider (the ingress LoadBalancer is provisioned by the cloud controller manager)")
 	registerIncludeDNSFlag(ovhCreateCmd)
@@ -1075,7 +1194,7 @@ func init() {
 	ovhSSHKeysCmd.AddCommand(ovhSSHKeysSetCmd)
 
 	ovhNodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
-	ovhNodeGroupAddCmd.Flags().String("instance-type", ovhDefaultNodeGroupFlavor, "Instance flavor for nodes")
+	ovhNodeGroupAddCmd.Flags().String("instance-type", ovhDefaultNodeGroupFlavor, "Instance flavor for nodes. List the flavors with 'ankra cluster ovh flavors'")
 	ovhNodeGroupAddCmd.Flags().Int("count", 1, "Number of nodes (0-100)")
 	ovhNodeGroupAddCmd.Flags().String("labels", "", "Comma-separated key=value labels to apply to the node group")
 	ovhNodeGroupAddCmd.Flags().String("taints", "", "Comma-separated key=value:Effect taints to apply to the node group")
@@ -1133,6 +1252,7 @@ func init() {
 		"ankra cluster node-group <list|add|scale|upgrade|delete>",
 		ovhNodeGroupListCmd, ovhNodeGroupAddCmd, ovhNodeGroupScaleCmd, ovhNodeGroupUpgradeCmd, ovhNodeGroupDeleteCmd,
 	)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", ovhAccessInfoCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys get <cluster_id>", ovhSSHKeysGetCmd)
 	markDeprecatedForGenericVerb("ankra cluster ssh-keys set <cluster_id> --ssh-key-credential-ids ...", ovhSSHKeysSetCmd)
 	markDeprecatedForGenericVerb(
@@ -1160,6 +1280,8 @@ func init() {
 	ovhCmd.AddCommand(ovhAccessInfoCmd)
 	ovhCmd.AddCommand(ovhSSHKeysCmd)
 	ovhCmd.AddCommand(ovhNodeGroupCmd)
+
+	attachCreatePreflight(ovhCmd, ovhCreateCmd, ovhPreflightCmd)
 
 	clusterCmd.AddCommand(ovhCmd)
 }

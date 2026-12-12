@@ -273,7 +273,7 @@ func TestNodeMaintenanceCommandsFollowTheProvidersLanes(t *testing.T) {
 		{[]string{"cluster", "proxmox", "os-patches", "node-policy"}, true},
 		{[]string{"cluster", "proxmox", "etcd"}, false},
 		{[]string{"cluster", "proxmox", "os-patches", "run"}, false},
-		{[]string{"cluster", "scaleway", "os-patches", "node-policy"}, false},
+		{[]string{"cluster", "scaleway", "os-patches", "node-policy"}, true},
 	} {
 		found, remaining, findError := rootCmd.Find(testCase.path)
 		exists := findError == nil && len(remaining) == 0 && found.Name() == testCase.path[len(testCase.path)-1]
@@ -324,6 +324,33 @@ func TestNodeOSPolicyNeedsATargetAndConfirms(t *testing.T) {
 	}
 	if !strings.Contains(output, "Still running") {
 		t.Errorf("an unfinished run should say how to follow it:\n%s", output)
+	}
+}
+
+// Scaleway's nodes take the policy through the managed Public Gateway, which
+// has no operating system, so its node-policy has no --include-bastion and a
+// request with no node names the targets that remain.
+func TestScalewayNodeOSPolicyCoversTheNodesOnly(t *testing.T) {
+	command, _, findError := rootCmd.Find([]string{"cluster", "scaleway", "os-patches", "node-policy"})
+	if findError != nil {
+		t.Fatalf("locating scaleway node-policy: %v", findError)
+	}
+	if command.Flags().Lookup("include-bastion") != nil {
+		t.Fatal("scaleway node-policy must not offer --include-bastion: the gateway takes no policy")
+	}
+	mock := &cliParityMock{}
+	_, runError := runParityCommand(t, mock, "", "cluster", "scaleway", "os-patches", "node-policy", testClusterID, "--yes")
+	if exitCodeFor(runError) != exitUsage || len(mock.nodePolicyCalls) != 0 ||
+		strings.Contains(runError.Error(), "include-bastion") {
+		t.Fatalf("no target: exit %d (%v), want a usage error naming --node and --all-nodes only", exitCodeFor(runError), runError)
+	}
+	output, runError := runParityCommand(t, mock, "", "cluster", "scaleway", "os-patches", "node-policy", testClusterID,
+		"--all-nodes", "--yes")
+	if runError != nil {
+		t.Fatalf("node-policy failed: %v\n%s", runError, output)
+	}
+	if len(mock.nodePolicyCalls) != 1 || !mock.nodePolicyCalls[0].AllNodes || mock.nodePolicyCalls[0].IncludeBastion {
+		t.Fatalf("node policy calls = %+v", mock.nodePolicyCalls)
 	}
 }
 
