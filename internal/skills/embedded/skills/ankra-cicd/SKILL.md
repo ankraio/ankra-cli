@@ -250,14 +250,18 @@ import` at the checkout's root. In order, it
    `bitbucket-pipelines.yml`, `.circleci/config.yml`; `--format` picks one when there are several);
 2. **converts** it through the platform into `.ankra/pipeline.yaml` and reports what did not carry
    across; nothing is pushed when the result cannot be planned;
-3. **pushes** one commit on that base to a new branch (`--branch`; never an existing one, never forced);
+3. **pushes** one commit on that base to a new branch (`--branch`; never an existing one, never forced,
+   no tags; the checkout's pre-push hook runs; a CI file that is a symbolic link is refused);
 4. **connects** the repository when exactly one organisation Git credential matches it; otherwise it
    prints the exact `ankra pipeline repositories connect` command. On GitLab it connects only when the
-   credential names the project's GitLab host, and a project in a subgroup cannot be connected yet;
+   credential names the project's GitLab host, and a project in a subgroup cannot be connected yet
+   (a self-managed GitLab without "gitlab" in its host name needs glab configured for it, or
+   `--provider gitlab`);
 5. **records** the converted pipeline as the repository's definition (only when it has none, or a
-   generated one; a committed one is never replaced), so the PR gets a run. Until the PR merges, a
-   push to a branch with no `.ankra/pipeline.yaml` is planned from that definition too (on GitLab and
-   Bitbucket every push is), and the output names the command that stops it if the PR is closed;
+   generated one, kept under `.git/ankra-import/` first; a committed one is never replaced), so the PR
+   gets a run. Until the PR merges, a push to a branch with no `.ankra/pipeline.yaml` is planned from
+   that definition too (on GitLab and Bitbucket every push is), and the output names the command that
+   stops it if the PR is closed;
 6. when the pipeline declares protected sections, **names them and the approve command** (§5);
    `--approve` approves in the same command, on a human administrator's own login, and opens no
    PR when the approval fails;

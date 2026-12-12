@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -85,6 +86,26 @@ func importFirstLine(outputs ...string) string {
 	return ""
 }
 
+// importAllLines is every line with text in output, joined, for an error
+// that repeats what a tool said in full (git's signing failure is two lines).
+func importAllLines(output string) string {
+	var lines []string
+	for _, line := range strings.Split(output, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return strings.Join(lines, " / ")
+}
+
+// importSymbolicLinkRefusal refuses a CI file that is a symbolic link: the
+// import reads files as the repository holds them and never follows a link,
+// which may point out of the repository.
+func importSymbolicLinkRefusal(where string, repositoryPath string, target string) error {
+	return withExitCode(exitBlocked, fmt.Errorf("%s %s is a symbolic link (to %s), and the import does not follow symbolic "+
+		"links, so it cannot convert it: commit the file itself in its place; nothing was written", where, repositoryPath, target))
+}
+
 // importTree is where the import reads a CI configuration from: the
 // checkout's working tree, or the commit a pull request is built on.
 type importTree interface {
@@ -106,7 +127,12 @@ type importDirectoryTree struct {
 }
 
 func (tree importDirectoryTree) readFile(repositoryPath string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(tree.root, filepath.FromSlash(repositoryPath)))
+	filePath := filepath.Join(tree.root, filepath.FromSlash(repositoryPath))
+	if info, statError := os.Lstat(filePath); statError == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, _ := os.Readlink(filePath)
+		return nil, importSymbolicLinkRefusal(tree.root+"'s", repositoryPath, target)
+	}
+	return os.ReadFile(filePath)
 }
 
 func (tree importDirectoryTree) listFiles(repositoryPath string) ([]string, error) {
@@ -152,10 +178,23 @@ type importTreeEntry struct {
 	path   string
 }
 
-// isFile is a regular file: a symbolic link's blob holds its target, not
-// the file it names.
-func (entry importTreeEntry) isFile() bool {
-	return entry.kind == "blob" && entry.mode != "120000"
+// isSymbolicLink is a symbolic link: its blob holds its target, not the
+// file it names.
+func (entry importTreeEntry) isSymbolicLink() bool {
+	return entry.kind == "blob" && entry.mode == "120000"
+}
+
+// describe names what kind of entry it is, for a refusal.
+func (entry importTreeEntry) describe() string {
+	switch {
+	case entry.isSymbolicLink():
+		return "a symbolic link"
+	case entry.kind == "tree":
+		return "a directory"
+	case entry.kind == "commit":
+		return "a submodule"
+	}
+	return "a file"
 }
 
 func (tree importCommitTree) entries(pathspec string) ([]importTreeEntry, error) {
@@ -177,26 +216,53 @@ func (tree importCommitTree) entries(pathspec string) ([]importTreeEntry, error)
 	return entries, nil
 }
 
-func (tree importCommitTree) readFile(repositoryPath string) ([]byte, error) {
+// entry answers the commit's entry at exactly repositoryPath, of any kind,
+// and whether there is one.
+func (tree importCommitTree) entry(repositoryPath string) (importTreeEntry, bool, error) {
 	entries, listError := tree.entries(repositoryPath)
 	if listError != nil {
-		return nil, listError
+		return importTreeEntry{}, false, listError
 	}
 	for _, entry := range entries {
-		if entry.path != repositoryPath || !entry.isFile() {
-			continue
+		if entry.path == repositoryPath {
+			return entry, true, nil
 		}
-		content, errorOutput, readError := importCommandRunner(tree.ctx, tree.directory, nil, "git", "cat-file", "blob",
-			entry.object)
-		if readError != nil {
-			return nil, fmt.Errorf("git cat-file blob %s:%s failed: %w: %s", tree.name, repositoryPath, readError,
-				importFirstLine(errorOutput))
-		}
-		return []byte(content), nil
 	}
-	return nil, fmt.Errorf("%s has no %s: %w", tree.name, repositoryPath, os.ErrNotExist)
+	return importTreeEntry{}, false, nil
 }
 
+func (tree importCommitTree) blob(entry importTreeEntry) (string, error) {
+	content, errorOutput, readError := importCommandRunner(tree.ctx, tree.directory, nil, "git", "cat-file", "blob",
+		entry.object)
+	if readError != nil {
+		return "", fmt.Errorf("git cat-file blob %s:%s failed: %w: %s", tree.name, entry.path, readError,
+			importFirstLine(errorOutput))
+	}
+	return content, nil
+}
+
+// readFile reads a regular file. A symbolic link is refused, never followed
+// and never taken for a missing file.
+func (tree importCommitTree) readFile(repositoryPath string) ([]byte, error) {
+	entry, isThere, entryError := tree.entry(repositoryPath)
+	switch {
+	case entryError != nil:
+		return nil, entryError
+	case !isThere || entry.kind != "blob":
+		return nil, fmt.Errorf("%s has no %s: %w", tree.name, repositoryPath, os.ErrNotExist)
+	case entry.isSymbolicLink():
+		target, _ := tree.blob(entry)
+		return nil, importSymbolicLinkRefusal(tree.name+"'s", repositoryPath, target)
+	}
+	content, readError := tree.blob(entry)
+	if readError != nil {
+		return nil, readError
+	}
+	return []byte(content), nil
+}
+
+// listFiles names the files and symbolic links directly in a directory: a
+// link is listed so that reading it refuses it by name.
 func (tree importCommitTree) listFiles(repositoryPath string) ([]string, error) {
 	entries, listError := tree.entries(repositoryPath + "/")
 	if listError != nil {
@@ -204,7 +270,7 @@ func (tree importCommitTree) listFiles(repositoryPath string) ([]string, error) 
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.isFile() {
+		if entry.kind == "blob" {
 			names = append(names, entry.path[strings.LastIndex(entry.path, "/")+1:])
 		}
 	}
@@ -283,9 +349,14 @@ The pull request is built on origin's default branch, or on --base, fetched
 first: the import converts the CI files as that branch holds them and makes
 one commit on top of it, written to git's object store and pushed as the new
 branch. The checkout's HEAD, branch, index and working tree are never
-changed, and nothing but that commit is pushed. When the checkout's own CI
-files differ from the branch's, the output names them. A branch of that name
-already on origin is refused.
+changed, and nothing but that commit is pushed: no tag goes along, even with
+push.followTags, and a branch of that name already on origin, or created on
+it while the import runs, is refused rather than moved. The checkout's
+pre-push hook runs. When the checkout's own CI files differ from the
+branch's, the output names them. A CI file or .ankra/pipeline.yaml that is a
+symbolic link is never followed: a linked CI file is refused, and a linked
+pipeline file needs --force to be replaced. An origin whose pushes go to
+another repository than its fetches (pushurl, pushInsteadOf) is refused.
 
 The report says how each GitHub action fares (native, toolchain_image,
 provided_by_platform, partial, javascript_runner or unsupported: an
@@ -308,7 +379,9 @@ same host); otherwise it prints the exact 'ankra pipeline repositories
 connect' command. A project in a GitLab subgroup cannot be connected yet. It
 then records the converted pipeline as the repository's definition, but only
 when the repository has none or one Ankra generated: a committed definition,
-or the pipeline of an application's repository, is never replaced. A
+or the pipeline of an application's repository, is never replaced; a
+generated one it replaces is kept first under the repository's .git
+directory, and the output names the command that puts it back. A
 definition that declares protected sections (services, secrets, permissions,
 a wider network, ...) waits for an administrator's approval before a run uses
 them; the command names it, and --approve approves it in the same command (an
@@ -317,11 +390,13 @@ refusal is printed as the platform words it). When --approve cannot approve,
 no pull request is opened and the command says how to finish by hand.
 
 The review request opens where the origin remote is: on GitHub with gh and on
-GitLab with glab, each when it is installed; otherwise the command prints the
-page to open it on (GitHub, GitLab, Bitbucket Cloud) or says to open it on
-the host. When a step after the push fails, the output names what the import
-left (the branch, the connection, the recorded definition, the approval) and
-how to undo each.
+GitLab with glab, each when it is installed. A self-managed GitLab is
+recognised by "gitlab" in its host name, by a glab configuration for the
+host, or by --provider gitlab. Otherwise the command prints the page to open
+it on (GitHub, GitLab, Bitbucket Cloud) or says to open it on the host. When
+a step after the push fails, the output names what the import left (the
+branch, the connection, the recorded definition, the approval) and how to
+undo each.
 
 --dry-run fetches the base branch and converts it, and writes, pushes and
 records nothing. --no-pull-request converts the working tree's files, writes
@@ -338,7 +413,8 @@ branch, commit and pushed, host (the origin's host name), provider (github,
 gitlab or bitbucket_cloud; empty for another host), review_url (the pull or
 merge request opened, or the page to open one on), review_opened,
 pipelines_connection (connected, not_connected or unknown), repository_id,
-connected_now, definition_recorded, definition_id, protected_sections,
+connected_now, definition_recorded, definition_id, previous_definition_path,
+protected_sections,
 needs_approval, approved, approval_error and next_steps; and, when a step
 fails part way, error and undo. Every field that became true is there even
 when the command fails.`,
@@ -367,6 +443,8 @@ when the command fails.`,
 	flags.String("base", "", "The branch the pull request targets and is built on (default: origin's default branch)")
 	flags.Bool("approve", false,
 		"Approve the recorded definition's protected sections (services, secrets, ...) as trusted authority; needs an administrator's own login, not a service token")
+	flags.String("provider", "",
+		"gitlab: origin is a self-managed GitLab whose host name does not say so (one glab is configured for is recognised without it)")
 	registerStructuredOutputFlags(importCommand)
 	return importCommand
 }
@@ -504,37 +582,38 @@ func detectPipelineImportSource(tree importTree, requested string) (pipelineImpo
 // Every field that became true is set even when the command fails part way,
 // so whoever reads it knows what is left to undo.
 type pipelineImportResult struct {
-	Format              string               `json:"format" yaml:"format"`
-	SourcePaths         []string             `json:"source_paths" yaml:"source_paths"`
-	Base                string               `json:"base,omitempty" yaml:"base,omitempty"`
-	BaseCommit          string               `json:"base_commit,omitempty" yaml:"base_commit,omitempty"`
-	LocalDifferences    []string             `json:"local_differences,omitempty" yaml:"local_differences,omitempty"`
-	SourceNote          string               `json:"source_note,omitempty" yaml:"source_note,omitempty"`
-	Conversion          *client.CIConversion `json:"conversion" yaml:"conversion"`
-	Report              string               `json:"report" yaml:"report"`
-	PipelinePath        string               `json:"pipeline_path,omitempty" yaml:"pipeline_path,omitempty"`
-	Branch              string               `json:"branch,omitempty" yaml:"branch,omitempty"`
-	Commit              string               `json:"commit,omitempty" yaml:"commit,omitempty"`
-	Pushed              bool                 `json:"pushed" yaml:"pushed"`
-	Host                string               `json:"host,omitempty" yaml:"host,omitempty"`
-	Provider            string               `json:"provider,omitempty" yaml:"provider,omitempty"`
-	ReviewURL           string               `json:"review_url,omitempty" yaml:"review_url,omitempty"`
-	ReviewOpened        bool                 `json:"review_opened" yaml:"review_opened"`
-	ReviewNote          string               `json:"review_note,omitempty" yaml:"review_note,omitempty"`
-	RemovedPaths        []string             `json:"removed_paths,omitempty" yaml:"removed_paths,omitempty"`
-	PipelinesConnection string               `json:"pipelines_connection,omitempty" yaml:"pipelines_connection,omitempty"`
-	RepositoryID        string               `json:"repository_id,omitempty" yaml:"repository_id,omitempty"`
-	ConnectedNow        bool                 `json:"connected_now" yaml:"connected_now"`
-	DefinitionRecorded  bool                 `json:"definition_recorded" yaml:"definition_recorded"`
-	DefinitionID        string               `json:"definition_id,omitempty" yaml:"definition_id,omitempty"`
-	ProtectedSections   []string             `json:"protected_sections,omitempty" yaml:"protected_sections,omitempty"`
-	NeedsApproval       bool                 `json:"needs_approval" yaml:"needs_approval"`
-	Approved            bool                 `json:"approved" yaml:"approved"`
-	ApprovalError       string               `json:"approval_error,omitempty" yaml:"approval_error,omitempty"`
-	NextSteps           []string             `json:"next_steps,omitempty" yaml:"next_steps,omitempty"`
-	Undo                []string             `json:"undo,omitempty" yaml:"undo,omitempty"`
-	Error               string               `json:"error,omitempty" yaml:"error,omitempty"`
-	WasDryRun           bool                 `json:"dry_run" yaml:"dry_run"`
+	Format                 string               `json:"format" yaml:"format"`
+	SourcePaths            []string             `json:"source_paths" yaml:"source_paths"`
+	Base                   string               `json:"base,omitempty" yaml:"base,omitempty"`
+	BaseCommit             string               `json:"base_commit,omitempty" yaml:"base_commit,omitempty"`
+	LocalDifferences       []string             `json:"local_differences,omitempty" yaml:"local_differences,omitempty"`
+	SourceNote             string               `json:"source_note,omitempty" yaml:"source_note,omitempty"`
+	Conversion             *client.CIConversion `json:"conversion" yaml:"conversion"`
+	Report                 string               `json:"report" yaml:"report"`
+	PipelinePath           string               `json:"pipeline_path,omitempty" yaml:"pipeline_path,omitempty"`
+	Branch                 string               `json:"branch,omitempty" yaml:"branch,omitempty"`
+	Commit                 string               `json:"commit,omitempty" yaml:"commit,omitempty"`
+	Pushed                 bool                 `json:"pushed" yaml:"pushed"`
+	Host                   string               `json:"host,omitempty" yaml:"host,omitempty"`
+	Provider               string               `json:"provider,omitempty" yaml:"provider,omitempty"`
+	ReviewURL              string               `json:"review_url,omitempty" yaml:"review_url,omitempty"`
+	ReviewOpened           bool                 `json:"review_opened" yaml:"review_opened"`
+	ReviewNote             string               `json:"review_note,omitempty" yaml:"review_note,omitempty"`
+	RemovedPaths           []string             `json:"removed_paths,omitempty" yaml:"removed_paths,omitempty"`
+	PipelinesConnection    string               `json:"pipelines_connection,omitempty" yaml:"pipelines_connection,omitempty"`
+	RepositoryID           string               `json:"repository_id,omitempty" yaml:"repository_id,omitempty"`
+	ConnectedNow           bool                 `json:"connected_now" yaml:"connected_now"`
+	DefinitionRecorded     bool                 `json:"definition_recorded" yaml:"definition_recorded"`
+	DefinitionID           string               `json:"definition_id,omitempty" yaml:"definition_id,omitempty"`
+	PreviousDefinitionPath string               `json:"previous_definition_path,omitempty" yaml:"previous_definition_path,omitempty"`
+	ProtectedSections      []string             `json:"protected_sections,omitempty" yaml:"protected_sections,omitempty"`
+	NeedsApproval          bool                 `json:"needs_approval" yaml:"needs_approval"`
+	Approved               bool                 `json:"approved" yaml:"approved"`
+	ApprovalError          string               `json:"approval_error,omitempty" yaml:"approval_error,omitempty"`
+	NextSteps              []string             `json:"next_steps,omitempty" yaml:"next_steps,omitempty"`
+	Undo                   []string             `json:"undo,omitempty" yaml:"undo,omitempty"`
+	Error                  string               `json:"error,omitempty" yaml:"error,omitempty"`
+	WasDryRun              bool                 `json:"dry_run" yaml:"dry_run"`
 
 	reviewLabel      string
 	replacesPipeline bool
@@ -552,6 +631,9 @@ type pipelineImportOptions struct {
 	branch            string
 	base              string
 	approves          bool
+	// provider is --provider: "gitlab" for a self-managed GitLab the host
+	// name does not reveal.
+	provider string
 }
 
 func readPipelineImportOptions(command *cobra.Command) pipelineImportOptions {
@@ -567,6 +649,8 @@ func readPipelineImportOptions(command *cobra.Command) pipelineImportOptions {
 	options.branch, _ = flags.GetString("branch")
 	options.base, _ = flags.GetString("base")
 	options.approves, _ = flags.GetBool("approve")
+	options.provider, _ = flags.GetString("provider")
+	options.provider = strings.ToLower(strings.TrimSpace(options.provider))
 	options.requestedFormat = strings.TrimSpace(options.requestedFormat)
 	if options.requestedFormat == "" && command.CalledAs() == importGitHubActionsAlias {
 		options.requestedFormat = client.CIFormatGitHubActions
@@ -583,6 +667,11 @@ func runPipelineImport(command *cobra.Command, _ []string) error {
 	if options.approves && (options.isDryRun || options.skipsPullRequest) {
 		return withExitCode(exitUsage, errors.New(
 			"--approve approves the definition the import records, and --dry-run and --no-pull-request record none"))
+	}
+	if options.provider != "" && options.provider != importHostGitLab {
+		return withExitCode(exitUsage, fmt.Errorf(
+			"--provider %q is not one the import takes: it says origin is a self-managed GitLab (--provider gitlab); "+
+				"GitHub and Bitbucket Cloud are recognised by their host", options.provider))
 	}
 	run := &pipelineImportRun{ctx: command.Context(), command: command, options: options}
 	return run.execute()
@@ -701,9 +790,9 @@ func (run *pipelineImportRun) explainMissingFromBase(detectError error) error {
 // converted, written next to them, and nothing recorded.
 func (run *pipelineImportRun) writeInWorkingTree(conversion *client.CIConversion) error {
 	options := run.options
-	pipelineFile := filepath.Join(options.directory, filepath.FromSlash(importedPipelinePath))
-	if _, statError := os.Stat(pipelineFile); statError == nil && !options.isForced {
-		return withExitCode(exitBlocked, fmt.Errorf("%s already exists; pass --force to overwrite it", importedPipelinePath))
+	pipelineFile, fileError := importWorkingTreePipelineFile(options.directory, options.isForced)
+	if fileError != nil {
+		return fileError
 	}
 	if options.removesWorkflows {
 		if removableError := importCheckRemovable(run.ctx, options.directory, run.result.SourcePaths); removableError != nil {
@@ -713,10 +802,17 @@ func (run *pipelineImportRun) writeInWorkingTree(conversion *client.CIConversion
 	// Read only for the next steps: a directory that is not a checkout, or
 	// has no origin, leaves the connection unknown.
 	remoteURL, _ := importGit(run.ctx, options.directory, nil, "remote", "get-url", "origin")
-	remote, remoteError := parseImportRemote(remoteURL)
+	remote, remoteError := parseImportRemoteAs(remoteURL, options.provider)
+	if errors.Is(remoteError, errImportProviderConflict) {
+		return withExitCode(exitUsage, fmt.Errorf("--provider %s, but origin is on %s, which the import knows as %s; "+
+			"drop --provider", options.provider, remote.Host, remote.Kind))
+	}
 	run.result.Host, run.result.Provider = remote.Host, remote.provider()
 	if makeError := os.MkdirAll(filepath.Dir(pipelineFile), 0o755); makeError != nil {
 		return makeError
+	}
+	if insideError := importCheckInsideRoot(options.directory, filepath.Dir(pipelineFile)); insideError != nil {
+		return insideError
 	}
 	if writeError := os.WriteFile(pipelineFile, []byte(conversion.PipelineYAML), 0o644); writeError != nil {
 		return writeError
@@ -738,6 +834,89 @@ func (run *pipelineImportRun) writeInWorkingTree(conversion *client.CIConversion
 	return run.render()
 }
 
+// importWorkingTreePipelineFile is where --no-pull-request writes the
+// pipeline, after refusing what would write anywhere but there: .ankra or
+// .ankra/pipeline.yaml as a symbolic link (a dangling one would create its
+// target, wherever it points), .ankra as a file, and an existing pipeline
+// without --force.
+func importWorkingTreePipelineFile(root string, isForced bool) (string, error) {
+	ankraDirectory := filepath.Join(root, filepath.Dir(filepath.FromSlash(importedPipelinePath)))
+	pipelineFile := filepath.Join(root, filepath.FromSlash(importedPipelinePath))
+	const notThrough = "; the import writes %s only inside the repository and never through a link, so nothing was written"
+	if info, statError := os.Lstat(ankraDirectory); statError == nil {
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, _ := os.Readlink(ankraDirectory)
+			return "", withExitCode(exitBlocked, fmt.Errorf(".ankra is a symbolic link (to %s)"+notThrough, target,
+				importedPipelinePath))
+		case !info.IsDir():
+			return "", withExitCode(exitBlocked, errors.New(".ankra is a file, not a directory, so nothing was written"))
+		}
+	} else if !errors.Is(statError, os.ErrNotExist) {
+		return "", statError
+	}
+	info, statError := os.Lstat(pipelineFile)
+	switch {
+	case statError != nil && errors.Is(statError, os.ErrNotExist):
+		return pipelineFile, nil
+	case statError != nil:
+		return "", statError
+	case info.Mode()&os.ModeSymlink != 0:
+		target, _ := os.Readlink(pipelineFile)
+		return "", withExitCode(exitBlocked, fmt.Errorf("%s is a symbolic link (to %s)"+notThrough, importedPipelinePath,
+			target, importedPipelinePath))
+	case !info.Mode().IsRegular():
+		return "", withExitCode(exitBlocked, fmt.Errorf("%s is not a regular file, so nothing was written", importedPipelinePath))
+	case !isForced:
+		return "", withExitCode(exitBlocked, fmt.Errorf("%s already exists; pass --force to overwrite it", importedPipelinePath))
+	}
+	return pipelineFile, nil
+}
+
+// importCheckInsideRoot refuses a directory that, with every link resolved,
+// is not inside the repository's root.
+func importCheckInsideRoot(root string, directory string) error {
+	resolvedRoot, rootError := filepath.EvalSymlinks(root)
+	if rootError != nil {
+		return rootError
+	}
+	resolved, resolveError := filepath.EvalSymlinks(directory)
+	if resolveError != nil {
+		return resolveError
+	}
+	relative, relativeError := filepath.Rel(resolvedRoot, resolved)
+	if relativeError != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return withExitCode(exitBlocked, fmt.Errorf("%s resolves to %s, outside the repository %s, so nothing was written",
+			directory, resolved, resolvedRoot))
+	}
+	return nil
+}
+
+// importBasePipelineEntry reads what the base branch holds at .ankra and
+// .ankra/pipeline.yaml. .ankra must be a directory or absent. A pipeline file
+// that is there, a symbolic link included, exists: --force replaces it.
+func importBasePipelineEntry(tree importCommitTree) (bool, error) {
+	ankraDirectory := filepath.ToSlash(filepath.Dir(filepath.FromSlash(importedPipelinePath)))
+	directoryEntry, hasDirectory, directoryError := tree.entry(ankraDirectory)
+	if directoryError != nil {
+		return false, directoryError
+	}
+	if hasDirectory && directoryEntry.kind != "tree" {
+		return false, withExitCode(exitBlocked, fmt.Errorf("%s has %s as %s, not a directory, so the import cannot add %s "+
+			"there and does not write through it; nothing was written", tree.name, ankraDirectory, directoryEntry.describe(),
+			importedPipelinePath))
+	}
+	pipelineEntry, hasPipeline, pipelineError := tree.entry(importedPipelinePath)
+	if pipelineError != nil {
+		return false, pipelineError
+	}
+	if hasPipeline && pipelineEntry.kind != "blob" {
+		return false, withExitCode(exitBlocked, fmt.Errorf("%s has %s as %s, so the import cannot write the pipeline there; "+
+			"nothing was written", tree.name, importedPipelinePath, pipelineEntry.describe()))
+	}
+	return hasPipeline, nil
+}
+
 // openPullRequest builds the import's commit on the base branch, pushes it,
 // then gets the pull request a run on Ankra Pipelines, then opens it: an
 // order in which nothing on Ankra Pipelines changes unless the branch is
@@ -745,9 +924,8 @@ func (run *pipelineImportRun) writeInWorkingTree(conversion *client.CIConversion
 func (run *pipelineImportRun) openPullRequest(conversion *client.CIConversion, branch string, report string) error {
 	options, checkout := run.options, run.checkout
 	noun := checkout.remote.reviewNoun()
-	_, existingError := checkout.baseTree(run.ctx).readFile(importedPipelinePath)
-	pipelineFileExisted := existingError == nil
-	if existingError != nil && !errors.Is(existingError, os.ErrNotExist) {
+	pipelineFileExisted, existingError := importBasePipelineEntry(checkout.baseTree(run.ctx))
+	if existingError != nil {
 		return existingError
 	}
 	if pipelineFileExisted && !options.isForced {
@@ -778,7 +956,8 @@ func (run *pipelineImportRun) openPullRequest(conversion *client.CIConversion, b
 	// checkout's object store.
 	pushOutput, pushError := pushImportCommit(run.ctx, options.directory, commit, branch)
 	if pushError != nil {
-		return run.fail(fmt.Errorf("%w; nothing was pushed, connected or recorded", pushError))
+		return run.fail(withExitCode(exitCodeFor(pushError), fmt.Errorf(
+			"%w; nothing was pushed, and nothing on Ankra Pipelines was changed", pushError)))
 	}
 	run.result.Pushed = true
 
@@ -786,7 +965,7 @@ func (run *pipelineImportRun) openPullRequest(conversion *client.CIConversion, b
 	run.pipelines = resolveImportPipelines(run.ctx, importPipelinesRequest{
 		remote: checkout.remote, remoteError: checkout.remoteError, defaultBranch: checkout.defaultBranch,
 		base: checkout.base, mayChange: true, pipelineFileExisted: pipelineFileExisted,
-		pipelineYAML: conversion.PipelineYAML, approve: options.approves,
+		pipelineYAML: conversion.PipelineYAML, approve: options.approves, gitDirectory: checkout.gitDirectory,
 	})
 	run.applyPipelines()
 	if run.pipelines.approvalError != nil {
@@ -827,6 +1006,7 @@ func (run *pipelineImportRun) applyPipelines() {
 		run.result.RepositoryID = pipelines.repository.ID
 	}
 	run.result.DefinitionRecorded, run.result.DefinitionID = pipelines.recorded, pipelines.definitionID
+	run.result.PreviousDefinitionPath = pipelines.previousDefinitionPath
 	run.result.ProtectedSections, run.result.NeedsApproval = pipelines.protectedSections, pipelines.needsApproval
 	run.result.Approved = pipelines.approved
 	if pipelines.approvalError != nil {
@@ -881,6 +1061,9 @@ type importCheckout struct {
 	defaultBranch string
 	base          string
 	baseCommit    string
+	// gitDirectory is the repository's .git directory (the common one in a
+	// linked worktree): where a definition the import replaces is kept.
+	gitDirectory string
 }
 
 func (checkout *importCheckout) baseTree(ctx context.Context) importCommitTree {
@@ -907,7 +1090,21 @@ func prepareImportCheckout(ctx context.Context, options pipelineImportOptions) (
 		return nil, &importNoBaseError{reason: directory + " has no origin remote to push the branch to"}
 	}
 	checkout := &importCheckout{directory: directory}
-	checkout.remote, checkout.remoteError = parseImportRemote(remoteURL)
+	checkout.remote, checkout.remoteError = parseImportRemoteAs(remoteURL, options.provider)
+	if errors.Is(checkout.remoteError, errImportProviderConflict) {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--provider %s, but origin is on %s, which the import knows as %s; "+
+			"drop --provider", options.provider, checkout.remote.Host, checkout.remote.Kind))
+	}
+	// A pushurl or pushInsteadOf can send the push to another repository
+	// than the one the base is fetched from: the pull request would then be
+	// built on one repository and opened from another.
+	if pushURL, pushError := importGit(ctx, directory, nil, "remote", "get-url", "--push", "origin"); pushError == nil &&
+		pushURL != "" && importRepositoryIdentity(pushURL, options.provider) != importRepositoryIdentity(remoteURL, options.provider) {
+		return nil, withExitCode(exitBlocked, fmt.Errorf("origin is fetched from %s but pushes to %s (a pushurl or "+
+			"pushInsteadOf setting), so the import would build on one repository and push to another; it stopped before "+
+			"writing anything: make origin push where it fetches, or run it from a checkout whose origin does",
+			importRedactRemoteURL(remoteURL), importRedactRemoteURL(pushURL)))
+	}
 	if options.branch != "" {
 		if branchError := validateImportBranch(ctx, directory, "--branch", options.branch); branchError != nil {
 			return nil, branchError
@@ -925,18 +1122,66 @@ func prepareImportCheckout(ctx context.Context, options pipelineImportOptions) (
 	if baseError := validateImportBranch(ctx, directory, "--base", checkout.base); baseError != nil {
 		return nil, baseError
 	}
-	if _, fetchError := importGit(ctx, directory, nil, "fetch", "--quiet", "--no-tags", "origin",
-		"refs/heads/"+checkout.base); fetchError != nil {
+	baseCommit, fetchError := fetchImportBase(ctx, directory, checkout.base)
+	if fetchError != nil {
 		return nil, fmt.Errorf("could not fetch %s from origin to build the %s on: %w", checkout.base,
 			checkout.remote.reviewNoun(), fetchError)
 	}
-	baseCommit, revisionError := importGit(ctx, directory, nil, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}")
-	if revisionError != nil || baseCommit == "" {
-		return nil, fmt.Errorf("could not read the commit origin/%s is at after fetching it: %v", checkout.base,
-			revisionError)
-	}
 	checkout.baseCommit = baseCommit
+	gitDirectory, gitDirectoryError := importGit(ctx, directory, nil, "rev-parse", "--git-common-dir")
+	if gitDirectoryError != nil {
+		return nil, gitDirectoryError
+	}
+	if !filepath.IsAbs(gitDirectory) {
+		gitDirectory = filepath.Join(directory, gitDirectory)
+	}
+	checkout.gitDirectory = gitDirectory
 	return checkout, nil
+}
+
+// fetchImportBase fetches origin's base branch into a reference of the
+// import's own and answers the commit it names, then deletes the reference.
+// FETCH_HEAD is never read: anything else that fetches in this checkout at
+// the same time rewrites it. --refmap= keeps the fetch from moving the
+// checkout's remote-tracking branches.
+func fetchImportBase(ctx context.Context, directory string, base string) (string, error) {
+	reference := fmt.Sprintf("refs/ankra-import/base-%d", os.Getpid())
+	defer func() { _, _ = importGit(ctx, directory, nil, "update-ref", "-d", reference) }()
+	if _, fetchError := importGit(ctx, directory, nil, "fetch", "--quiet", "--no-tags", "--refmap=", "origin",
+		"+refs/heads/"+base+":"+reference); fetchError != nil {
+		return "", fetchError
+	}
+	baseCommit, revisionError := importGit(ctx, directory, nil, "rev-parse", "--verify", "--quiet", reference+"^{commit}")
+	if revisionError != nil || baseCommit == "" {
+		return "", fmt.Errorf("origin's %s names no commit after the fetch (%v)", base, revisionError)
+	}
+	return baseCommit, nil
+}
+
+// importRepositoryIdentity is the repository a remote URL names, so the same
+// one over SSH and HTTPS compares equal: host and path on a known host,
+// host and path without ".git" on another, the cleaned path otherwise.
+func importRepositoryIdentity(remoteURL string, provider string) string {
+	if remote, parseError := parseImportRemoteAs(remoteURL, provider); parseError == nil {
+		return strings.ToLower(remote.webHost() + "/" + remote.Repository.FullName())
+	}
+	if host, repositoryPath, splitError := splitRemoteURL(remoteURL); splitError == nil && host != "" {
+		return strings.ToLower(host) + "/" + strings.TrimSuffix(strings.Trim(repositoryPath, "/"), ".git")
+	}
+	return filepath.Clean(strings.TrimSpace(remoteURL))
+}
+
+// importRedactRemoteURL drops a password or token from a remote URL before
+// it is printed.
+func importRedactRemoteURL(remoteURL string) string {
+	parsed, parseError := url.Parse(strings.TrimSpace(remoteURL))
+	if parseError != nil || parsed.User == nil {
+		return remoteURL
+	}
+	if _, hasPassword := parsed.User.Password(); hasPassword {
+		parsed.User = url.UserPassword(parsed.User.Username(), "redacted")
+	}
+	return parsed.String()
 }
 
 // validateImportBranch refuses a branch name git would not take as one, and
@@ -1088,25 +1333,95 @@ func buildImportCommit(ctx context.Context, directory string, baseCommit string,
 	if signs, _ := importGit(ctx, directory, nil, "config", "--bool", "--get", "commit.gpgsign"); signs == "true" {
 		commitArguments = append(commitArguments, "-S")
 	}
-	commit, commitError := importGit(ctx, directory, nil, commitArguments...)
+	commit, errorOutput, commitError := importCommandRunner(ctx, directory, nil, "git", commitArguments...)
 	if commitError != nil {
-		return "", fmt.Errorf("%w (git needs user.name and user.email to make the commit)", commitError)
+		return "", fmt.Errorf("git commit-tree could not make the import's commit (%v): %s; nothing was pushed", commitError,
+			importAllLines(errorOutput))
 	}
-	return commit, nil
+	return strings.TrimSpace(commit), nil
 }
 
-// pushImportCommit pushes the import's commit as a new branch on origin. The
-// refspec names the commit and the branch in full, so it pushes nothing else
-// and can never force. The answer is what the push printed: GitLab and
+// pushImportCommit pushes the import's commit as a new branch on origin, and
+// nothing else. The refspec names the commit and the branch in full;
+// --no-follow-tags keeps push.followTags from sending an unpushed annotated
+// tag along (one may start a release); and the lease with an empty expected
+// value makes the push fail, rather than fast-forward, a branch origin got
+// after the import looked. The checkout's pre-push hook runs: it is the
+// repository's own policy. The answer is what the push printed: GitLab and
 // Bitbucket print the page that opens the review request on remote: lines.
 func pushImportCommit(ctx context.Context, directory string, commit string, branch string) (string, error) {
-	refspec := commit + ":refs/heads/" + branch
-	output, errorOutput, pushError := importCommandRunner(ctx, directory, nil, "git", "push", "origin", refspec)
+	reference := "refs/heads/" + branch
+	refspec := commit + ":" + reference
+	output, errorOutput, pushError := importCommandRunner(ctx, directory, nil, "git", "push", "--porcelain",
+		"--no-follow-tags", "--force-with-lease="+reference+":", "origin", refspec)
 	printed := strings.TrimSpace(output + "\n" + errorOutput)
-	if pushError != nil {
-		return printed, fmt.Errorf("git push origin %s failed: %w: %s", refspec, pushError, importFirstLine(errorOutput, output))
+	if pushError == nil {
+		return printed, nil
 	}
-	return printed, nil
+	said := importAllLines(importWithoutPushSummary(errorOutput))
+	status := importPushStatus(output, reference)
+	switch {
+	case strings.Contains(status, "stale info"):
+		return printed, withExitCode(exitBlocked, fmt.Errorf("origin got a branch %s while the import was running, so the "+
+			"push was refused and that branch was left as it is; name another with --branch", branch))
+	case status != "":
+		refusal := fmt.Sprintf("origin refused the push of %s: %s", branch, status)
+		if said != "" {
+			refusal += " (" + said + ")"
+		}
+		return printed, errors.New(refusal)
+	}
+	if hook := importPrePushHook(ctx, directory); hook != "" {
+		refusal := fmt.Sprintf("your pre-push hook (%s) refused the push of %s", hook, branch)
+		if said != "" {
+			refusal += ": " + said
+		}
+		return printed, withExitCode(exitBlocked, errors.New(refusal))
+	}
+	return printed, fmt.Errorf("git push origin %s failed: %w: %s", refspec, pushError, importFirstLine(errorOutput, output))
+}
+
+// importPushStatus is what git push --porcelain says about one reference:
+// "[rejected] (stale info)", "[remote rejected] (pre-receive hook
+// declined)". "" when it printed no line for it, as when the push stopped
+// before talking to origin.
+func importPushStatus(porcelain string, reference string) string {
+	for _, line := range strings.Split(porcelain, "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) >= 3 && strings.HasSuffix(fields[1], ":"+reference) {
+			return strings.TrimSpace(strings.Join(fields[2:], " "))
+		}
+	}
+	return ""
+}
+
+// importWithoutPushSummary drops git's closing "failed to push some refs"
+// line, so what is left is what the hook or origin said.
+func importWithoutPushSummary(errorOutput string) string {
+	var kept []string
+	for _, line := range strings.Split(errorOutput, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "error: failed to push some refs") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// importPrePushHook is the checkout's pre-push hook when one runs (where git
+// looks for it, core.hooksPath included), "" when there is none.
+func importPrePushHook(ctx context.Context, directory string) string {
+	hookPath, pathError := importGit(ctx, directory, nil, "rev-parse", "--git-path", "hooks/pre-push")
+	if pathError != nil || hookPath == "" {
+		return ""
+	}
+	full := hookPath
+	if !filepath.IsAbs(full) {
+		full = filepath.Join(directory, full)
+	}
+	if info, statError := os.Stat(full); statError != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return ""
+	}
+	return hookPath
 }
 
 // importUndoSteps names, one line each, what the import left behind when it
@@ -1123,7 +1438,8 @@ func importUndoSteps(result pipelineImportResult, pipelines importPipelines) []s
 	repositoryID := pipelines.repository.ID
 	if pipelines.connectedNow {
 		undo = append(undo, "The import connected the repository to Ankra Pipelines as "+repositoryID+
-			": disconnect it with 'ankra pipeline repositories disconnect "+repositoryID+"'.")
+			": disconnect it with 'ankra pipeline repositories disconnect "+repositoryID+"' ("+
+			importDisconnectCaveat(repositoryID)+").")
 	}
 	switch {
 	case pipelines.recorded && pipelines.connectedNow:
@@ -1162,7 +1478,7 @@ func renderPipelineImportResult(output io.Writer, result pipelineImportResult) e
 		}
 		lines = append(lines, wrote)
 	case !result.Pushed:
-		lines = append(lines, "Nothing was pushed, connected or recorded.")
+		lines = append(lines, "Nothing was pushed, and nothing on Ankra Pipelines was changed.")
 	default:
 		lines = append(lines, importPushedLine(result))
 		switch {
@@ -1342,15 +1658,32 @@ func importHostKind(host string) string {
 	return ""
 }
 
+// errImportProviderConflict is --provider gitlab for a host the import knows
+// as another kind.
+var errImportProviderConflict = errors.New("--provider names another kind of host than origin's")
+
 // parseImportRemote reads an origin URL (https, ssh or scp-like). The host is
 // answered whenever it can be read; the repository only on a known host
 // whose path names one.
 func parseImportRemote(remoteURL string) (importRemote, error) {
+	return parseImportRemoteAs(remoteURL, "")
+}
+
+// parseImportRemoteAs is parseImportRemote with --provider: "gitlab" makes a
+// host the import does not otherwise recognise a self-managed GitLab, as
+// does a glab configuration that names the host.
+func parseImportRemoteAs(remoteURL string, provider string) (importRemote, error) {
 	host, repositoryPath, splitError := splitRemoteURL(remoteURL)
 	if splitError != nil {
 		return importRemote{}, splitError
 	}
 	remote := importRemote{Host: strings.ToLower(host), Kind: importHostKind(strings.ToLower(host))}
+	switch {
+	case provider == importHostGitLab && remote.Kind != "" && remote.Kind != importHostGitLab:
+		return remote, errImportProviderConflict
+	case remote.Kind == "" && (provider == importHostGitLab || importGlabConfiguredHosts()[remote.Host]):
+		remote.Kind = importHostGitLab
+	}
 	providers := map[string]string{importHostGitHub: repositoryProviderGitHub, importHostGitLab: repositoryProviderGitLab,
 		importHostBitbucket: repositoryProviderBitbucket}
 	provider, isKnown := providers[remote.Kind]
@@ -1364,6 +1697,47 @@ func parseImportRemote(remoteURL string) (importRemote, error) {
 	}
 	remote.Repository = repository
 	return remote, nil
+}
+
+// importGlabConfiguredHosts are the hosts glab is configured for: the keys
+// of hosts: in its config.yml, and its default host:. Only host names are
+// read. $GLAB_CONFIG_DIR, when set, is the one directory looked in.
+func importGlabConfiguredHosts() map[string]bool {
+	var directories []string
+	if configured := os.Getenv("GLAB_CONFIG_DIR"); configured != "" {
+		directories = []string{configured}
+	} else {
+		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+			directories = append(directories, filepath.Join(xdg, "glab-cli"))
+		}
+		if home, homeError := os.UserHomeDir(); homeError == nil {
+			directories = append(directories, filepath.Join(home, ".config", "glab-cli"))
+		}
+		if userConfiguration, configurationError := os.UserConfigDir(); configurationError == nil {
+			directories = append(directories, filepath.Join(userConfiguration, "glab-cli"))
+		}
+	}
+	hosts := map[string]bool{}
+	for _, directory := range directories {
+		content, readError := os.ReadFile(filepath.Join(directory, "config.yml"))
+		if readError != nil {
+			continue
+		}
+		var configuration struct {
+			Host  string               `yaml:"host"`
+			Hosts map[string]yaml.Node `yaml:"hosts"`
+		}
+		if yaml.Unmarshal(content, &configuration) != nil {
+			continue
+		}
+		if configuration.Host != "" {
+			hosts[strings.ToLower(configuration.Host)] = true
+		}
+		for host := range configuration.Hosts {
+			hosts[strings.ToLower(host)] = true
+		}
+	}
+	return hosts
 }
 
 // gitHubNewPullRequestURL is the page that opens a pull request from branch.
@@ -1440,7 +1814,7 @@ func openImportReview(ctx context.Context, checkout *importCheckout, branch stri
 	switch remote.Kind {
 	case importHostGitHub:
 		tool = "gh"
-		arguments = []string{"pr", "create", "--repo", remote.Repository.FullName(), "--head", branch,
+		arguments = []string{"pr", "create", "--repo", remote.webHost() + "/" + remote.Repository.FullName(), "--head", branch,
 			"--base", checkout.base, "--title", title, "--body", report}
 	case importHostGitLab:
 		tool = "glab"
@@ -1515,6 +1889,9 @@ type importPipelinesRequest struct {
 	pipelineFileExisted bool
 	pipelineYAML        string
 	approve             bool
+	// gitDirectory is where a generated definition the import replaces is
+	// kept first, so it can be put back.
+	gitDirectory string
 }
 
 // importPipelines is what the import found and did on Ankra Pipelines.
@@ -1529,6 +1906,10 @@ type importPipelines struct {
 	connectionSaid    bool
 	recorded          bool
 	replacedGenerated bool
+	// previousDefinitionPath is the kept copy of the generated definition the
+	// record replaced.
+	previousDefinitionPath string
+
 	definitionID      string
 	protectedSections []string
 	needsApproval     bool
@@ -1869,6 +2250,16 @@ func (outcome *importPipelines) record(ctx context.Context, request importPipeli
 			importDefinitionSourceDescription(current.Source), noun)
 		return
 	}
+	if getError == nil && current != nil {
+		keptPath, keepError := keepImportPreviousDefinition(request.gitDirectory, repository.ID, current.SpecYAML)
+		if keepError != nil {
+			outcome.recordNote = fmt.Sprintf("Did not record the pipeline as %s's definition: it would replace the one Ankra "+
+				"generated, and %v, so there would be nothing to put back; the %s may get no run before it merges.", fullName,
+				keepError, noun)
+			return
+		}
+		outcome.previousDefinitionPath = keptPath
+	}
 	stored, putError := apiClient.PutPipelineDefinition(ctx, selector, request.pipelineYAML)
 	if putError != nil {
 		outcome.recordNote = fmt.Sprintf("Recording the pipeline as %s's definition failed (%v), so the %s may get no run before it merges.",
@@ -1898,19 +2289,60 @@ func (outcome *importPipelines) record(ctx context.Context, request importPipeli
 	outcome.approved = true
 }
 
+// keepImportPreviousDefinition writes the generated definition the import is
+// about to replace under the repository's .git directory, never the working
+// tree, and answers the file's path. A definition the platform did not
+// return is not kept, and then not replaced.
+func keepImportPreviousDefinition(gitDirectory string, repositoryID string, specYAML string) (string, error) {
+	if strings.TrimSpace(specYAML) == "" {
+		return "", errors.New("this Ankra platform did not return the generated definition's YAML to keep a copy of")
+	}
+	if gitDirectory == "" {
+		return "", errors.New("the repository's .git directory is not known to keep a copy in")
+	}
+	directory := filepath.Join(gitDirectory, "ankra-import")
+	if makeError := os.MkdirAll(directory, 0o700); makeError != nil {
+		return "", fmt.Errorf("keeping a copy in %s failed (%v)", directory, makeError)
+	}
+	safeID := strings.Map(func(character rune) rune {
+		switch {
+		case character >= 'a' && character <= 'z', character >= 'A' && character <= 'Z', character >= '0' && character <= '9',
+			character == '-', character == '_', character == '.':
+			return character
+		}
+		return '-'
+	}, repositoryID)
+	keptPath := filepath.Join(directory, fmt.Sprintf("previous-definition-%s-%s.yaml", safeID,
+		time.Now().UTC().Format("20060102T150405.000000000Z")))
+	if writeError := os.WriteFile(keptPath, []byte(specYAML), 0o600); writeError != nil {
+		return "", fmt.Errorf("keeping a copy in %s failed (%v)", keptPath, writeError)
+	}
+	return keptPath, nil
+}
+
+// importDisconnectCaveat is what to know before disconnecting: the platform
+// refuses while a run of the repository is queued or running.
+func importDisconnectCaveat(repositoryID string) string {
+	return "disconnect refuses while a run of the repository is queued or running: cancel it first with 'ankra pipeline " +
+		"cancel <run-id> --repository " + repositoryID + "' (find it with 'ankra pipeline list --repository " + repositoryID +
+		" --status running', and --status queued), or wait for it to finish"
+}
+
 // importRecordedDefinitionUndo is how to stop a definition the import
 // recorded from planning runs: there is no command that removes one.
 func importRecordedDefinitionUndo(pipelines importPipelines) string {
 	repositoryID := pipelines.repository.ID
 	switch {
 	case pipelines.connectedNow:
-		return "disconnect the repository the import connected: ankra pipeline repositories disconnect " + repositoryID
-	case pipelines.replacedGenerated:
-		return "record the definition Ankra generated before in its place with 'ankra pipeline definition put --repository " +
-			repositoryID + " <file>' (no command removes a recorded definition)"
+		return "disconnect the repository the import connected: ankra pipeline repositories disconnect " + repositoryID +
+			" (" + importDisconnectCaveat(repositoryID) + ")"
+	case pipelines.replacedGenerated && pipelines.previousDefinitionPath != "":
+		return "put back the definition Ankra generated before, kept in " + pipelines.previousDefinitionPath +
+			": ankra pipeline definition put --repository " + repositoryID + " " + pipelines.previousDefinitionPath
 	}
 	return "stop it with 'ankra pipeline repositories disconnect " + repositoryID +
-		"', which stops every run of the repository (no command removes a recorded definition)"
+		"', which stops every run of the repository (no command removes a recorded definition; " +
+		importDisconnectCaveat(repositoryID) + ")"
 }
 
 // pipelineDefinitionIsAbsent reports a repository with no definition of
@@ -2036,7 +2468,9 @@ func importRemoteProblem(remote importRemote, remoteError error) string {
 	case remote.Host == "":
 		return "there is no origin remote URL to read the repository from"
 	case errors.Is(remoteError, errRemoteHostUnsupported):
-		return "origin is on " + remote.Host + ", not GitHub, GitLab or Bitbucket Cloud"
+		return "origin is on " + remote.Host + ", which the import does not recognise as GitHub, GitLab or Bitbucket Cloud " +
+			"(a self-managed GitLab is recognised when its host name contains \"gitlab\", when glab is configured for it, " +
+			"or with --provider gitlab)"
 	case remoteError != nil:
 		return "origin on " + remote.Host + " does not name a repository (" + remoteError.Error() + ")"
 	}

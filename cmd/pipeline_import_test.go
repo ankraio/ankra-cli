@@ -224,6 +224,8 @@ func isolateImportGit(t *testing.T) {
 		"GIT_COMMITTER_EMAIL":     "import@example.com",
 		"GIT_TERMINAL_PROMPT":     "0",
 		"GIT_CEILING_DIRECTORIES": filepath.Dir(filepath.Dir(configuration)),
+		// No glab configuration of the machine's decides what a host is.
+		"GLAB_CONFIG_DIR": filepath.Dir(configuration),
 	} {
 		t.Setenv(name, value)
 	}
@@ -288,14 +290,18 @@ func (fixture *importGitFixture) originFile(t *testing.T, reference string, file
 	return string(output), showError == nil
 }
 
-// originBranches lists origin's branches.
-func (fixture *importGitFixture) originBranches(t *testing.T) string {
+// originRefs lists every reference origin has, tags included, so a pushed
+// tag shows.
+func (fixture *importGitFixture) originRefs(t *testing.T) string {
 	t.Helper()
-	return runImportTestGit(t, fixture.origin, "for-each-ref", "--format=%(refname)", "refs/heads")
+	return runImportTestGit(t, fixture.origin, "for-each-ref", "--format=%(refname)")
 }
 
 // state is everything about the checkout the import must leave alone: HEAD,
-// the branch it is on, the local branches, the index and the working tree.
+// the branch it is on, its references (branches, tags, the stash, and no
+// reference of the import's own left behind), the index, the working tree,
+// its configuration and its hooks. Remote-tracking branches are left out: a
+// push records on them what it pushed, as any push does.
 func (fixture *importGitFixture) state(t *testing.T) string {
 	t.Helper()
 	branch := ""
@@ -304,13 +310,34 @@ func (fixture *importGitFixture) state(t *testing.T) string {
 	if output, symbolicError := command.Output(); symbolicError == nil {
 		branch = strings.TrimSpace(string(output))
 	}
+	var references []string
+	for _, line := range strings.Split(fixture.git(t, "for-each-ref", "--format=%(refname) %(objectname)"), "\n") {
+		if !strings.HasPrefix(line, "refs/remotes/") {
+			references = append(references, line)
+		}
+	}
+	configuration, configurationError := os.ReadFile(filepath.Join(fixture.checkout, ".git", "config"))
+	if configurationError != nil {
+		t.Fatal(configurationError)
+	}
+	hooks, hooksError := os.ReadDir(filepath.Join(fixture.checkout, ".git", "hooks"))
+	if hooksError != nil {
+		t.Fatal(hooksError)
+	}
+	var hookLines []string
+	for _, hook := range hooks {
+		content, _ := os.ReadFile(filepath.Join(fixture.checkout, ".git", "hooks", hook.Name()))
+		hookLines = append(hookLines, fmt.Sprintf("%s %d", hook.Name(), len(content)))
+	}
 	return strings.Join([]string{
 		"HEAD " + fixture.git(t, "rev-parse", "HEAD"),
 		"on " + branch,
-		"branches\n" + fixture.git(t, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"),
+		"references\n" + strings.Join(references, "\n"),
 		"staged\n" + fixture.git(t, "diff", "--cached"),
 		"status\n" + fixture.git(t, "status", "--porcelain=v1", "--untracked-files=all"),
 		"working tree\n" + fixture.git(t, "diff"),
+		"config\n" + string(configuration),
+		"hooks\n" + strings.Join(hookLines, "\n"),
 	}, "\n")
 }
 
@@ -328,6 +355,12 @@ func (call importToolCall) String() string {
 // host the import is told it is on.
 type importTools struct {
 	remoteURL string
+	// pushURL is what origin pushes to, when not remoteURL.
+	pushURL string
+	// beforePush runs just before the import's push, as something else
+	// changing origin meanwhile would; afterFetch just after its fetch.
+	beforePush func()
+	afterFetch func()
 	// pushOutput is added to what a push prints, as GitLab's remote: lines.
 	pushOutput string
 	ghOutput   string
@@ -361,11 +394,21 @@ func stubImportTools(t *testing.T, tools *importTools) *importTools {
 		switch {
 		case full == "git remote get-url origin" && tools.remoteURL != "":
 			return tools.remoteURL + "\n", "", nil
+		case full == "git remote get-url --push origin" && tools.pushURL != "":
+			return tools.pushURL + "\n", "", nil
+		case full == "git remote get-url --push origin" && tools.remoteURL != "":
+			return tools.remoteURL + "\n", "", nil
 		case name == "git":
+			if arguments[0] == "push" && tools.beforePush != nil {
+				tools.beforePush()
+			}
 			output, errorOutput, runError := realImportCommandRunner(ctx, directory, environment, name, arguments...)
 			if arguments[0] == "push" && runError == nil {
 				record("push")
 				errorOutput += tools.pushOutput
+			}
+			if arguments[0] == "fetch" && tools.afterFetch != nil {
+				tools.afterFetch()
 			}
 			return output, errorOutput, runError
 		case name == "gh":
@@ -610,8 +653,8 @@ func TestPipelineImportDryRunWritesNothingForEveryFormat(t *testing.T) {
 			if after := fixture.state(t); after != before {
 				t.Fatalf("a dry run changed the checkout:\n%s\nwas\n%s", after, before)
 			}
-			if fixture.originBranches(t) != "refs/heads/main" {
-				t.Fatalf("a dry run pushed: %s", fixture.originBranches(t))
+			if fixture.originRefs(t) != "refs/heads/main" {
+				t.Fatalf("a dry run pushed: %s", fixture.originRefs(t))
 			}
 			if calls := tools.writingCalls(); len(calls) != 0 {
 				t.Fatalf("a dry run writes nothing: %v", calls)
@@ -669,7 +712,7 @@ func TestPipelineImportOpensTheReviewRequestOnTheOriginsHost(t *testing.T) {
 	}{
 		{name: "github opens the pull request with gh in the named repository", format: client.CIFormatGitHubActions,
 			tools:    importTools{remoteURL: "git@github.com:acme/shop.git"},
-			wantTool: "gh pr create", wantArgs: []string{"--repo", "acme/shop", "--title", "ci: run on Ankra Pipelines, converted from GitHub Actions",
+			wantTool: "gh pr create", wantArgs: []string{"--repo", "github.com/acme/shop", "--title", "ci: run on Ankra Pipelines, converted from GitHub Actions",
 				"--head", "ankra/import-github-actions", "--base", "main"},
 			wantURL: "https://github.com/acme/shop/pull/7", wantOpened: true, wantHost: "github.com", wantProvider: "github",
 			wantText: []string{"Pull request: https://github.com/acme/shop/pull/7"}},
@@ -718,7 +761,10 @@ func TestPipelineImportOpensTheReviewRequestOnTheOriginsHost(t *testing.T) {
 		{name: "another host is told to open it there", format: client.CIFormatCircleCI,
 			tools:    importTools{remoteURL: "https://git.example.com/acme/shop.git"},
 			wantHost: "git.example.com",
-			wantText: []string{"No pull request was opened, because origin is on git.example.com, not GitHub, GitLab or Bitbucket Cloud: open it on the repository's host, with the conversion report as its description."}},
+			wantText: []string{"No pull request was opened, because origin is on git.example.com, which the import does not " +
+				"recognise as GitHub, GitLab or Bitbucket Cloud (a self-managed GitLab is recognised when its host name contains " +
+				"\"gitlab\", when glab is configured for it, or with --provider gitlab): open it on the repository's host, " +
+				"with the conversion report as its description."}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -760,9 +806,13 @@ func TestPipelineImportOpensTheReviewRequestOnTheOriginsHost(t *testing.T) {
 					t.Fatal("the checkout's working tree was written to")
 				}
 				push, pushed := tools.find("git push")
-				if !pushed || len(push.arguments) != 3 || push.arguments[1] != "origin" ||
-					!strings.HasSuffix(push.arguments[2], ":refs/heads/"+branch) || strings.HasPrefix(push.arguments[2], "+") {
-					t.Fatalf("the push must name the commit and the branch in full: %v", push)
+				last := len(push.arguments) - 1
+				if !pushed || last < 2 || push.arguments[last-1] != "origin" ||
+					!strings.HasSuffix(push.arguments[last], ":refs/heads/"+branch) || strings.HasPrefix(push.arguments[last], "+") ||
+					!strings.Contains(push.String(), " --no-follow-tags ") ||
+					!strings.Contains(push.String(), " --force-with-lease=refs/heads/"+branch+": ") {
+					t.Fatalf("the push must name the commit and the branch in full, send no tag and refuse a branch "+
+						"origin already has: %v", push)
 				}
 				if tc.wantTool != "" {
 					call, called := tools.find(tc.wantTool)
@@ -999,7 +1049,7 @@ func TestPipelineImportLeavesTheCheckoutAlone(t *testing.T) {
 			if fixture.originRevision(t, "refs/heads/main") != originMain {
 				t.Fatal("origin's main moved")
 			}
-			if branches := fixture.originBranches(t); branches != "refs/heads/ankra/import-github-actions\nrefs/heads/main" {
+			if branches := fixture.originRefs(t); branches != "refs/heads/ankra/import-github-actions\nrefs/heads/main" {
 				t.Fatalf("origin's branches = %s, want main and the import's only", branches)
 			}
 			if parent := fixture.originRevision(t, "refs/heads/ankra/import-github-actions^"); parent != originMain {
@@ -1096,7 +1146,7 @@ func TestPipelineImportRefusesBranchesItWouldNotPushSafely(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(t, fixture)
 			}
-			branchesBefore := fixture.originBranches(t)
+			branchesBefore := fixture.originRefs(t)
 			tools := stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
 			mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions),
 				repositories: []client.PipelineRepository{{ID: "r1", Provider: "github", Owner: "acme", Name: "shop"}}}
@@ -1110,8 +1160,8 @@ func TestPipelineImportRefusesBranchesItWouldNotPushSafely(t *testing.T) {
 			if mock.platformCalls() != 0 {
 				t.Errorf("a refusal records nothing: %d platform calls", mock.platformCalls())
 			}
-			if _, pushed := tools.find("git push"); pushed || fixture.originBranches(t) != branchesBefore {
-				t.Fatalf("a refusal pushes nothing: %v", fixture.originBranches(t))
+			if _, pushed := tools.find("git push"); pushed || fixture.originRefs(t) != branchesBefore {
+				t.Fatalf("a refusal pushes nothing: %v", fixture.originRefs(t))
 			}
 		})
 	}
@@ -1215,8 +1265,9 @@ func TestPipelineImportNextSteps(t *testing.T) {
 			refusedSteps: []string{"not connected", "repositories connect"}},
 		{name: "another host cannot be told", format: client.CIFormatCircleCI, remoteURL: "https://git.example.com/acme/shop.git",
 			wantConnection: pipelinesUnknown,
-			wantSteps:      []string{"Could not tell whether this repository is connected to Ankra Pipelines (origin is on git.example.com"},
-			refusedSteps:   []string{"not connected"}},
+			wantSteps: []string{"Could not tell whether this repository is connected to Ankra Pipelines (origin is on git.example.com, " +
+				"which the import does not recognise"},
+			refusedSteps: []string{"not connected"}},
 		{name: "no origin without a pull request cannot be told", format: client.CIFormatGitHubActions, noPullRequest: true,
 			wantConnection: pipelinesUnknown,
 			wantSteps:      []string{"Could not tell whether this repository is connected to Ankra Pipelines (there is no origin remote URL"}},
@@ -1319,14 +1370,21 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 			wantSteps: []string{"acme/shop is connected to Ankra Pipelines (repository r1).",
 				"Recorded the pipeline as the repository's definition, so the pull request gets its run now; watch it with: ankra pipeline list --repository r1",
 				"Until the pull request merges, a push to a branch with no .ankra/pipeline.yaml is planned from the recorded definition too; " +
-					"if the pull request is closed unmerged, stop it with 'ankra pipeline repositories disconnect r1', which stops every run of the repository (no command removes a recorded definition).",
+					"if the pull request is closed unmerged, stop it with 'ankra pipeline repositories disconnect r1', which stops every run of the repository (no command removes a recorded definition; " +
+					"disconnect refuses while a run of the repository is queued or running: cancel it first with 'ankra pipeline cancel <run-id> --repository r1'",
 				"Merging the pull request makes the committed .ankra/pipeline.yaml the definition of record."},
 			refusedSteps: []string{"needs approval", "repositories connect"}},
 		{name: "a generated definition is replaced, and its undo puts one back",
 			mock: pipelineImportMock{repositories: connected,
 				currentDefinition: &client.PipelineDefinition{Source: "generated", SpecYAML: "kind: Pipeline\nstages: []\n"}},
 			wantPutTo: "r1", wantGetCalls: 1, wantJSON: map[string]any{"definition_recorded": true},
-			wantSteps: []string{"record the definition Ankra generated before in its place with 'ankra pipeline definition put --repository r1 <file>'"}},
+			wantSteps: []string{"if the pull request is closed unmerged, put back the definition Ankra generated before, kept in "}},
+		{name: "a generated definition the platform does not return is not replaced",
+			mock: pipelineImportMock{repositories: connected,
+				currentDefinition: &client.PipelineDefinition{Source: "generated"}},
+			wantGetCalls: 1, wantJSON: map[string]any{"definition_recorded": false},
+			wantSteps: []string{"Did not record the pipeline as acme/shop's definition: it would replace the one Ankra generated, " +
+				"and this Ankra platform did not return the generated definition's YAML to keep a copy of, so there would be nothing to put back"}},
 		{name: "a committed definition is never replaced",
 			mock: pipelineImportMock{repositories: connected,
 				currentDefinition: &client.PipelineDefinition{Source: "repository"}},
@@ -1373,7 +1431,8 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 				"definition_recorded": true},
 			wantSteps: []string{"Connected Acme/shop to Ankra Pipelines with the credential gh-acme (repository new-repo).",
 				"watch it with: ankra pipeline list --repository new-repo",
-				"if the pull request is closed unmerged, disconnect the repository the import connected: ankra pipeline repositories disconnect new-repo."}},
+				"if the pull request is closed unmerged, disconnect the repository the import connected: ankra pipeline repositories disconnect new-repo " +
+					"(disconnect refuses while a run of the repository is queued or running"}},
 		{name: "two credentials of the owner leave the connect to a person",
 			mock: pipelineImportMock{credentials: []client.Credential{
 				{Name: "gh-a", Provider: "github", AccountLogin: &gitHubOwner},
@@ -1401,7 +1460,7 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 				"The GitLab project needs the Ankra webhook",
 				"Recorded the pipeline as the repository's definition, so the merge request gets its run now",
 				"GitLab runs are planned from the recorded definition, not the branch's own file, so from now on a push to any branch is planned from the converted pipeline; " +
-					"if the merge request is closed unmerged, disconnect the repository the import connected: ankra pipeline repositories disconnect new-repo.",
+					"if the merge request is closed unmerged, disconnect the repository the import connected: ankra pipeline repositories disconnect new-repo (",
 				"Merging the merge request makes the committed .ankra/pipeline.yaml the definition of record."},
 			refusedSteps: []string{"pull request", "Pull request"}},
 		{name: "a self-managed GitLab connects with the credential for its host",
@@ -1734,6 +1793,7 @@ func TestPipelineImportNamesTheProtectedSections(t *testing.T) {
 }
 
 func TestPipelineImportURLBuilders(t *testing.T) {
+	isolateImportGit(t)
 	cases := []struct {
 		remoteURL     string
 		branch        string
@@ -1797,7 +1857,7 @@ func TestPipelineImportRefusesWhatCannotBePlannedAndWritesNothing(t *testing.T) 
 	if executeError == nil || !strings.Contains(executeError.Error(), "stage x needs y") {
 		t.Fatalf("error = %v", executeError)
 	}
-	if calls := tools.writingCalls(); len(calls) != 0 || fixture.originBranches(t) != "refs/heads/main" {
+	if calls := tools.writingCalls(); len(calls) != 0 || fixture.originRefs(t) != "refs/heads/main" {
 		t.Fatalf("a pipeline that cannot be planned must not be committed or pushed: %v", calls)
 	}
 	if !strings.Contains(errorOutput, "runs-on was not converted") {
@@ -1824,7 +1884,7 @@ func TestPipelineImportSurfacesThePlatformsRefusal(t *testing.T) {
 	if !errors.Is(executeError, client.ErrUnauthorized) {
 		t.Fatalf("error = %v", executeError)
 	}
-	if fixture.originBranches(t) != "refs/heads/main" {
+	if fixture.originRefs(t) != "refs/heads/main" {
 		t.Fatal("a refused conversion pushes nothing")
 	}
 }
@@ -1880,15 +1940,16 @@ func TestPipelineImportRefusalsAndFailures(t *testing.T) {
 				arguments = append(arguments, "-o", "json")
 			}
 			output, _, executeError := runPipelineImportTest(t, mock, arguments...)
-			if executeError == nil || !strings.Contains(executeError.Error(), "git push origin") ||
-				!strings.Contains(executeError.Error(), "nothing was pushed, connected or recorded") {
+			if executeError == nil || !strings.Contains(executeError.Error(), "origin refused the push of ankra/import-github-actions: "+
+				"[remote rejected] (pre-receive hook declined) (remote: refusing every push)") ||
+				!strings.Contains(executeError.Error(), "nothing was pushed, and nothing on Ankra Pipelines was changed") {
 				t.Fatalf("error = %v", executeError)
 			}
 			if mock.platformCalls() != 0 || len(mock.listOptions) != 0 {
 				t.Fatalf("a rejected push leaves Ankra Pipelines alone: %d calls, %d lookups", mock.platformCalls(), len(mock.listOptions))
 			}
-			if fixture.originBranches(t) != "refs/heads/main" {
-				t.Fatalf("origin = %s", fixture.originBranches(t))
+			if fixture.originRefs(t) != "refs/heads/main" {
+				t.Fatalf("origin = %s", fixture.originRefs(t))
 			}
 			if structured {
 				decoded := decodeImportResult(t, output)
@@ -1896,7 +1957,8 @@ func TestPipelineImportRefusalsAndFailures(t *testing.T) {
 					!strings.Contains(fmt.Sprint(decoded["error"]), "nothing was pushed") || decoded["undo"] != nil {
 					t.Fatalf("partial result = %v", decoded)
 				}
-			} else if !strings.Contains(output, "Nothing was pushed, connected or recorded.") || !strings.Contains(output, "Not carried across") {
+			} else if !strings.Contains(output, "Nothing was pushed, and nothing on Ankra Pipelines was changed.") ||
+				!strings.Contains(output, "Not carried across") {
 				t.Fatalf("output:\n%s", output)
 			}
 		}
@@ -1920,7 +1982,8 @@ func TestPipelineImportRefusalsAndFailures(t *testing.T) {
 			}
 			wantUndo := []string{
 				"The branch ankra/import-github-actions is pushed to origin: delete it with 'git push origin --delete ankra/import-github-actions'.",
-				"The import connected the repository to Ankra Pipelines as new-repo: disconnect it with 'ankra pipeline repositories disconnect new-repo'.",
+				"The import connected the repository to Ankra Pipelines as new-repo: disconnect it with 'ankra pipeline repositories disconnect new-repo' (" +
+					importDisconnectCaveat("new-repo") + ").",
 				"The converted pipeline is recorded as its definition, which disconnecting the repository stops.",
 			}
 			if structured {
@@ -1988,4 +2051,434 @@ func TestPipelineImportIsRegistered(t *testing.T) {
 	if findSubcommandOrNil(pipelineCommand, "github-actions-compatibility") == nil {
 		t.Error("pipeline github-actions-compatibility is not registered")
 	}
+}
+
+// commitOnOrigin commits what prepare puts in the checkout and pushes it to
+// origin's main, as a change someone else pushed.
+func (fixture *importGitFixture) commitOnOrigin(t *testing.T, message string, prepare func()) {
+	t.Helper()
+	prepare()
+	fixture.git(t, "add", "--all")
+	fixture.git(t, "commit", "--quiet", "-m", message)
+	fixture.git(t, "push", "--quiet", "origin", "main")
+}
+
+func writeImportHook(t *testing.T, path string, script string) {
+	t.Helper()
+	if writeError := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); writeError != nil {
+		t.Fatal(writeError)
+	}
+}
+
+// The push sends the import's branch and nothing else, through the
+// checkout's own pre-push hook, and never moves a branch origin got
+// meanwhile.
+func TestPipelineImportPushesOnlyItsBranch(t *testing.T) {
+	gitHubOwner := "acme"
+	credentials := []client.Credential{{Name: "gh-acme", Provider: "github", AccountLogin: &gitHubOwner}}
+	t.Run("an unpushed annotated tag stays local even with push.followTags", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		fixture.git(t, "config", "push.followTags", "true")
+		fixture.git(t, "tag", "--annotate", "v9.9.9", "--message", "a release nobody pushed")
+		before := fixture.state(t)
+		stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout); executeError != nil {
+			t.Fatal(executeError)
+		}
+		if refs := fixture.originRefs(t); refs != "refs/heads/ankra/import-github-actions\nrefs/heads/main" {
+			t.Fatalf("origin's references = %s, want main and the import's branch only", refs)
+		}
+		if after := fixture.state(t); after != before {
+			t.Fatalf("the checkout changed:\n%s\nwas\n%s", after, before)
+		}
+	})
+	t.Run("the checkout's pre-push hook runs", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		marker := filepath.Join(t.TempDir(), "pre-push-ran")
+		writeImportHook(t, filepath.Join(fixture.checkout, ".git", "hooks", "pre-push"), "touch '"+marker+"'\n")
+		stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout); executeError != nil {
+			t.Fatal(executeError)
+		}
+		if _, statError := os.Stat(marker); statError != nil {
+			t.Fatal("the pre-push hook did not run")
+		}
+	})
+	t.Run("a pre-push hook that refuses is named, and nothing on Ankra Pipelines changes", func(t *testing.T) {
+		for _, structured := range []bool{false, true} {
+			fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+			writeImportHook(t, filepath.Join(fixture.checkout, ".git", "hooks", "pre-push"),
+				"echo 'policy: no pushes from scripts' >&2\nexit 1\n")
+			stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+			mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions), credentials: credentials}
+			arguments := []string{"--directory", fixture.checkout}
+			if structured {
+				arguments = append(arguments, "-o", "json")
+			}
+			output, _, executeError := runPipelineImportTest(t, mock, arguments...)
+			const want = "your pre-push hook (.git/hooks/pre-push) refused the push of ankra/import-github-actions: " +
+				"policy: no pushes from scripts; nothing was pushed, and nothing on Ankra Pipelines was changed"
+			if executeError == nil || executeError.Error() != want || exitCodeFor(executeError) != exitBlocked {
+				t.Fatalf("error = %v (exit %d), want %q", executeError, exitCodeFor(executeError), want)
+			}
+			if mock.platformCalls() != 0 || fixture.originRefs(t) != "refs/heads/main" {
+				t.Fatalf("platform calls %d, origin %s", mock.platformCalls(), fixture.originRefs(t))
+			}
+			if structured {
+				decoded := decodeImportResult(t, output)
+				if decoded["pushed"] != false || decoded["error"] != want || decoded["undo"] != nil {
+					t.Fatalf("result = %v", decoded)
+				}
+			} else if !strings.Contains(output, "Nothing was pushed, and nothing on Ankra Pipelines was changed.") {
+				t.Fatalf("output:\n%s", output)
+			}
+		}
+	})
+	t.Run("a branch origin gets between the check and the push is not moved", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		baseCommit := fixture.originRevision(t, "refs/heads/main")
+		tools := stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		tools.beforePush = func() {
+			// Someone creates the branch at the base commit: a plain push would
+			// fast-forward it to the import's commit.
+			runImportTestGit(t, fixture.origin, "update-ref", "refs/heads/ankra/import-github-actions", baseCommit)
+		}
+		mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions), credentials: credentials}
+		_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+		if executeError == nil || !strings.Contains(executeError.Error(), "origin got a branch ankra/import-github-actions "+
+			"while the import was running, so the push was refused and that branch was left as it is") ||
+			exitCodeFor(executeError) != exitBlocked {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+		if moved := fixture.originRevision(t, "refs/heads/ankra/import-github-actions"); moved != baseCommit {
+			t.Fatalf("origin's branch moved to %s", moved)
+		}
+		if mock.platformCalls() != 0 {
+			t.Fatalf("a refused push changes nothing on Ankra Pipelines: %d calls", mock.platformCalls())
+		}
+	})
+}
+
+func TestPipelineImportReportsGitsOwnSigningError(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	gpg := filepath.Join(t.TempDir(), "gpg")
+	writeImportHook(t, gpg, "echo 'fake-gpg: no secret key for the import test' >&2\nexit 2\n")
+	fixture.git(t, "config", "gpg.program", gpg)
+	fixture.git(t, "config", "commit.gpgsign", "true")
+	// What this git says when it cannot sign (newer versions add gpg's own
+	// line after their own).
+	direct := exec.Command("git", "commit-tree", "-S", "-p", "HEAD", "-m", "probe", fixture.git(t, "rev-parse", "HEAD^{tree}"))
+	direct.Dir = fixture.checkout
+	var gitSaid bytes.Buffer
+	direct.Stderr = &gitSaid
+	if direct.Run() == nil {
+		t.Fatal("the fake gpg signed")
+	}
+	stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+	_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+	if executeError == nil || !strings.Contains(executeError.Error(), importAllLines(gitSaid.String())) ||
+		!strings.Contains(executeError.Error(), "gpg failed to sign the data") || strings.Contains(executeError.Error(), "user.name") {
+		t.Fatalf("error = %v, want git's own words: %q", executeError, gitSaid.String())
+	}
+	if fixture.originRefs(t) != "refs/heads/main" || mock.platformCalls() != 0 {
+		t.Fatalf("nothing may be pushed or recorded: %s, %d", fixture.originRefs(t), mock.platformCalls())
+	}
+}
+
+func TestPipelineImportRefusesAPushURLElsewhere(t *testing.T) {
+	t.Run("a pushurl to another repository", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.git")
+		runImportTestGit(t, filepath.Dir(elsewhere), "init", "--quiet", "--bare", elsewhere)
+		fixture.git(t, "config", "remote.origin.pushurl", elsewhere)
+		tools := stubImportTools(t, &importTools{})
+		mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+		_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+		if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+			!strings.Contains(executeError.Error(), "origin is fetched from "+fixture.origin+" but pushes to "+elsewhere+
+				" (a pushurl or pushInsteadOf setting)") {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+		if mock.convertCalls != 0 || len(tools.writingCalls()) != 0 {
+			t.Fatalf("a refusal comes before anything: convert %d, %v", mock.convertCalls, tools.writingCalls())
+		}
+		if refs := runImportTestGit(t, elsewhere, "for-each-ref"); refs != "" {
+			t.Fatalf("something reached the other repository: %s", refs)
+		}
+	})
+	t.Run("pushInsteadOf to another repository", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.git")
+		runImportTestGit(t, filepath.Dir(elsewhere), "init", "--quiet", "--bare", elsewhere)
+		fixture.git(t, "config", "url."+elsewhere+".pushInsteadOf", fixture.origin)
+		stubImportTools(t, &importTools{})
+		_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout)
+		if executeError == nil || exitCodeFor(executeError) != exitBlocked || !strings.Contains(executeError.Error(), "pushes to "+elsewhere) {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+	})
+	t.Run("the same repository over SSH and HTTPS is fine", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		stubImportTools(t, &importTools{remoteURL: "https://github.com/Acme/shop.git", pushURL: "git@github.com:acme/shop"})
+		if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout); executeError != nil {
+			t.Fatal(executeError)
+		}
+	})
+	t.Run("a token in the URL is not printed", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		stubImportTools(t, &importTools{remoteURL: "https://github.com/acme/shop.git",
+			pushURL: "https://bot:ghp_secret@github.com/acme/other.git"})
+		_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout)
+		if executeError == nil || strings.Contains(executeError.Error(), "ghp_secret") || !strings.Contains(executeError.Error(), "acme/other") {
+			t.Fatalf("error = %v", executeError)
+		}
+	})
+}
+
+func TestPipelineImportBuildsOnTheFetchedBaseNotFetchHead(t *testing.T) {
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	writeImportFiles(t, fixture.checkout, "local.txt")
+	fixture.git(t, "add", "local.txt")
+	fixture.git(t, "commit", "--quiet", "-m", "local only")
+	localCommit := fixture.git(t, "rev-parse", "HEAD")
+	originMain := fixture.originRevision(t, "refs/heads/main")
+	tools := stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	tools.afterFetch = func() {
+		// Another fetch in this checkout rewrites FETCH_HEAD meanwhile.
+		fetchHead := filepath.Join(fixture.checkout, ".git", "FETCH_HEAD")
+		if writeError := os.WriteFile(fetchHead, []byte(localCommit+"\t\tbranch 'other' of elsewhere\n"), 0o644); writeError != nil {
+			t.Fatal(writeError)
+		}
+	}
+	if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+		"--directory", fixture.checkout); executeError != nil {
+		t.Fatal(executeError)
+	}
+	if parent := fixture.originRevision(t, "refs/heads/ankra/import-github-actions^"); parent != originMain {
+		t.Fatalf("the commit sits on %s, want origin's main %s (FETCH_HEAD named %s)", parent, originMain, localCommit)
+	}
+	if leftover := fixture.git(t, "for-each-ref", "refs/ankra-import"); leftover != "" {
+		t.Fatalf("the import's own reference was left behind: %s", leftover)
+	}
+}
+
+func TestPipelineImportSymbolicLinksOnTheBase(t *testing.T) {
+	link := func(t *testing.T, fixture *importGitFixture, linkPath string, target string) {
+		t.Helper()
+		full := filepath.Join(fixture.checkout, filepath.FromSlash(linkPath))
+		if makeError := os.MkdirAll(filepath.Dir(full), 0o755); makeError != nil {
+			t.Fatal(makeError)
+		}
+		if linkError := os.Symlink(target, full); linkError != nil {
+			t.Fatal(linkError)
+		}
+	}
+	t.Run("a linked .ankra/pipeline.yaml exists, and --force replaces it", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		fixture.commitOnOrigin(t, "link the pipeline", func() { link(t, fixture, ".ankra/pipeline.yaml", "../README.md") })
+		stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout)
+		if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+			!strings.Contains(executeError.Error(), "origin/main already has a .ankra/pipeline.yaml; pass --force") {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+		output, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout, "--force")
+		if executeError != nil {
+			t.Fatal(executeError)
+		}
+		if !strings.Contains(output, "that replaces .ankra/pipeline.yaml") {
+			t.Fatalf("output must say replaces:\n%s", output)
+		}
+		entry := runImportTestGit(t, fixture.origin, "ls-tree", "refs/heads/ankra/import-github-actions", "--", ".ankra/pipeline.yaml")
+		if !strings.HasPrefix(entry, "100644 blob ") {
+			t.Fatalf("the pushed pipeline must be a regular file: %s", entry)
+		}
+	})
+	t.Run("a linked .ankra is refused", func(t *testing.T) {
+		fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+		fixture.commitOnOrigin(t, "link .ankra", func() { link(t, fixture, ".ankra", ".github") })
+		stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+		_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+			"--directory", fixture.checkout, "--force")
+		if executeError == nil || exitCodeFor(executeError) != exitBlocked ||
+			!strings.Contains(executeError.Error(), "origin/main has .ankra as a symbolic link, not a directory") {
+			t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+		}
+		if fixture.originRefs(t) != "refs/heads/main" {
+			t.Fatal("a refusal pushes nothing")
+		}
+	})
+	for _, tc := range []struct {
+		name     string
+		files    []string
+		linkPath string
+		target   string
+	}{
+		{name: "a linked workflow is refused by name", files: []string{".github/workflows/release.yml"},
+			linkPath: ".github/workflows/ci.yml", target: "../../README.md"},
+		{name: "a linked .gitlab-ci.yml is refused by name", linkPath: ".gitlab-ci.yml", target: "/etc/passwd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newImportGitFixture(t, tc.files...)
+			fixture.commitOnOrigin(t, "link the CI", func() { link(t, fixture, tc.linkPath, tc.target) })
+			stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+			mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)}
+			_, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout)
+			want := "origin/main's " + tc.linkPath + " is a symbolic link (to " + tc.target + "), and the import does not follow " +
+				"symbolic links, so it cannot convert it"
+			if executeError == nil || exitCodeFor(executeError) != exitBlocked || !strings.Contains(executeError.Error(), want) {
+				t.Fatalf("error = %v (exit %d), want %q", executeError, exitCodeFor(executeError), want)
+			}
+			if mock.convertCalls != 0 || fixture.originRefs(t) != "refs/heads/main" {
+				t.Fatalf("convert %d, origin %s", mock.convertCalls, fixture.originRefs(t))
+			}
+		})
+	}
+}
+
+func TestPipelineImportNoPullRequestNeverWritesThroughALink(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, root string, outside string)
+		want    string
+	}{
+		{name: "a dangling .ankra/pipeline.yaml", prepare: func(t *testing.T, root string, outside string) {
+			if makeError := os.MkdirAll(filepath.Join(root, ".ankra"), 0o755); makeError != nil {
+				t.Fatal(makeError)
+			}
+			if linkError := os.Symlink(filepath.Join(outside, "pipeline.yaml"), filepath.Join(root, ".ankra", "pipeline.yaml")); linkError != nil {
+				t.Fatal(linkError)
+			}
+		}, want: ".ankra/pipeline.yaml is a symbolic link (to "},
+		{name: "a linked .ankra", prepare: func(t *testing.T, root string, outside string) {
+			if linkError := os.Symlink(outside, filepath.Join(root, ".ankra")); linkError != nil {
+				t.Fatal(linkError)
+			}
+		}, want: ".ankra is a symbolic link (to "},
+	} {
+		for _, isForced := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s (force %v)", tc.name, isForced), func(t *testing.T) {
+				root := repositoryWithFiles(t, ".github/workflows/ci.yml")
+				outside := t.TempDir()
+				tc.prepare(t, root, outside)
+				stubImportTools(t, &importTools{})
+				arguments := []string{"--directory", root, "--no-pull-request"}
+				if isForced {
+					arguments = append(arguments, "--force")
+				}
+				_, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions)},
+					arguments...)
+				if executeError == nil || exitCodeFor(executeError) != exitBlocked || !strings.Contains(executeError.Error(), tc.want) ||
+					!strings.Contains(executeError.Error(), "never through a link") {
+					t.Fatalf("error = %v (exit %d)", executeError, exitCodeFor(executeError))
+				}
+				if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+					t.Fatalf("something was written outside the repository: %v", entries)
+				}
+			})
+		}
+	}
+}
+
+func TestPipelineImportKeepsTheDefinitionItReplaces(t *testing.T) {
+	const previous = "kind: Pipeline\nstages:\n  - name: generated\n    run: make\n"
+	fixture := newImportGitFixture(t, ".github/workflows/ci.yml")
+	stubImportTools(t, &importTools{remoteURL: "git@github.com:acme/shop.git"})
+	mock := &pipelineImportMock{conversion: importConversion(client.CIFormatGitHubActions),
+		repositories:      []client.PipelineRepository{{ID: "r1", Provider: "github", Owner: "acme", Name: "shop"}},
+		currentDefinition: &client.PipelineDefinition{Source: "generated", SpecYAML: previous}}
+	output, _, executeError := runPipelineImportTest(t, mock, "--directory", fixture.checkout, "-o", "json")
+	if executeError != nil {
+		t.Fatal(executeError)
+	}
+	decoded := decodeImportResult(t, output)
+	keptPath, _ := decoded["previous_definition_path"].(string)
+	if !strings.HasPrefix(keptPath, filepath.Join(fixture.checkout, ".git", "ankra-import", "previous-definition-r1-")) {
+		t.Fatalf("previous_definition_path = %q, want a file under .git/ankra-import", keptPath)
+	}
+	if kept, readError := os.ReadFile(keptPath); readError != nil || string(kept) != previous {
+		t.Fatalf("the kept copy = %q (%v), want the generated definition", kept, readError)
+	}
+	if !strings.Contains(fmt.Sprint(decoded["next_steps"]), "ankra pipeline definition put --repository r1 "+keptPath) {
+		t.Fatalf("the next steps must name the command that puts it back: %v", decoded["next_steps"])
+	}
+	if status := fixture.git(t, "status", "--porcelain=v1", "--untracked-files=all"); status != "" {
+		t.Fatalf("the copy must not be in the working tree: %s", status)
+	}
+}
+
+func TestPipelineImportRecognisesASelfManagedGitLab(t *testing.T) {
+	const remoteURL = "git@code.example.com:acme/shop.git"
+	run := func(t *testing.T, tools *importTools, arguments ...string) (string, *importTools, error) {
+		t.Helper()
+		fixture := newImportGitFixture(t, ".gitlab-ci.yml")
+		stubbed := stubImportTools(t, tools)
+		output, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitLabCI)},
+			append([]string{"--directory", fixture.checkout}, arguments...)...)
+		return output, stubbed, executeError
+	}
+	t.Run("not recognised says why", func(t *testing.T) {
+		output, tools, executeError := run(t, &importTools{remoteURL: remoteURL})
+		if executeError != nil {
+			t.Fatal(executeError)
+		}
+		if _, called := tools.find("glab "); called || !strings.Contains(output, "origin is on code.example.com, which the import does "+
+			"not recognise as GitHub, GitLab or Bitbucket Cloud (a self-managed GitLab is recognised when its host name contains "+
+			"\"gitlab\", when glab is configured for it, or with --provider gitlab)") {
+			t.Fatalf("output:\n%s", output)
+		}
+	})
+	t.Run("--provider gitlab", func(t *testing.T) {
+		output, tools, executeError := run(t, &importTools{remoteURL: remoteURL,
+			glabOutput: "https://code.example.com/acme/shop/-/merge_requests/4\n"}, "--provider", "gitlab")
+		if executeError != nil {
+			t.Fatal(executeError)
+		}
+		call, called := tools.find("glab mr create")
+		if !called || !strings.Contains(call.String(), "--repo https://code.example.com/acme/shop ") ||
+			!strings.Contains(output, "Merge request: https://code.example.com/acme/shop/-/merge_requests/4") {
+			t.Fatalf("calls %v, output:\n%s", tools.calls, output)
+		}
+	})
+	t.Run("a glab configuration for the host", func(t *testing.T) {
+		configuration := t.TempDir()
+		if writeError := os.WriteFile(filepath.Join(configuration, "config.yml"),
+			[]byte("git_protocol: ssh\nhosts:\n  code.example.com:\n    api_protocol: https\n"), 0o600); writeError != nil {
+			t.Fatal(writeError)
+		}
+		fixture := newImportGitFixture(t, ".gitlab-ci.yml")
+		tools := stubImportTools(t, &importTools{remoteURL: remoteURL})
+		// After the stub, which points glab at an empty configuration.
+		t.Setenv("GLAB_CONFIG_DIR", configuration)
+		if _, _, executeError := runPipelineImportTest(t, &pipelineImportMock{conversion: importConversion(client.CIFormatGitLabCI)},
+			"--directory", fixture.checkout); executeError != nil {
+			t.Fatal(executeError)
+		}
+		if _, called := tools.find("glab mr create"); !called {
+			t.Fatalf("glab was not run: %v", tools.calls)
+		}
+	})
+	t.Run("--provider for another kind is a usage error", func(t *testing.T) {
+		for _, tc := range []struct {
+			remoteURL string
+			provider  string
+			want      string
+		}{
+			{remoteURL: remoteURL, provider: "github", want: `--provider "github" is not one the import takes`},
+			{remoteURL: "git@github.com:acme/shop.git", provider: "gitlab", want: "--provider gitlab, but origin is on github.com"},
+		} {
+			_, _, executeError := run(t, &importTools{remoteURL: tc.remoteURL}, "--provider", tc.provider)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage || !strings.Contains(executeError.Error(), tc.want) {
+				t.Fatalf("%s: error = %v (exit %d)", tc.provider, executeError, exitCodeFor(executeError))
+			}
+		}
+	})
 }
