@@ -5324,6 +5324,22 @@ func (m mockClientAdapter) GetTicket(a0 string) (*client.Ticket, error) {
 	}
 	return baseMock{}.GetTicket(a0)
 }
+func (m mockClientAdapter) GetTicketBoardSummary(a0 context.Context, a1 client.TicketSummaryFilter) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetTicketBoardSummary(a0 context.Context, a1 client.TicketSummaryFilter) (json.RawMessage, error)
+	}); ok {
+		return target.GetTicketBoardSummary(a0, a1)
+	}
+	return baseMock{}.GetTicketBoardSummary(a0, a1)
+}
+func (m mockClientAdapter) GetTicketDeskSettings(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetTicketDeskSettings(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.GetTicketDeskSettings(a0)
+	}
+	return baseMock{}.GetTicketDeskSettings(a0)
+}
 func (m mockClientAdapter) GetTicketSyncConnection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetTicketSyncConnection(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -6171,6 +6187,14 @@ func (m mockClientAdapter) ListCloudDNSZones(a0 context.Context) (*client.CloudD
 		return target.ListCloudDNSZones(a0)
 	}
 	return baseMock{}.ListCloudDNSZones(a0)
+}
+func (m mockClientAdapter) ListCloudWaste(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListCloudWaste(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListCloudWaste(a0, a1)
+	}
+	return baseMock{}.ListCloudWaste(a0, a1)
 }
 func (m mockClientAdapter) ListCloudflareCredentials(a0 context.Context) (*client.CloudflareCredentialsListResult, error) {
 	if target, ok := m.target.(interface {
@@ -7611,6 +7635,14 @@ func (m mockClientAdapter) ListTeamsChannels() (*client.TeamsChannelList, error)
 		return target.ListTeamsChannels()
 	}
 	return baseMock{}.ListTeamsChannels()
+}
+func (m mockClientAdapter) ListTicketChanges(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListTicketChanges(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListTicketChanges(a0, a1)
+	}
+	return baseMock{}.ListTicketChanges(a0, a1)
 }
 func (m mockClientAdapter) ListTicketEvents(a0 string, a1 int) (*client.TicketEventListResponse, error) {
 	if target, ok := m.target.(interface {
@@ -11119,6 +11151,22 @@ func (m mockClientAdapter) UpdateStackProfileDraft(a0 string, a1 client.UpdateSt
 		return target.UpdateStackProfileDraft(a0, a1)
 	}
 	return baseMock{}.UpdateStackProfileDraft(a0, a1)
+}
+func (m mockClientAdapter) UpdateTicket(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdateTicket(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
+	}); ok {
+		return target.UpdateTicket(a0, a1, a2)
+	}
+	return baseMock{}.UpdateTicket(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateTicketDeskSettings(a0 context.Context, a1 map[string]any) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdateTicketDeskSettings(a0 context.Context, a1 map[string]any) (json.RawMessage, error)
+	}); ok {
+		return target.UpdateTicketDeskSettings(a0, a1)
+	}
+	return baseMock{}.UpdateTicketDeskSettings(a0, a1)
 }
 func (m mockClientAdapter) UpdateTicketSyncConnection(a0 context.Context, a1 string, a2 client.TicketSyncConnectionRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
