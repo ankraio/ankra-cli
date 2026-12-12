@@ -33,7 +33,7 @@ second build of a commit its pull request already built and tested.
 | **Application repository** (a service with an image to deploy) | `ankra-ship`: `ankra application ship . --cluster <dev-cluster>` (or `ankra application add . --name <name> --wait` to read the setup PR first) — the setup PR carries `.ankra/pipeline.yaml`, and Ankra records it as the definition of record immediately. Confirm with `ankra application get <application-id> -o json` → `pipeline_source: ankra_pipeline`. | Hand-write a workflow; run `ankra application add` and then add a second build |
 | **Bare repository** — no application, tests only, a library, docs, a values repo, a platform monorepo | §2: `ankra pipeline repositories connect …`, author and commit `.ankra/pipeline.yaml` (§3, §4), a human approves the authority once (§5) | Write `.github/workflows/ci.yml` "because there is no application" |
 | **Existing GitHub Actions / GitLab CI on an application** | `ankra application pipeline convert <application-id>` — converts, records, switches the generated workflow off, opens the PR | Keep both running (two builds per commit) |
-| **Existing GitHub Actions, GitLab CI, Bitbucket Pipelines or CircleCI on a bare repository** | `ankra pipeline import` at the checkout's root (§4) — converts, connects, records the definition, opens the PR/MR; add `--remove-workflows` to delete the old CI in the same commit | Convert by hand when `import` can; leave the workflow as a "fallback" |
+| **Existing GitHub Actions, GitLab CI, Bitbucket Pipelines or CircleCI on a bare repository** | `ankra pipeline import` at the checkout's root (§4) — converts, pushes a branch, connects when exactly one credential matches (else prints the connect command), records the definition, opens the PR/MR; add `--remove-workflows` to delete the old CI in the same commit | Convert by hand when `import` can; leave the workflow as a "fallback" |
 | **GitHub Actions dead, over budget, or queued forever** ("The job was not started because an Actions budget is preventing further use", spending limit, no runners) | The same as the two rows above. This is not a billing problem to escalate — it is the reason Ankra Pipelines exist. Move the repository now. | Wait for the budget to reset; ask for more Actions minutes |
 | **Application on the legacy generated workflow** (`pipeline_source: generated_workflow`) | `ankra application pipeline convert <application-id>` immediately | `ankra application upgrade-workflow` — that patches the legacy lane, it does not leave it |
 | **Repository on a provider Ankra cannot connect** (no GitHub/GitLab/Bitbucket credential in the organisation, self-hosted SCM Ankra has no App on) | The manual GitOps-bump pattern in [reference.md](reference.md) §C — and say why, in the PR | Present the manual pattern as a normal option |
@@ -94,8 +94,10 @@ connect time** and records it as the definition of record when it parses. Conseq
   store the pipeline as the definition, then open the PR that adds the file**. A trigger plans only
   against a stored definition: on a connected repository with none, the PR that adds
   `.ankra/pipeline.yaml` gets **no run and no check**, and `ankra pipeline run` answers "Pipeline
-  definition not found", even with `--spec-file`. `ankra pipeline import` does all three; by hand,
-  `ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml` before the PR.
+  definition not found", even with `--spec-file`. `ankra pipeline import` does all three when
+  exactly one organisation Git credential matches the repository; otherwise it prints the connect
+  command. By hand, `ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml`
+  before the PR.
   The merge push then brings the committed file in as the definition of record. Connecting after
   the merge works too (the file is read at connect time). What never works is committing the file
   after connecting and expecting a second `connect` to pick it up.
@@ -242,21 +244,32 @@ An application converts in one call (`ankra application pipeline convert <applic
 a bare repository on GitHub Actions, GitLab CI, Bitbucket Pipelines or CircleCI: run `ankra pipeline
 import` at the checkout's root. In order, it
 
-1. **detects** the CI (`.github/workflows/*.yml`, `.gitlab-ci.yml`, `bitbucket-pipelines.yml`,
-   `.circleci/config.yml`; `--format` picks one when there are several);
+1. **detects** the CI on origin's default branch (`--base` names another), never in the working
+   tree: the checkout's branch, index and files are left as they are, and a line names CI files
+   the checkout has changed (`.github/workflows/*.yml`, `.gitlab-ci.yml`,
+   `bitbucket-pipelines.yml`, `.circleci/config.yml`; `--format` picks one when there are several);
 2. **converts** it through the platform into `.ankra/pipeline.yaml` and reports what did not carry
-   across; nothing is written when the result cannot be planned;
-3. **connects** the repository when exactly one organisation Git credential matches it, or prints
-   the exact `ankra pipeline repositories connect` command;
-4. **records** the converted pipeline as the repository's definition (only when it has none, or a
-   generated one; a committed one is never replaced), so the PR gets a run;
-5. **opens** the PR (`gh`) or MR (`glab`) on a new branch, or prints the page to open it on;
+   across; nothing is pushed when the result cannot be planned;
+3. **pushes** one commit on that base to a new branch (`--branch`; never an existing one, never forced);
+4. **connects** the repository when exactly one organisation Git credential matches it; otherwise it
+   prints the exact `ankra pipeline repositories connect` command. On GitLab it connects only when the
+   credential names the project's GitLab host, and a project in a subgroup cannot be connected yet;
+5. **records** the converted pipeline as the repository's definition (only when it has none, or a
+   generated one; a committed one is never replaced), so the PR gets a run. Until the PR merges, a
+   push to a branch with no `.ankra/pipeline.yaml` is planned from that definition too (on GitLab and
+   Bitbucket every push is), and the output names the command that stops it if the PR is closed;
 6. when the pipeline declares protected sections, **names them and the approve command** (§5);
-   `--approve` approves in the same command, on a human administrator's own login.
+   `--approve` approves in the same command, on a human administrator's own login, and opens no
+   PR when the approval fails;
+7. **opens** the PR (`gh`) or MR (`glab`), or prints the page to open it on.
 
-`--dry-run` writes and records nothing; `--remove-workflows` deletes the converted CI files in the
-same commit. Review the PR against the table below: it is the map the converter follows, and the
-map for converting by hand when `import` cannot. The concepts line up one to one:
+A step that fails after the push prints what is left in place (the branch, a connection, a recorded
+definition) and the command that undoes each, in the human output and in `-o json`.
+
+`--dry-run` converts the same files and writes, pushes and records nothing; `--remove-workflows`
+deletes the converted CI files in the same commit. Review the PR against the table below: it is the
+map the converter follows, and the map for converting by hand when `import` cannot. The concepts
+line up one to one:
 
 | GitHub Actions / GitLab CI | `.ankra/pipeline.yaml` |
 |---|---|

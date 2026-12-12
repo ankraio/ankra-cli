@@ -13957,6 +13957,9 @@ var _ interface {
 	GetPipelineDefinition(a0 context.Context, a1 client.PipelineSelector) (*client.PipelineDefinition, error)
 } = (*pipelineImportMock)(nil)
 var _ interface {
+	GetPipelineRepository(a0 context.Context, a1 string) (*client.PipelineRepository, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
 	ListCredentials(a0 *string) ([]client.Credential, error)
 } = (*pipelineImportMock)(nil)
 var _ interface {
