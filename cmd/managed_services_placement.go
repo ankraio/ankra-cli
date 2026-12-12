@@ -48,8 +48,10 @@ func newServicesPackagesListCommand() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the service packages this organisation can set up",
 		Long: `List the service packages this organisation can set up: each version's name,
-capability (database, cache, search, metrics, logs, ...), publisher and id.
-Pass the name, name@version or id to 'ankra services setup --package'.`,
+capability (database, cache, search, metrics, logs, ...), label, publisher and
+id. A Beta package is one Ankra offers with less than it will: 'ankra services
+packages get <package>' says what Beta means for it. Pass the name,
+name@version or id to 'ankra services setup --package'.`,
 		Example: "  ankra services packages list\n  ankra services packages list -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
@@ -77,10 +79,10 @@ Pass the name, name@version or id to 'ankra services setup --package'.`,
 			packageTable := table.NewWriter()
 			packageTable.SetOutputMirror(out)
 			packageTable.SetStyle(table.StyleRounded)
-			packageTable.AppendHeader(table.Row{"Name", "Version", "Capability", "Publisher", "ID"})
+			packageTable.AppendHeader(table.Row{"Name", "Version", "Capability", "Label", "Publisher", "ID"})
 			for _, servicePackage := range packages {
 				packageTable.AppendRow(table.Row{servicePackage.Name, servicePackage.Version, servicePackage.Capability,
-					servicePackagePublisher(servicePackage), servicePackage.ID})
+					servicePackageLabelText(servicePackage.Label), servicePackagePublisher(servicePackage), servicePackage.ID})
 			}
 			packageTable.Render()
 			return nil
@@ -97,13 +99,28 @@ func servicePackagePublisher(servicePackage client.ServicePackageSummary) string
 	return servicePackage.PublisherID
 }
 
+// servicePackageLabelText is the label a package shows: its text (Beta), its
+// name when the platform sent no text, so a label the platform sent is never
+// hidden, and nothing when the package carries no label or the platform does
+// not send labels yet.
+func servicePackageLabelText(label *client.ServicePackageLabel) string {
+	if label == nil {
+		return ""
+	}
+	if label.Text != "" {
+		return label.Text
+	}
+	return label.Name
+}
+
 func newServicesPackagesGetCommand() *cobra.Command {
 	getCommand := &cobra.Command{
 		Use:   "get <package>",
 		Short: "Show a package's contract: modes, parameters, secret inputs and outputs",
 		Long: `Show a package version's contract: the modes it can run in, the parameters a
 setup may choose (with their bounds and defaults), the secret inputs it needs
-and the outputs it publishes. The package is a name, name@version or id.`,
+and the outputs it publishes, and its label (Beta) with what the label means
+for the package. The package is a name, name@version or id.`,
 		Example: "  ankra services packages get postgresql\n  ankra services packages get postgresql@1.11.0 -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -143,6 +160,14 @@ func printServicePackage(out io.Writer, detail client.ServicePackageDetail) {
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", detail.ID)
 	_, _ = fmt.Fprintf(out, "  Capability:  %s\n", detail.Capability)
 	_, _ = fmt.Fprintf(out, "  Publisher:   %s\n", servicePackagePublisher(detail.ServicePackageSummary))
+	if label := detail.Label; label != nil {
+		if labelText := servicePackageLabelText(label); labelText != "" {
+			_, _ = fmt.Fprintf(out, "  Label:       %s\n", labelText)
+			if label.Meaning != "" {
+				_, _ = fmt.Fprintf(out, "               %s\n", label.Meaning)
+			}
+		}
+	}
 	_, _ = fmt.Fprintf(out, "  Digest:      %s\n", detail.Digest)
 	_, _ = fmt.Fprintf(out, "  Modes:       %s\n", strings.Join(servicePackageModes(detail.Contract), ", "))
 	if len(detail.Contract.Parameters) == 0 {

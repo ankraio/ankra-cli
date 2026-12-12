@@ -14,12 +14,15 @@ type QuotaIncreasePath struct {
 
 // QuotaDimension is one limit-bearing resource. Limit, Remaining and
 // UtilisationPercent are nil when the provider does not report the limit,
-// which is a different fact from a limit of zero.
+// which is a different fact from a limit of zero. Used is nil when the
+// provider did not report what the account holds: the reads ask for
+// measurement_version 1, which keeps an unknown figure null where the older
+// shape wrote 0.
 type QuotaDimension struct {
 	Dimension          string   `json:"dimension" yaml:"dimension"`
 	Scope              string   `json:"scope" yaml:"scope"`
 	Unit               string   `json:"unit" yaml:"unit"`
-	Used               float64  `json:"used" yaml:"used"`
+	Used               *float64 `json:"used" yaml:"used"`
 	Location           string   `json:"location,omitempty" yaml:"location,omitempty"`
 	Limit              *float64 `json:"limit" yaml:"limit"`
 	Remaining          *float64 `json:"remaining,omitempty" yaml:"remaining,omitempty"`
@@ -29,8 +32,12 @@ type QuotaDimension struct {
 }
 
 // ClusterQuotaReport is the platform's quota report for the account a
-// provider-managed cluster draws on (GET /api/v1/clusters/{provider}/{id}/quotas).
+// provider-managed cluster draws on (GET /api/v1/clusters/{provider}/{id}/quotas),
+// and for the account a credential reaches (GET
+// /api/v1/credentials/{provider}/{id}/quotas, GET
+// /api/v1/clusters/ankracloud/quotas).
 type ClusterQuotaReport struct {
+	RawDocument   `json:"-" yaml:"-"`
 	Provider      string            `json:"provider" yaml:"provider"`
 	Increase      QuotaIncreasePath `json:"increase" yaml:"increase"`
 	Dimensions    []QuotaDimension  `json:"dimensions" yaml:"dimensions"`
@@ -41,9 +48,5 @@ type ClusterQuotaReport struct {
 // GetAnkraCloudQuotas reads the account quota of an Ankra Cloud cluster: each
 // limit, what the account holds, and what is left.
 func (c *Client) GetAnkraCloudQuotas(clusterID string) (*ClusterQuotaReport, error) {
-	var report ClusterQuotaReport
-	if getError := c.getJSON(c.providerClusterURL(ankraCloudKind, clusterID, "quotas"), &report); getError != nil {
-		return nil, getError
-	}
-	return &report, nil
+	return c.GetClusterQuotas(ankraCloudKind, clusterID)
 }

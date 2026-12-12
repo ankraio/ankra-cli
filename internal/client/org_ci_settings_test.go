@@ -456,3 +456,40 @@ func TestGetOrganisationCICapacityOnAnOlderPlatformIsUnavailableNotAFailure(t *t
 		t.Fatalf("a failed read is a failure, not an older platform: %v", failure)
 	}
 }
+
+func TestGetOrganisationCIGPUsReportsAMemberWithoutGPUStateAsUnknown(t *testing.T) {
+	const body = `{"members": [
+		{"cluster_id": "a", "cluster_name": "ci-gpu", "resources": {"gpu_state": "known", "gpu_nodes": 1,
+			"gpu_allocatable": 2, "gpu_capacity": 2, "gpu_pending_nodes": 0}},
+		{"cluster_id": "b", "cluster_name": "ci-old", "resources": {}}
+	]}`
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(body))
+	})
+	members, getError := testClient.GetOrganisationCIGPUs(context.Background())
+	if getError != nil {
+		t.Fatalf("one member without GPU figures must not discard the read: %v", getError)
+	}
+	if len(members) != 2 || members[0].State != "known" || *members[0].Allocatable != 2 ||
+		members[1].State != "unknown" || members[1].Allocatable != nil {
+		t.Errorf("members = %+v, want the known answer kept and the other member unknown", members)
+	}
+
+	unobserved := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"members": [{"cluster_id": "b", "cluster_name": "ci-old", "resources": {}}]}`))
+	})
+	all, allError := unobserved.GetOrganisationCIGPUs(context.Background())
+	if allError != nil || len(all) != 1 || all[0].State != "unknown" {
+		t.Errorf("members = %+v, error = %v, want every unobserved member reported as unknown, not as an older platform",
+			all, allError)
+	}
+	notFound := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		http.NotFound(writer, request)
+	})
+	if _, olderError := notFound.GetOrganisationCIGPUs(context.Background()); !errors.Is(olderError,
+		ErrCIGPUsUnavailable) {
+		t.Errorf("error = %v, want ErrCIGPUsUnavailable for a platform without the read", olderError)
+	}
+}

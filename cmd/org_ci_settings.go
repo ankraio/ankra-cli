@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,9 @@ var orgCISettingsCmd = &cobra.Command{
   ankra org ci-settings set --build-fallback platform_builders
 
 'get' also shows the pipeline cluster's capacity: how many of its CI slots
-are in use, and how many of this organisation's runs and steps are waiting.
+are in use, and how many of this organisation's runs and steps are waiting. It
+also lists the GPUs each CI cluster offers, which a stage that sets
+resources.gpu needs.
 
 The two that decide whether a run can start at all:
 
@@ -77,12 +80,15 @@ See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
 			return fmt.Errorf("get organisation CI settings: %w", requestError)
 		}
 		capacity := readOrganisationCICapacity(ctx, cmd)
-		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity}
+		gpus, gpusReadError := readOrganisationCIGPUs(ctx, cmd)
+		view := organisationCISettingsView{OrganisationCISettings: *settings, Capacity: capacity, GPUs: gpus,
+			GPUsError: gpusReadError}
 		if rendered, renderError := renderStructured(cmd, view); rendered || renderError != nil {
 			return renderError
 		}
 		renderOrganisationCISettings(cmd, settings)
 		renderOrganisationCICapacity(cmd, capacity)
+		renderOrganisationCIGPUs(cmd.OutOrStdout(), gpus)
 		return nil
 	},
 }
@@ -94,7 +100,9 @@ See https://docs.ankra.ai/guides/ankra-pipelines#ankra-platform-builders`,
 // block of zeros that would say the cluster is idle.
 type organisationCISettingsView struct {
 	client.OrganisationCISettings `yaml:",inline"`
-	Capacity                      *client.OrganisationCICapacity `json:"capacity,omitempty" yaml:"capacity,omitempty"`
+	Capacity                      *client.OrganisationCICapacity    `json:"capacity,omitempty" yaml:"capacity,omitempty"`
+	GPUs                          []client.OrganisationCIMemberGPUs `json:"gpus,omitempty" yaml:"gpus,omitempty"`
+	GPUsError                     string                            `json:"gpus_error,omitempty" yaml:"gpus_error,omitempty"`
 }
 
 // readOrganisationCICapacity reads the capacity block for `get`. The settings
@@ -112,6 +120,56 @@ func readOrganisationCICapacity(ctx context.Context, cmd *cobra.Command) *client
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Pipeline capacity could not be read: %v\n", capacityError)
 	}
 	return nil
+}
+
+// readOrganisationCIGPUs reads the GPUs of each CI cluster for `get`, on the
+// same terms as the capacity: context for the settings, so a read that fails
+// costs the block and says so on stderr, and a platform that predates it
+// leaves the block out silently. A read that failed also returns its message,
+// which -o json and -o yaml carry as gpus_error, so a script can tell a failed
+// read from a platform that reports no GPU data.
+func readOrganisationCIGPUs(ctx context.Context, cmd *cobra.Command) ([]client.OrganisationCIMemberGPUs, string) {
+	gpus, gpusError := apiClient.GetOrganisationCIGPUs(ctx)
+	if gpusError == nil {
+		return gpus, ""
+	}
+	if errors.Is(gpusError, client.ErrCIGPUsUnavailable) {
+		return nil, ""
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "CI GPU capacity could not be read: %v\n", gpusError)
+	return nil, gpusError.Error()
+}
+
+// renderOrganisationCIGPUs prints the GPUs each CI cluster offers. A stage that
+// sets resources.gpu is only ever run on a cluster that has some, so an
+// administrator whose GPU stage is refused reads here which clusters have none.
+func renderOrganisationCIGPUs(out io.Writer, members []client.OrganisationCIMemberGPUs) {
+	if len(members) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nGPUs (for stages that set resources.gpu):")
+	for _, member := range members {
+		_, _ = fmt.Fprintf(out, "  %-22s %s\n", member.ClusterName, describeCIMemberGPUs(member))
+	}
+}
+
+// describeCIMemberGPUs says what one cluster offers in one line.
+func describeCIMemberGPUs(member client.OrganisationCIMemberGPUs) string {
+	if member.State != "known" || member.Allocatable == nil || member.Nodes == nil {
+		return "unknown (its nodes could not be read)"
+	}
+	pending := ""
+	if member.PendingNodes != nil && *member.PendingNodes > 0 {
+		pending = fmt.Sprintf("; %d GPU node(s) waiting for their device plugin", *member.PendingNodes)
+	}
+	if *member.Allocatable == 0 {
+		return "none" + pending + " (a GPU stage cannot run here)"
+	}
+	models := ""
+	if len(member.Types) > 0 {
+		models = ", " + strings.Join(member.Types, ", ")
+	}
+	return fmt.Sprintf("%d across %d node(s)%s%s", *member.Allocatable, *member.Nodes, models, pending)
 }
 
 // renderOrganisationCICapacity prints how full the pipeline cluster is and how
@@ -272,6 +330,7 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --auto-playground=false
   ankra org ci-settings set --playground-idle-minutes 30
   ankra org ci-settings set --run-admission capacity
+  ankra org ci-settings set --run-admission resources
   ankra org ci-settings set --pull-request-ageing-minutes 120
   ankra org ci-settings set --run-budget-from-first-dispatch
 
@@ -301,6 +360,16 @@ started, so started runs finish before new ones start. A push to a
 repository's default branch and a merge train car are never held by it.
 shadow starts runs as fixed does and counts what capacity would have decided,
 so you can see how often it would hold a run before you turn it on.
+resources is capacity counted in what the CI nodes can hold rather than in
+step slots: a CI cluster's room is the steps that still fit the CPU and memory
+its nodes have free beside the steps already running, and a step is sent to a
+CI cluster only when one of its nodes has the step's CPU and memory requests
+free. Until one has, the step waits on Ankra with the reason recorded, rather
+than as a Pending pod on the cluster that counts as running; smaller steps go
+past a large one that waits, until it has waited a few minutes. A cluster
+whose nodes Ankra cannot measure is counted by its step slots, as under
+capacity. shadow counts capacity's decision, not resources': it measures no
+node's CPU or memory, so it cannot tell you what resources would hold.
 
 --pull-request-ageing-minutes decides how long any other run waits behind
 default-branch work. A push to a repository's default branch and a merge
@@ -548,13 +617,12 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 	if cmd.Flags().Changed("run-admission") {
 		runAdmission, _ := cmd.Flags().GetString("run-admission")
 		runAdmission = strings.TrimSpace(runAdmission)
-		switch runAdmission {
-		case client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity:
-			changes["ci_run_admission"] = runAdmission
-		default:
-			return nil, withExitCode(exitUsage, fmt.Errorf("--run-admission must be %s, %s or %s",
-				client.CIRunAdmissionFixed, client.CIRunAdmissionShadow, client.CIRunAdmissionCapacity))
+		if !slices.Contains(client.CIRunAdmissionModes, runAdmission) {
+			modes := client.CIRunAdmissionModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--run-admission must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
 		}
+		changes["ci_run_admission"] = runAdmission
 	}
 
 	if cmd.Flags().Changed("pull-request-ageing-minutes") {
@@ -749,6 +817,8 @@ func runAdmissionLabel(runAdmission string) string {
 		return "shadow (as fixed; what capacity would decide is counted)"
 	case client.CIRunAdmissionCapacity:
 		return "capacity (max parallel runs is a ceiling; a queued run also waits for free CI step capacity)"
+	case client.CIRunAdmissionResources:
+		return "resources (capacity counted in free node CPU and memory; a step is sent only when a node has its requests free)"
 	default:
 		return runAdmission
 	}
@@ -842,8 +912,9 @@ func init() {
 		"Where a [skip ci] marker in a pushed commit skips the run: everywhere, except_default_branch (default) or never")
 	orgCISettingsSetCmd.Flags().String("run-admission", "",
 		"When a queued run starts: fixed (default; whenever the organisation is under max parallel runs), "+
-			"shadow (as fixed; what capacity would decide is counted) or capacity (max parallel runs is a "+
-			"ceiling; a queued run also waits for free CI step capacity)")
+			"shadow (as fixed; what capacity would decide is counted), capacity (max parallel runs is a "+
+			"ceiling; a queued run also waits for free CI step capacity) or resources (capacity counted in the "+
+			"CPU and memory the CI nodes have free; a step is sent only when a node has its requests free)")
 	// Ankra's defaults again (off for both), sent only when the flag is passed.
 	orgCISettingsSetCmd.Flags().Int("pull-request-ageing-minutes", 0,
 		"Minutes a run that is not default-branch work waits, counted from when it was queued, before it goes "+

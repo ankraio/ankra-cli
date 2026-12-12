@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"slices"
 	"strings"
 	"testing"
 
@@ -266,4 +267,40 @@ func resetSliceFlag(t *testing.T, command *cobra.Command, name string) {
 		_ = slice.Replace([]string{})
 	}
 	flag.Changed = false
+}
+
+// An UpCloud create installs every key the two SSH key flags name, each once,
+// the way a Hetzner create does (ankra-ujbj6s.36). The first goes in
+// ssh_key_credential_id and the rest in ssh_key_credential_ids, so a create
+// naming one key sends only the single field.
+func TestUpcloudCreateInstallsEverySSHKeyTheFlagsName(t *testing.T) {
+	for _, testCase := range []struct {
+		name           string
+		args           []string
+		wantPrimary    string
+		wantAdditional []string
+	}{
+		{name: "single only", args: []string{"--ssh-key-credential-id", "ssh-1"}, wantPrimary: "ssh-1"},
+		{name: "list only", args: []string{"--ssh-key-credential-ids", "ssh-2,ssh-3"}, wantPrimary: "ssh-2", wantAdditional: []string{"ssh-3"}},
+		{name: "both", args: []string{"--ssh-key-credential-ids", "ssh-2,ssh-3", "--ssh-key-credential-id", "ssh-1"}, wantPrimary: "ssh-2", wantAdditional: []string{"ssh-3", "ssh-1"}},
+		{name: "both overlapping", args: []string{"--ssh-key-credential-ids", "ssh-1", "--ssh-key-credential-ids", "ssh-2", "--ssh-key-credential-id", "ssh-1"}, wantPrimary: "ssh-1", wantAdditional: []string{"ssh-2"}},
+		{name: "neither"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			resetTreeFlags(t, upcloudCreateCmd)
+			mock := &upcloudCreateMock{}
+			arguments := append([]string{"cluster", "upcloud", "create", "--name", "keys", "--credential-id", "cred-1", "--zone", "fi-hel2"}, testCase.args...)
+			_ = captureStdout(t, func() {
+				if _, runError := runWithInput(t, mock, "", arguments...); runError != nil {
+					t.Fatalf("create: %v", runError)
+				}
+			})
+			if mock.gotRequest.SSHKeyCredentialID != testCase.wantPrimary ||
+				!slices.Equal(mock.gotRequest.SSHKeyCredentialIDs, testCase.wantAdditional) {
+				t.Errorf("ssh_key_credential_id = %q, ssh_key_credential_ids = %q, want %q and %q",
+					mock.gotRequest.SSHKeyCredentialID, mock.gotRequest.SSHKeyCredentialIDs,
+					testCase.wantPrimary, testCase.wantAdditional)
+			}
+		})
+	}
 }

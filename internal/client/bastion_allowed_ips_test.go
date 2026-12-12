@@ -151,6 +151,30 @@ func TestGetBastionAllowedIPsReadsTheStoredPolicy(t *testing.T) {
 			answer:         `{"node_id":"n-1","kind":"digitalocean_bastion","name":"b","bastion_allowed_ips":["203.0.113.7/32"],"configured":true}`,
 			wantRestricted: true, wantConfigured: true, wantEntries: 1,
 		},
+		"aws, restricted to a list at the security group": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetAwsBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/aws/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"aws_bastion","name":"b","bastion_allowed_ips":["203.0.113.0/24"],"bastion_ssh_restricted":true,"configured":true}`,
+			wantAnswered: true, wantRestricted: true, wantConfigured: true, wantEntries: 1,
+		},
+		"scaleway, an open gateway": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetScalewayBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/scaleway/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"scaleway_public_gateway","name":"g","bastion_allowed_ips":[],"bastion_ssh_restricted":false,"configured":false}`,
+			wantAnswered: true,
+		},
+		"ankracloud, restricted at the firewall": {
+			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
+				return testClient.GetAnkraCloudBastionAllowedIPs(context.Background(), "cluster-1")
+			},
+			path:         "/api/v1/clusters/ankracloud/cluster-1/bastion/allowed-ips",
+			answer:       `{"node_id":"n-1","kind":"ankracloud_bastion","name":"b","bastion_allowed_ips":["198.51.100.0/24","203.0.113.7/32"],"bastion_ssh_restricted":true,"configured":true}`,
+			wantAnswered: true, wantRestricted: true, wantConfigured: true, wantEntries: 2,
+		},
 		"hetzner, an older platform with no list": {
 			read: func(testClient *Client) (*BastionAllowedIPsPolicy, error) {
 				return testClient.GetHetznerBastionAllowedIPs(context.Background(), "cluster-1")
@@ -252,6 +276,48 @@ func TestCreateRequestsSendTheBastionRestrictionWhenSet(t *testing.T) {
 		encoded, _ := json.Marshal(request)
 		if !strings.Contains(string(encoded), `"bastion_ssh_restricted":true`) {
 			t.Errorf("%s: the restriction must reach the wire, got %s", name, encoded)
+		}
+	}
+}
+
+// AWS, Scaleway and Ankra Cloud take the same PUT on their own provider
+// path (ankra-ujbj6s.15).
+func TestUpdateBastionAllowedIPsPutsOnTheProviderFirewallPaths(t *testing.T) {
+	for _, testCase := range []struct {
+		update func(*Client) (*UpdateBastionAllowedIPsResult, error)
+		path   string
+	}{
+		{func(testClient *Client) (*UpdateBastionAllowedIPsResult, error) {
+			return testClient.UpdateAwsBastionAllowedIPs(context.Background(), "cluster-1",
+				UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"203.0.113.7"}})
+		}, "/api/v1/clusters/aws/cluster-1/bastion/allowed-ips"},
+		{func(testClient *Client) (*UpdateBastionAllowedIPsResult, error) {
+			return testClient.UpdateScalewayBastionAllowedIPs(context.Background(), "cluster-1",
+				UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"203.0.113.7"}})
+		}, "/api/v1/clusters/scaleway/cluster-1/bastion/allowed-ips"},
+		{func(testClient *Client) (*UpdateBastionAllowedIPsResult, error) {
+			return testClient.UpdateAnkraCloudBastionAllowedIPs(context.Background(), "cluster-1",
+				UpdateBastionAllowedIPsRequest{BastionAllowedIPs: []string{"203.0.113.7"}})
+		}, "/api/v1/clusters/ankracloud/cluster-1/bastion/allowed-ips"},
+	} {
+		var gotMethod, gotPath, gotBody string
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			gotMethod, gotPath = request.Method, request.URL.Path
+			body, _ := io.ReadAll(request.Body)
+			gotBody = string(body)
+			_, _ = writer.Write([]byte(`{"node_id":"n-1","name":"b","bastion_allowed_ips":["203.0.113.7/32"],"bastion_ssh_restricted":true,"operation_id":"op-1"}`))
+		}))
+		testClient := &Client{BaseURL: server.URL, Token: "token", HTTP: server.Client()}
+		result, updateError := testCase.update(testClient)
+		server.Close()
+		if updateError != nil {
+			t.Fatalf("%s: %v", testCase.path, updateError)
+		}
+		if gotMethod != http.MethodPut || gotPath != testCase.path || gotBody != `{"bastion_allowed_ips":["203.0.113.7"]}` {
+			t.Fatalf("request = %s %s %s, want a PUT of %s", gotMethod, gotPath, gotBody, testCase.path)
+		}
+		if !result.IsRestricted() || result.OperationID == nil {
+			t.Fatalf("%s: result = %+v", testCase.path, result)
 		}
 	}
 }

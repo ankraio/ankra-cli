@@ -9,19 +9,48 @@ import (
 	"net/url"
 )
 
+// OvhRegionListResult is the platform's OVH region catalogue. Regions names
+// the regions a cluster can be created in (instance service up, or not
+// readable); RegionDetails describes every region the project has. An
+// Ankra API older than the compute marker sends RegionDetails only when
+// details were requested, and no Compute on them.
 type OvhRegionListResult struct {
-	Regions []string `json:"regions"`
-	// RegionDetails is populated only when details were requested.
+	Regions       []string          `json:"regions"`
 	RegionDetails []OvhRegionDetail `json:"region_details,omitempty"`
 }
 
-// OvhRegionDetail carries a region's placement shape. Zone names are
-// region-scoped ("eu-west-par-a"), so listing them is what lets a caller
-// spell an --availability-zone correctly without reading OVH's API docs.
+// The Compute values of an OvhRegionDetail.
+const (
+	OvhRegionComputeAvailable   = "available"
+	OvhRegionComputeUnavailable = "unavailable"
+	OvhRegionComputeNone        = "none"
+	OvhRegionComputeUnknown     = "unknown"
+)
+
+// OvhRegionDetail carries a region's placement shape and whether it can
+// host servers. Zone names are region-scoped ("eu-west-par-a"), so listing
+// them is what lets a caller spell an --availability-zone correctly without
+// reading OVH's API docs. Compute is available, unavailable (instance
+// service or region down or in maintenance), none (OVH lists the region for
+// other services only, such as Object Storage) or unknown (not readable);
+// empty from an Ankra API that predates it. ComputeRegions names, for a
+// region without compute, the compute regions in the same location.
 type OvhRegionDetail struct {
-	Name              string   `json:"name"`
-	Type              string   `json:"type"`
-	AvailabilityZones []string `json:"availability_zones"`
+	Name               string             `json:"name"`
+	Type               string             `json:"type"`
+	AvailabilityZones  []string           `json:"availability_zones"`
+	Status             string             `json:"status,omitempty"`
+	DatacenterLocation string             `json:"datacenter_location,omitempty"`
+	Services           []OvhRegionService `json:"services,omitempty"`
+	Compute            string             `json:"compute,omitempty"`
+	ComputeRegions     []string           `json:"compute_regions,omitempty"`
+}
+
+// OvhRegionService is one Public Cloud service OVH runs in a region;
+// "instance" is compute.
+type OvhRegionService struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 type CreateOvhClusterRequest struct {
@@ -34,7 +63,15 @@ type CreateOvhClusterRequest struct {
 	SubnetCIDR         string  `json:"subnet_cidr"`
 	DHCPStart          string  `json:"dhcp_start"`
 	DHCPEnd            string  `json:"dhcp_end"`
-	GatewayFlavorID    string  `json:"gateway_flavor_id,omitempty"`
+	// GatewayFlavorID is the flavor of the cluster's SSH bastion (the CLI's
+	// --bastion-flavor-id): the platform's wire name predates the managed
+	// gateway, which carries the cluster's egress and is sized by
+	// GatewayModel.
+	GatewayFlavorID string `json:"gateway_flavor_id,omitempty"`
+	// GatewayModel sizes the OVH managed network gateway: s, m, l, xl, 2xl or
+	// 3xl. Omitted takes the platform default (s); an empty string must stay
+	// off the wire, because the platform refuses one.
+	GatewayModel string `json:"gateway_model,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
 	// keeps the bastion open, as on every platform before the field existed,
@@ -67,6 +104,21 @@ type CreateOvhClusterRequest struct {
 	AvailabilityZones []string `json:"availability_zones,omitempty"`
 	Environment       *string  `json:"environment,omitempty"`
 	Criticality       *string  `json:"criticality,omitempty"`
+
+	CNI                   string       `json:"cni,omitempty"`
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool. A group may pin an availability zone of a 3-AZ
+	// region and carry its own cloud-init user data.
+	NodeGroups []AddNodeGroupRequest `json:"node_groups,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateOvhClusterResponse struct {
@@ -193,10 +245,10 @@ func (c *Client) DeprovisionOvhCluster(clusterID string, options DeprovisionOpti
 	return &result, nil
 }
 
-// ListOvhRegions lists the regions a credential's project can deploy in.
-// withDetails additionally resolves each region's type and availability
-// zones, which costs one OVH call per region server-side and so stays
-// opt-in.
+// ListOvhRegions lists the regions a credential's project can create a
+// cluster in. withDetails asks an older Ankra API for each region's type and
+// availability zones; a current one sends them, and each region's compute
+// marker, on every answer.
 func (c *Client) ListOvhRegions(credentialID string, withDetails bool) (*OvhRegionListResult, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/ovh/regions?credential_id=%s", c.BaseURL, url.QueryEscape(credentialID))
 	if withDetails {
@@ -252,7 +304,7 @@ func (c *Client) AddOvhNodeGroup(ctx context.Context, clusterID string, req AddN
 
 func (c *Client) ScaleOvhNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/ovh/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}

@@ -43,12 +43,16 @@ access to only what is kept in one of them.
 
 Every project has a storage limit; a full one refuses every push. 'ankra
 registry storage' shows how full it is, what fills it, the image retention
-policy that frees it, and asks Ankra for more.`,
+policy that frees it, and asks Ankra for more.
+
+'ankra registry images' lists the repositories, and a repository's tags with
+their size, push time and vulnerability scan summary.`,
 	}
 	registryCommand.AddCommand(newRegistryRobotsCommand())
 	registryCommand.AddCommand(newRegistryProjectsCommand())
 	registryCommand.AddCommand(newRegistryStorageCommand())
 	registryCommand.AddCommand(newRegistryConnectionsCommand())
+	registryCommand.AddCommand(newRegistryImagesCommand())
 	return registryCommand
 }
 

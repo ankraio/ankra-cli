@@ -637,6 +637,28 @@ func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, en
 	return &result, nil
 }
 
+// ClusterDescriptionResult is the platform's answer to a description write:
+// the description after the write and the one before. Changed is false when
+// the cluster already carried it and nothing was written.
+type ClusterDescriptionResult struct {
+	ClusterID           string `json:"cluster_id" yaml:"cluster_id"`
+	Description         string `json:"description" yaml:"description"`
+	PreviousDescription string `json:"previous_description" yaml:"previous_description"`
+	Changed             bool   `json:"changed" yaml:"changed"`
+}
+
+// SetClusterDescription sets a cluster's description; an empty description
+// clears it. The platform trims surrounding whitespace and refuses more than
+// 1000 characters.
+func (c *Client) SetClusterDescription(ctx context.Context, clusterID string, description string) (*ClusterDescriptionResult, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/description", c.BaseURL, neturl.PathEscape(clusterID))
+	var result ClusterDescriptionResult
+	if sendError := c.sendJSONContext(ctx, http.MethodPatch, url, map[string]any{"description": description}, &result); sendError != nil {
+		return nil, sendError
+	}
+	return &result, nil
+}
+
 // ClusterRenameResult is the platform's answer to a rename: the cluster's
 // name after the write, the name it had before, and the GitOps directory it
 // resolves to, which a rename never moves. Changed is false when the cluster
