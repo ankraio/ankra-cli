@@ -604,6 +604,10 @@ type PipelineStage struct {
 // PipelineDefinition is the GET/PUT …/pipeline body: the definition of
 // record. ProtectedHash is nil until the fork-policy lane (WS-D) computes it.
 type PipelineDefinition struct {
+	// ID is the stored definition's own id, the one
+	// 'ankra pipeline definitions approve' takes. Empty when the platform
+	// does not name it in this answer.
+	ID            string                      `json:"id,omitempty"`
 	Source        string                      `json:"source"`
 	SpecYAML      string                      `json:"spec_yaml"`
 	SpecHash      string                      `json:"spec_hash"`

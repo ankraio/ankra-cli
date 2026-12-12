@@ -563,7 +563,7 @@ func (m baseMock) ConvertApplicationPipeline(requestContext context.Context, app
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) ConvertGitHubWorkflows(requestContext context.Context, files []client.GitHubWorkflowFile, javaScriptActions bool) (*client.GitHubWorkflowConversion, error) {
+func (m baseMock) ConvertCIConfiguration(requestContext context.Context, request client.CIConversionRequest) (*client.CIConversion, error) {
 	return nil, errors.New("not implemented")
 }
 

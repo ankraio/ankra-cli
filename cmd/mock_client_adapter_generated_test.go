@@ -754,13 +754,13 @@ func (m mockClientAdapter) ConvertApplicationPipeline(a0 context.Context, a1 str
 	}
 	return baseMock{}.ConvertApplicationPipeline(a0, a1, a2)
 }
-func (m mockClientAdapter) ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error) {
+func (m mockClientAdapter) ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error) {
 	if target, ok := m.target.(interface {
-		ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error)
+		ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error)
 	}); ok {
-		return target.ConvertGitHubWorkflows(a0, a1, a2)
+		return target.ConvertCIConfiguration(a0, a1)
 	}
-	return baseMock{}.ConvertGitHubWorkflows(a0, a1, a2)
+	return baseMock{}.ConvertCIConfiguration(a0, a1)
 }
 func (m mockClientAdapter) CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error) {
 	if target, ok := m.target.(interface {
@@ -13262,9 +13262,6 @@ var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*forceDrainNodeGroupMock)(nil)
 var _ interface {
-	ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error)
-} = (*githubImportMock)(nil)
-var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*gitopsStatusMock)(nil)
 var _ interface {
@@ -13947,6 +13944,27 @@ var _ interface {
 var _ interface {
 	ListPipelineFindings(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineFindingList, error)
 } = (*pipelineFindingsMock)(nil)
+var _ interface {
+	ApprovePipelineDefinition(a0 context.Context, a1 string) (*client.PipelineDefinitionApproval, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ConnectPipelineRepository(a0 context.Context, a1 client.ConnectPipelineRepositoryRequest) (*client.ConnectPipelineRepositoryResult, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	GetPipelineDefinition(a0 context.Context, a1 client.PipelineSelector) (*client.PipelineDefinition, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ListPipelineRepositories(a0 context.Context, a1 client.ListPipelineRepositoriesOptions) (*client.PipelineRepositoryList, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	PutPipelineDefinition(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineDefinition, error)
+} = (*pipelineImportMock)(nil)
 var _ interface {
 	ApprovePipelineDefinition(a0 context.Context, a1 string) (*client.PipelineDefinitionApproval, error)
 } = (*pipelineLaneMock)(nil)
