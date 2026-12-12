@@ -13,9 +13,13 @@ import (
 // platform could not read. Summary counts every object on every page;
 // Objects is one page of them.
 type NamespaceInventory struct {
-	ClusterID          string                       `json:"cluster_id"`
-	Namespaces         []string                     `json:"namespaces"`
-	ReadAt             time.Time                    `json:"read_at"`
+	ClusterID  string    `json:"cluster_id"`
+	Namespaces []string  `json:"namespaces"`
+	ReadAt     time.Time `json:"read_at"`
+	// Digest identifies every object version the platform read in the
+	// namespaces (uid and resourceVersion of each), not only this page's
+	// objects. 'ankra cluster inventory' keeps the first page's digest and
+	// ReadAt; a later page whose object set changed is the platform's 409.
 	Digest             string                       `json:"digest"`
 	Summary            map[string]int               `json:"summary"`
 	Releases           []NamespaceInventoryRelease  `json:"releases"`
