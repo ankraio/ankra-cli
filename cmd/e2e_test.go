@@ -3639,7 +3639,7 @@ func (m baseMock) ListAnkraCloudZones(credentialID string) (*client.AnkraCloudCa
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) ListAnkraCloudPlans(credentialID string) (*client.AnkraCloudCatalogResult, error) {
+func (m baseMock) ListAnkraCloudPlans(credentialID, zone string) (*client.AnkraCloudCatalogResult, error) {
 	return nil, errors.New("not implemented")
 }
 

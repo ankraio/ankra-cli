@@ -221,7 +221,7 @@ func TestProviderCatalogReadsSurfaceThePlatformsDetail(t *testing.T) {
 		{"ankra cloud zones", http.StatusBadRequest, "The Ankra Cloud credential was rejected",
 			func(c *Client) error { _, err := c.ListAnkraCloudZones("cred"); return err }},
 		{"ankra cloud plans", http.StatusBadRequest, "The Ankra Cloud credential was rejected",
-			func(c *Client) error { _, err := c.ListAnkraCloudPlans("cred"); return err }},
+			func(c *Client) error { _, err := c.ListAnkraCloudPlans("cred", ""); return err }},
 		{"ankra cloud templates", http.StatusBadRequest, "The Ankra Cloud credential was rejected",
 			func(c *Client) error { _, err := c.ListAnkraCloudTemplates("cred"); return err }},
 		{"ankra cloud networks", http.StatusUnprocessableEntity, "zone is required",

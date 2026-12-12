@@ -95,16 +95,22 @@ type ScalewayLocation struct {
 // catalog, in the platform's shape (cluster
 // go/internal/usecase/providers/scaleway_catalogs.go): Scaleway's own core
 // count, RAM in bytes and architecture, its hourly price in EUR, the
-// platform's monthly figure from it, and Available false for a type Scaleway
-// has marked end of service.
+// platform's monthly figure from it, and whether a create can use it.
+// Available is false for a type Scaleway has marked end of service or
+// reports a shortage of in the zone, and UnavailableReason says which
+// (end_of_service, shortage). Stock is Scaleway's stock of the type in the
+// zone: available, scarce, shortage, or unknown when the platform could not
+// read it; a platform that predates the stock read sends none.
 type ScalewayInstanceType struct {
-	Name        string  `json:"name" yaml:"name"`
-	VCPUs       int     `json:"vcpus" yaml:"vcpus"`
-	MemoryBytes uint64  `json:"memory_bytes" yaml:"memory_bytes"`
-	Arch        string  `json:"arch" yaml:"arch"`
-	HourlyEUR   float64 `json:"hourly_eur" yaml:"hourly_eur"`
-	MonthlyEUR  float64 `json:"monthly_eur" yaml:"monthly_eur"`
-	Available   bool    `json:"available" yaml:"available"`
+	Name              string  `json:"name" yaml:"name"`
+	VCPUs             int     `json:"vcpus" yaml:"vcpus"`
+	MemoryBytes       uint64  `json:"memory_bytes" yaml:"memory_bytes"`
+	Arch              string  `json:"arch" yaml:"arch"`
+	HourlyEUR         float64 `json:"hourly_eur" yaml:"hourly_eur"`
+	MonthlyEUR        float64 `json:"monthly_eur" yaml:"monthly_eur"`
+	Available         bool    `json:"available" yaml:"available"`
+	Stock             string  `json:"stock,omitempty" yaml:"stock,omitempty"`
+	UnavailableReason string  `json:"unavailable_reason,omitempty" yaml:"unavailable_reason,omitempty"`
 }
 
 // ScalewayGatewayType is one Public Gateway size. Scaleway's gateway API
@@ -134,6 +140,9 @@ type ScalewayCatalogResult struct {
 	Networks         []ScalewayNetwork      `json:"networks,omitempty" yaml:"networks,omitempty"`
 	PricingComplete  bool                   `json:"pricing_complete" yaml:"pricing_complete"`
 	IncompleteReason []string               `json:"incomplete_reasons,omitempty" yaml:"incomplete_reasons,omitempty"`
+	// StockUnknownReason says why Scaleway's stock could not be read for
+	// the zone, in which case every type's Stock is unknown.
+	StockUnknownReason string `json:"stock_unknown_reason,omitempty" yaml:"stock_unknown_reason,omitempty"`
 }
 
 func (c *Client) CreateScalewayCluster(request CreateScalewayClusterRequest) (*CreateScalewayClusterResponse, error) {

@@ -1146,7 +1146,7 @@ type APIClient interface {
 	UpdateAnkraCloudClusterSSHKeys(clusterID string, sshKeyCredentialIDs []string) (*client.UpdateClusterSSHKeysResult, error)
 	ResyncAnkraCloudClusterSSHKeys(clusterID string) (*client.ResyncSSHKeysResult, error)
 	ListAnkraCloudZones(credentialID string) (*client.AnkraCloudCatalogResult, error)
-	ListAnkraCloudPlans(credentialID string) (*client.AnkraCloudCatalogResult, error)
+	ListAnkraCloudPlans(credentialID, zone string) (*client.AnkraCloudCatalogResult, error)
 	ListAnkraCloudTemplates(credentialID string) (*client.AnkraCloudCatalogResult, error)
 	ListAnkraCloudNetworks(credentialID, zone string) (*client.AnkraCloudCatalogResult, error)
 	ListAnkraCloudPricing(credentialID string) (*client.AnkraCloudCatalogResult, error)
