@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.108.0 - 2026-12-12
+
 ### Added
 
 - **`ankra services rotate-credential <service>` rotates a managed service's shared owner credential through a review.** The owner credential is what every application connected with the service reads, and rotating it is the only way to make sure an application you disconnected can no longer authenticate; it could be rotated only through the API. The command prepares the platform's review, which names every connected application environment and whether it breaks until its next deploy, shows it in the platform's words, and rotates only after a yes at the prompt or `--yes` (without a terminal `--yes` is required, and declining exits 4). `--review-only` shows the review and changes nothing. `--wait` follows the rotation until it has settled, and exits non-zero when it did not take effect. The new credential is made in the cluster and never shown. PostgreSQL services can be rotated now; the platform refuses the other engines until it offers their rotation.
@@ -26,6 +28,7 @@
 
 ### Changed
 
+- **`ankra cluster ovh create --gateway-flavor-id` keeps working until v0.109.0.** v0.107.0 said the old spelling would go in v0.108.0, one day after it was deprecated; it still sets the bastion flavor and warns, and is now removed in v0.109.0, so scripts have a full minor release to move to `--bastion-flavor-id`.
 - **`ankra cluster <provider> --help` points at the day-2 verbs that work on that provider's clusters.** Proxmox VE and HPE Morpheus said they could only be created, stopped, started and inspected, and DigitalOcean, Hetzner, OVH and UpCloud listed deprovision and scale commands that are deprecated and hidden. Each provider's help now says what its own group does and lists `ankra cluster node-group`, `scale`, `upgrade`, `ssh-keys`, `access-info`, `vms` (where the provider has them) and `deprovision`, which detect the provider from the cluster.
 - **A day-2 resize on an AWS, Ankra Cloud or UpCloud cluster checks the instance type before anything is sent.** `ankra cluster node-group add`, `ankra cluster node-group upgrade` and `ankra cluster <provider> control-plane set-instance-type` read the cluster's own catalog first and refuse a type it does not offer (exit 2), naming the near matches and the command that lists them. The platform stores the type as given, so such a name used to be refused only by the provider, on a stopped cluster at its next start. When the catalog cannot be read the command says why and sends nothing; `--skip-type-check` sends the value unchecked. On HPE Morpheus, which sizes servers by service plan ID, a plan given by name is refused (exit 2) with the command that lists the IDs. `ankra cluster aws instance-types --cluster` lists the types an existing cluster can use. The other providers' types are not checked yet.
 - **`ankra cluster upcloud create --ssh-key-credential-ids` authorises several of your SSH keys on the servers at create**, as `ankra cluster hetzner create` does. Give the IDs comma-separated or repeat the flag; `--ssh-key-credential-id` adds one more, and a key named twice is installed once. Before, an UpCloud create took one key and the others had to be added afterwards with `ankra cluster ssh-keys set`. Needs the platform release that accepts several keys; a create naming one key works on every release.
