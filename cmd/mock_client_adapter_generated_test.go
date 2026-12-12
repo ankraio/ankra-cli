@@ -754,6 +754,14 @@ func (m mockClientAdapter) ConvertApplicationPipeline(a0 context.Context, a1 str
 	}
 	return baseMock{}.ConvertApplicationPipeline(a0, a1, a2)
 }
+func (m mockClientAdapter) ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error) {
+	if target, ok := m.target.(interface {
+		ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error)
+	}); ok {
+		return target.ConvertGitHubWorkflows(a0, a1, a2)
+	}
+	return baseMock{}.ConvertGitHubWorkflows(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error) {
 	if target, ok := m.target.(interface {
 		CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error)
@@ -3947,6 +3955,14 @@ func (m mockClientAdapter) GetFleetCostTrend(a0 int) (*client.FleetCostTrend, er
 		return target.GetFleetCostTrend(a0)
 	}
 	return baseMock{}.GetFleetCostTrend(a0)
+}
+func (m mockClientAdapter) GetGitHubActionCompatibility(a0 context.Context) (*client.GitHubActionCompatibilityList, error) {
+	if target, ok := m.target.(interface {
+		GetGitHubActionCompatibility(a0 context.Context) (*client.GitHubActionCompatibilityList, error)
+	}); ok {
+		return target.GetGitHubActionCompatibility(a0)
+	}
+	return baseMock{}.GetGitHubActionCompatibility(a0)
 }
 func (m mockClientAdapter) GetHelmAddonCatalogEntry(a0 context.Context, a1 string) (*client.HelmAddonCatalogDetail, error) {
 	if target, ok := m.target.(interface {
@@ -13237,6 +13253,9 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*forceDrainNodeGroupMock)(nil)
+var _ interface {
+	ConvertGitHubWorkflows(a0 context.Context, a1 []client.GitHubWorkflowFile, a2 bool) (*client.GitHubWorkflowConversion, error)
+} = (*githubImportMock)(nil)
 var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*gitopsStatusMock)(nil)
