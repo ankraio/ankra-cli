@@ -33,7 +33,7 @@ const defaultNodeMaintenanceTimeout = 4 * time.Minute
 var (
 	etcdLaneProviders     = []string{"hetzner", "ovh", "upcloud", "digitalocean", "scaleway", "aws", "ankracloud"}
 	osPatchLaneProviders  = etcdLaneProviders
-	nodeOSPolicyProviders = []string{"hetzner", "ovh", "upcloud", "digitalocean", "aws", "ankracloud", "proxmox", "morpheus"}
+	nodeOSPolicyProviders = []string{"hetzner", "ovh", "upcloud", "digitalocean", "scaleway", "aws", "ankracloud", "proxmox", "morpheus"}
 )
 
 // newEtcdCommand builds `ankra cluster <provider> etcd`.
@@ -363,20 +363,19 @@ clusters.write.
 	return command
 }
 
+// nodePolicyBastionlessProviders are the providers whose bastion is a
+// provider-managed gateway with no operating system of its own (Scaleway's
+// Public Gateway): the policy reaches their nodes through it but cannot be
+// written on it, so their node-policy command has no --include-bastion.
+var nodePolicyBastionlessProviders = []string{"scaleway"}
+
 func newOSPatchesNodePolicyCommand(provider string) *cobra.Command {
+	takesBastion := !containsString(nodePolicyBastionlessProviders, provider)
 	command := withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		Use:   "node-policy <cluster_id|name>",
 		Short: "Write, or with --revert remove, the node OS update hold",
-		Long: `Write the node OS update hold - the apt policy that keeps unattended
-upgrades away from the packages that restart networking - on the nodes named
-with --node, on every node with --all-nodes, and on the bastion with
---include-bastion. The rolling OS patch lane writes and lifts it on its own;
-this is the by-hand route. Writing it is refused unless the cluster's OS
-updates are automatic; --revert removes it and is always allowed.
-
-The command asks first (--yes skips, declining exits 4). Needs
-clusters.operate.`,
-		Args: cobra.ExactArgs(1),
+		Long:  nodePolicyLong(takesBastion),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clusterID, resolveError := resolveClusterArg(args[0])
 			if resolveError != nil {
@@ -385,9 +384,14 @@ clusters.operate.`,
 			request := client.NodeOSPolicyRequest{}
 			request.NodeIDs, _ = cmd.Flags().GetStringSlice("node")
 			request.AllNodes, _ = cmd.Flags().GetBool("all-nodes")
-			request.IncludeBastion, _ = cmd.Flags().GetBool("include-bastion")
+			if takesBastion {
+				request.IncludeBastion, _ = cmd.Flags().GetBool("include-bastion")
+			}
 			request.Revert, _ = cmd.Flags().GetBool("revert")
 			if len(request.NodeIDs) == 0 && !request.AllNodes && !request.IncludeBastion {
+				if !takesBastion {
+					return withExitCode(exitUsage, errors.New("nothing to apply the policy to: pass --node or --all-nodes"))
+				}
 				return withExitCode(exitUsage, errors.New("nothing to apply the policy to: pass --node, --all-nodes or --include-bastion"))
 			}
 			verb := "Write the node OS update hold on"
@@ -413,13 +417,38 @@ clusters.operate.`,
 	})
 	command.Flags().StringSlice("node", nil, "Node id to apply the policy to (repeatable)")
 	command.Flags().Bool("all-nodes", false, "Apply the policy to every node")
-	command.Flags().Bool("include-bastion", false, "Apply the policy to the bastion too")
+	if takesBastion {
+		command.Flags().Bool("include-bastion", false, "Apply the policy to the bastion too")
+	}
 	command.Flags().Bool("revert", false, "Remove the hold instead of writing it")
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	command.Flags().Duration("timeout", defaultNodeMaintenanceTimeout, "Maximum time to wait for the per-host report")
 	command.MarkFlagsMutuallyExclusive("node", "all-nodes")
 	registerStructuredOutputFlags(command)
 	return command
+}
+
+// nodePolicyLong is node-policy's help. A provider whose bastion has no
+// operating system is told the nodes are reached through it and that the
+// gateway itself takes no policy, instead of being offered --include-bastion.
+func nodePolicyLong(takesBastion bool) string {
+	const hold = `Write the node OS update hold - the apt policy that keeps unattended
+upgrades away from the packages that restart networking - `
+	const shared = `The rolling OS patch lane writes and lifts it on its own;
+this is the by-hand route. Writing it is allowed in every OS updates mode;
+--revert removes it.
+
+The command asks first (--yes skips, declining exits 4). Needs
+clusters.operate.`
+	if !takesBastion {
+		return hold + `on the nodes named
+with --node or on every node with --all-nodes. The nodes are reached through
+the cluster's managed Public Gateway, which has no operating system of its
+own, so the gateway takes no policy. ` + shared
+	}
+	return hold + `on the nodes named
+with --node, on every node with --all-nodes, and on the bastion with
+--include-bastion. ` + shared
 }
 
 // osPatchPolicyUpdateFromFlags reads `policy set`'s flags; a flag not passed

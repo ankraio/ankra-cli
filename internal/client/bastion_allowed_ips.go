@@ -16,6 +16,9 @@ const (
 	ovhBastionAllowedIPsPath          = "/api/v1/clusters/ovh/%s/bastion/allowed-ips"
 	upcloudBastionAllowedIPsPath      = "/api/v1/clusters/upcloud/%s/bastion/allowed-ips"
 	digitaloceanBastionAllowedIPsPath = "/api/v1/clusters/digitalocean/%s/bastion/allowed-ips"
+	awsBastionAllowedIPsPath          = "/api/v1/clusters/aws/%s/bastion/allowed-ips"
+	scalewayBastionAllowedIPsPath     = "/api/v1/clusters/scaleway/%s/bastion/allowed-ips"
+	ankraCloudBastionAllowedIPsPath   = "/api/v1/clusters/ankracloud/%s/bastion/allowed-ips"
 )
 
 // UpdateBastionAllowedIPsRequest replaces a cluster's bastion SSH source
@@ -105,6 +108,18 @@ func (c *Client) GetDigitaloceanBastionAllowedIPs(ctx context.Context, clusterID
 	return c.getBastionAllowedIPs(ctx, digitaloceanBastionAllowedIPsPath, clusterID)
 }
 
+func (c *Client) GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*BastionAllowedIPsPolicy, error) {
+	return c.getBastionAllowedIPs(ctx, awsBastionAllowedIPsPath, clusterID)
+}
+
+func (c *Client) GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*BastionAllowedIPsPolicy, error) {
+	return c.getBastionAllowedIPs(ctx, scalewayBastionAllowedIPsPath, clusterID)
+}
+
+func (c *Client) GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*BastionAllowedIPsPolicy, error) {
+	return c.getBastionAllowedIPs(ctx, ankraCloudBastionAllowedIPsPath, clusterID)
+}
+
 func (c *Client) UpdateHetznerBastionAllowedIPs(ctx context.Context, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
 	return c.updateBastionAllowedIPs(ctx, hetznerBastionAllowedIPsPath, clusterID, request)
 }
@@ -119,6 +134,18 @@ func (c *Client) UpdateUpcloudBastionAllowedIPs(ctx context.Context, clusterID s
 
 func (c *Client) UpdateDigitaloceanBastionAllowedIPs(ctx context.Context, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
 	return c.updateBastionAllowedIPs(ctx, digitaloceanBastionAllowedIPsPath, clusterID, request)
+}
+
+func (c *Client) UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
+	return c.updateBastionAllowedIPs(ctx, awsBastionAllowedIPsPath, clusterID, request)
+}
+
+func (c *Client) UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
+	return c.updateBastionAllowedIPs(ctx, scalewayBastionAllowedIPsPath, clusterID, request)
+}
+
+func (c *Client) UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request UpdateBastionAllowedIPsRequest) (*UpdateBastionAllowedIPsResult, error) {
+	return c.updateBastionAllowedIPs(ctx, ankraCloudBastionAllowedIPsPath, clusterID, request)
 }
 
 // getBastionAllowedIPs reads the stored policy from pathFormat. It changes

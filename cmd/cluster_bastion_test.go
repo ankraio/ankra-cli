@@ -316,9 +316,9 @@ func TestClusterBastionGroupIsMountedForEveryProvider(t *testing.T) {
 		{provider: "digitalocean", subcommands: []string{"status", "resize", "diagnose"}},
 		{provider: "proxmox", subcommands: []string{"status", "resize", "diagnose"}},
 		{provider: "morpheus", subcommands: []string{"status", "resize", "diagnose"}},
-		// Scaleway's managed Public Gateway is probed by the health loop and
-		// resizes by gateway type, but has no SSH job lane to diagnose with.
-		{provider: "scaleway", subcommands: []string{"status", "resize"}, absentGroups: []string{"diagnose"}},
+		// Scaleway's managed Public Gateway resizes by gateway type, and its
+		// diagnosis reads the gateway from Scaleway's API and tests the relay.
+		{provider: "scaleway", subcommands: []string{"status", "resize", "diagnose"}},
 		// AWS carries a real EC2 bastion with the SSH job lane behind it.
 		{provider: "aws", subcommands: []string{"status", "resize", "diagnose"}},
 	} {
@@ -395,8 +395,10 @@ func TestClusterBastionProxmoxUsesTheProxmoxCalls(t *testing.T) {
 }
 
 type scalewayBastionMock struct {
-	healthCalls []string
-	health      *client.BastionHealthResult
+	healthCalls   []string
+	health        *client.BastionHealthResult
+	diagnoseCalls []string
+	diagnosis     *client.BastionDiagnoseResult
 }
 
 func (m *scalewayBastionMock) GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
@@ -404,28 +406,89 @@ func (m *scalewayBastionMock) GetScalewayBastionHealth(clusterID string) (*clien
 	return m.health, nil
 }
 
-// Scaleway carries status alone, and its verdict must not offer a diagnose
-// command the group does not have.
-func TestClusterBastionScalewayStatusOffersNoDiagnose(t *testing.T) {
+func (m *scalewayBastionMock) DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error) {
+	m.diagnoseCalls = append(m.diagnoseCalls, clusterID)
+	return m.diagnosis, nil
+}
+
+// Scaleway's gateway has no shell, so its status points at a diagnosis that
+// reads the gateway and tests the relay, not at an SSH session into it, and
+// the diagnosis reaches Scaleway's own call and prints its report.
+func TestClusterBastionScalewayDiagnosesTheManagedGateway(t *testing.T) {
 	writeSelectedClusterJSON(t)
-	mock := &scalewayBastionMock{health: &client.BastionHealthResult{
-		ResourceID: "res-gw", Kind: "scaleway_gateway", Provider: "scaleway",
-		State: "healthy", DiagnoseSupported: false,
-	}}
+	mock := &scalewayBastionMock{
+		health: &client.BastionHealthResult{
+			ResourceID: "res-gw", Kind: "scaleway_public_gateway", Provider: "scaleway",
+			State: "healthy", DiagnoseSupported: true,
+		},
+		diagnosis: &client.BastionDiagnoseResult{
+			OperationID: "op-gw", JobName: "scaleway_bastion_diagnose", Status: "completed", Completed: true,
+			Report: map[string]any{"kind": "managed_public_gateway", "findings": []any{}},
+		},
+	}
 	setMockClient(t, mock)
 
-	stdoutOutput := captureStdout(t, func() {
+	statusOutput := captureStdout(t, func() {
 		_, _ = executeCommand("cluster", "scaleway", "bastion", "status", testClusterID)
 	})
-
 	if len(mock.healthCalls) != 1 || mock.healthCalls[0] != testClusterID {
 		t.Fatalf("expected one scaleway health read for cluster-1, got %v", mock.healthCalls)
 	}
-	if !strings.Contains(stdoutOutput, "Diagnosis is not available for this provider.") {
-		t.Errorf("expected the unavailable-diagnosis line, got: %s", stdoutOutput)
+	if !strings.Contains(statusOutput, "ankra cluster scaleway bastion diagnose "+testClusterID) ||
+		!strings.Contains(statusOutput, "test its SSH relay") {
+		t.Errorf("expected the gateway diagnose hint, got: %s", statusOutput)
 	}
-	if strings.Contains(stdoutOutput, "bastion diagnose") {
-		t.Errorf("must not offer the diagnose command, got: %s", stdoutOutput)
+	if strings.Contains(statusOutput, "SSH in") {
+		t.Errorf("must not offer an SSH session into the gateway, got: %s", statusOutput)
+	}
+
+	diagnoseOutput := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "scaleway", "bastion", "diagnose", testClusterID)
+	})
+	if len(mock.diagnoseCalls) != 1 || mock.diagnoseCalls[0] != testClusterID {
+		t.Fatalf("expected one scaleway diagnose call for cluster-1, got %v", mock.diagnoseCalls)
+	}
+	if !strings.Contains(diagnoseOutput, "scaleway_bastion_diagnose") ||
+		!strings.Contains(diagnoseOutput, "managed_public_gateway") {
+		t.Errorf("expected the job name and the report, got: %s", diagnoseOutput)
+	}
+}
+
+// The help text is chosen from the display label ("Scaleway") and the status
+// hint from the path segment ("scaleway"); both must take the gateway wording
+// on Scaleway and the SSH wording elsewhere, so a casing change on either side
+// cannot fall back to offering an SSH session into a gateway with no shell.
+func TestClusterBastionHelpDescribesTheManagedGatewayOnlyOnScaleway(t *testing.T) {
+	for _, provider := range []string{"scaleway", "Scaleway"} {
+		if !bastionIsManagedGateway(provider) {
+			t.Errorf("%q must read as the managed gateway", provider)
+		}
+	}
+	for _, provider := range []string{"hetzner", "Hetzner", "AWS", "Ankra Cloud"} {
+		if bastionIsManagedGateway(provider) {
+			t.Errorf("%q must not read as the managed gateway", provider)
+		}
+	}
+
+	helpOf := func(path ...string) (string, string) {
+		t.Helper()
+		found, _, findError := rootCmd.Find(path)
+		if findError != nil || found.Name() != path[len(path)-1] {
+			t.Fatalf("%v is not registered: %v", path, findError)
+		}
+		return found.Short, found.Long
+	}
+	scalewayShort, scalewayLong := helpOf("cluster", "scaleway", "bastion", "diagnose")
+	if !strings.Contains(scalewayShort, "managed Public Gateway") || strings.Contains(scalewayLong, "sshd configuration") {
+		t.Errorf("scaleway diagnose help must describe the gateway diagnosis, got %q / %q", scalewayShort, scalewayLong)
+	}
+	_, scalewayStatusLong := helpOf("cluster", "scaleway", "bastion", "status")
+	if !strings.Contains(scalewayStatusLong, "test its SSH relay") {
+		t.Errorf("scaleway status help must point at the gateway diagnosis, got %q", scalewayStatusLong)
+	}
+	hetznerShort, hetznerLong := helpOf("cluster", "hetzner", "bastion", "diagnose")
+	if strings.Contains(hetznerShort, "Public Gateway") || !strings.Contains(hetznerLong, "sshd configuration") {
+		t.Errorf("hetzner diagnose help must describe the SSH diagnosis, got %q / %q", hetznerShort, hetznerLong)
 	}
 }
 

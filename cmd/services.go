@@ -882,6 +882,7 @@ type APIClient interface {
 	UpdateHetznerNodeGroupInstanceType(ctx context.Context, clusterID, groupName, instanceType string, drainOptions client.DrainOptions, wait bool) (*client.UpdateNodeGroupResult, bool, error)
 	DeleteHetznerNodeGroup(ctx context.Context, clusterID, groupName string, drainOptions client.DrainOptions, wait bool) (*client.DeleteNodeGroupResult, bool, error)
 	RemoveNodeGroupNode(ctx context.Context, kind, clusterID, groupName, node string, drainOptions client.DrainOptions, wait bool) (*client.RemoveNodeGroupNodeResult, error)
+	UpdateNodeGroupNewNodeSettings(ctx context.Context, kind, clusterID, groupName string, request client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
 	GetHetznerNodeGroupAutoscaling(clusterID, groupName string) (*client.NodeGroupAutoscalingResult, error)
 	UpdateHetznerNodeGroupAutoscaling(ctx context.Context, clusterID, groupName string, req client.NodeGroupAutoscalingRequest, wait bool) (*client.NodeGroupAutoscalingResult, bool, error)
 	UpdateHetznerNodeGroupLabels(ctx context.Context, clusterID, groupName string, labels map[string]string, wait bool) (*client.UpdateNodeGroupResult, bool, error)
@@ -930,6 +931,7 @@ type APIClient interface {
 	ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error)
 	ListHetznerLocations(credentialID string) ([]client.HetznerLocation, error)
 	ListHetznerServerTypes(credentialID, location string) ([]client.HetznerServerType, error)
+	ListHetznerClusterServerTypes(clusterID string) ([]client.HetznerServerType, error)
 	ListK3sVersions() (*client.ListVersionsResult, error)
 	ListKubeadmVersions() (*client.ListVersionsResult, error)
 
@@ -1055,6 +1057,7 @@ type APIClient interface {
 	ResyncDigitaloceanClusterSSHKeys(clusterID string) (*client.ResyncSSHKeysResult, error)
 	ListDigitaloceanRegions(credentialID string) ([]client.DigitaloceanRegion, error)
 	ListDigitaloceanSizes(credentialID, region string) ([]client.DigitaloceanSize, error)
+	ListDigitaloceanClusterSizes(clusterID string) ([]client.DigitaloceanSize, error)
 
 	ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error)
 	CreateDigitaloceanCredential(req client.CreateDigitaloceanCredentialRequest) (*client.CreateDigitaloceanCredentialResponse, error)
@@ -1069,6 +1072,9 @@ type APIClient interface {
 	ScalewayNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	UpdateScalewayBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
+	GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	CreateScalewayCluster(request client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 	PreflightScalewayCluster(request client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error)
 	DeprovisionScalewayCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
@@ -1098,6 +1104,8 @@ type APIClient interface {
 	ListScalewayLocations(credentialID string) (*client.ScalewayCatalogResult, error)
 	ListScalewayInstanceTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
 	ListScalewayGatewayTypes(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
+	ListScalewayClusterInstanceTypes(clusterID string) (*client.ScalewayCatalogResult, error)
+	ListScalewayClusterGatewayTypes(clusterID string) (*client.ScalewayCatalogResult, error)
 	ListScalewayNetworks(credentialID, region, zone string) (*client.ScalewayCatalogResult, error)
 
 	CreateAnkraCloudCluster(request client.CreateAnkraCloudClusterRequest) (*client.CreateAnkraCloudClusterResponse, error)
@@ -1147,6 +1155,8 @@ type APIClient interface {
 	ListAnkraCloudClusterCPUPools(clusterID string) (*client.AnkraCloudCatalogResult, error)
 	AnkraCloudNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	UpdateAnkraCloudBastionInstanceType(ctx context.Context, clusterID, plan string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetAnkraCloudBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseAnkraCloudBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	ListAnkraCloudCredentials() ([]client.Credential, error)
@@ -1181,6 +1191,8 @@ type APIClient interface {
 	AwsNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	GetAwsBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	UpdateAwsBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	DiagnoseAwsBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	GetAwsClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error)
 	UpdateAwsClusterSSHKeys(clusterID string, sshKeyCredentialIDs []string) (*client.UpdateClusterSSHKeysResult, error)
@@ -1243,6 +1255,9 @@ type APIClient interface {
 	ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxCredential(request client.CreateProxmoxCredentialRequest) (*client.CreateProxmoxCredentialResponse, error)
 	UpdateProxmoxCredentialTailscale(credentialID string, settings *client.ProxmoxTailscale) error
+	GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error)
+	UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error
+	EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error
 	ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 
@@ -1278,6 +1293,9 @@ type APIClient interface {
 	ListMorpheusGroups(credentialID string) ([]client.MorpheusGroup, error)
 	ListMorpheusClouds(credentialID string) ([]client.MorpheusCloud, error)
 	ListMorpheusPlans(credentialID string) ([]client.MorpheusPlan, error)
+	ListMorpheusPlacementPlans(credentialID string, cloudID, groupID, layoutID int64) ([]client.MorpheusPlan, error)
+	ListMorpheusClusterProvisionablePlans(clusterID string) ([]client.MorpheusPlan, error)
+	ListMorpheusVirtualImages(credentialID, filterType, phrase string) ([]client.MorpheusVirtualImage, error)
 	ListMorpheusLayouts(credentialID string) ([]client.MorpheusLayout, error)
 	ListMorpheusNetworks(credentialID string) ([]client.MorpheusNetwork, error)
 
@@ -1467,4 +1485,6 @@ type APIClient interface {
 	ConfirmServiceRetirement(ctx context.Context, instanceID string, retirementID string, digest string) (*client.ServiceRetirement, error)
 	PrepareServiceDisconnection(ctx context.Context, instanceID string, request client.ServiceDisconnectionRequest) (*client.ServiceDisconnection, error)
 	ConfirmServiceDisconnection(ctx context.Context, instanceID string, disconnectionID string, digest string) (*client.ServiceDisconnection, error)
+	PrepareServiceOwnerCredentialRotation(ctx context.Context, instanceID string, request client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
+	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
 }

@@ -674,6 +674,14 @@ func (m mockClientAdapter) ConfirmServiceDisconnection(a0 context.Context, a1 st
 	}
 	return baseMock{}.ConfirmServiceDisconnection(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ConfirmServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceOwnerCredentialRotation, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceOwnerCredentialRotation, error)
+	}); ok {
+		return target.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
 		ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error)
@@ -2340,6 +2348,14 @@ func (m mockClientAdapter) DiagnoseProxmoxBastion(a0 context.Context, a1 string)
 	}
 	return baseMock{}.DiagnoseProxmoxBastion(a0, a1)
 }
+func (m mockClientAdapter) DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error) {
+	if target, ok := m.target.(interface {
+		DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
+	}); ok {
+		return target.DiagnoseScalewayBastion(a0, a1)
+	}
+	return baseMock{}.DiagnoseScalewayBastion(a0, a1)
+}
 func (m mockClientAdapter) DiagnoseUpcloudBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error) {
 	if target, ok := m.target.(interface {
 		DiagnoseUpcloudBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -2547,6 +2563,14 @@ func (m mockClientAdapter) EnsureApplicationRegistryRobot(a0 context.Context, a1
 		return target.EnsureApplicationRegistryRobot(a0, a1, a2)
 	}
 	return baseMock{}.EnsureApplicationRegistryRobot(a0, a1, a2)
+}
+func (m mockClientAdapter) EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error
+	}); ok {
+		return target.EnsureProxmoxCredentialInfrastructure(a0, a1)
+	}
+	return baseMock{}.EnsureProxmoxCredentialInfrastructure(a0, a1)
 }
 func (m mockClientAdapter) EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -2851,6 +2875,14 @@ func (m mockClientAdapter) GetAnkraCloudAccountQuotas(a0 string) (*client.Cluste
 		return target.GetAnkraCloudAccountQuotas(a0)
 	}
 	return baseMock{}.GetAnkraCloudAccountQuotas(a0)
+}
+func (m mockClientAdapter) GetAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetAnkraCloudBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetAnkraCloudBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetAnkraCloudBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -3275,6 +3307,14 @@ func (m mockClientAdapter) GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, e
 		return target.GetAwsAccessInfo(a0)
 	}
 	return baseMock{}.GetAwsAccessInfo(a0)
+}
+func (m mockClientAdapter) GetAwsBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetAwsBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetAwsBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetAwsBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetAwsBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -4676,6 +4716,14 @@ func (m mockClientAdapter) GetProxmoxControlPlane(a0 string) (*client.ControlPla
 	}
 	return baseMock{}.GetProxmoxControlPlane(a0)
 }
+func (m mockClientAdapter) GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error) {
+	if target, ok := m.target.(interface {
+		GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error)
+	}); ok {
+		return target.GetProxmoxCredentialLoadBalancer(a0)
+	}
+	return baseMock{}.GetProxmoxCredentialLoadBalancer(a0)
+}
 func (m mockClientAdapter) GetProxmoxK8sVersion(a0 string) (*client.K8sVersionInfo, error) {
 	if target, ok := m.target.(interface {
 		GetProxmoxK8sVersion(a0 string) (*client.K8sVersionInfo, error)
@@ -4755,6 +4803,14 @@ func (m mockClientAdapter) GetRun(a0 string) (*client.Run, error) {
 		return target.GetRun(a0)
 	}
 	return baseMock{}.GetRun(a0)
+}
+func (m mockClientAdapter) GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetScalewayBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetScalewayBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -6292,6 +6348,14 @@ func (m mockClientAdapter) ListDigitaloceanClusterNodes(a0 string) (*client.Node
 	}
 	return baseMock{}.ListDigitaloceanClusterNodes(a0)
 }
+func (m mockClientAdapter) ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error) {
+	if target, ok := m.target.(interface {
+		ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+	}); ok {
+		return target.ListDigitaloceanClusterSizes(a0)
+	}
+	return baseMock{}.ListDigitaloceanClusterSizes(a0)
+}
 func (m mockClientAdapter) ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListDigitaloceanCredentials() ([]client.DigitaloceanCredentialListItem, error)
@@ -6428,6 +6492,14 @@ func (m mockClientAdapter) ListHetznerClusterNodes(a0 string) (*client.NodeListR
 	}
 	return baseMock{}.ListHetznerClusterNodes(a0)
 }
+func (m mockClientAdapter) ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error) {
+	if target, ok := m.target.(interface {
+		ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+	}); ok {
+		return target.ListHetznerClusterServerTypes(a0)
+	}
+	return baseMock{}.ListHetznerClusterServerTypes(a0)
+}
 func (m mockClientAdapter) ListHetznerCredentials() ([]client.HetznerCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListHetznerCredentials() ([]client.HetznerCredentialListItem, error)
@@ -6548,6 +6620,14 @@ func (m mockClientAdapter) ListMorpheusClusterNodes(a0 string) (*client.NodeList
 	}
 	return baseMock{}.ListMorpheusClusterNodes(a0)
 }
+func (m mockClientAdapter) ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+	}); ok {
+		return target.ListMorpheusClusterProvisionablePlans(a0)
+	}
+	return baseMock{}.ListMorpheusClusterProvisionablePlans(a0)
+}
 func (m mockClientAdapter) ListMorpheusCredentials() ([]client.MorpheusCredentialListItem, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusCredentials() ([]client.MorpheusCredentialListItem, error)
@@ -6588,6 +6668,14 @@ func (m mockClientAdapter) ListMorpheusNodeGroups(a0 string) (*client.NodeGroupL
 	}
 	return baseMock{}.ListMorpheusNodeGroups(a0)
 }
+func (m mockClientAdapter) ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error)
+	}); ok {
+		return target.ListMorpheusPlacementPlans(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListMorpheusPlacementPlans(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error) {
 	if target, ok := m.target.(interface {
 		ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
@@ -6603,6 +6691,14 @@ func (m mockClientAdapter) ListMorpheusSSHKeyCredentials() ([]client.MorpheusCre
 		return target.ListMorpheusSSHKeyCredentials()
 	}
 	return baseMock{}.ListMorpheusSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error) {
+	if target, ok := m.target.(interface {
+		ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error)
+	}); ok {
+		return target.ListMorpheusVirtualImages(a0, a1, a2)
+	}
+	return baseMock{}.ListMorpheusVirtualImages(a0, a1, a2)
 }
 func (m mockClientAdapter) ListNotificationRoutes() (*client.NotificationRouteList, error) {
 	if target, ok := m.target.(interface {
@@ -7059,6 +7155,22 @@ func (m mockClientAdapter) ListSSHKeyCredentials() ([]client.HetznerCredentialLi
 		return target.ListSSHKeyCredentials()
 	}
 	return baseMock{}.ListSSHKeyCredentials()
+}
+func (m mockClientAdapter) ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error) {
+	if target, ok := m.target.(interface {
+		ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+	}); ok {
+		return target.ListScalewayClusterGatewayTypes(a0)
+	}
+	return baseMock{}.ListScalewayClusterGatewayTypes(a0)
+}
+func (m mockClientAdapter) ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error) {
+	if target, ok := m.target.(interface {
+		ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+	}); ok {
+		return target.ListScalewayClusterInstanceTypes(a0)
+	}
+	return baseMock{}.ListScalewayClusterInstanceTypes(a0)
 }
 func (m mockClientAdapter) ListScalewayClusterNodes(a0 string) (*client.NodeListResult, error) {
 	if target, ok := m.target.(interface {
@@ -7809,6 +7921,14 @@ func (m mockClientAdapter) PrepareServiceDisconnection(a0 context.Context, a1 st
 		return target.PrepareServiceDisconnection(a0, a1, a2)
 	}
 	return baseMock{}.PrepareServiceDisconnection(a0, a1, a2)
+}
+func (m mockClientAdapter) PrepareServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceOwnerCredentialRotation(a0 context.Context, a1 string, a2 client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
+	}); ok {
+		return target.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
 }
 func (m mockClientAdapter) PrepareServiceRetirement(a0 context.Context, a1 string, a2 client.ServiceRetirementRequest) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
@@ -10144,6 +10264,14 @@ func (m mockClientAdapter) UpdateAlertRule(a0 string, a1 map[string]any) (*clien
 	}
 	return baseMock{}.UpdateAlertRule(a0, a1)
 }
+func (m mockClientAdapter) UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateAnkraCloudBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateAnkraCloudBastionAllowedIPs(a0, a1, a2)
+}
 func (m mockClientAdapter) UpdateAnkraCloudBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
 		UpdateAnkraCloudBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
@@ -10255,6 +10383,14 @@ func (m mockClientAdapter) UpdateAvuraRecord(a0 context.Context, a1 string, a2 s
 		return target.UpdateAvuraRecord(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateAvuraRecord(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateAwsBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateAwsBastionAllowedIPs(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateAwsBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -10576,6 +10712,14 @@ func (m mockClientAdapter) UpdateMorpheusNodeGroupTaints(a0 context.Context, a1 
 	}
 	return baseMock{}.UpdateMorpheusNodeGroupTaints(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+	}); ok {
+		return target.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.UpdateNodeGroupNewNodeSettings(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error) {
 	if target, ok := m.target.(interface {
 		UpdateNotificationRoute(a0 string, a1 client.UpdateNotificationRouteRequest) (*client.NotificationRoute, error)
@@ -10728,6 +10872,14 @@ func (m mockClientAdapter) UpdateProxmoxClusterSSHKeys(a0 string, a1 []string) (
 	}
 	return baseMock{}.UpdateProxmoxClusterSSHKeys(a0, a1)
 }
+func (m mockClientAdapter) UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error {
+	if target, ok := m.target.(interface {
+		UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error
+	}); ok {
+		return target.UpdateProxmoxCredentialLoadBalancer(a0, a1)
+	}
+	return baseMock{}.UpdateProxmoxCredentialLoadBalancer(a0, a1)
+}
 func (m mockClientAdapter) UpdateProxmoxCredentialTailscale(a0 string, a1 *client.ProxmoxTailscale) error {
 	if target, ok := m.target.(interface {
 		UpdateProxmoxCredentialTailscale(a0 string, a1 *client.ProxmoxTailscale) error
@@ -10791,6 +10943,14 @@ func (m mockClientAdapter) UpdateRegistryStorageAddon(a0 context.Context, a1 int
 		return target.UpdateRegistryStorageAddon(a0, a1, a2)
 	}
 	return baseMock{}.UpdateRegistryStorageAddon(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateScalewayBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateScalewayBastionAllowedIPs(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateScalewayBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -11986,10 +12146,22 @@ var _ interface {
 	GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
+	GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
 	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	DiagnoseHetznerBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -12075,6 +12247,48 @@ var _ interface {
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*capturedResourcesMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListAwsInstanceTypes(a0 string, a1 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusPlacementPlans(a0 string, a1 int64, a2 int64, a3 int64) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusPlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListMorpheusVirtualImages(a0 string, a1 string, a2 string) ([]client.MorpheusVirtualImage, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayGatewayTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
+var _ interface {
+	ListScalewayInstanceTypes(a0 string, a1 string, a2 string) (*client.ScalewayCatalogResult, error)
+} = (*catalogSourceMock)(nil)
 var _ interface {
 	ListCharts(a0 int, a1 int, a2 bool) (*client.ListChartsResponse, error)
 } = (*chartsListMock)(nil)
@@ -12827,6 +13041,9 @@ var _ interface {
 } = (*digitaloceanNodeGroupDeleteMock)(nil)
 var _ interface {
 	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
+} = (*digitaloceanSizesCPUMock)(nil)
+var _ interface {
+	ListDigitaloceanSizes(a0 string, a1 string) ([]client.DigitaloceanSize, error)
 } = (*digitaloceanSizesMock)(nil)
 var _ interface {
 	FailOverDisasterRecoveryPair(a0 string, a1 client.DisasterRecoveryFailoverRequest) (*client.DisasterRecoveryFailover, error)
@@ -12933,6 +13150,24 @@ var _ interface {
 var _ interface {
 	ElevateClusterAccess(a0 context.Context, a1 string, a2 client.ElevateClusterAccessRequest) (*client.CreateClusterAccessGrantResponse, error)
 } = (*elevateStatusMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListDigitaloceanClusterSizes(a0 string) ([]client.DigitaloceanSize, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListHetznerClusterServerTypes(a0 string) ([]client.HetznerServerType, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListMorpheusClusterProvisionablePlans(a0 string) ([]client.MorpheusPlan, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListScalewayClusterGatewayTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*emptyClusterCatalogMock)(nil)
+var _ interface {
+	ListScalewayClusterInstanceTypes(a0 string) (*client.ScalewayCatalogResult, error)
+} = (*emptyClusterCatalogMock)(nil)
 var _ interface {
 	EncryptYAML(a0 string, a1 []string) (string, error)
 } = (*encryptFileMock)(nil)
@@ -13080,6 +13315,9 @@ var _ interface {
 var _ interface {
 	ListHetznerNodeGroups(a0 string) (*client.NodeGroupListResult, error)
 } = (*hetznerNodeGroupsListMock)(nil)
+var _ interface {
+	ListHetznerServerTypes(a0 string, a1 string) ([]client.HetznerServerType, error)
+} = (*hetznerServerTypesCPUMock)(nil)
 var _ interface {
 	StartHetznerCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error)
 } = (*hetznerStateMock)(nil)
@@ -13331,6 +13569,9 @@ var _ interface {
 	AddAnkraCloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
+	AddAwsNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
 	AddHetznerNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
@@ -13338,6 +13579,9 @@ var _ interface {
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
 	ListAnkraCloudClusterPlans(a0 string) (*client.AnkraCloudCatalogResult, error)
+} = (*nodeGroupAddDiskMock)(nil)
+var _ interface {
+	ListAwsClusterInstanceTypes(a0 string) (*client.AwsInstanceTypesCatalog, error)
 } = (*nodeGroupAddDiskMock)(nil)
 var _ interface {
 	AddUpcloudNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
@@ -13417,6 +13661,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerNodeGroupInstanceType(a0 context.Context, a1 string, a2 string, a3 string, a4 client.DrainOptions, a5 bool) (*client.UpdateNodeGroupResult, bool, error)
 } = (*nodeGroupSubmittedMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*nodeGroupUpdateMock)(nil)
+var _ interface {
+	UpdateNodeGroupNewNodeSettings(a0 context.Context, a1 string, a2 string, a3 string, a4 client.NodeGroupNewNodeSettingsRequest) (*client.NodeGroupNewNodeSettingsResult, error)
+} = (*nodeGroupUpdateMock)(nil)
 var _ interface {
 	RestartHetznerClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error)
 } = (*nodeRestartMock)(nil)
@@ -13597,6 +13847,9 @@ var _ interface {
 } = (*ovhDeprovisionMock)(nil)
 var _ interface {
 	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
+} = (*ovhFlavorsCPUMock)(nil)
+var _ interface {
+	ListOvhFlavors(a0 context.Context, a1 string, a2 string) (*client.OvhFlavorList, error)
 } = (*ovhFlavorsMock)(nil)
 var _ interface {
 	AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
@@ -13622,6 +13875,9 @@ var _ interface {
 var _ interface {
 	RequestOvhQuotaIncrease(a0 context.Context, a1 string, a2 client.QuotaIncreaseRequest) (*client.QuotaIncreaseOutcome, error)
 } = (*ovhQuotaRequestMock)(nil)
+var _ interface {
+	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
+} = (*ovhRegionsComputeMock)(nil)
 var _ interface {
 	ListOvhRegions(a0 string, a1 bool) (*client.OvhRegionListResult, error)
 } = (*ovhRegionsNoDetailsMock)(nil)
@@ -14103,6 +14359,18 @@ var _ interface {
 	ListProxmoxNodes(a0 string) ([]client.ProxmoxNode, error)
 } = (*proxmoxHostsMock)(nil)
 var _ interface {
+	EnsureProxmoxCredentialInfrastructure(a0 context.Context, a1 string) error
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	GetProxmoxCredentialLoadBalancer(a0 string) (*client.ProxmoxLoadBalancerState, error)
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
+	UpdateProxmoxCredentialLoadBalancer(a0 string, a1 *client.ProxmoxLoadBalancer) error
+} = (*proxmoxLoadBalancerMock)(nil)
+var _ interface {
 	ListProxmoxSizes() ([]client.ProxmoxSize, error)
 } = (*proxmoxSizesMock)(nil)
 var _ interface {
@@ -14273,6 +14541,9 @@ var _ interface {
 var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*scaleBoundsMock)(nil)
+var _ interface {
+	DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
+} = (*scalewayBastionMock)(nil)
 var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)

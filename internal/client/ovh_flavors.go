@@ -16,7 +16,10 @@ import (
 // mebibytes (OVH counts GiB; the platform scales it). Available is OVH's own
 // stock flag for the region. PriceMonthly is the monthly EUR list price from
 // OVH's public catalogue, nil when the catalogue does not price the flavor
-// or could not be read.
+// or could not be read. CPUVendor, CPUModel and X86_64Level are what OVH
+// documents about the CPU behind the flavor family, and CPUType whether its
+// vCPUs are shared or dedicated; each is nil where OVH documents nothing,
+// which is unknown, never "none" (ankra-ujbj6s.13).
 type OvhFlavor struct {
 	Name         string   `json:"name" yaml:"name"`
 	Region       string   `json:"region" yaml:"region"`
@@ -25,6 +28,10 @@ type OvhFlavor struct {
 	DiskGB       int      `json:"disk_gb" yaml:"disk_gb"`
 	Available    bool     `json:"available" yaml:"available"`
 	PriceMonthly *float64 `json:"price_monthly" yaml:"price_monthly"`
+	CPUVendor    *string  `json:"cpu_vendor" yaml:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model" yaml:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level" yaml:"x86_64_level"`
+	CPUType      *string  `json:"cpu_type" yaml:"cpu_type"`
 }
 
 // OvhFlavorList is the answer of GET /api/v1/clusters/ovh/flavors. An empty

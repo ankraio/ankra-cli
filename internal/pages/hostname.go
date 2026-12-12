@@ -5,40 +5,61 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
-// ASCIIHostname answers a custom domain hostname as the platform takes it:
-// lowercased, without a trailing dot, and with every label that is not ASCII
-// written in its xn-- form (RFC 3492 punycode, the IDNA ACE prefix). The
-// ideographic full stops IDNA treats as dots separate labels too. What else
-// makes a valid hostname (label lengths, letters, digits and hyphens, not a
-// public suffix) is the platform's to say: it refuses such a name with a
-// sentence that says why.
-//
-// The module carries no IDNA library, so this is the RFC 3492 encoder
-// itself with Unicode lowercasing as the only mapping; it does not apply
-// NFC normalisation or the IDNA2008 tables of disallowed code points.
+// browserHostnames is the UTS #46 processing browsers apply to a hostname
+// before they look it up (the WHATWG URL Standard's "domain to ASCII"):
+// non-transitional mapping, so ß and ς stay what they are; case and width
+// folding, so İstanbul.com is xn--istanbul-o0e.com and ｗｗｗ.example.com
+// is www.example.com; the Bidi and ContextJ rules; no hyphen check, because
+// labels such as r3---sn-abc are in common use; and, as browsers, no STD3
+// rule, so an ASCII character a hostname cannot carry (an underscore, a
+// wildcard, an IP address's brackets) reaches the platform, which says why
+// it refuses it. A label already in its xn-- form must decode to a valid
+// label, which refuses xn--bü.example instead of prefixing it a second time.
+var browserHostnames = idna.New(
+	idna.MapForLookup(),
+	idna.StrictDomainName(false),
+	idna.Transitional(false),
+	idna.BidiRule(),
+	idna.CheckHyphens(false),
+)
+
+// ASCIIHostname answers a custom domain hostname as the platform takes it
+// and as a browser would look it up: mapped the UTS #46 way (lowercased,
+// width folded, the ideographic full stops read as dots), without a
+// trailing dot, and with every label that is not ASCII written in its xn--
+// form. A name UTS #46 refuses (an xn-- label that does not decode, a code
+// point no domain name may hold) is refused with why. What else makes a
+// valid custom domain (letters, digits and hyphens, label lengths, not a
+// wildcard, an IP address or a public suffix) is the platform's to say: it
+// refuses such a name with a sentence that says why.
 func ASCIIHostname(hostname string) (string, error) {
 	if !utf8.ValidString(hostname) {
 		return "", errors.New("the hostname is not valid UTF-8")
 	}
-	normalised := strings.ToLower(strings.TrimSpace(hostname))
-	for _, dot := range []string{"。", "．", "｡"} {
-		normalised = strings.ReplaceAll(normalised, dot, ".")
+	trimmed := strings.TrimSpace(hostname)
+	converted, convertError := browserHostnames.ToASCII(trimmed)
+	if convertError != nil {
+		return "", fmt.Errorf("the hostname %q is not a domain name a browser can look up: %w", trimmed, convertError)
 	}
-	normalised = strings.TrimSuffix(normalised, ".")
-	labels := strings.Split(normalised, ".")
-	for index, label := range labels {
-		if isASCII(label) {
-			continue
-		}
-		encoded, encodeError := punycodeEncode(label)
-		if encodeError != nil {
-			return "", fmt.Errorf("the label %q of the hostname cannot be written in its xn-- form: %w", label, encodeError)
-		}
-		labels[index] = "xn--" + encoded
+	return strings.TrimSuffix(converted, "."), nil
+}
+
+// ClaimedHostname answers the hostname of a domain the site already claims,
+// for verify and remove. A plain-ASCII name is passed through lowercased,
+// without the UTS #46 check: a domain claimed by an earlier CLI, which wrote
+// ｗｗｗ.example.com as xn--8i7caa.example.com, must still be verifiable and
+// removable under the name the platform holds. Any other name is mapped as
+// ASCIIHostname maps it.
+func ClaimedHostname(hostname string) (string, error) {
+	trimmed := strings.TrimSpace(hostname)
+	if isASCII(trimmed) {
+		return strings.TrimSuffix(strings.ToLower(trimmed), "."), nil
 	}
-	return strings.Join(labels, "."), nil
+	return ASCIIHostname(hostname)
 }
 
 func isASCII(text string) bool {
@@ -48,111 +69,4 @@ func isASCII(text string) bool {
 		}
 	}
 	return true
-}
-
-// The RFC 3492 parameters for IDNA.
-const (
-	punycodeBase        = 36
-	punycodeTMin        = 1
-	punycodeTMax        = 26
-	punycodeSkew        = 38
-	punycodeDamp        = 700
-	punycodeInitialBias = 72
-	punycodeInitialN    = 128
-	// punycodeMaxDelta keeps the arithmetic far from overflow: no label of
-	// a hostname comes near it.
-	punycodeMaxDelta = 1 << 30
-)
-
-var errPunycodeOverflow = errors.New("the label is too long")
-
-// punycodeEncode is RFC 3492 section 6.3: the basic code points in order,
-// a delimiter when there were any, then the rest as generalized
-// variable-length integers.
-func punycodeEncode(label string) (string, error) {
-	runes := []rune(label)
-	output := make([]byte, 0, len(label)+8)
-	for _, character := range runes {
-		if character < utf8.RuneSelf {
-			output = append(output, byte(character))
-		}
-	}
-	basicCount := len(output)
-	handled := basicCount
-	if basicCount > 0 {
-		output = append(output, '-')
-	}
-	codePoint, delta, bias := punycodeInitialN, 0, punycodeInitialBias
-	for handled < len(runes) {
-		next := int(utf8.MaxRune) + 1
-		for _, character := range runes {
-			if int(character) >= codePoint && int(character) < next {
-				next = int(character)
-			}
-		}
-		delta += (next - codePoint) * (handled + 1)
-		if delta > punycodeMaxDelta {
-			return "", errPunycodeOverflow
-		}
-		codePoint = next
-		for _, character := range runes {
-			if int(character) < codePoint {
-				delta++
-				if delta > punycodeMaxDelta {
-					return "", errPunycodeOverflow
-				}
-			}
-			if int(character) != codePoint {
-				continue
-			}
-			remainder := delta
-			for step := punycodeBase; ; step += punycodeBase {
-				threshold := punycodeThreshold(step, bias)
-				if remainder < threshold {
-					break
-				}
-				output = append(output, punycodeDigit(threshold+(remainder-threshold)%(punycodeBase-threshold)))
-				remainder = (remainder - threshold) / (punycodeBase - threshold)
-			}
-			output = append(output, punycodeDigit(remainder))
-			bias = punycodeAdapt(delta, handled+1, handled == basicCount)
-			delta = 0
-			handled++
-		}
-		delta++
-		codePoint++
-	}
-	return string(output), nil
-}
-
-func punycodeThreshold(step int, bias int) int {
-	switch {
-	case step <= bias:
-		return punycodeTMin
-	case step >= bias+punycodeTMax:
-		return punycodeTMax
-	}
-	return step - bias
-}
-
-func punycodeDigit(digit int) byte {
-	if digit < 26 {
-		return byte('a' + digit)
-	}
-	return byte('0' + digit - 26)
-}
-
-func punycodeAdapt(delta int, points int, isFirst bool) int {
-	if isFirst {
-		delta /= punycodeDamp
-	} else {
-		delta /= 2
-	}
-	delta += delta / points
-	step := 0
-	for delta > ((punycodeBase-punycodeTMin)*punycodeTMax)/2 {
-		delta /= punycodeBase - punycodeTMin
-		step += punycodeBase
-	}
-	return step + (punycodeBase-punycodeTMin+1)*delta/(delta+punycodeSkew)
 }
