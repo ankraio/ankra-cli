@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -724,10 +725,10 @@ Day 2 lists what Ankra serves for the service after setup:
   backups                       its profile version is backed up; whether it
                                 is now is what its setup decided
 It comes from the engine, the mode the service was set up in and the versions
-it runs, not from its state: a review that is open, or a service that is
-being retired, still refuses an action. An action not listed here comes from
-a newer platform and is shown as sent. A retired service, and a platform that
-predates the line, show none.
+it runs, not from its state: another review that is open still refuses an
+action. A service being retired shows none, and a retired service, like a
+platform that predates the line, shows no line. An action not listed here
+comes from a newer platform and is shown as sent.
 
 A name that runs on more than one cluster needs --cluster.`,
 		Example: "  ankra services get orders-db\n  ankra services get orders-db --cluster prod -o json",
@@ -794,12 +795,12 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 // unknownCapabilityAction names a capability member a newer platform sent
 // that this CLI does not know: served when it is true, a non-empty list (named
 // with its items) or any other value that is not false, null or empty, as
-// sent. A value this CLI cannot read is named too, rather than read as not
-// served.
+// sent, cut to one short line. A value this CLI cannot read is named too,
+// rather than read as not served.
 func unknownCapabilityAction(name string, raw json.RawMessage) (string, bool) {
 	var value interface{}
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return name + " (" + string(raw) + ")", true
+		return name + " (a value this CLI cannot read)", true
 	}
 	switch typed := value.(type) {
 	case nil:
@@ -818,8 +819,23 @@ func unknownCapabilityAction(name string, raw json.RawMessage) (string, bool) {
 		}
 		return name + " (" + strings.Join(items, ", ") + ")", true
 	default:
-		return name + " (" + string(raw) + ")", true
+		return name + " (" + compactCapabilityValue(raw) + ")", true
 	}
+}
+
+// compactCapabilityValue is a capability value from a newer platform as one
+// short line: its JSON without insignificant whitespace, cut at 60
+// characters, so an object the CLI does not know still fits the Day 2 line.
+func compactCapabilityValue(raw json.RawMessage) string {
+	var compacted bytes.Buffer
+	if err := json.Compact(&compacted, raw); err != nil {
+		return "a value this CLI cannot read"
+	}
+	const maximumLength = 60
+	if text := []rune(compacted.String()); len(text) > maximumLength {
+		return string(text[:maximumLength]) + "..."
+	}
+	return compacted.String()
 }
 
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
@@ -841,7 +857,10 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 	case instance.Capabilities == nil, instance.ReleasedAt != nil:
 		// A platform from before capabilities says nothing, and a retired
 		// service takes no day-2 action: Released below says so.
-	case instance.Retirement != nil && instance.Retirement.SettledAt == nil:
+	case instance.Retirement != nil && instance.Retirement.State == "in_progress":
+		// A confirmed retirement that has not settled: every lane refuses
+		// the service while it runs. A prepared one that was never
+		// confirmed (pending, expired) holds nothing back.
 		_, _ = fmt.Fprintln(out, "  Day 2:       none while the service is being retired")
 	default:
 		_, _ = fmt.Fprintf(out, "  Day 2:       %s\n", serviceCapabilitiesSummary(*instance.Capabilities))
