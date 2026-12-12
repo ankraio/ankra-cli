@@ -10,7 +10,7 @@
 
 ### Deprecated
 
-- **`ankra cluster <provider> nodes list|get|restart|diagnose`, `ankra cluster ovh nodes console-log` and `ankra cluster managed node list|restart|console` are replaced by `ankra cluster nodes`.** They work as before until v0.110.0 and print the replacement on stderr. `nodes cloud-init-log` stays.
+- **`ankra cluster <provider> nodes list|get|restart|diagnose`, `ankra cluster ovh nodes console-log` and `ankra cluster managed node list|restart|console` are replaced by `ankra cluster nodes`.** They work as before until v0.150.0 and print the replacement on stderr. `nodes cloud-init-log` stays.
 
 ## v0.108.0 - 2026-12-12
 
