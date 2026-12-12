@@ -2751,6 +2751,14 @@ func (m baseMock) UpdateScalewayBastionInstanceType(context.Context, string, str
 	return nil, false, errors.New("not implemented")
 }
 
+func (m baseMock) GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3667,6 +3675,14 @@ func (m baseMock) UpdateAnkraCloudBastionInstanceType(ctx context.Context, clust
 	return nil, false, errors.New("not implemented")
 }
 
+func (m baseMock) GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetAnkraCloudBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3793,6 +3809,14 @@ func (m baseMock) AwsNodeCloudInitLog(clusterID, nodeID string) (*client.NodeClo
 
 func (m baseMock) UpdateAwsBastionInstanceType(context.Context, string, string, bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) GetAwsBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
@@ -4036,6 +4060,18 @@ func (m baseMock) CreateProxmoxCredential(request client.CreateProxmoxCredential
 }
 
 func (m baseMock) UpdateProxmoxCredentialTailscale(credentialID string, settings *client.ProxmoxTailscale) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error {
 	return errors.New("not implemented")
 }
 

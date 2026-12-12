@@ -1073,6 +1073,8 @@ type APIClient interface {
 	GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	UpdateScalewayBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 	DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
+	GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	CreateScalewayCluster(request client.CreateScalewayClusterRequest) (*client.CreateScalewayClusterResponse, error)
 	PreflightScalewayCluster(request client.CreateScalewayClusterRequest) (*client.ScalewayPreflightResult, error)
 	DeprovisionScalewayCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
@@ -1153,6 +1155,8 @@ type APIClient interface {
 	ListAnkraCloudClusterCPUPools(clusterID string) (*client.AnkraCloudCatalogResult, error)
 	AnkraCloudNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	UpdateAnkraCloudBastionInstanceType(ctx context.Context, clusterID, plan string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	GetAnkraCloudBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	DiagnoseAnkraCloudBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	ListAnkraCloudCredentials() ([]client.Credential, error)
@@ -1187,6 +1191,8 @@ type APIClient interface {
 	AwsNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	GetAwsBastionHealth(clusterID string) (*client.BastionHealthResult, error)
 	UpdateAwsBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
+	GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
+	UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 	DiagnoseAwsBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error)
 	GetAwsClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error)
 	UpdateAwsClusterSSHKeys(clusterID string, sshKeyCredentialIDs []string) (*client.UpdateClusterSSHKeysResult, error)
@@ -1249,6 +1255,9 @@ type APIClient interface {
 	ListProxmoxCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxCredential(request client.CreateProxmoxCredentialRequest) (*client.CreateProxmoxCredentialResponse, error)
 	UpdateProxmoxCredentialTailscale(credentialID string, settings *client.ProxmoxTailscale) error
+	GetProxmoxCredentialLoadBalancer(credentialID string) (*client.ProxmoxLoadBalancerState, error)
+	UpdateProxmoxCredentialLoadBalancer(credentialID string, settings *client.ProxmoxLoadBalancer) error
+	EnsureProxmoxCredentialInfrastructure(ctx context.Context, credentialID string) error
 	ListProxmoxSSHKeyCredentials() ([]client.ProxmoxCredentialListItem, error)
 	CreateProxmoxSSHKeyCredential(request client.CreateSSHKeyCredentialRequest) (*client.CreateSSHKeyCredentialResponse, error)
 

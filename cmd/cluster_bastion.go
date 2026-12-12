@@ -83,23 +83,28 @@ func digitaloceanBastionOps() bastionOps {
 }
 
 // Scaleway's bastion is the cluster's managed Public Gateway: it resizes to
-// another gateway type, and its diagnosis reads the gateway from Scaleway's
-// API and tests its SSH relay rather than inspecting a host.
+// another gateway type, its diagnosis reads the gateway from Scaleway's API
+// and tests its SSH relay rather than inspecting a host, and who may reach
+// that relay is the gateway's allowed-IPs list.
 func scalewayBastionOps() bastionOps {
 	return bastionOps{
-		provider: "scaleway",
-		resize:   apiClient.UpdateScalewayBastionInstanceType,
-		health:   apiClient.GetScalewayBastionHealth,
-		diagnose: apiClient.DiagnoseScalewayBastion,
+		provider:   "scaleway",
+		resize:     apiClient.UpdateScalewayBastionInstanceType,
+		health:     apiClient.GetScalewayBastionHealth,
+		diagnose:   apiClient.DiagnoseScalewayBastion,
+		allowedIPs: apiClient.UpdateScalewayBastionAllowedIPs,
+		sshPolicy:  apiClient.GetScalewayBastionAllowedIPs,
 	}
 }
 
 func ankraCloudBastionOps() bastionOps {
 	return bastionOps{
-		provider: "ankracloud",
-		resize:   apiClient.UpdateAnkraCloudBastionInstanceType,
-		health:   apiClient.GetAnkraCloudBastionHealth,
-		diagnose: apiClient.DiagnoseAnkraCloudBastion,
+		provider:   "ankracloud",
+		resize:     apiClient.UpdateAnkraCloudBastionInstanceType,
+		health:     apiClient.GetAnkraCloudBastionHealth,
+		diagnose:   apiClient.DiagnoseAnkraCloudBastion,
+		allowedIPs: apiClient.UpdateAnkraCloudBastionAllowedIPs,
+		sshPolicy:  apiClient.GetAnkraCloudBastionAllowedIPs,
 	}
 }
 
@@ -107,10 +112,12 @@ func ankraCloudBastionOps() bastionOps {
 // carries diagnose as well as resize.
 func awsBastionOps() bastionOps {
 	return bastionOps{
-		provider: "aws",
-		resize:   apiClient.UpdateAwsBastionInstanceType,
-		health:   apiClient.GetAwsBastionHealth,
-		diagnose: apiClient.DiagnoseAwsBastion,
+		provider:   "aws",
+		resize:     apiClient.UpdateAwsBastionInstanceType,
+		health:     apiClient.GetAwsBastionHealth,
+		diagnose:   apiClient.DiagnoseAwsBastion,
+		allowedIPs: apiClient.UpdateAwsBastionAllowedIPs,
+		sshPolicy:  apiClient.GetAwsBastionAllowedIPs,
 	}
 }
 
@@ -552,9 +559,9 @@ func init() {
 	ovhCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ovhBastionOps, "OVH", true, true), ovhBastionOps))
 	upcloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(upcloudBastionOps, "UpCloud", true, true), upcloudBastionOps))
 	digitaloceanCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(digitaloceanBastionOps, "DigitalOcean", true, true), digitaloceanBastionOps))
-	ankraCloudCmd.AddCommand(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true))
-	scalewayCmd.AddCommand(newBastionCmd(scalewayBastionOps, "Scaleway", true, true))
+	ankraCloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true), ankraCloudBastionOps))
+	scalewayCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(scalewayBastionOps, "Scaleway", true, true), scalewayBastionOps))
 	proxmoxCmd.AddCommand(newBastionCmd(proxmoxBastionOps, "Proxmox VE", true, true))
 	morpheusCmd.AddCommand(newBastionCmd(morpheusBastionOps, "HPE Morpheus", true, true))
-	awsCmd.AddCommand(newBastionCmd(awsBastionOps, "AWS", true, true))
+	awsCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(awsBastionOps, "AWS", true, true), awsBastionOps))
 }

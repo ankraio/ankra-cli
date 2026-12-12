@@ -69,3 +69,82 @@ func ankraCloudDiskTierFlag(cmd *cobra.Command, flagName string) (string, error)
 	}
 	return diskTier, nil
 }
+
+// awsRootVolumeTypes mirrors the EBS volume types the platform accepts for a
+// node group's root volume. io1 and io2 are not among them: they need a
+// provisioned IOPS figure the request does not carry.
+var awsRootVolumeTypes = []string{"gp3", "gp2"}
+
+// minAwsRootVolumeGibibytes and maxAwsRootVolumeGibibytes mirror the
+// platform's bounds for an AWS root volume, the same as the create's
+// --root-volume-gib.
+const (
+	minAwsRootVolumeGibibytes = 20
+	maxAwsRootVolumeGibibytes = 2000
+)
+
+// awsRootVolumeFlag reads an AWS root volume size flag: zero when the flag
+// was not set, so the request omits it and the cluster's size applies, and a
+// usage error for a set value outside the platform's bounds.
+func awsRootVolumeFlag(cmd *cobra.Command, flagName string) (int, error) {
+	if !cmd.Flags().Changed(flagName) {
+		return 0, nil
+	}
+	diskGibibytes, readError := cmd.Flags().GetInt(flagName)
+	if readError != nil {
+		return 0, withExitCode(exitUsage, fmt.Errorf("reading --%s: %w", flagName, readError))
+	}
+	if diskGibibytes < minAwsRootVolumeGibibytes || diskGibibytes > maxAwsRootVolumeGibibytes {
+		return 0, withExitCode(exitUsage, fmt.Errorf("invalid --%s %d: must be between %d and %d GiB on AWS clusters",
+			flagName, diskGibibytes, minAwsRootVolumeGibibytes, maxAwsRootVolumeGibibytes))
+	}
+	return diskGibibytes, nil
+}
+
+// nodeGroupDiskFlags reads node-group add's root disk flags and refuses,
+// before anything is sent, a flag the cluster's provider does not take and a
+// value outside what it accepts: --disk-gib on Ankra Cloud and AWS,
+// --disk-tier on Ankra Cloud, --disk-type on AWS. A flag left unset is zero.
+func nodeGroupDiskFlags(cmd *cobra.Command, clusterID string, kind string) (diskGibibytes int, diskTier string, diskType string, flagError error) {
+	if kind == "aws" {
+		diskGibibytes, flagError = awsRootVolumeFlag(cmd, "disk-gib")
+	} else {
+		diskGibibytes, flagError = ankraCloudDiskFlag(cmd, "disk-gib")
+	}
+	if flagError != nil {
+		return 0, "", "", flagError
+	}
+	diskTier, flagError = ankraCloudDiskTierFlag(cmd, "disk-tier")
+	if flagError != nil {
+		return 0, "", "", flagError
+	}
+	if cmd.Flags().Changed("disk-type") {
+		diskType, _ = cmd.Flags().GetString("disk-type")
+		diskType = strings.ToLower(strings.TrimSpace(diskType))
+		if !slices.Contains(awsRootVolumeTypes, diskType) {
+			return 0, "", "", withExitCode(exitUsage, fmt.Errorf("invalid --disk-type %q: must be one of %s",
+				diskType, strings.Join(awsRootVolumeTypes, ", ")))
+		}
+	}
+	switch kind {
+	case "ankracloud":
+		if diskType != "" {
+			return 0, "", "", withExitCode(exitUsage, fmt.Errorf(
+				"--disk-type is an AWS EBS volume type, supported only on AWS clusters; cluster %q is %s. "+
+					"On Ankra Cloud choose --disk-tier", clusterID, kind))
+		}
+	case "aws":
+		if diskTier != "" {
+			return 0, "", "", withExitCode(exitUsage, fmt.Errorf(
+				"--disk-tier is an Ankra Cloud storage tier, supported only on Ankra Cloud clusters; cluster %q is %s. "+
+					"On AWS choose --disk-type", clusterID, kind))
+		}
+	default:
+		if diskGibibytes > 0 || diskTier != "" || diskType != "" {
+			return 0, "", "", withExitCode(exitUsage, fmt.Errorf(
+				"--disk-gib, --disk-tier and --disk-type are supported only on Ankra Cloud and AWS clusters; cluster %q is %s",
+				clusterID, kind))
+		}
+	}
+	return diskGibibytes, diskTier, diskType, nil
+}
