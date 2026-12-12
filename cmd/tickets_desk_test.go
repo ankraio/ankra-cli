@@ -1,14 +1,9 @@
 package cmd
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
-
-	"ankra/internal/client"
 )
 
 const (
@@ -38,6 +33,25 @@ func TestCostWasteListReadsTheScopeAndSaysWhatTheTotalLeavesOut(t *testing.T) {
 	}
 	assertContainsAll(t, stdout, []string{"f-1", "pvc-data", "refused: shared_with_other_organisations", "2 findings open",
 		"1 finding could not be priced", "1 shared finding Ankra will not clean up", "the hetzner scan of hetzner-eu failed: 401 Unauthorized"})
+}
+
+func TestCostWasteListNeverReadsAFailedScanAsNoWaste(t *testing.T) {
+	const failedScan = `[{"provider":"hetzner","credential_name":"hetzner-eu","error":"401 Unauthorized","scanned_at":null,"credential_outside_projects":false}]`
+	for _, testCase := range []struct{ name, hasData, credentialErrors, headline, incomplete string }{
+		{"never scanned", "false", "[]", "No waste scan has run yet.\n", ""},
+		{"every scan failed", "false", failedScan, "No waste scan has completed, so whether there is cloud waste is unknown.\n", "Incomplete: the hetzner scan of hetzner-eu failed"},
+		{"one scan failed", "true", failedScan, "No open cloud waste in the scans that completed.\n", "Incomplete: the hetzner scan of hetzner-eu failed"},
+		{"every scan completed", "true", "[]", "No open cloud waste.\n", ""},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server, _ := serveDocuments(t, map[string]documentRoute{"GET /api/v1/org/cloud-cost/waste": {http.StatusOK,
+				`{"has_data":` + testCase.hasData + `,"scanned_at":null,"currency":"EUR","findings":[],"credential_errors":` + testCase.credentialErrors + `}`}})
+			stdout, _, runError := runDocumentCommand(t, server, newCostWasteCommand(), "", "list")
+			if runError != nil || !strings.HasPrefix(stdout, testCase.headline) || !strings.Contains(stdout, testCase.incomplete) {
+				t.Fatalf("waste list: stdout %q, error %v, want it to open with %q", stdout, runError, testCase.headline)
+			}
+		})
+	}
 }
 
 func TestTicketDeskSettingsSetSendsOnlyWhatChangesAndOnlyOnceConfirmed(t *testing.T) {
@@ -140,28 +154,4 @@ func TestTicketSummaryChangesAndUpdateSendWhatWasAsked(t *testing.T) {
 		body["due_at"] != "2026-11-20T17:00:00Z" || len(body) != 4 {
 		t.Fatalf("update sent %s, want exactly the four changes", (*calls)[1].body)
 	}
-}
-
-func (m baseMock) ListCloudWaste(ctx context.Context, clusterID string) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (m baseMock) GetTicketDeskSettings(ctx context.Context) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (m baseMock) UpdateTicketDeskSettings(ctx context.Context, changes map[string]any) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (m baseMock) GetTicketBoardSummary(ctx context.Context, filter client.TicketSummaryFilter) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (m baseMock) ListTicketChanges(ctx context.Context, ticketID string) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
-}
-
-func (m baseMock) UpdateTicket(ctx context.Context, ticketID string, changes map[string]any) (json.RawMessage, error) {
-	return nil, errors.New("not implemented")
 }

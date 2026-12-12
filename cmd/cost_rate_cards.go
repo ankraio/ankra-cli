@@ -441,9 +441,14 @@ func printCloudWasteListing(out io.Writer, document json.RawMessage) error {
 		_, _ = fmt.Fprintln(out, "No waste scan has run yet.")
 		return nil
 	}
-	if len(listing.Findings) == 0 {
+	switch {
+	case len(listing.Findings) == 0 && !listing.HasData:
+		_, _ = fmt.Fprintln(out, "No waste scan has completed, so whether there is cloud waste is unknown.")
+	case len(listing.Findings) == 0 && len(listing.CredentialErrors) > 0:
+		_, _ = fmt.Fprintln(out, "No open cloud waste in the scans that completed.")
+	case len(listing.Findings) == 0:
 		_, _ = fmt.Fprintln(out, "No open cloud waste.")
-	} else {
+	default:
 		rows := make([]table.Row, 0, len(listing.Findings))
 		for _, finding := range listing.Findings {
 			cleanup := "-"
