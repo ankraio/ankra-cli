@@ -550,6 +550,13 @@ func TestPipelineImportOpensTheReviewRequestOnTheOriginsHost(t *testing.T) {
 			if decoded["format"] != tc.format || decoded["branch"] != "ankra/import-"+strings.ReplaceAll(tc.format, "_", "-") {
 				t.Errorf("format = %v, branch = %v", decoded["format"], decoded["branch"])
 			}
+			if tc.wantProvider == "gitlab" {
+				for what, text := range map[string]string{"output": output, "-o json": jsonOutput} {
+					if strings.Contains(strings.ToLower(text), "pull request") {
+						t.Errorf("GitLab calls it a merge request, but the %s says pull request:\n%s", what, text)
+					}
+				}
+			}
 		})
 	}
 }
@@ -725,6 +732,7 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 	applicationID := "app-1"
 	isWorkspacesOnly := true
 	connected := []client.PipelineRepository{{ID: "r1", Provider: "github", Owner: "acme", Name: "shop"}}
+	gitLabConnected := []client.PipelineRepository{{ID: "g1", Provider: "gitlab", Owner: "acme", Name: "shop"}}
 	const protectedYAML = "kind: Pipeline\nsecrets: [NPM_TOKEN]\nstages:\n  - name: test\n    run: make test\n    services:\n      - image: postgres:16\n"
 	cases := []struct {
 		name            string
@@ -820,7 +828,27 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 				CredentialName: "gl-token", DefaultBranch: "main"},
 			wantPutTo: "new-repo", wantGetCalls: 1,
 			wantSteps: []string{"Connected acme/platform/shop to Ankra Pipelines with the credential gl-token",
-				"The GitLab project needs the Ankra webhook"}},
+				"The GitLab project needs the Ankra webhook",
+				"Recorded the pipeline as the repository's definition, so the merge request gets its run once it is opened",
+				"Merging the merge request makes the committed .ankra/pipeline.yaml the definition of record."},
+			refusedSteps: []string{"pull request", "Pull request"}},
+		{name: "GitLab's notes say merge request",
+			format: client.CIFormatGitLabCI, remoteURL: "git@gitlab.com:acme/shop.git",
+			mock: pipelineImportMock{repositories: gitLabConnected,
+				currentDefinition: &client.PipelineDefinition{Source: "repository"}},
+			wantGetCalls: 1,
+			wantSteps:    []string{"which the import never replaces; merging the merge request makes the converted file the definition."},
+			refusedSteps: []string{"pull request", "Pull request"}},
+		{name: "GitLab's approval lines say merge request",
+			format: client.CIFormatGitLabCI, remoteURL: "git@gitlab.com:acme/shop.git",
+			pipelineYAML: protectedYAML, arguments: []string{"--approve"},
+			mock: pipelineImportMock{repositories: gitLabConnected,
+				stored: &client.PipelineDefinition{Source: "generated", ProtectedHash: &protectedHash}},
+			wantPutTo: "g1", wantGetCalls: 1,
+			wantError: "approve it from the merge request's run",
+			wantSteps: []string{"with 'ankra pipeline definitions approve <definition-id>', the id the merge request's run names.",
+				"so the merge request gets its run once it is opened"},
+			refusedSteps: []string{"pull request", "Pull request"}},
 		{name: "Bitbucket matches the one Bitbucket Cloud credential by provider",
 			format: client.CIFormatBitbucketPipelines, remoteURL: "git@bitbucket.org:acme/shop.git",
 			mock: pipelineImportMock{credentials: []client.Credential{{Name: "bb-a", Provider: "bitbucket_cloud"},
@@ -851,6 +879,19 @@ func TestPipelineImportGetsThePullRequestARun(t *testing.T) {
 			wantJSON: map[string]any{"needs_approval": true, "approved": false, "definition_id": "def-9",
 				"protected_sections": []any{"secrets", "services"}},
 			wantSteps: []string{"The pipeline declares protected sections (secrets, services): its runs wait as 'needs approval' until an administrator approves them: ankra pipeline definitions approve def-9"}},
+		{name: "definition_id names the definition to approve",
+			pipelineYAML: protectedYAML,
+			mock: pipelineImportMock{repositories: connected,
+				stored: &client.PipelineDefinition{DefinitionID: "def-10", Source: "generated", ProtectedHash: &protectedHash}},
+			wantPutTo: "r1", wantGetCalls: 1,
+			wantJSON:  map[string]any{"definition_id": "def-10", "needs_approval": true},
+			wantSteps: []string{"ankra pipeline definitions approve def-10"}},
+		{name: "definition_id wins over id, and --approve approves it",
+			pipelineYAML: protectedYAML, arguments: []string{"--approve"},
+			mock: pipelineImportMock{repositories: connected,
+				stored: &client.PipelineDefinition{DefinitionID: "def-10", ID: "def-9", Source: "generated", ProtectedHash: &protectedHash}},
+			wantPutTo: "r1", wantGetCalls: 1, wantApproved: []string{"def-10"},
+			wantJSON: map[string]any{"definition_id": "def-10", "approved": true}},
 		{name: "an empty protected hash needs no approval",
 			pipelineYAML: protectedYAML,
 			mock: pipelineImportMock{repositories: connected,

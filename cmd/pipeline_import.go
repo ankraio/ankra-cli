@@ -470,7 +470,7 @@ func runPipelineImport(command *cobra.Command, _ []string) error {
 			result.Branch = branch
 			if reviewError != nil && pipelines.recorded {
 				return fmt.Errorf("%w; the converted pipeline is already recorded as the repository's definition on Ankra Pipelines, "+
-					"so push %s and open its pull request by hand", reviewError, branch)
+					"so push %s and open its %s by hand", reviewError, branch, remote.reviewNoun())
 			}
 			if reviewError != nil {
 				return reviewError
@@ -533,7 +533,11 @@ func renderPipelineImportResult(output io.Writer, report string, result pipeline
 	default:
 		lines = append(lines, "Wrote "+result.PipelinePath+" on branch "+result.Branch+" and pushed it.")
 		label := result.reviewLabel
-		if label == "" {
+		switch {
+		case label != "":
+		case result.Provider == repositoryProviderGitLab:
+			label = "Merge request"
+		default:
 			label = "Pull request"
 		}
 		switch {
@@ -674,6 +678,15 @@ func (remote importRemote) provider() string {
 	return remote.Repository.Provider
 }
 
+// reviewNoun is what the host calls the review request: a merge request on
+// GitLab, a pull request everywhere else.
+func (remote importRemote) reviewNoun() string {
+	if remote.Kind == importHostGitLab {
+		return "merge request"
+	}
+	return "pull request"
+}
+
 // webHost is the host the remote's web pages are on: an SSH-only alias such
 // as ssh.github.com or altssh.gitlab.com is served from the main host.
 func (remote importRemote) webHost() string {
@@ -791,7 +804,8 @@ func commitAndOpenImportReview(ctx context.Context, directory string, source pip
 		return importReview{}, pushError
 	}
 	if remoteError != nil {
-		return importReview{Label: "Pull request", Note: "No pull request was opened, because " +
+		noun := remote.reviewNoun()
+		return importReview{Label: strings.ToUpper(noun[:1]) + noun[1:], Note: "No " + noun + " was opened, because " +
 			importRemoteProblem(remote, remoteError) + ": open it on the repository's host, with the report above as its description."}, nil
 	}
 	switch remote.Kind {
@@ -912,6 +926,8 @@ type importPipelines struct {
 	// pipeline was not recorded when it was not.
 	steps      []string
 	recordNote string
+	// reviewNoun is "merge request" on GitLab, "pull request" elsewhere.
+	reviewNoun string
 }
 
 // resolveImportPipelines finds the repository's pipeline repository and, when
@@ -925,8 +941,8 @@ type importPipelines struct {
 // shows no run until it merges. A lookup that fails never reads as "not
 // connected".
 func resolveImportPipelines(ctx context.Context, request importPipelinesRequest) importPipelines {
-	outcome := importPipelines{connection: pipelinesUnknown}
 	remote := request.remote
+	outcome := importPipelines{connection: pipelinesUnknown, reviewNoun: remote.reviewNoun()}
 	if request.remoteError != nil || remote.Kind == "" {
 		outcome.steps = append(outcome.steps, "Could not tell whether this repository is connected to Ankra Pipelines ("+
 			importRemoteProblem(remote, request.remoteError)+"); check with 'ankra pipeline repositories list'.")
@@ -1065,15 +1081,16 @@ func connectImportRepository(ctx context.Context, remote importRemote,
 // deploying the application until the pull request merges.
 func (outcome *importPipelines) record(ctx context.Context, request importPipelinesRequest, fullName string) {
 	repository := outcome.repository
+	noun := outcome.reviewNoun
 	if request.pipelineFileExisted {
 		outcome.recordNote = "Did not record the pipeline as the repository's definition: the checkout already had a " +
 			importedPipelinePath + ", a definition the repository commits, which the import never replaces; " +
-			"merging the pull request makes the converted file the definition."
+			"merging the " + noun + " makes the converted file the definition."
 		return
 	}
 	if repository.ApplicationID != nil && *repository.ApplicationID != "" {
 		outcome.recordNote = fmt.Sprintf("Did not record the pipeline as %s's definition: the repository belongs to an application, "+
-			"whose own pipeline stays the definition until the pull request merges.", fullName)
+			"whose own pipeline stays the definition until the %s merges.", fullName, noun)
 		return
 	}
 	selector := client.PipelineSelector{RepositoryID: repository.ID}
@@ -1081,22 +1098,22 @@ func (outcome *importPipelines) record(ctx context.Context, request importPipeli
 	switch {
 	case getError != nil && !pipelineDefinitionIsAbsent(getError):
 		outcome.recordNote = fmt.Sprintf("Did not record the pipeline as %s's definition: reading its current one failed (%v), "+
-			"so the pull request may get no run before it merges.", fullName, getError)
+			"so the %s may get no run before it merges.", fullName, getError, noun)
 		return
 	case getError == nil && current != nil && current.Source != pipelineDefinitionSourceGenerated:
 		outcome.recordNote = fmt.Sprintf("Did not record the pipeline as %s's definition: its definition comes from %s, which the import "+
-			"never replaces; merging the pull request makes the converted file the definition.", fullName,
-			importDefinitionSourceDescription(current.Source))
+			"never replaces; merging the %s makes the converted file the definition.", fullName,
+			importDefinitionSourceDescription(current.Source), noun)
 		return
 	}
 	stored, putError := apiClient.PutPipelineDefinition(ctx, selector, request.pipelineYAML)
 	if putError != nil {
-		outcome.recordNote = fmt.Sprintf("Recording the pipeline as %s's definition failed (%v), so the pull request may get no run before it merges.",
-			fullName, putError)
+		outcome.recordNote = fmt.Sprintf("Recording the pipeline as %s's definition failed (%v), so the %s may get no run before it merges.",
+			fullName, putError, noun)
 		return
 	}
 	outcome.recorded = true
-	outcome.definitionID = stored.ID
+	outcome.definitionID = stored.StoredDefinitionID()
 	if stored.ProtectedHash == nil || *stored.ProtectedHash == "" || *stored.ProtectedHash == emptyProtectedHash {
 		return
 	}
@@ -1107,7 +1124,7 @@ func (outcome *importPipelines) record(ctx context.Context, request importPipeli
 	}
 	if outcome.definitionID == "" {
 		outcome.approvalError = errors.New("--approve did not approve the pipeline's protected sections: this Ankra platform does not " +
-			"name the definition it stored, so approve it from the pull request's run with 'ankra pipeline definitions approve <definition-id>'")
+			"name the definition it stored, so approve it from the " + noun + "'s run with 'ankra pipeline definitions approve <definition-id>'")
 		return
 	}
 	if _, approveError := apiClient.ApprovePipelineDefinition(ctx, outcome.definitionID); approveError != nil {
@@ -1237,15 +1254,15 @@ func pipelineImportNextSteps(source pipelineImportSource, conversion *client.CIC
 				"ankra pipeline definitions approve "+pipelines.definitionID)
 		case pipelines.needsApproval:
 			steps = append(steps, "The pipeline declares "+sections+": its runs wait as 'needs approval' until an administrator approves them "+
-				"with 'ankra pipeline definitions approve <definition-id>', the id the pull request's run names.")
+				"with 'ankra pipeline definitions approve <definition-id>', the id the "+pipelines.reviewNoun+"'s run names.")
 		}
 		when := "gets its run now"
 		if !reviewOpened {
 			when = "gets its run once it is opened"
 		}
-		steps = append(steps, "Recorded the pipeline as the repository's definition, so the pull request "+when+
+		steps = append(steps, "Recorded the pipeline as the repository's definition, so the "+pipelines.reviewNoun+" "+when+
 			"; watch it with: ankra pipeline list --repository "+pipelines.repository.ID)
-		steps = append(steps, "Merging the pull request makes the committed "+importedPipelinePath+" the definition of record.")
+		steps = append(steps, "Merging the "+pipelines.reviewNoun+" makes the committed "+importedPipelinePath+" the definition of record.")
 	} else if pipelines.recordNote != "" {
 		steps = append(steps, pipelines.recordNote)
 	}
