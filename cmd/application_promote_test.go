@@ -293,6 +293,14 @@ func TestApplicationPreviewsStatusWithoutDemoConfigOmitsAccess(t *testing.T) {
 	if !strings.Contains(output, "Who may open a preview could not be read: demo configuration unavailable") {
 		t.Errorf("a failed access read is silent:\n%s", output)
 	}
+	structured, structuredError := runApplicationCommand(t, mock, "previews", testApplicationID, "-o", "json")
+	if structuredError != nil {
+		t.Fatalf("previews -o json: %v", structuredError)
+	}
+	if !strings.Contains(structured, `"access": null`) ||
+		!strings.Contains(structured, `"access_error": "demo configuration unavailable"`) {
+		t.Errorf("structured status does not mark the failed read:\n%s", structured)
+	}
 }
 
 func TestApplicationPreviewsStatusOmitsAccessThePlatformDoesNotReport(t *testing.T) {

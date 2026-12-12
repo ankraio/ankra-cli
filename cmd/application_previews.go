@@ -66,7 +66,7 @@ organisation's staging cluster, which 'ankra org ai-environment set --staging-cl
 			if accessError != nil {
 				command.PrintErrf("Who may open a preview could not be read: %v\n", accessError)
 			}
-			return renderApplicationPreviewsWithAccess(command, format, payload, access)
+			return renderApplicationPreviewsWithAccess(command, format, payload, access, accessError)
 		},
 	}
 	registerStructuredOutputFlags(previewsCommand)
@@ -124,11 +124,15 @@ func previewAccessOf(command *cobra.Command, applicationID string) (string, erro
 }
 
 func renderApplicationPreviews(command *cobra.Command, format outputFormat, payload json.RawMessage) error {
-	return renderApplicationPreviewsWithAccess(command, format, payload, "")
+	return renderApplicationPreviewsWithAccess(command, format, payload, "", nil)
 }
 
+// renderApplicationPreviewsWithAccess renders the previews switch with who may
+// open a preview. A failed access read is explicit in structured output, as a
+// null access beside access_error, so it never reads as a platform that
+// reports no access, which leaves both keys out.
 func renderApplicationPreviewsWithAccess(command *cobra.Command, format outputFormat,
-	payload json.RawMessage, access string) error {
+	payload json.RawMessage, access string, accessError error) error {
 	var config applicationAIConfigView
 	if decodeError := json.Unmarshal(payload, &config); decodeError != nil {
 		return fmt.Errorf("parsing the AI configuration: %w", decodeError)
@@ -154,6 +158,10 @@ func renderApplicationPreviewsWithAccess(command *cobra.Command, format outputFo
 			}
 			if access != "" {
 				view["access"] = access
+			}
+			if accessError != nil {
+				view["access"] = nil
+				view["access_error"] = accessError.Error()
 			}
 			_, renderError := renderStructured(command, view)
 			return renderError
