@@ -682,6 +682,14 @@ func (m mockClientAdapter) ConfirmServiceOwnerCredentialRotation(a0 context.Cont
 	}
 	return baseMock{}.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ConfirmServiceReconfiguration(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceReconfiguration, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceReconfiguration(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceReconfiguration, error)
+	}); ok {
+		return target.ConfirmServiceReconfiguration(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceReconfiguration(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
 		ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error)
@@ -5076,6 +5084,14 @@ func (m mockClientAdapter) GetServicePackage(a0 context.Context, a1 string) (*cl
 	}
 	return baseMock{}.GetServicePackage(a0, a1)
 }
+func (m mockClientAdapter) GetServicePostgreSQLParameters(a0 context.Context, a1 string) (*client.ServicePostgreSQLParameters, error) {
+	if target, ok := m.target.(interface {
+		GetServicePostgreSQLParameters(a0 context.Context, a1 string) (*client.ServicePostgreSQLParameters, error)
+	}); ok {
+		return target.GetServicePostgreSQLParameters(a0, a1)
+	}
+	return baseMock{}.GetServicePostgreSQLParameters(a0, a1)
+}
 func (m mockClientAdapter) GetServiceProfilePin(a0 context.Context, a1 string, a2 string) (*client.ServiceProfilePin, error) {
 	if target, ok := m.target.(interface {
 		GetServiceProfilePin(a0 context.Context, a1 string, a2 string) (*client.ServiceProfilePin, error)
@@ -7953,6 +7969,14 @@ func (m mockClientAdapter) PrepareServiceOwnerCredentialRotation(a0 context.Cont
 		return target.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
 	}
 	return baseMock{}.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
+}
+func (m mockClientAdapter) PrepareServiceReconfiguration(a0 context.Context, a1 string, a2 client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceReconfiguration(a0 context.Context, a1 string, a2 client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
+	}); ok {
+		return target.PrepareServiceReconfiguration(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceReconfiguration(a0, a1, a2)
 }
 func (m mockClientAdapter) PrepareServiceRetirement(a0 context.Context, a1 string, a2 client.ServiceRetirementRequest) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
