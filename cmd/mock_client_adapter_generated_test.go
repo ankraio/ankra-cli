@@ -14036,6 +14036,15 @@ var _ interface {
 	StopOvhCluster(a0 string, a1 client.StopClusterOptions) (*client.StopOvhClusterResponse, error)
 } = (*ovhStopMock)(nil)
 var _ interface {
+	AddPagesGrants(a0 context.Context, a1 string, a2 client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+} = (*pagesSharingReadFails)(nil)
+var _ interface {
+	GetPagesSharing(a0 context.Context, a1 string) (*client.PagesSharing, error)
+} = (*pagesSharingReadFails)(nil)
+var _ interface {
+	ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error)
+} = (*pagesSharingReadFails)(nil)
+var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*patchCommandMock)(nil)
 var _ interface {
