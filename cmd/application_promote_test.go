@@ -290,4 +290,18 @@ func TestApplicationPreviewsStatusWithoutDemoConfigOmitsAccess(t *testing.T) {
 	if strings.Contains(output, "Access:") {
 		t.Errorf("status claims an access it could not read:\n%s", output)
 	}
+	if !strings.Contains(output, "Who may open a preview could not be read: demo configuration unavailable") {
+		t.Errorf("a failed access read is silent:\n%s", output)
+	}
+}
+
+func TestApplicationPreviewsStatusOmitsAccessThePlatformDoesNotReport(t *testing.T) {
+	mock := &applicationPreviewsMock{document: previewsConfigDocument, demoConfig: `{"env":[]}`}
+	output, executeError := runApplicationCommand(t, mock, "previews", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("previews: %v", executeError)
+	}
+	if strings.Contains(output, "Access:") || strings.Contains(output, "could not be read") {
+		t.Errorf("a platform without the field got an access line or a warning:\n%s", output)
+	}
 }

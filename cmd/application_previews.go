@@ -62,8 +62,11 @@ organisation's staging cluster, which 'ankra org ai-environment set --staging-cl
 			if getError != nil {
 				return getError
 			}
-			return renderApplicationPreviewsWithAccess(command, format, payload,
-				previewAccessOf(command, applicationID))
+			access, accessError := previewAccessOf(command, applicationID)
+			if accessError != nil {
+				command.PrintErrf("Who may open a preview could not be read: %v\n", accessError)
+			}
+			return renderApplicationPreviewsWithAccess(command, format, payload, access)
 		},
 	}
 	registerStructuredOutputFlags(previewsCommand)
@@ -110,13 +113,14 @@ func newApplicationPreviewsSetCommand(verb string, short string, patch map[strin
 
 // previewAccessOf reads who may open the application's previews from its
 // demo configuration. It is a status detail, not the command's subject, so a
-// platform that cannot answer it leaves the line out instead of failing.
-func previewAccessOf(command *cobra.Command, applicationID string) string {
+// failed read is returned for the caller to say on stderr rather than failing
+// the status; a platform that reports no access answers "" and no error.
+func previewAccessOf(command *cobra.Command, applicationID string) (string, error) {
 	payload, getError := apiClient.GetApplicationDemoConfig(command.Context(), applicationID)
 	if getError != nil {
-		return ""
+		return "", getError
 	}
-	return demoConfigAccess(payload)
+	return demoConfigAccess(payload), nil
 }
 
 func renderApplicationPreviews(command *cobra.Command, format outputFormat, payload json.RawMessage) error {
