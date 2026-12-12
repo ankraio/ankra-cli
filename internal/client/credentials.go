@@ -204,6 +204,71 @@ func (c *Client) GetCredentialRepositories(credentialID string) (*CredentialRepo
 	return &coverage, nil
 }
 
+// CredentialCallUsageCounts are the calls Ankra made to a source-control
+// provider with one credential, and how many of them the provider refused for
+// rate, timed out, or failed otherwise. NearLimit counts the answers that said
+// the allowance was nearly spent.
+type CredentialCallUsageCounts struct {
+	Calls       int64 `json:"calls"`
+	RateLimited int64 `json:"rate_limited"`
+	Timeouts    int64 `json:"timeouts"`
+	Errors      int64 `json:"errors"`
+	NearLimit   int64 `json:"near_limit"`
+}
+
+// CredentialCallUsageByFeature is the calls one Ankra feature made of one kind.
+type CredentialCallUsageByFeature struct {
+	Feature string `json:"feature"`
+	Kind    string `json:"kind"`
+	CredentialCallUsageCounts
+}
+
+// CredentialCallUsageHour is one hour of the usage window.
+type CredentialCallUsageHour struct {
+	Hour string `json:"hour"`
+	CredentialCallUsageCounts
+}
+
+// CredentialCallUsageRateLimit is what the provider's answers said about the
+// credential's allowance. A nil field means the provider did not report it,
+// which is not the same as zero.
+type CredentialCallUsageRateLimit struct {
+	Limit                   *int64 `json:"limit"`
+	LowestRemainingLastHour *int64 `json:"lowest_remaining_last_hour"`
+}
+
+// CredentialCallUsage is GET /api/v1/org/credentials/{credential_id}/usage:
+// how many calls Ankra made to the provider with the credential, by feature
+// and by hour.
+type CredentialCallUsage struct {
+	CredentialID   string                         `json:"credential_id"`
+	CredentialName string                         `json:"credential_name"`
+	Provider       string                         `json:"provider"`
+	AccountType    *string                        `json:"account_type"`
+	WindowHours    int                            `json:"window_hours"`
+	WindowStart    string                         `json:"window_start"`
+	WindowEnd      string                         `json:"window_end"`
+	Totals         CredentialCallUsageCounts      `json:"totals"`
+	LastHour       CredentialCallUsageCounts      `json:"last_hour"`
+	RateLimit      CredentialCallUsageRateLimit   `json:"rate_limit"`
+	ByFeature      []CredentialCallUsageByFeature `json:"by_feature"`
+	Hourly         []CredentialCallUsageHour      `json:"hourly"`
+	Advice         *string                        `json:"advice"`
+}
+
+// GetCredentialCallUsage reads how many calls Ankra made to the provider with
+// the credential over the last windowHours. A refusal carries the backend's
+// detail, so a credential of another provider says why rather than a status.
+func (c *Client) GetCredentialCallUsage(credentialID string, windowHours int) (*CredentialCallUsage, error) {
+	url := fmt.Sprintf("%s/api/v1/org/credentials/%s/usage?window_hours=%d",
+		c.BaseURL, neturl.PathEscape(credentialID), windowHours)
+	var usage CredentialCallUsage
+	if requestError := c.sendJSON(http.MethodGet, url, nil, &usage); requestError != nil {
+		return nil, requestError
+	}
+	return &usage, nil
+}
+
 func (c *Client) ValidateCredentialName(name string) (*CredentialValidationResult, error) {
 	url := fmt.Sprintf("%s/api/v1/org/credentials/validate?credential_name=%s", c.BaseURL, neturl.QueryEscape(name))
 	var result CredentialValidationResult
