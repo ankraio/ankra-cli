@@ -117,9 +117,8 @@ func init() {
 	registerAwsCreateFlags(awsCreateCmd, awsPreflightCmd)
 	registerAwsCatalogFlags(false, false, awsRegionsCmd)
 	registerAwsCatalogFlags(true, false, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
-	awsInstanceTypesCmd.Flags().String("credential-id", "", "AWS credential ID (required unless --cluster is given)")
+	registerCatalogSourceFlags("AWS credential ID", awsInstanceTypesCmd)
 	awsInstanceTypesCmd.Flags().String("region", "", "AWS region, e.g. eu-north-1 (required with --credential-id)")
-	awsInstanceTypesCmd.Flags().String("cluster", "", "List the types available to an existing cluster, under its own credential and region, instead")
 	registerAwsCatalogFlags(true, true, awsSubnetsCmd)
 	awsDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	awsDeprovisionCmd.Flags().Bool("force", false, "Force teardown: also delete the cluster's load balancers even when retention_policy is retain, and tolerate unreachable infrastructure - the agent's dependency chain is skipped so the EC2 teardown runs even when the cluster can no longer be reached. It never deletes the persistent volumes of a retain cluster; a delete cluster's volumes need --accept-volume-data-loss, forced or not")
@@ -803,25 +802,22 @@ var awsInstanceTypesCmd = &cobra.Command{
 	Long: `List the EC2 instance types the create and node-group flags take.
 
 Pass --credential-id and --region to browse before creating a cluster, or
---cluster to list the types available to an existing cluster, under its own
-credential and region (for node groups and control-plane resizes).`,
+--cluster instead of both to list the types available to an existing cluster,
+under its own credential and region (for node groups and control-plane resizes).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, region, _ := awsCatalogArgs(cmd)
-		clusterArgument, _ := cmd.Flags().GetString("cluster")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
 		var result *client.AwsInstanceTypesCatalog
 		var listError error
-		switch {
-		case clusterArgument != "" && (credentialID != "" || region != ""):
-			return withExitCode(exitUsage, errors.New("pass either --cluster or --credential-id with --region, not both"))
-		case clusterArgument != "":
-			clusterID, resolveError := resolveClusterArg(clusterArgument)
-			if resolveError != nil {
-				return resolveError
-			}
+		if clusterID != "" {
 			result, listError = apiClient.ListAwsClusterInstanceTypes(clusterID)
-		case credentialID == "" || region == "":
-			return withExitCode(exitUsage, errors.New("pass --credential-id and --region, or --cluster"))
-		default:
+		} else {
+			region, _ := cmd.Flags().GetString("region")
+			if region == "" {
+				return withExitCode(exitUsage, errors.New("--region is required with --credential-id"))
+			}
 			result, listError = apiClient.ListAwsInstanceTypes(credentialID, region)
 		}
 		if listError != nil {
@@ -833,8 +829,11 @@ credential and region (for node groups and control-plane resizes).`,
 		} else if handled {
 			return nil
 		}
-		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons,
-			"No instance types available for this credential and region.")
+		emptyMessage := "No instance types available for this credential and region."
+		if clusterID != "" {
+			emptyMessage = "No instance types available to this cluster in its region."
+		}
+		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons, emptyMessage)
 		return nil
 	},
 }

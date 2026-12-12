@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -110,8 +111,15 @@ func init() {
 	scalewayStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerScalewayCreateFlags(scalewayCreateCmd, scalewayPreflightCmd)
 	registerScalewayCatalogFlags(scalewayCatalogScopeNone, scalewayLocationsCmd)
-	registerScalewayCatalogFlags(scalewayCatalogScopeZone, scalewayInstanceTypesCmd, scalewayGatewayTypesCmd)
 	registerScalewayCatalogFlags(scalewayCatalogScopeRegion, scalewayNetworksCmd)
+	// The type catalogs also read under a cluster, so --zone is required
+	// with --credential-id only, checked in RunE.
+	registerCatalogSourceFlags("Scaleway credential ID", scalewayInstanceTypesCmd, scalewayGatewayTypesCmd)
+	for _, command := range []*cobra.Command{scalewayInstanceTypesCmd, scalewayGatewayTypesCmd} {
+		command.Flags().String("zone", "", "Scaleway zone, e.g. fr-par-1 (required with --credential-id)")
+		command.Flags().String("region", "", "Not read: the zone names its region")
+		_ = command.Flags().MarkHidden("region")
+	}
 	registerStructuredOutputFlags(
 		scalewayCreateCmd, scalewayPreflightCmd, scalewayDeprovisionCmd, scalewayStopCmd, scalewayStartCmd,
 		scalewayWorkersCmd, scalewayK8sVersionCmd, scalewayLocationsCmd,
@@ -483,12 +491,29 @@ var scalewayLocationsCmd = &cobra.Command{
 var scalewayInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
 	Short: "List Scaleway instance types (commercial types) for a zone",
-	Long:  "List the Scaleway instance types (commercial types) offered in one zone. --zone is required: types and prices differ per zone.",
+	Long: `List the Scaleway instance types (commercial types) offered in one zone.
+--zone is required with --credential-id: types and prices differ per zone.
+
+Pass --cluster instead of --credential-id to list the types under an existing
+cluster's own credential in the cluster's own zone: the types its node groups
+can take.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region", "zone")
+		if sourceError != nil {
+			return sourceError
+		}
 		region, _ := cmd.Flags().GetString("region")
 		zone, _ := cmd.Flags().GetString("zone")
-		result, listError := apiClient.ListScalewayInstanceTypes(credentialID, region, zone)
+		var result *client.ScalewayCatalogResult
+		var listError error
+		if clusterID != "" {
+			result, listError = apiClient.ListScalewayClusterInstanceTypes(clusterID)
+		} else {
+			if zone == "" {
+				return withExitCode(exitUsage, errors.New("--zone is required with --credential-id"))
+			}
+			result, listError = apiClient.ListScalewayInstanceTypes(credentialID, region, zone)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing Scaleway instance types: %w", listError)
 		}
@@ -500,7 +525,11 @@ var scalewayInstanceTypesCmd = &cobra.Command{
 		}
 
 		if len(result.InstanceTypes) == 0 {
-			fmt.Println("No instance types available for this credential and zone.")
+			if clusterID != "" {
+				fmt.Println("No instance types available to this cluster in its zone.")
+			} else {
+				fmt.Println("No instance types available for this credential and zone.")
+			}
 			return nil
 		}
 		t := table.NewWriter()
@@ -524,12 +553,28 @@ var scalewayInstanceTypesCmd = &cobra.Command{
 var scalewayGatewayTypesCmd = &cobra.Command{
 	Use:   "gateway-types",
 	Short: "List Scaleway Public Gateway types for a zone",
-	Long:  "List the Scaleway Public Gateway types offered in one zone. --zone is required.",
+	Long: `List the Scaleway Public Gateway types offered in one zone. --zone is
+required with --credential-id.
+
+Pass --cluster instead of --credential-id to list the types under an existing
+cluster's own credential in the cluster's own zone.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region", "zone")
+		if sourceError != nil {
+			return sourceError
+		}
 		region, _ := cmd.Flags().GetString("region")
 		zone, _ := cmd.Flags().GetString("zone")
-		result, listError := apiClient.ListScalewayGatewayTypes(credentialID, region, zone)
+		var result *client.ScalewayCatalogResult
+		var listError error
+		if clusterID != "" {
+			result, listError = apiClient.ListScalewayClusterGatewayTypes(clusterID)
+		} else {
+			if zone == "" {
+				return withExitCode(exitUsage, errors.New("--zone is required with --credential-id"))
+			}
+			result, listError = apiClient.ListScalewayGatewayTypes(credentialID, region, zone)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing Scaleway gateway types: %w", listError)
 		}
@@ -541,7 +586,11 @@ var scalewayGatewayTypesCmd = &cobra.Command{
 		}
 
 		if len(result.GatewayTypes) == 0 {
-			fmt.Println("No gateway types available for this credential and zone.")
+			if clusterID != "" {
+				fmt.Println("No gateway types available to this cluster in its zone.")
+			} else {
+				fmt.Println("No gateway types available for this credential and zone.")
+			}
 			return nil
 		}
 		t := table.NewWriter()

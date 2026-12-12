@@ -31,7 +31,7 @@ import (
 func resetAllowedIPsFlags(t *testing.T) {
 	t.Helper()
 	var commands []*cobra.Command
-	for _, provider := range []string{"hetzner", "ovh", "upcloud", "digitalocean"} {
+	for _, provider := range []string{"hetzner", "ovh", "upcloud", "digitalocean", "aws", "scaleway", "ankracloud"} {
 		if command, _, findError := rootCmd.Find([]string{"cluster", provider, "bastion", "allowed-ips"}); findError == nil {
 			commands = append(commands, command)
 		}
@@ -70,6 +70,22 @@ func (m *bastionAllowedIPsMock) UpdateHetznerBastionAllowedIPs(_ context.Context
 
 func (m *bastionAllowedIPsMock) UpdateOvhBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	return m.record(clusterID, request)
+}
+
+func (m *bastionAllowedIPsMock) UpdateAwsBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return m.record(clusterID, request)
+}
+
+func (m *bastionAllowedIPsMock) UpdateScalewayBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return m.record(clusterID, request)
+}
+
+func (m *bastionAllowedIPsMock) UpdateAnkraCloudBastionAllowedIPs(_ context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return m.record(clusterID, request)
+}
+
+func (m *bastionAllowedIPsMock) GetScalewayBastionAllowedIPs(_ context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return m.read(clusterID)
 }
 
 func (m *bastionAllowedIPsMock) GetHetznerBastionAllowedIPs(_ context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
@@ -555,7 +571,7 @@ func TestBastionAllowedIPsSubcommandExistsOnlyWhereThePlatformEnforcesIt(t *test
 		}
 		command, _, findError := rootCmd.Find([]string{"cluster", provider, "bastion", "allowed-ips"})
 		mounted := findError == nil && command != nil && command.Name() == "allowed-ips"
-		want := provider == "hetzner" || provider == "ovh" || provider == "upcloud" || provider == "digitalocean"
+		want := provider != "proxmox" && provider != "morpheus"
 		if mounted != want {
 			t.Errorf("%s bastion allowed-ips mounted = %v, want %v", provider, mounted, want)
 		}
@@ -664,5 +680,92 @@ func runBastionRestrictedCreate(t *testing.T, mock any, args []string) {
 	_ = captureStdout(t, func() { output, runError = runWithInput(t, mock, "", args...) })
 	if runError != nil {
 		t.Fatalf("execute failed: %v\noutput: %s", runError, output)
+	}
+}
+
+// AWS, Scaleway and Ankra Cloud change the list at the provider's firewall
+// (ankra-ujbj6s.15): the same whole-list PUT, on the provider's path, and a
+// result that names only the platform's egress beside the list.
+func TestClusterBastionAllowedIPsSendsTheListOnTheProviderFirewallProviders(t *testing.T) {
+	for _, provider := range []string{"aws", "scaleway", "ankracloud"} {
+		t.Run(provider, func(t *testing.T) {
+			writeSelectedClusterJSON(t)
+			resetAllowedIPsFlags(t)
+			operationID := "op-21"
+			mock := &bastionAllowedIPsMock{result: &client.UpdateBastionAllowedIPsResult{
+				Name: "bastion", BastionAllowedIPs: []string{"203.0.113.0/24"},
+				BastionSSHRestricted: boolPtrCmd(true), OperationID: &operationID,
+			}}
+			setMockClient(t, mock)
+
+			var executeError error
+			stdoutOutput := captureStdout(t, func() {
+				_, executeError = executeCommand("cluster", provider, "bastion", "allowed-ips", testClusterID, "203.0.113.0/24")
+			})
+			if executeError != nil {
+				t.Fatalf("allowed-ips failed: %v", executeError)
+			}
+			if !reflect.DeepEqual(mock.calls, []string{"update"}) ||
+				!reflect.DeepEqual(mock.requests[0].BastionAllowedIPs, []string{"203.0.113.0/24"}) {
+				t.Fatalf("expected one update with the list, got %v %v", mock.calls, mock.requests)
+			}
+			for _, expected := range []string{"SSH restricted to: 203.0.113.0/24", "The platform's own egress addresses stay allowed.",
+				"ankra cluster operations list op-21"} {
+				if !strings.Contains(stdoutOutput, expected) {
+					t.Errorf("expected %q in the output, got: %s", expected, stdoutOutput)
+				}
+			}
+			if strings.Contains(stdoutOutput, "private network") {
+				t.Errorf("a provider firewall's result must not promise the private networks, got: %s", stdoutOutput)
+			}
+		})
+	}
+}
+
+// A provider firewall has no platform-only state, so --platform-only is a
+// usage error on those clusters and nothing is read or written.
+func TestClusterBastionAllowedIPsRefusesPlatformOnlyOnTheProviderFirewallProviders(t *testing.T) {
+	for _, provider := range []string{"aws", "scaleway", "ankracloud"} {
+		t.Run(provider, func(t *testing.T) {
+			writeSelectedClusterJSON(t)
+			resetAllowedIPsFlags(t)
+			mock := &bastionAllowedIPsMock{}
+			setMockClient(t, mock)
+
+			_, executeError := executeCommand("cluster", provider, "bastion", "allowed-ips", testClusterID, "--platform-only")
+			if exitCodeFor(executeError) != exitUsage || !strings.Contains(executeError.Error(), "List at least one IPv4 address") {
+				t.Fatalf("error = %v, want a usage error", executeError)
+			}
+			if len(mock.calls) != 0 {
+				t.Fatalf("nothing may be read or written, got %v", mock.calls)
+			}
+		})
+	}
+}
+
+// An open Scaleway gateway reads as reachable from anywhere, key-only,
+// without the on-host rate limit or a --platform-only hint it cannot take.
+func TestClusterBastionAllowedIPsReadsAnOpenProviderFirewall(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	resetAllowedIPsFlags(t)
+	mock := &bastionAllowedIPsMock{policy: &client.BastionAllowedIPsPolicy{Name: "gateway", BastionAllowedIPs: []string{},
+		BastionSSHRestricted: boolPtrCmd(false)}}
+	setMockClient(t, mock)
+
+	var executeError error
+	stdoutOutput := captureStdout(t, func() {
+		_, executeError = executeCommand("cluster", "scaleway", "bastion", "allowed-ips", testClusterID)
+	})
+	if executeError != nil {
+		t.Fatalf("allowed-ips failed: %v", executeError)
+	}
+	if !strings.Contains(stdoutOutput, "SSH is reachable from anywhere (key-only).") ||
+		!strings.Contains(stdoutOutput, "ankra cluster scaleway bastion allowed-ips "+testClusterID+" <ip-or-cidr ...>") {
+		t.Errorf("unexpected output: %s", stdoutOutput)
+	}
+	for _, unexpected := range []string{"rate-limited", "--platform-only"} {
+		if strings.Contains(stdoutOutput, unexpected) {
+			t.Errorf("did not expect %q in the output, got: %s", unexpected, stdoutOutput)
+		}
 	}
 }

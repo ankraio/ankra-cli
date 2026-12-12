@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 const morpheusKind = "morpheus"
@@ -88,6 +89,20 @@ type MorpheusPlan struct {
 	Code           *string `json:"code"`
 	MaxCores       *int64  `json:"max_cores"`
 	MaxMemoryBytes *int64  `json:"max_memory_bytes"`
+}
+
+// MorpheusVirtualImage is one image a create's --virtual-image-id names. A
+// field Morpheus did not send is nil.
+type MorpheusVirtualImage struct {
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	ImageType   *string `json:"image_type"`
+	OSType      *string `json:"os_type"`
+	Platform    *string `json:"platform"`
+	Visibility  *string `json:"visibility"`
+	Status      *string `json:"status"`
+	SystemImage *bool   `json:"system_image"`
+	CloudIDs    []int64 `json:"cloud_ids"`
 }
 
 type MorpheusLayout struct {
@@ -247,6 +262,53 @@ func (c *Client) ListMorpheusClouds(credentialID string) ([]MorpheusCloud, error
 func (c *Client) ListMorpheusPlans(credentialID string) ([]MorpheusPlan, error) {
 	var result []MorpheusPlan
 	if getError := c.listMorpheusCatalog("plans", credentialID, &result); getError != nil {
+		return nil, getError
+	}
+	return result, nil
+}
+
+// ListMorpheusPlacementPlans lists only the plans Morpheus can provision in
+// one cloud, group and layout: the read a create checks its plans against.
+func (c *Client) ListMorpheusPlacementPlans(credentialID string, cloudID, groupID, layoutID int64) ([]MorpheusPlan, error) {
+	query := url.Values{}
+	query.Set("credential_id", credentialID)
+	query.Set("cloud_id", strconv.FormatInt(cloudID, 10))
+	query.Set("group_id", strconv.FormatInt(groupID, 10))
+	query.Set("layout_id", strconv.FormatInt(layoutID, 10))
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/morpheus/plans?%s", c.BaseURL, query.Encode())
+	var result []MorpheusPlan
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
+	}
+	return result, nil
+}
+
+// ListMorpheusClusterProvisionablePlans lists the plans Morpheus can
+// provision in an existing cluster's own cloud, group and layout, under its
+// own credential: the plans a new node group of the cluster can take.
+func (c *Client) ListMorpheusClusterProvisionablePlans(clusterID string) ([]MorpheusPlan, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/morpheus/%s/plans?provisionable=true", c.BaseURL, url.PathEscape(clusterID))
+	var result []MorpheusPlan
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
+	}
+	return result, nil
+}
+
+// ListMorpheusVirtualImages lists the virtual images a credential can see.
+// An empty filterType lists all of them; an empty phrase matches every image.
+func (c *Client) ListMorpheusVirtualImages(credentialID, filterType, phrase string) ([]MorpheusVirtualImage, error) {
+	query := url.Values{}
+	query.Set("credential_id", credentialID)
+	if filterType != "" {
+		query.Set("filter_type", filterType)
+	}
+	if phrase != "" {
+		query.Set("phrase", phrase)
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/morpheus/virtual-images?%s", c.BaseURL, query.Encode())
+	var result []MorpheusVirtualImage
+	if getError := c.getJSON(endpoint, &result); getError != nil {
 		return nil, getError
 	}
 	return result, nil
