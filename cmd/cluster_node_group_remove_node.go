@@ -31,8 +31,8 @@ group's node count drops by one, so nothing recreates the node.
 
 A scale-down picks the nodes it removes itself; remove-node is the way to
 retire a particular one, such as a node on a failing host. <node> is the
-node's server id (the ID column of 'ankra cluster <provider> nodes list',
-for example 'ankra cluster hetzner nodes list'), its server name, its
+node's server id (the ID column of 'ankra cluster nodes list'), its server
+name, its
 Kubernetes node name (the server name, on every provider but AWS) or the
 providerID its Kubernetes node reports, in any letter case.
 

@@ -122,7 +122,7 @@ func setupPullRequestRouteError(operation string, routeError error) error {
 	detail := strings.TrimSpace(unexpected.Detail)
 	switch {
 	case unexpected.StatusCode == http.StatusConflict && detail != "":
-		return withExitCode(exitBlocked, errors.New(detail))
+		return withExitCode(exitBlocked, routeError)
 	case unexpected.StatusCode == http.StatusMethodNotAllowed ||
 		(unexpected.StatusCode == http.StatusNotFound && (detail == "" || strings.EqualFold(detail, "Not Found"))):
 		return fmt.Errorf("%s: this Ankra platform does not serve the setup pull request routes yet", operation)

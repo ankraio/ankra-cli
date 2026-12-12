@@ -123,7 +123,7 @@ func TestClusterNodesConsoleLogJSONCarriesTheTailedAnswer(t *testing.T) {
 	}
 
 	var decoded client.NodeConsoleLogResult
-	if decodeError := json.Unmarshal([]byte(stdoutOutput), &decoded); decodeError != nil {
+	if decodeError := json.Unmarshal([]byte(withoutDeprecationNotice(stdoutOutput)), &decoded); decodeError != nil {
 		t.Fatalf("-o json must be the result document alone: %v\n%s", decodeError, stdoutOutput)
 	}
 	if decoded.Report["console_output"] != "kernel: BUG: soft lockup\n" || decoded.Report["tailed_to_lines"] != float64(1) {

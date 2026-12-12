@@ -44,7 +44,8 @@ func newEtcdCommand(provider string, label string) *cobra.Command {
 		Long: `Read the cluster's etcd membership from one control-plane node, and remove
 the stale member a dead control-plane node left behind so its replacement can
 join. Both run over the platform's bastion SSH lane as tracked operations and
-need clusters.operate on the cluster. Find node ids with 'nodes list'.`,
+need clusters.operate on the cluster. Find node ids with 'ankra cluster
+nodes list'.`,
 	}
 
 	members := withClusterArgument(clusterMustBeNamed, &cobra.Command{

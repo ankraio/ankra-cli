@@ -2332,6 +2332,14 @@ func (m mockClientAdapter) DiagnoseMorpheusBastion(a0 context.Context, a1 string
 	}
 	return baseMock{}.DiagnoseMorpheusBastion(a0, a1)
 }
+func (m mockClientAdapter) DiagnoseNodeOfCluster(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeDiagnosisResult, error) {
+	if target, ok := m.target.(interface {
+		DiagnoseNodeOfCluster(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeDiagnosisResult, error)
+	}); ok {
+		return target.DiagnoseNodeOfCluster(a0, a1, a2)
+	}
+	return baseMock{}.DiagnoseNodeOfCluster(a0, a1, a2)
+}
 func (m mockClientAdapter) DiagnoseOvhBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error) {
 	if target, ok := m.target.(interface {
 		DiagnoseOvhBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -8160,6 +8168,38 @@ func (m mockClientAdapter) QueryPrometheusRange(a0 string, a1 client.PrometheusR
 	}
 	return baseMock{}.QueryPrometheusRange(a0, a1)
 }
+func (m mockClientAdapter) ReadClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeResult, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeResult, error)
+	}); ok {
+		return target.ReadClusterNode(a0, a1, a2)
+	}
+	return baseMock{}.ReadClusterNode(a0, a1, a2)
+}
+func (m mockClientAdapter) ReadClusterNodeCapabilities(a0 context.Context, a1 string) (*client.ClusterNodeCapabilitiesResult, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterNodeCapabilities(a0 context.Context, a1 string) (*client.ClusterNodeCapabilitiesResult, error)
+	}); ok {
+		return target.ReadClusterNodeCapabilities(a0, a1)
+	}
+	return baseMock{}.ReadClusterNodeCapabilities(a0, a1)
+}
+func (m mockClientAdapter) ReadClusterNodeConsole(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeConsoleResult, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterNodeConsole(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeConsoleResult, error)
+	}); ok {
+		return target.ReadClusterNodeConsole(a0, a1, a2)
+	}
+	return baseMock{}.ReadClusterNodeConsole(a0, a1, a2)
+}
+func (m mockClientAdapter) ReadClusterNodes(a0 context.Context, a1 string) (*client.ClusterNodeListResult, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterNodes(a0 context.Context, a1 string) (*client.ClusterNodeListResult, error)
+	}); ok {
+		return target.ReadClusterNodes(a0, a1)
+	}
+	return baseMock{}.ReadClusterNodes(a0, a1)
+}
 func (m mockClientAdapter) ReadPagesPage(a0 context.Context, a1 string) (*client.PagesPage, error) {
 	if target, ok := m.target.(interface {
 		ReadPagesPage(a0 context.Context, a1 string) (*client.PagesPage, error)
@@ -8547,6 +8587,14 @@ func (m mockClientAdapter) RestartAwsClusterNode(a0 string, a1 string) (*client.
 		return target.RestartAwsClusterNode(a0, a1)
 	}
 	return baseMock{}.RestartAwsClusterNode(a0, a1)
+}
+func (m mockClientAdapter) RestartClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeRestartResult, error) {
+	if target, ok := m.target.(interface {
+		RestartClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeRestartResult, error)
+	}); ok {
+		return target.RestartClusterNode(a0, a1, a2)
+	}
+	return baseMock{}.RestartClusterNode(a0, a1, a2)
 }
 func (m mockClientAdapter) RestartDigitaloceanClusterNode(a0 string, a1 string) (*client.RestartNodeResult, error) {
 	if target, ok := m.target.(interface {

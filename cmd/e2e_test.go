@@ -2719,6 +2719,30 @@ func (m baseMock) HetznerNodeCloudInitLog(clusterID, nodeID string) (*client.Nod
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ReadClusterNodeCapabilities(ctx context.Context, clusterID string) (*client.ClusterNodeCapabilitiesResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNodes(ctx context.Context, clusterID string) (*client.ClusterNodeListResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestartClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeRestartResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNodeConsole(ctx context.Context, clusterID string, node string) (*client.ClusterNodeConsoleResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DiagnoseNodeOfCluster(ctx context.Context, clusterID string, node string) (*client.ClusterNodeDiagnosisResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DiagnoseClusterNode(ctx context.Context, provider, clusterID, nodeID string) (*client.NodeDiagnoseResult, error) {
 	return nil, errors.New("not implemented")
 }

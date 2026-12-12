@@ -896,6 +896,14 @@ type APIClient interface {
 	HetznerNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	// DiagnoseClusterNode is provider-generic: provider is the route segment.
 	DiagnoseClusterNode(ctx context.Context, provider, clusterID, nodeID string) (*client.NodeDiagnoseResult, error)
+	// The node operations of a cluster of any kind: the platform finds the
+	// provider from the cluster.
+	ReadClusterNodeCapabilities(ctx context.Context, clusterID string) (*client.ClusterNodeCapabilitiesResult, error)
+	ReadClusterNodes(ctx context.Context, clusterID string) (*client.ClusterNodeListResult, error)
+	ReadClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeResult, error)
+	RestartClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeRestartResult, error)
+	ReadClusterNodeConsole(ctx context.Context, clusterID string, node string) (*client.ClusterNodeConsoleResult, error)
+	DiagnoseNodeOfCluster(ctx context.Context, clusterID string, node string) (*client.ClusterNodeDiagnosisResult, error)
 	UpdateHetznerBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 	GetHetznerBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
 	UpdateHetznerBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)

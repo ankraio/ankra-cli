@@ -1,0 +1,127 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"ankra/internal/client"
+)
+
+// The platform answers a refusal as a sentence and, beside it, as data: what
+// was refused and what gets past it. Cobra prints the sentence as the
+// command's error; this file is the one place the remedy becomes an `ankra`
+// command, built from the structured fields rather than read out of the
+// prose.
+
+// unknownCredentialPlaceholder stands where the platform could not tell which
+// credential the change ran on. Leaving the flag out instead would raise the
+// limits of the organisation's built-in account.
+const unknownCredentialPlaceholder = "<credential id>"
+
+// printRefusalRemedies writes the remedies of an error that carries a
+// structured refusal; any other error prints nothing.
+func printRefusalRemedies(out io.Writer, err error) {
+	var refused *client.UnexpectedResponseError
+	if !errors.As(err, &refused) || refused.Refusal == nil {
+		return
+	}
+	for _, line := range refusalRemedyLines(refused.Refusal, err.Error()) {
+		_, _ = fmt.Fprintln(out, line)
+	}
+}
+
+// refusalRemedyLines is what to print after printed, the sentence already on
+// the terminal: one line per remedy, the refusal's own first. A remedy the
+// sentence already states is left out, so no command is shown twice.
+func refusalRemedyLines(refused *client.Refusal, printed string) []string {
+	var lines []string
+	seen := printed
+	for _, refusal := range append([]client.Refusal{*refused}, refused.Additional...) {
+		stated, line := refusalRemedyLine(refusal.Remedy)
+		if stated == "" || strings.Contains(seen, stated) {
+			continue
+		}
+		seen += "\n" + stated
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// refusalRemedyLine words one remedy. stated is the part that must not be
+// repeated when it was already printed (the command, the page, the
+// instruction), line the whole line. Both are "" for a remedy with nothing to
+// run or open, and for a kind this CLI does not know: the sentence stands.
+func refusalRemedyLine(remedy client.RefusalRemedy) (stated string, line string) {
+	switch remedy.Kind {
+	case client.RemedyRequestQuota:
+		if command := quotaRequestCommand(remedy); command != "" {
+			return command, "Request a higher limit with: " + command
+		}
+		return remedy.Instruction, remedy.Instruction
+	case client.RemedyUseMergeTrain:
+		if remedy.Target == nil || remedy.Target.PullRequestNumber <= 0 {
+			return "", ""
+		}
+		command := fmt.Sprintf("ankra pipeline train add %d", remedy.Target.PullRequestNumber)
+		return command, "Add it to the merge train, from a checkout of the repository: " + command
+	case client.RemedyFixInput:
+		if remedy.Target != nil && remedy.Target.URL != "" {
+			return remedy.Target.URL, "Fix it at: " + remedy.Target.URL
+		}
+		return remedy.Instruction, remedy.Instruction
+	case client.RemedyGrantPermission:
+		if remedy.RequiredPermission != "" {
+			return remedy.RequiredPermission, fmt.Sprintf(
+				"This needs the %s permission: ask an organisation admin for it.", remedy.RequiredPermission)
+		}
+		return remedy.Instruction, remedy.Instruction
+	case client.RemedyChangePlan, client.RemedyFreeCapacity, client.RemedyWait:
+		return remedy.Instruction, remedy.Instruction
+	default:
+		return "", ""
+	}
+}
+
+// quotaRequestCommand is the `ankra cluster managed quota request` that asks
+// for the remedy's limits on the account it names. "" when the remedy names
+// no limits (the limit is raised at the provider), or names one the command
+// has no flag for: a command asking for part of what is needed would be
+// followed by the same refusal.
+func quotaRequestCommand(remedy client.RefusalRemedy) string {
+	if remedy.Target == nil || len(remedy.Target.Limits) == 0 {
+		return ""
+	}
+	command := managedQuotaTree.path + " request"
+	switch remedy.CredentialSource {
+	case client.RefusalCredentialBuiltIn, "":
+	case client.RefusalCredentialStored:
+		command += " --credential-id " + credentialArgument(remedy.CredentialID)
+	default:
+		command += " --credential-id " + unknownCredentialPlaceholder
+	}
+	written := 0
+	for _, requestFlag := range ankraCloudQuotaRequestFlags {
+		limit, isRequested := remedy.Target.Limits[requestFlag.quotaName]
+		if !isRequested {
+			continue
+		}
+		multiplier := int64(requestFlag.multiplier)
+		command += fmt.Sprintf(" --%s %d", requestFlag.flag, (limit+multiplier-1)/multiplier)
+		written++
+	}
+	if written != len(remedy.Target.Limits) {
+		return ""
+	}
+	return command
+}
+
+// credentialArgument is the id as a shell word, or the placeholder when the
+// platform named a stored credential without its id.
+func credentialArgument(credentialID string) string {
+	if credentialID == "" {
+		return unknownCredentialPlaceholder
+	}
+	return shellWordOrQuoted(credentialID)
+}

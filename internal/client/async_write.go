@@ -153,7 +153,7 @@ func detailedWriteRefusal(statusCode int, responseBody []byte) *UnexpectedRespon
 		return &UnexpectedResponseError{StatusCode: statusCode,
 			message: fmt.Sprintf("request failed: status %d: %s", statusCode, detail), Detail: detail}
 	default:
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, responseBody)
 	}
 }
 
