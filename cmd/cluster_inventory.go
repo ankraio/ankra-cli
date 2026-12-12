@@ -202,7 +202,11 @@ func printNamespaceInventory(output io.Writer, clusterReference string, inventor
 	if len(inventory.ReadFromStoredCopy) > 0 {
 		_, _ = fmt.Fprintln(output, "\nRead from the platform's synced copy:")
 		for _, note := range inventory.ReadFromStoredCopy {
-			_, _ = fmt.Fprintf(output, "  %s: %s\n", namespaceInventoryTypeName(note), note.Reason)
+			listed := ""
+			if note.ListedAt != nil {
+				listed = " (last listed in full " + note.ListedAt.UTC().Format("2006-01-02 15:04 UTC") + ")"
+			}
+			_, _ = fmt.Fprintf(output, "  %s: %s%s\n", namespaceInventoryTypeName(note), note.Reason, listed)
 		}
 	}
 	if len(inventory.NotRead) > 0 {

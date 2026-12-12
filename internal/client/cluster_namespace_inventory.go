@@ -98,6 +98,9 @@ type NamespaceInventoryTypeNote struct {
 	Kind       string   `json:"kind"`
 	Namespaces []string `json:"namespaces,omitempty"`
 	Reason     string   `json:"reason"`
+	// ListedAt is when the platform's synced copy last completed a full
+	// listing of the type; set on a type read from that copy.
+	ListedAt *time.Time `json:"listed_at,omitempty"`
 }
 
 // NamespaceInventoryOptions selects what one page of the inventory reads.

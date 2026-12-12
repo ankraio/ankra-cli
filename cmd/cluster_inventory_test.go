@@ -81,9 +81,13 @@ func shopInventory() client.NamespaceInventory {
 		NotRead: []client.NamespaceInventoryTypeNote{{APIVersion: "batch/v1", Kind: "CronJob",
 			Namespaces: []string{"shop"}, Reason: "the agent did not answer in time"}},
 		ReadFromStoredCopy: []client.NamespaceInventoryTypeNote{{APIVersion: "v1", Kind: "Secret",
-			Reason: "key names from the synced copy; values are never read"}},
+			Reason: "key names from the synced copy; values are never read", ListedAt: &secretsListedAt}},
 	}
 }
+
+// secretsListedAt is when the shop inventory's stored Secrets were last
+// listed in full, in another zone than UTC.
+var secretsListedAt = time.Date(2026, 12, 11, 14, 50, 0, 0, time.FixedZone("CET", 3600))
 
 func TestClusterInventory_PrintsCountsThenObjectsByVerdict(t *testing.T) {
 	mock := &inventoryMock{pages: []client.NamespaceInventory{shopInventory()}}
@@ -106,7 +110,8 @@ func TestClusterInventory_PrintsCountsThenObjectsByVerdict(t *testing.T) {
 		"meta.helm.sh/release-name=cache; travels with release cache",
 		"keys: token, url", "owned by ReplicaSet web-7d9c",
 		"Helm releases (1)", "redis-19.0.1",
-		"Read from the platform's synced copy:", "Secret (v1): key names from the synced copy",
+		"Read from the platform's synced copy:",
+		"Secret (v1): key names from the synced copy; values are never read (last listed in full 2026-12-11 13:50 UTC)",
 		"Not read (none of these types' objects is listed above):",
 		"CronJob (batch/v1) in shop: the agent did not answer in time",
 	} {
