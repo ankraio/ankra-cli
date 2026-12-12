@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -190,8 +191,13 @@ func printNamespaceInventory(output io.Writer, clusterReference string, inventor
 		printNamespaceInventoryGroup(output, entry.verdict, objectsByVerdict[entry.verdict])
 		delete(objectsByVerdict, entry.verdict)
 	}
-	for verdict, objects := range objectsByVerdict {
-		printNamespaceInventoryGroup(output, verdict, objects)
+	leftoverVerdicts := make([]string, 0, len(objectsByVerdict))
+	for verdict := range objectsByVerdict {
+		leftoverVerdicts = append(leftoverVerdicts, verdict)
+	}
+	sort.Strings(leftoverVerdicts)
+	for _, verdict := range leftoverVerdicts {
+		printNamespaceInventoryGroup(output, verdict, objectsByVerdict[verdict])
 	}
 
 	if len(inventory.Releases) > 0 {

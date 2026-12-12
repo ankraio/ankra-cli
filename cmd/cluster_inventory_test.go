@@ -241,6 +241,32 @@ func TestClusterInventory_StopsOnACursorThatDoesNotAdvance(t *testing.T) {
 	}
 }
 
+func TestClusterInventory_ExitsThreeWhenThePlatformAnswersNotFound(t *testing.T) {
+	mock := &inventoryMock{failure: &client.UnexpectedResponseError{StatusCode: 404}}
+
+	_, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID, "--namespace", "shop")
+	if code := exitCodeFor(executeError); code != exitNotFound {
+		t.Fatalf("a 404 (feature off, or no such cluster) must exit %d as the help says, got %d (%v)",
+			exitNotFound, code, executeError)
+	}
+}
+
+func TestClusterInventory_PrintsVerdictsItDoesNotKnowInAStableOrder(t *testing.T) {
+	inventory := shopInventory()
+	inventory.Objects[0].Verdict = "zeta"
+	inventory.Objects[1].Verdict = "alpha"
+	mock := &inventoryMock{pages: []client.NamespaceInventory{inventory}}
+
+	output, _, executeError := runClusterInventory(t, mock, inventoryTestClusterID, "--namespace", "shop")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v", executeError)
+	}
+	alpha, zeta := strings.Index(output, "\nalpha ("), strings.Index(output, "\nzeta (")
+	if alpha < 0 || zeta < 0 || alpha > zeta {
+		t.Fatalf("verdicts the CLI does not know print after the known ones, sorted by name:\n%s", output)
+	}
+}
+
 func TestClusterInventory_SurfacesTheReadError(t *testing.T) {
 	mock := &inventoryMock{failure: errors.New("Namespaces changed while reading")}
 
