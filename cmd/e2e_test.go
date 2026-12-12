@@ -1458,6 +1458,34 @@ func (m baseMock) RemovePagesCustomDomain(ctx context.Context, siteName string, 
 	return errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemovePagesGrant(ctx context.Context, siteName string, grantID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }

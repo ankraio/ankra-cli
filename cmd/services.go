@@ -330,6 +330,13 @@ type APIClient interface {
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
+	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
+	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
+	GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error)
+	ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error)
+	GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error)
+	SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)

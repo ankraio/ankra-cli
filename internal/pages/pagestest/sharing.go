@@ -1,0 +1,579 @@
+package pagestest
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"ankra/internal/client"
+)
+
+// The sharing and rules routes of the fake (cluster pagesitesapi sharing.go
+// and rules.go): grants of members, roles and projects, share candidates, a
+// site's History, and the organisation's Pages rules with dry run, version
+// and Undo of the latest change of a rule. Every route answers 404
+// pages_sharing_unavailable until EnableSharing.
+
+const (
+	rulesPath           = "/api/v1/org/pages/rules"
+	shareCandidatesPath = "/api/v1/org/pages/share-candidates"
+)
+
+// sharingUnavailableMessage is the platform's sentence while pages_sharing is
+// off.
+const sharingUnavailableMessage = "Sharing a site with named people is not available for this organisation yet."
+
+// Actor is the name the fake records as whoever acts.
+const Actor = "ada@example.com"
+
+type sharingState struct {
+	enabled      bool
+	lacksRoutes  bool
+	members      []client.PagesShareCandidateMember
+	roles        []client.PagesShareCandidateRole
+	projects     []client.PagesShareCandidateProject
+	grants       map[string][]client.PagesGrant
+	history      map[string][]client.PagesHistoryItem
+	grantBodies  []map[string]any
+	rules        client.PagesRules
+	rulesVersion int
+	changes      []client.PagesRuleChange
+	ruleBodies   []map[string]any
+	nextID       int
+}
+
+// EnableSharing turns the organisation's pages_sharing flag on.
+func (fake *Server) EnableSharing() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.enabled = true
+}
+
+// LackSharingRoutes makes the fake a platform with no sharing or rules routes
+// at all.
+func (fake *Server) LackSharingRoutes() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.lacksRoutes = true
+}
+
+// AddMember adds a member of the organisation that can be shared with.
+func (fake *Server) AddMember(userID string, name string, email string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.members = append(fake.sharing.members, client.PagesShareCandidateMember{UserID: userID, Name: name,
+		Email: email})
+}
+
+// AddRole adds an organisation role that can be shared with.
+func (fake *Server) AddRole(role string, name string, isBuiltin bool) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.roles = append(fake.sharing.roles, client.PagesShareCandidateRole{Role: role, Name: name,
+		IsBuiltin: isBuiltin})
+}
+
+// AddProject adds a project that can be shared with.
+func (fake *Server) AddProject(projectID string, name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.projects = append(fake.sharing.projects, client.PagesShareCandidateProject{ProjectID: projectID,
+		Name: name})
+}
+
+// Grants answers the site's live grants.
+func (fake *Server) Grants(siteName string) []client.PagesGrant {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]client.PagesGrant(nil), fake.sharing.grants[siteName]...)
+}
+
+// GrantBodies answers every share request body, decoded as sent.
+func (fake *Server) GrantBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.sharing.grantBodies...)
+}
+
+// RuleBodies answers every rule change request body, decoded as sent.
+func (fake *Server) RuleBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.sharing.ruleBodies...)
+}
+
+// Rules answers the organisation's rules and their version.
+func (fake *Server) Rules() (client.PagesRules, int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.rulesLocked(), fake.sharing.rulesVersion
+}
+
+// ChangeRuleBehindTheCLI makes a rule change as another member would,
+// between two of the client's requests.
+func (fake *Server) ChangeRuleBehindTheCLI(key string, value any) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	encoded, _ := json.Marshal(value)
+	fake.saveRuleLocked(key, encoded, "")
+}
+
+func (fake *Server) rulesLocked() client.PagesRules {
+	if fake.sharing.rulesVersion == 0 {
+		return client.PagesRules{PublicBy: "publishers", GuestsBy: "publishers", GuestDomains: []string{},
+			GuestLongestDays: 90, UnholdBy: "admins", Networks: []string{}, DefaultAudience: client.PagesAccessOrganisation}
+	}
+	return fake.sharing.rules
+}
+
+func (fake *Server) newIDLocked() string {
+	fake.sharing.nextID++
+	return fmt.Sprintf("00000000-0000-4000-8000-%012d", fake.sharing.nextID)
+}
+
+// serveSharing answers the sharing and rules routes; false leaves the
+// request to the other routes.
+func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Request) bool {
+	path := request.URL.Path
+	isOrganisationRoute := path == rulesPath || path == shareCandidatesPath
+	var siteName string
+	var rest []string
+	if !isOrganisationRoute {
+		trimmed := strings.Trim(strings.TrimPrefix(path, sitesPrefix), "/")
+		segments := strings.Split(trimmed, "/")
+		if !strings.HasPrefix(path, sitesPrefix+"/") || len(segments) < 2 {
+			return false
+		}
+		switch segments[1] {
+		case "sharing", "grants", "history":
+		default:
+			return false
+		}
+		siteName, rest = segments[0], segments[1:]
+	}
+	if fake.sharing.lacksRoutes {
+		http.NotFound(writer, request)
+		return true
+	}
+	if !fake.sharing.enabled {
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeSharingUnavailable, sharingUnavailableMessage, nil)
+		return true
+	}
+	switch {
+	case path == shareCandidatesPath && request.Method == http.MethodGet:
+		fake.shareCandidates(writer, request.URL.Query().Get("q"))
+	case path == rulesPath && request.Method == http.MethodGet:
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, false))
+	case path == rulesPath && request.Method == http.MethodPut:
+		fake.setRule(writer, request)
+	case len(rest) == 1 && rest[0] == "sharing" && request.Method == http.MethodGet:
+		fake.withSite(writer, siteName, func(site *fakeSite) { fake.getSharing(writer, site) })
+	case len(rest) == 1 && rest[0] == "history" && request.Method == http.MethodGet:
+		fake.withSite(writer, siteName, func(site *fakeSite) { fake.getHistory(writer, request, site) })
+	case len(rest) == 1 && rest[0] == "grants" && request.Method == http.MethodPost:
+		fake.withSite(writer, siteName, func(site *fakeSite) { fake.addGrants(writer, request, site) })
+	case len(rest) == 2 && rest[0] == "grants" && request.Method == http.MethodDelete:
+		fake.withSite(writer, siteName, func(site *fakeSite) { fake.removeGrant(writer, site, rest[1]) })
+	default:
+		http.NotFound(writer, request)
+	}
+	return true
+}
+
+func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
+	lowered := strings.ToLower(strings.TrimSpace(query))
+	candidates := client.PagesShareCandidates{Members: []client.PagesShareCandidateMember{},
+		Roles: []client.PagesShareCandidateRole{}, Projects: []client.PagesShareCandidateProject{}}
+	holds := func(values ...string) bool {
+		for _, value := range values {
+			if lowered == "" || strings.Contains(strings.ToLower(value), lowered) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, member := range fake.sharing.members {
+		if holds(member.Name, member.Email) && len(candidates.Members) < 5 {
+			candidates.Members = append(candidates.Members, member)
+		}
+	}
+	for _, role := range fake.sharing.roles {
+		if holds(role.Name, role.Role) && len(candidates.Roles) < 5 {
+			candidates.Roles = append(candidates.Roles, role)
+		}
+	}
+	for _, project := range fake.sharing.projects {
+		if holds(project.Name) && len(candidates.Projects) < 5 {
+			candidates.Projects = append(candidates.Projects, project)
+		}
+	}
+	writeJSON(writer, http.StatusOK, candidates)
+}
+
+func (fake *Server) getSharing(writer http.ResponseWriter, site *fakeSite) {
+	access := accessView(site)
+	mode, _ := access["mode"].(string)
+	isOutside := mode == client.PagesAccessPublic || mode == client.PagesAccessPassword
+	grants := fake.sharing.grants[site.name]
+	if grants == nil {
+		grants = []client.PagesGrant{}
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"access": access, "is_open_outside": isOutside,
+		"outside_since": nil, "grants": grants})
+}
+
+func (fake *Server) getHistory(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	limit := 50
+	if raw := request.URL.Query().Get("limit"); raw != "" {
+		parsed, parseError := strconv.Atoi(raw)
+		if parseError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "limit must be a number.", nil)
+			return
+		}
+		limit = parsed
+	}
+	lines := fake.sharing.history[site.name]
+	items := make([]client.PagesHistoryItem, 0, len(lines))
+	for index := len(lines) - 1; index >= 0 && len(items) < limit; index-- {
+		items = append(items, lines[index])
+	}
+	var nextCursor *string
+	if len(lines) > limit {
+		cursor := "more"
+		nextCursor = &cursor
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
+}
+
+func (fake *Server) recordLocked(site *fakeSite, action string, details map[string]any) {
+	if fake.sharing.history == nil {
+		fake.sharing.history = map[string][]client.PagesHistoryItem{}
+	}
+	fake.sharing.history[site.name] = append(fake.sharing.history[site.name], client.PagesHistoryItem{
+		ID: fake.newIDLocked(), Action: action, At: fake.clockLocked(),
+		Actor: client.PagesPublisher{Kind: "member", Name: Actor}, Details: details})
+}
+
+func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request, site *fakeSite) {
+	raw, readError := io.ReadAll(request.Body)
+	var decoded map[string]any
+	if readError != nil || json.Unmarshal(raw, &decoded) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	fake.sharing.grantBodies = append(fake.sharing.grantBodies, decoded)
+	var body client.PagesAddGrantsRequest
+	_ = json.Unmarshal(raw, &body)
+	if body.EndsAt != nil && !body.EndsAt.After(time.Now()) {
+		writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeGrantEndInvalid,
+			"ends_at must be in the future, or null for a grant that never ends.", nil)
+		return
+	}
+	var refusals []client.PagesGrantRefusal
+	added := make([]client.PagesGrant, 0, len(body.Subjects))
+	for _, subject := range body.Subjects {
+		name, isKnown := fake.subjectNameLocked(subject)
+		switch {
+		case !isKnown:
+			refusals = append(refusals, client.PagesGrantRefusal{Subject: subject, Code: client.PagesCodeGrantSubjectInvalid,
+				Message: "No such " + subject.Kind + " in the organisation."})
+			continue
+		case fake.hasGrantLocked(site.name, subject):
+			refusals = append(refusals, client.PagesGrantRefusal{Subject: subject, Code: client.PagesCodeGrantExists,
+				Message: "The site is already shared with " + name + "."})
+			continue
+		}
+		added = append(added, client.PagesGrant{ID: fake.newIDLocked(), Kind: subject.Kind, UserID: subject.UserID,
+			Role: subject.Role, ProjectID: subject.ProjectID, Name: name, SubjectState: client.PagesSubjectCurrent,
+			EndsAt: body.EndsAt, Owner: client.PagesPublisher{Kind: "member", Name: Actor},
+			CreatedBy: client.PagesPublisher{Kind: "member", Name: Actor}, CreatedAt: fake.clockLocked(), Source: "cli"})
+	}
+	if len(refusals) > 0 {
+		statusCode, code, message := http.StatusUnprocessableEntity, refusals[0].Code, refusals[0].Message
+		allExist := true
+		for _, refusal := range refusals {
+			allExist = allExist && refusal.Code == client.PagesCodeGrantExists
+		}
+		if allExist {
+			statusCode = http.StatusConflict
+		}
+		if len(refusals) > 1 {
+			message = fmt.Sprintf("%d subjects were refused.", len(refusals))
+			if !allExist {
+				code = client.PagesCodeGrantSubjectInvalid
+			}
+		}
+		title := "The site could not be shared: " + message
+		writeJSON(writer, statusCode, map[string]any{"type": "about:blank", "title": title, "status": statusCode,
+			"detail": code, "reason": code, "code": code, "message": title, "refusals": refusals})
+		return
+	}
+	if fake.sharing.grants == nil {
+		fake.sharing.grants = map[string][]client.PagesGrant{}
+	}
+	fake.sharing.grants[site.name] = append(fake.sharing.grants[site.name], added...)
+	fake.recordLocked(site, "pages.shared", map[string]any{"count": len(added)})
+	writeJSON(writer, http.StatusCreated, map[string]any{"grants": added})
+}
+
+func (fake *Server) subjectNameLocked(subject client.PagesGrantSubject) (string, bool) {
+	switch subject.Kind {
+	case client.PagesGrantMember:
+		for _, member := range fake.sharing.members {
+			if member.UserID == subject.UserID {
+				return member.Email, true
+			}
+		}
+	case client.PagesGrantRole:
+		for _, role := range fake.sharing.roles {
+			if role.Role == subject.Role {
+				return role.Name, true
+			}
+		}
+	case client.PagesGrantProject:
+		for _, project := range fake.sharing.projects {
+			if project.ProjectID == subject.ProjectID {
+				return project.Name, true
+			}
+		}
+	}
+	return "", false
+}
+
+func (fake *Server) hasGrantLocked(siteName string, subject client.PagesGrantSubject) bool {
+	for _, grant := range fake.sharing.grants[siteName] {
+		if grant.Kind == subject.Kind && grant.UserID == subject.UserID && grant.Role == subject.Role &&
+			grant.ProjectID == subject.ProjectID {
+			return true
+		}
+	}
+	return false
+}
+
+func (fake *Server) removeGrant(writer http.ResponseWriter, site *fakeSite, grantID string) {
+	grants := fake.sharing.grants[site.name]
+	for index, grant := range grants {
+		if grant.ID == grantID {
+			fake.sharing.grants[site.name] = append(grants[:index:index], grants[index+1:]...)
+			fake.recordLocked(site, "pages.unshared", map[string]any{"grant_id": grantID})
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	writeProblem(writer, http.StatusNotFound, client.PagesCodeGrantNotFound, "Grant not found.", nil)
+}
+
+// rulesAnswerLocked is the rules as the platform answers them, with change
+// set on a change's answer.
+func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun bool) map[string]any {
+	rules := fake.rulesLocked()
+	if change != nil && dryRun {
+		rules = withRule(rules, change.Key, change.To)
+	}
+	breakingSites := []client.PagesBreakingSite{}
+	if rules.PublicBy == "nobody" {
+		for _, name := range sortedSiteNames(fake.sites) {
+			site := fake.sites[name]
+			if site.access != nil && (site.access.mode == client.PagesAccessPublic || site.access.mode == client.PagesAccessPassword) {
+				breakingSites = append(breakingSites, client.PagesBreakingSite{Name: name, URL: siteURL(name, client.PagesDefaultAlias),
+					Audience: site.access.mode, DecidedBy: client.PagesAccessDecidedBySite,
+					Why: "the rules let nobody open a site to anyone"})
+			}
+		}
+	}
+	changes := make([]client.PagesRuleChange, 0, len(fake.sharing.changes))
+	undone := map[string]bool{}
+	for index := len(fake.sharing.changes) - 1; index >= 0 && len(changes) < 5; index-- {
+		changes = append(changes, fake.sharing.changes[index])
+	}
+	for _, listed := range changes {
+		if listed.Undoes != "" {
+			undone[listed.Undoes] = true
+		}
+	}
+	for index := range changes {
+		changes[index].IsUndone = undone[changes[index].ID]
+	}
+	var updatedAt any
+	if fake.sharing.rulesVersion > 0 {
+		updatedAt = fake.clockLocked()
+	}
+	return map[string]any{"rules": rules, "version": fake.sharing.rulesVersion, "in_force": fake.sharing.rulesVersion > 0,
+		"updated_at": updatedAt, "breaking": map[string]any{"sites": breakingSites, "guests": []any{}},
+		"change": change, "dry_run": dryRun, "changes": changes}
+}
+
+func sortedSiteNames(sites map[string]*fakeSite) []string {
+	names := make([]string, 0, len(sites))
+	for name := range sites {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func ruleValue(rules client.PagesRules, key string) any {
+	switch key {
+	case client.PagesRulePublicBy:
+		return rules.PublicBy
+	case client.PagesRuleGuestsBy:
+		return rules.GuestsBy
+	case client.PagesRuleUnholdBy:
+		return rules.UnholdBy
+	case client.PagesRuleGuestLongestDays:
+		return rules.GuestLongestDays
+	case client.PagesRuleDefaultAudience:
+		return rules.DefaultAudience
+	case client.PagesRuleGuestDomains:
+		return rules.GuestDomains
+	case client.PagesRuleNetworks:
+		return rules.Networks
+	}
+	return nil
+}
+
+func withRule(rules client.PagesRules, key string, raw json.RawMessage) client.PagesRules {
+	switch key {
+	case client.PagesRulePublicBy:
+		_ = json.Unmarshal(raw, &rules.PublicBy)
+	case client.PagesRuleGuestsBy:
+		_ = json.Unmarshal(raw, &rules.GuestsBy)
+	case client.PagesRuleUnholdBy:
+		_ = json.Unmarshal(raw, &rules.UnholdBy)
+	case client.PagesRuleGuestLongestDays:
+		_ = json.Unmarshal(raw, &rules.GuestLongestDays)
+	case client.PagesRuleDefaultAudience:
+		_ = json.Unmarshal(raw, &rules.DefaultAudience)
+	case client.PagesRuleGuestDomains:
+		rules.GuestDomains = nil
+		_ = json.Unmarshal(raw, &rules.GuestDomains)
+	case client.PagesRuleNetworks:
+		rules.Networks = nil
+		_ = json.Unmarshal(raw, &rules.Networks)
+	}
+	return rules
+}
+
+func ruleWords(key string, raw json.RawMessage) string {
+	var value any
+	_ = json.Unmarshal(raw, &value)
+	if list, isList := value.([]any); isList {
+		if len(list) == 0 {
+			return "Anywhere"
+		}
+		parts := make([]string, 0, len(list))
+		for _, entry := range list {
+			parts = append(parts, fmt.Sprint(entry))
+		}
+		return strings.Join(parts, ", ")
+	}
+	switch fmt.Sprint(value) {
+	case "publishers":
+		return "Anyone who can publish"
+	case "admins":
+		return "Owners and admins"
+	case "nobody":
+		return "Nobody"
+	}
+	if key == client.PagesRuleGuestLongestDays {
+		return fmt.Sprintf("%v days", value)
+	}
+	return fmt.Sprint(value)
+}
+
+// saveRuleLocked saves one change and answers it.
+func (fake *Server) saveRuleLocked(key string, raw json.RawMessage, undoes string) client.PagesRuleChange {
+	current := fake.rulesLocked()
+	from, _ := json.Marshal(ruleValue(current, key))
+	fake.sharing.rules = withRule(current, key, raw)
+	fake.sharing.rulesVersion++
+	change := client.PagesRuleChange{ID: fake.newIDLocked(), At: fake.clockLocked(), Actor: Actor, Key: key,
+		Text: "Changed " + key, From: from, To: raw, FromWords: ruleWords(key, from), ToWords: ruleWords(key, raw),
+		Version: fake.sharing.rulesVersion, Undoes: undoes}
+	fake.sharing.changes = append(fake.sharing.changes, change)
+	return change
+}
+
+func (fake *Server) setRule(writer http.ResponseWriter, request *http.Request) {
+	raw, readError := io.ReadAll(request.Body)
+	var decoded map[string]any
+	if readError != nil || json.Unmarshal(raw, &decoded) != nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	fake.sharing.ruleBodies = append(fake.sharing.ruleBodies, decoded)
+	var body struct {
+		Key             string          `json:"key"`
+		Value           json.RawMessage `json:"value"`
+		ExpectedVersion *int            `json:"expected_version"`
+		DryRun          bool            `json:"dry_run"`
+		Undoes          string          `json:"undoes"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	current := fake.rulesLocked()
+	if ruleValue(current, body.Key) == nil {
+		writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeRuleInvalid, "key must be a Pages rule.", nil)
+		return
+	}
+	if body.ExpectedVersion == nil {
+		writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeRuleInvalid, "expected_version is required.", nil)
+		return
+	}
+	if *body.ExpectedVersion != fake.sharing.rulesVersion {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeRulesStale,
+			"The organisation's Pages rules changed since you read them.", nil)
+		return
+	}
+	if body.Key == client.PagesRuleGuestLongestDays {
+		var days int
+		if json.Unmarshal(body.Value, &days) != nil || (days != 30 && days != 90) {
+			writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeRuleInvalid,
+				"guest_longest_days must be 30 or 90.", nil)
+			return
+		}
+	}
+	if body.Undoes != "" {
+		var latest *client.PagesRuleChange
+		for index := range fake.sharing.changes {
+			if fake.sharing.changes[index].Key == body.Key {
+				latest = &fake.sharing.changes[index]
+			}
+		}
+		if latest == nil || latest.ID != body.Undoes {
+			writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeRuleInvalid,
+				"An Undo must name the latest change of its rule.", nil)
+			return
+		}
+		var want, got any
+		_ = json.Unmarshal(latest.From, &want)
+		_ = json.Unmarshal(body.Value, &got)
+		if !reflect.DeepEqual(want, got) {
+			writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeRuleInvalid,
+				"An Undo puts back the value the change replaced.", nil)
+			return
+		}
+	}
+	var was, asked any
+	encodedWas, _ := json.Marshal(ruleValue(current, body.Key))
+	_ = json.Unmarshal(encodedWas, &was)
+	_ = json.Unmarshal(body.Value, &asked)
+	if reflect.DeepEqual(was, asked) {
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, body.DryRun))
+		return
+	}
+	if body.DryRun {
+		change := client.PagesRuleChange{Key: body.Key, Text: "Changed " + body.Key, From: encodedWas, To: body.Value,
+			FromWords: ruleWords(body.Key, encodedWas), ToWords: ruleWords(body.Key, body.Value),
+			Version: fake.sharing.rulesVersion + 1, Undoes: body.Undoes}
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, true))
+		return
+	}
+	change := fake.saveRuleLocked(body.Key, body.Value, body.Undoes)
+	writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, false))
+}

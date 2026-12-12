@@ -19,7 +19,7 @@ const (
 )
 
 var pagesAccessCmd = &cobra.Command{
-	Use:   "access <site> [public|organisation|password]",
+	Use:   "access <site> [public|organisation|password|named]",
 	Short: "Show or set who can open a site",
 	Long: `Show who can open a site and where that comes from, or set it.
 
@@ -28,6 +28,9 @@ A site answers one audience on every alias:
   public        everyone with the address
   organisation  people in your organisation, after Ankra sign-in
   password      anyone with the site's password (user name ankra)
+  named         only the members, roles and projects it is shared with
+                ('ankra pages share'); needs Pages sharing for your
+                organisation
 
 The site's own setting decides. A site with no setting of its own yet is
 decided by the _access file of the version production serves, or by the
@@ -51,6 +54,10 @@ it again later. --rotate mints a new one, and --password-stdin sets your own
 (at least 12 characters) from stdin: a password is never taken as an
 argument, where it would land in shell history and the process list.
 
+A named site opens to nobody until it is shared: share it with
+'ankra pages share' before or after, and 'ankra pages sharing' shows who can
+open it.
+
 Setting access needs the permission to deploy the site, and so does
 --reveal.`,
 	Example: `  ankra pages access docs
@@ -58,6 +65,7 @@ Setting access needs the permission to deploy the site, and so does
   ankra pages access docs public --previews organisation
   ankra pages access docs password
   ankra pages access docs password --rotate
+  ankra pages access docs named
   printf '%s' "$SITE_PASSWORD" | ankra pages access docs password --password-stdin
   ankra pages access docs --reveal`,
 	Args: cobra.RangeArgs(1, 2),
@@ -71,7 +79,7 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 	siteName := args[0]
 	mode := ""
 	if len(args) == 2 {
-		parsed, parseError := pages.ParseAccessMode(args[1])
+		parsed, parseError := pages.ParseSiteAccessMode(args[1])
 		if parseError != nil {
 			return withExitCode(exitUsage, parseError)
 		}
@@ -176,6 +184,9 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		_, _ = fmt.Fprintf(out, "User name: %s\nPassword:  %s\n", pagesAccessUsername(access), change.Password)
 	case password != "":
 		_, _ = fmt.Fprintln(out, "\nThe site answers the password you set.")
+	case access.Mode == client.PagesAccessNamed:
+		_, _ = fmt.Fprintf(out, "\nShare it with 'ankra pages share %s <member|role:<name>|project:<name>>'; 'ankra pages sharing %s' shows who can open it.\n",
+			siteName, siteName)
 	}
 	return nil
 }
@@ -267,7 +278,7 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 		}
 	}
 	if access.DecidedBy != client.PagesAccessDecidedBySite {
-		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password'.\n",
+		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password|named'.\n",
 			siteName)
 	}
 }
