@@ -2340,6 +2340,14 @@ func (m mockClientAdapter) DiagnoseProxmoxBastion(a0 context.Context, a1 string)
 	}
 	return baseMock{}.DiagnoseProxmoxBastion(a0, a1)
 }
+func (m mockClientAdapter) DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error) {
+	if target, ok := m.target.(interface {
+		DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
+	}); ok {
+		return target.DiagnoseScalewayBastion(a0, a1)
+	}
+	return baseMock{}.DiagnoseScalewayBastion(a0, a1)
+}
 func (m mockClientAdapter) DiagnoseUpcloudBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error) {
 	if target, ok := m.target.(interface {
 		DiagnoseUpcloudBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
@@ -14506,6 +14514,9 @@ var _ interface {
 var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*scaleBoundsMock)(nil)
+var _ interface {
+	DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
+} = (*scalewayBastionMock)(nil)
 var _ interface {
 	GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error)
 } = (*scalewayBastionMock)(nil)
