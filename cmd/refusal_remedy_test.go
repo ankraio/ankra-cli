@@ -80,6 +80,20 @@ func TestRefusalRemedyIsNotSaidTwice(t *testing.T) {
 	}
 }
 
+func TestARemedyThatOnlyStartsLikeThePrintedOneIsStillSaid(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Run ankra pipeline train add 1.":                                true,
+		"Run ankra pipeline train add 1":                                 true,
+		"Run ankra pipeline train add 12.":                               false,
+		"Run ankra pipeline train add 1 --head-sha abc":                  false,
+		"Not ankra pipeline train add 12 but ankra pipeline train add 1": true,
+	} {
+		if got := isStatedIn(text, "ankra pipeline train add 1"); got != want {
+			t.Errorf("%q: stated %v, want %v", text, got, want)
+		}
+	}
+}
+
 // The refusal has to survive the request, the command's own wrapping and the
 // exit code to reach the terminal.
 func TestRefusalReachesTheTerminalFromEveryWriteLane(t *testing.T) {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"ankra/internal/client"
 )
@@ -43,7 +45,7 @@ func refusalRemedyLines(refused *client.Refusal, printed string) []string {
 	isQuotaRequestPrinted := strings.Contains(printed, managedQuotaTree.path+" request")
 	for _, refusal := range append([]client.Refusal{*refused}, refused.Additional...) {
 		stated, line := refusalRemedyLine(refusal.Remedy)
-		if stated == "" || strings.Contains(seen, stated) {
+		if stated == "" || isStatedIn(seen, stated) {
 			continue
 		}
 		if isQuotaRequestPrinted && refusal.Remedy.Kind == client.RemedyRequestQuota {
@@ -53,6 +55,23 @@ func refusalRemedyLines(refused *client.Refusal, printed string) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// isStatedIn reports whether text carries stated whole: `train add 12` does not
+// state `train add 1`, and a command with one more flag is another command.
+func isStatedIn(text string, stated string) bool {
+	for {
+		_, rest, isFound := strings.Cut(text, stated)
+		if !isFound {
+			return false
+		}
+		next, _ := utf8.DecodeRuneInString(rest)
+		isCutShort := unicode.IsLetter(next) || unicode.IsDigit(next) || strings.HasPrefix(rest, " --")
+		if rest == "" || !isCutShort {
+			return true
+		}
+		text = rest
+	}
 }
 
 // refusalRemedyLine words one remedy. stated is the part that must not be
