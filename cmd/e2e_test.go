@@ -2751,6 +2751,14 @@ func (m baseMock) UpdateScalewayBastionInstanceType(context.Context, string, str
 	return nil, false, errors.New("not implemented")
 }
 
+func (m baseMock) GetScalewayBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateScalewayBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetScalewayBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -3631,7 +3639,7 @@ func (m baseMock) ListAnkraCloudZones(credentialID string) (*client.AnkraCloudCa
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) ListAnkraCloudPlans(credentialID string) (*client.AnkraCloudCatalogResult, error) {
+func (m baseMock) ListAnkraCloudPlans(credentialID, zone string) (*client.AnkraCloudCatalogResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -3665,6 +3673,14 @@ func (m baseMock) AnkraCloudNodeCloudInitLog(clusterID, nodeID string) (*client.
 
 func (m baseMock) UpdateAnkraCloudBastionInstanceType(ctx context.Context, clusterID, plan string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) GetAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAnkraCloudBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) GetAnkraCloudBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
@@ -3793,6 +3809,14 @@ func (m baseMock) AwsNodeCloudInitLog(clusterID, nodeID string) (*client.NodeClo
 
 func (m baseMock) UpdateAwsBastionInstanceType(context.Context, string, string, bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	return nil, false, errors.New("not implemented")
+}
+
+func (m baseMock) GetAwsBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateAwsBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) GetAwsBastionHealth(clusterID string) (*client.BastionHealthResult, error) {
@@ -3991,6 +4015,10 @@ func (m baseMock) DiagnoseProxmoxBastion(ctx context.Context, clusterID string) 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetProxmoxClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4020,6 +4048,10 @@ func (m baseMock) ListProxmoxTemplates(credentialID, node string) ([]client.Prox
 }
 
 func (m baseMock) ListProxmoxSizes() ([]client.ProxmoxSize, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListProxmoxLeftBehindVMs(clusterID string) (*client.ProxmoxLeftBehindVMs, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -6841,6 +6873,14 @@ func (m baseMock) PrepareServiceDisconnection(context.Context, string, client.Se
 }
 
 func (m baseMock) ConfirmServiceDisconnection(context.Context, string, string, string) (*client.ServiceDisconnection, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PrepareServiceOwnerCredentialRotation(context.Context, string, client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceOwnerCredentialRotation(context.Context, string, string, string) (*client.ServiceOwnerCredentialRotation, error) {
 	return nil, errors.New("not implemented")
 }
 

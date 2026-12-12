@@ -307,9 +307,9 @@ var pagesDeleteCmd = &cobra.Command{
 	Use:   "delete <site>",
 	Short: "Delete a site and every deployment of it",
 	Long: `Delete a site, its aliases and every deployment of it. Its addresses stop
-serving at once. Your organisation can take the name again at any time, and
-for 30 days no other organisation can, so a link to the deleted site never
-opens someone else's page.`,
+serving at once. Your organisation can take the name again at any time. For
+30 days no other organisation can, so for that time a link to the deleted site
+cannot open another organisation's page.`,
 	Example: `  ankra pages delete docs
   ankra pages delete docs --yes`,
 	Args: cobra.ExactArgs(1),

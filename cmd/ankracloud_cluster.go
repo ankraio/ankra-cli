@@ -114,6 +114,7 @@ func init() {
 	ankraCloudNetworksCmd.Flags().String("zone", "", "Only list the networks in this zone")
 	ankraCloudPlansCmd.Flags().String("credential-id", "", ankraCloudCatalogCredentialUsage)
 	ankraCloudPlansCmd.Flags().String("cluster", "", "List the plans under an existing cluster's own credential instead")
+	ankraCloudPlansCmd.Flags().String("zone", "", "Show whether this zone has room for a new server of each plan now (not with --cluster)")
 	ankraCloudCPUPoolsCmd.Flags().String("credential-id", "", ankraCloudCatalogCredentialUsage)
 	ankraCloudCPUPoolsCmd.Flags().String("zone", "", "Zone whose CPU pools to list (required unless --cluster is given)")
 	ankraCloudCPUPoolsCmd.Flags().String("cluster", "", "List the CPU pools of an existing cluster's zone under its own credential instead")
@@ -367,7 +368,8 @@ var ankraCloudPreflightCmd = &cobra.Command{
 	Use:   "preflight",
 	Short: "Validate an Ankra Cloud cluster create request without provisioning",
 	Long: `Run the Ankra Cloud create preflight: credential, zone, plan and template
-availability and the network, without building anything.
+availability, the zone's room for each plan the cluster uses (the capacity
+checks), and the network, without building anything.
 
 Takes the same flags as 'create'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -589,6 +591,12 @@ credential can create, for browsing before creating a cluster. Pass
 list the plans under an existing cluster's own credential (for node groups and
 control-plane or bastion resizes).
 
+With --zone, the Available column says whether that zone has room for a new
+server of each plan now, the answer the create preflight refuses on, and why
+not when it has none. "unknown" means the room could not be read; Ankra Cloud
+still checks room as it creates each server. Without --zone a plan is
+available when it is still sold.
+
 CPU pool is the pool a plan pins its servers to, which decides the CPU they
 get; '-' means the plan pins none and a server may land in any pool of its
 zone. 'ankra cluster ankracloud cpu-pools' shows each pool's CPU model and
@@ -596,19 +604,23 @@ x86-64 level.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		credentialID, _ := cmd.Flags().GetString("credential-id")
 		clusterArgument, _ := cmd.Flags().GetString("cluster")
+		zone, _ := cmd.Flags().GetString("zone")
 		if credentialID != "" && clusterArgument != "" {
 			return withExitCode(exitUsage, errors.New("pass --credential-id or --cluster, not both"))
 		}
 		var result *client.AnkraCloudCatalogResult
 		var listError error
 		if clusterArgument != "" {
+			if zone != "" {
+				return withExitCode(exitUsage, errors.New("--zone is for browsing before a create; the plans of a cluster are listed without a zone's room"))
+			}
 			clusterID, resolveError := resolveClusterArg(clusterArgument)
 			if resolveError != nil {
 				return resolveError
 			}
 			result, listError = apiClient.ListAnkraCloudClusterPlans(clusterID)
 		} else {
-			result, listError = apiClient.ListAnkraCloudPlans(credentialID)
+			result, listError = apiClient.ListAnkraCloudPlans(credentialID, zone)
 		}
 		if listError != nil {
 			return ankraCloudCatalogError("listing Ankra Cloud plans", credentialID, listError)
@@ -628,10 +640,6 @@ x86-64 level.`,
 		plansTable.AppendHeader(table.Row{"Plan", "Family", "vCPU", "Memory", "Disk (GiB)", "Hourly", "Monthly", "CPU pool", "Available"})
 		anyFillsHost := false
 		for _, plan := range result.Plans {
-			available := "yes"
-			if !plan.Available {
-				available = "no"
-			}
 			cores, memory := strconv.Itoa(plan.Cores), "-"
 			if plan.MemoryMebibytes > 0 {
 				memory = formatBytesGiB(int64(plan.MemoryMebibytes) * 1024 * 1024)
@@ -643,10 +651,11 @@ x86-64 level.`,
 				hourly, monthly = "host fee", "host fee"
 			}
 			plansTable.AppendRow(table.Row{
-				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, ankraCloudPlanPool(plan), available,
+				plan.Name, plan.Family, cores, memory, plan.StorageGibibytes, hourly, monthly, ankraCloudPlanPool(plan), ankraCloudPlanAvailability(plan),
 			})
 		}
 		plansTable.Render()
+		printAnkraCloudRoomNote(result)
 		if anyFillsHost {
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "\nA whole-host plan takes a whole host of the account's own: the host decides its "+
 				"vCPUs and memory, and the host's platform fee pays for it.")
@@ -654,6 +663,63 @@ x86-64 level.`,
 		printAnkraCloudPricingNote(result)
 		return nil
 	},
+}
+
+// ankraCloudPlanAvailability is a plan's Available cell: yes, no with the
+// reason, or unknown when the zone's room for it could not be read.
+func ankraCloudPlanAvailability(plan client.AnkraCloudPlan) string {
+	// An unread room is never a negative, whatever Available says.
+	if plan.AvailabilityStatus == "unknown" {
+		return "unknown"
+	}
+	if plan.Available {
+		return "yes"
+	}
+	switch plan.UnavailableReason {
+	case "withdrawn":
+		return "no (withdrawn)"
+	case "sold_out":
+		return "no (sold out)"
+	case "no_capacity":
+		return "no (no room)"
+	case "":
+		return "no"
+	default:
+		return "no (" + plan.UnavailableReason + ")"
+	}
+}
+
+// ankraCloudRoomNoteReasons caps how many distinct reasons for an unknown
+// room the note lists; the table already marks every such plan.
+const ankraCloudRoomNoteReasons = 3
+
+// printAnkraCloudRoomNote says, on stderr, which zone the plans' room was
+// read for and, when it could not be read for some plans, why: each distinct
+// reason once, up to ankraCloudRoomNoteReasons of them.
+func printAnkraCloudRoomNote(result *client.AnkraCloudCatalogResult) {
+	if result.AvailabilityZone == "" {
+		return
+	}
+	note := "\nAvailable is the room in " + result.AvailabilityZone +
+		" for one new server of each plan now; Ankra Cloud checks room again for each server it creates."
+	seen := map[string]bool{}
+	var reasons []string
+	for _, plan := range result.Plans {
+		if plan.AvailabilityStatus != "unknown" || plan.AvailabilityDetail == "" || seen[plan.AvailabilityDetail] {
+			continue
+		}
+		seen[plan.AvailabilityDetail] = true
+		reasons = append(reasons, plan.AvailabilityDetail)
+	}
+	for index, reason := range reasons {
+		if index == ankraCloudRoomNoteReasons {
+			note += fmt.Sprintf("\n... and %d more reasons; the Available column marks every plan whose room is unknown.",
+				len(reasons)-ankraCloudRoomNoteReasons)
+			break
+		}
+		note += "\nRoom unknown: " + reason
+	}
+	fmt.Fprintln(os.Stderr, text.FgYellow.Sprint(note))
 }
 
 // ankraCloudPlanPool renders the CPU pool a plan pins its servers to, the

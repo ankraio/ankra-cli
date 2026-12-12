@@ -134,6 +134,19 @@ type fakeServicesPlatform struct {
 	disconnectionNetworkReason   string
 	disconnections               map[string]map[string]any
 	disconnectionPrepares        int
+	// The credential rotation lane (managed_services_rotate_test.go):
+	// rotationMethod is the method every plan names ("" for PostgreSQL's);
+	// rotationConfirmConflict answers every confirm with the platform's 409;
+	// rotationProgress are the successive state and effect pairs the
+	// confirmations answer, the last one repeating.
+	rotationMethod          string
+	rotationConfirmConflict bool
+	rotationProgress        [][2]string
+	rotations               map[string]map[string]any
+	rotationConfirms        int
+	// rotationAskFailures answers that many repeated confirmations with a
+	// 502 before answering them.
+	rotationAskFailures int
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
@@ -281,6 +294,9 @@ func newFakeServicesPlatform(t *testing.T) *fakeServicesPlatform {
 	previousProbeInterval := connectionProbePollInterval
 	connectionProbePollInterval = 0
 	t.Cleanup(func() { connectionProbePollInterval = previousProbeInterval })
+	previousRotationInterval := serviceRotationPollInterval
+	serviceRotationPollInterval = 0
+	t.Cleanup(func() { serviceRotationPollInterval = previousRotationInterval })
 	return platform
 }
 
@@ -620,6 +636,10 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		platform.servePrepareDisconnection(writer, bodyBytes)
 	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/disconnections/") && strings.HasSuffix(path, "/confirm"):
 		platform.serveConfirmDisconnection(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/disconnections/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodPost && path == instancePath+"/credential-rotations":
+		platform.servePrepareRotation(writer, bodyBytes)
+	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/credential-rotations/") && strings.HasSuffix(path, "/confirm"):
+		platform.serveConfirmRotation(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/credential-rotations/"), "/confirm"), bodyBytes)
 	case request.Method == http.MethodPost && path == instancePath+"/retirements":
 		var body client.ServiceRetirementRequest
 		_ = json.Unmarshal(bodyBytes, &body)
@@ -808,7 +828,7 @@ func runServicesCommand(t *testing.T, platform *fakeServicesPlatform, input stri
 
 func TestServicesCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
-		"":            {"list", "get", "setup", "delete", "connect", "disconnect", "packages", "policy", "consumers", "reviews", "retirements"},
+		"":            {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "packages", "policy", "consumers", "reviews", "retirements"},
 		"packages":    {"list", "get", "init", "publish", "propose", "probe", "collisions"},
 		"policy":      {"get", "set"},
 		"consumers":   {"list", "get", "bind", "unbind"},

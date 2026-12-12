@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// The seven creates whose request takes a GitOps source send a Bitbucket
-// Cloud one, named by its workspace and repository slug, as well as the
-// GitHub one they always sent.
+// The nine creates whose request takes a GitOps source send a Bitbucket
+// Cloud one, named by its workspace and repository slug, as well as a GitHub
+// one. Proxmox VE and HPE Morpheus joined them with ankra-ujbj6s.18.
 func TestCreateSendsTheGitopsSource(t *testing.T) {
 	for _, testCase := range createParityCases() {
 		t.Run(testCase.provider, func(subtest *testing.T) {
@@ -120,5 +120,28 @@ func TestCreateGitopsHelpNamesBitbucketCloud(t *testing.T) {
 				t.Errorf("%s --%s help = %v, want it to say %q", testCase.provider, name, flag, want)
 			}
 		}
+	}
+}
+
+// On Proxmox VE and HPE Morpheus the cluster is connected to its GitOps
+// repository when the networking stack is published, so a repository with
+// --include-networking=false is refused before the create is sent (exit 2),
+// as the platform refuses it (ankra-ujbj6s.18).
+func TestOnPremisesCreateRefusesAGitopsRepositoryWithoutNetworking(t *testing.T) {
+	for _, testCase := range createParityCases() {
+		if testCase.provider != "proxmox" && testCase.provider != "morpheus" {
+			continue
+		}
+		t.Run(testCase.provider, func(subtest *testing.T) {
+			mock := &createParityMock{}
+			runError := runCreateParity(subtest, mock, testCase, "--include-networking=false",
+				"--gitops-credential-name", "gh-prod", "--gitops-repository", "acme/platform")
+			expectCreateRefused(subtest, mock, runError, "a GitOps repository needs the networking stack")
+
+			withoutGitops := &createParityMock{}
+			if createError := runCreateParity(subtest, withoutGitops, testCase, "--include-networking=false"); createError != nil {
+				subtest.Fatalf("a create without networking and without GitOps must still be sent: %v", createError)
+			}
+		})
 	}
 }

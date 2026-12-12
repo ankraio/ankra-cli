@@ -10,8 +10,8 @@ import (
 )
 
 // The GitOps source of a self-managed create, registered and read once for
-// the seven creates whose request takes one (Hetzner, OVHcloud, UpCloud,
-// DigitalOcean, Scaleway, AWS and Ankra Cloud). The source is a GitHub
+// the nine creates whose request takes one (Hetzner, OVHcloud, UpCloud,
+// DigitalOcean, Scaleway, AWS, Ankra Cloud, Proxmox VE and HPE Morpheus). The source is a GitHub
 // repository (the default) or a Bitbucket Cloud one, named by its workspace
 // and repository slug. The platform refuses a source whose members disagree;
 // each refusal is made here first (exit 2), so a mistyped combination is
