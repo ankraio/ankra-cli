@@ -2860,6 +2860,14 @@ func (m mockClientAdapter) GetAnkraCloudAccountQuotas(a0 string) (*client.Cluste
 	}
 	return baseMock{}.GetAnkraCloudAccountQuotas(a0)
 }
+func (m mockClientAdapter) GetAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetAnkraCloudBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetAnkraCloudBastionAllowedIPs(a0, a1)
+}
 func (m mockClientAdapter) GetAnkraCloudBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetAnkraCloudBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -3283,6 +3291,14 @@ func (m mockClientAdapter) GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, e
 		return target.GetAwsAccessInfo(a0)
 	}
 	return baseMock{}.GetAwsAccessInfo(a0)
+}
+func (m mockClientAdapter) GetAwsBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetAwsBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetAwsBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetAwsBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetAwsBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -4763,6 +4779,14 @@ func (m mockClientAdapter) GetRun(a0 string) (*client.Run, error) {
 		return target.GetRun(a0)
 	}
 	return baseMock{}.GetRun(a0)
+}
+func (m mockClientAdapter) GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
+	if target, ok := m.target.(interface {
+		GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+	}); ok {
+		return target.GetScalewayBastionAllowedIPs(a0, a1)
+	}
+	return baseMock{}.GetScalewayBastionAllowedIPs(a0, a1)
 }
 func (m mockClientAdapter) GetScalewayBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
@@ -10208,6 +10232,14 @@ func (m mockClientAdapter) UpdateAlertRule(a0 string, a1 map[string]any) (*clien
 	}
 	return baseMock{}.UpdateAlertRule(a0, a1)
 }
+func (m mockClientAdapter) UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateAnkraCloudBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateAnkraCloudBastionAllowedIPs(a0, a1, a2)
+}
 func (m mockClientAdapter) UpdateAnkraCloudBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
 		UpdateAnkraCloudBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
@@ -10319,6 +10351,14 @@ func (m mockClientAdapter) UpdateAvuraRecord(a0 context.Context, a1 string, a2 s
 		return target.UpdateAvuraRecord(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateAvuraRecord(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateAwsBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateAwsBastionAllowedIPs(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateAwsBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -10871,6 +10911,14 @@ func (m mockClientAdapter) UpdateRegistryStorageAddon(a0 context.Context, a1 int
 		return target.UpdateRegistryStorageAddon(a0, a1, a2)
 	}
 	return baseMock{}.UpdateRegistryStorageAddon(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
+	if target, ok := m.target.(interface {
+		UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+	}); ok {
+		return target.UpdateScalewayBastionAllowedIPs(a0, a1, a2)
+	}
+	return baseMock{}.UpdateScalewayBastionAllowedIPs(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateScalewayBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -12066,10 +12114,22 @@ var _ interface {
 	GetOvhBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
+	GetScalewayBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateAnkraCloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateAwsBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
 	UpdateHetznerBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	UpdateOvhBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
+} = (*bastionAllowedIPsMock)(nil)
+var _ interface {
+	UpdateScalewayBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
 } = (*bastionAllowedIPsMock)(nil)
 var _ interface {
 	DiagnoseHetznerBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
