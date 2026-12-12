@@ -34,13 +34,19 @@ func printRefusalRemedies(out io.Writer, err error) {
 
 // refusalRemedyLines is what to print after printed, the sentence already on
 // the terminal: one line per remedy, the refusal's own first. A remedy the
-// sentence already states is left out, so no command is shown twice.
+// sentence already states is left out, so no command is shown twice. The
+// platform's `detail` words every quota request of the refusal in full, so a
+// sentence that has one is left to say them all.
 func refusalRemedyLines(refused *client.Refusal, printed string) []string {
 	var lines []string
 	seen := printed
+	isQuotaRequestPrinted := strings.Contains(printed, managedQuotaTree.path+" request")
 	for _, refusal := range append([]client.Refusal{*refused}, refused.Additional...) {
 		stated, line := refusalRemedyLine(refusal.Remedy)
 		if stated == "" || strings.Contains(seen, stated) {
+			continue
+		}
+		if isQuotaRequestPrinted && refusal.Remedy.Kind == client.RemedyRequestQuota {
 			continue
 		}
 		seen += "\n" + stated
@@ -57,7 +63,16 @@ func refusalRemedyLine(remedy client.RefusalRemedy) (stated string, line string)
 	switch remedy.Kind {
 	case client.RemedyRequestQuota:
 		if command := quotaRequestCommand(remedy); command != "" {
-			return command, "Request a higher limit with: " + command
+			line := "Request a higher limit with: " + command
+			if strings.Contains(command, unknownCredentialPlaceholder) {
+				line += "\nAnkra could not tell which Ankra Cloud credential this is about. Put its id in --credential-id: " +
+					"without it the request raises the limits of the organisation's built-in account."
+			}
+			return command, line
+		}
+		if remedy.Target != nil && remedy.Target.URL != "" && !strings.Contains(remedy.Instruction, remedy.Target.URL) {
+			return firstNonEmptyString(remedy.Instruction, remedy.Target.URL),
+				strings.TrimSpace(remedy.Instruction + " " + remedy.Target.URL)
 		}
 		return remedy.Instruction, remedy.Instruction
 	case client.RemedyUseMergeTrain:

@@ -30,7 +30,9 @@ func TestRefusalRemedyLinePerKind(t *testing.T) {
 				" --servers 12 --storage-gb 500 --private-networks 3"},
 		{"quota on an unknown credential", client.RefusalRemedy{Kind: client.RemedyRequestQuota, CredentialSource: client.RefusalCredentialUnknown,
 			Target: limits(map[string]int64{"cores": 14})},
-			"Request a higher limit with: ankra cluster managed quota request --credential-id <credential id> --cores 14"},
+			"Request a higher limit with: ankra cluster managed quota request --credential-id <credential id> --cores 14\n" +
+				"Ankra could not tell which Ankra Cloud credential this is about. Put its id in --credential-id: " +
+				"without it the request raises the limits of the organisation's built-in account."},
 		{"a credential id that is not one shell word", client.RefusalRemedy{Kind: client.RemedyRequestQuota,
 			CredentialSource: client.RefusalCredentialStored, CredentialID: "a; reboot", Target: limits(map[string]int64{"cores": 14})},
 			"Request a higher limit with: ankra cluster managed quota request --credential-id 'a; reboot' --cores 14"},
@@ -38,6 +40,8 @@ func TestRefusalRemedyLinePerKind(t *testing.T) {
 			Target: limits(map[string]int64{"cores": 14, "quantum_cores": 2})}, ""},
 		{"quota raised at the provider", client.RefusalRemedy{Kind: client.RemedyRequestQuota, Instruction: "Raise the limit in the provider's console."},
 			"Raise the limit in the provider's console."},
+		{"quota raised at the provider's page", client.RefusalRemedy{Kind: client.RemedyRequestQuota, Instruction: "Ask the provider.",
+			Target: &client.RefusalTarget{URL: "https://example.com/quotas"}}, "Ask the provider. https://example.com/quotas"},
 		{"merge train", client.RefusalRemedy{Kind: client.RemedyUseMergeTrain, Target: &client.RefusalTarget{PullRequestNumber: 12}},
 			"Add it to the merge train, from a checkout of the repository: ankra pipeline train add 12"},
 		{"merge train without a pull request", client.RefusalRemedy{Kind: client.RemedyUseMergeTrain}, ""},
@@ -68,6 +72,8 @@ func TestRefusalRemedyIsNotSaidTwice(t *testing.T) {
 	if lines := refusalRemedyLines(refused, "Too many cores."); len(lines) != 2 {
 		t.Errorf("a remedy shared by two refusals is one line: %q", lines)
 	}
+	refused.Additional = append(refused.Additional, client.Refusal{Remedy: client.RefusalRemedy{Kind: client.RemedyRequestQuota,
+		Target: &client.RefusalTarget{Limits: map[string]int64{"cores": 15}}}})
 	printed := "Too many cores. Request a higher limit with `ankra cluster managed quota request --cores 14`."
 	if lines := refusalRemedyLines(refused, printed); len(lines) != 1 || !strings.Contains(lines[0], "train add 12") {
 		t.Errorf("a command the sentence already carries must not be printed again: %q", lines)
