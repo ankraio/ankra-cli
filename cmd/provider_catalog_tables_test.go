@@ -4,6 +4,7 @@ package cmd
 // help on the providers whose stop powers the servers off (ankra-ujbj6s.14).
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -40,10 +41,15 @@ func TestScalewayAndAwsStopHelpSaysTheServersArePoweredOffAndWhatKeepsBilling(t 
 
 type digitaloceanSizesMock struct{}
 
+func digitaloceanHourly(price float64) *float64 { return &price }
+
 func (digitaloceanSizesMock) ListDigitaloceanSizes(credentialID, region string) ([]client.DigitaloceanSize, error) {
 	return []client.DigitaloceanSize{
-		{Slug: "s-1vcpu-512mb-10gb", Description: "Basic", Vcpus: 1, Memory: 512, Disk: 10, PriceMonthly: 4, Available: true},
-		{Slug: "g-2vcpu-8gb", Description: "General Purpose", Vcpus: 2, Memory: 8192, Disk: 25, PriceMonthly: 63, Available: true},
+		{Slug: "s-1vcpu-512mb-10gb", Description: "Basic", Vcpus: 1, Memory: 512, Disk: 10, PriceMonthly: 4,
+			PriceHourly: digitaloceanHourly(0.00893), Regions: []string{"ams3", "fra1", "nyc1"}, Available: true},
+		{Slug: "g-2vcpu-8gb", Description: "General Purpose", Vcpus: 2, Memory: 8192, Disk: 25, PriceMonthly: 63,
+			Regions: []string{"nyc1"}, Available: true},
+		{Slug: "c-2", Description: "CPU-Optimized", Vcpus: 2, Memory: 4096, Disk: 25, PriceMonthly: 42, Available: true},
 	}, nil
 }
 
@@ -64,6 +70,52 @@ func TestDigitaloceanSizesShowsTheFamilyAndMemoryBelowOneGiB(t *testing.T) {
 	}
 	if general := awsTableRow(output, "g-2vcpu-8gb"); !strings.Contains(general, "8 GiB RAM") || !strings.Contains(general, "General Purpose") {
 		t.Errorf("8 GiB size line = %q", general)
+	}
+}
+
+// The platform sends DigitalOcean's hourly price and the regions a size is
+// offered in (ankra-ujbj6s.38): the table shows the hourly price and the
+// region count, and says "-" for either when the platform sent none rather
+// than printing a free size or one offered nowhere.
+func TestDigitaloceanSizesShowsTheHourlyPriceAndTheRegionCount(t *testing.T) {
+	setMockClient(t, digitaloceanSizesMock{})
+	t.Cleanup(func() { resetTreeFlags(t, digitaloceanSizesCmd) })
+	var runError error
+	output := captureStdout(t, func() {
+		_, runError = executeCommand("cluster", "digitalocean", "sizes", "--credential-id", "cred-1")
+	})
+	if runError != nil {
+		t.Fatalf("sizes: %v", runError)
+	}
+	if small := awsTableRow(output, "s-1vcpu-512mb-10gb"); !strings.Contains(small, "$4.00/mo, $0.0089/h, 3 regions") {
+		t.Errorf("priced size line = %q", small)
+	}
+	if general := awsTableRow(output, "g-2vcpu-8gb"); !strings.Contains(general, "$-/h, 1 region,") {
+		t.Errorf("a size with no hourly price says so: %q", general)
+	}
+	if optimized := awsTableRow(output, "c-2"); !strings.Contains(optimized, "$-/h, regions: -") {
+		t.Errorf("a size the platform sent no regions for says so: %q", optimized)
+	}
+}
+
+func TestDigitaloceanSizesJSONCarriesTheHourlyPriceAndTheRegions(t *testing.T) {
+	output, _, runError := runProviderCatalogCommand(t, digitaloceanSizesMock{},
+		"digitalocean", "sizes", "--credential-id", "cred-1", "-o", "json")
+	if runError != nil {
+		t.Fatalf("sizes -o json: %v", runError)
+	}
+	var sizes []map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &sizes); decodeError != nil {
+		t.Fatalf("stdout is not a JSON list: %v\n%s", decodeError, output)
+	}
+	if len(sizes) != 3 {
+		t.Fatalf("sizes = %v", sizes)
+	}
+	if sizes[0]["price_hourly"] != 0.00893 || len(sizes[0]["regions"].([]any)) != 3 {
+		t.Errorf("priced size = %v", sizes[0])
+	}
+	if hourly, present := sizes[1]["price_hourly"]; !present || hourly != nil {
+		t.Errorf("an unpriced size keeps price_hourly null, got %v", sizes[1])
 	}
 }
 
