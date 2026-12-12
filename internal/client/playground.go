@@ -1,8 +1,7 @@
 package client
 
-// Playground: a real, writable vcluster Ankra provisions for the
-// organisation on its shared playground host. Every organisation may hold
-// one.
+// Playground: a real, writable Kubernetes cluster Ankra creates for the
+// organisation on Ankra Cloud. Every organisation may hold one.
 
 import (
 	"bytes"
@@ -44,7 +43,21 @@ type PlaygroundStatus struct {
 	// TrialExpiresAt is when the trial ends, null for anything that is not a
 	// live trial.
 	TrialExpiresAt *string `json:"trial_expires_at"`
+	// Shape is what the playground runs on: PlaygroundShapeDevCluster or
+	// PlaygroundShapeManaged. Null from a platform that does not say.
+	Shape *string `json:"shape"`
+	// ExpectedReadySeconds is how long a playground of its shape usually
+	// takes from order to ready. Null from a platform that does not say.
+	ExpectedReadySeconds *int `json:"expected_ready_seconds"`
 }
+
+// Playground shapes the status reports.
+const (
+	// PlaygroundShapeDevCluster is an Ankra Cloud dev cluster: one server.
+	PlaygroundShapeDevCluster = "dev_cluster"
+	// PlaygroundShapeManaged is an Ankra Cloud Kubernetes cluster.
+	PlaygroundShapeManaged = "managed"
+)
 
 // PlaygroundPlan is one orderable playground size with its price.
 type PlaygroundPlan struct {
@@ -138,9 +151,9 @@ func (e *PlaygroundExistsError) Unwrap() error {
 // CreatePlayground provisions the organisation's playground at the given
 // size; an empty planID orders the free trial. A 409 means one already
 // exists and comes back as a *PlaygroundExistsError naming it; a 503 means
-// the shared host is at capacity; a 402 means a paid size needs a billing
-// plan. Every refusal carries the server's detail text through the shared
-// unexpected-response error.
+// the playground cannot be created right now; a 402 means the organisation's
+// Ankra Cloud account needs a payment method first. Every refusal carries the
+// server's detail text through the shared unexpected-response error.
 func (c *Client) CreatePlayground(planID string) (*CreatePlaygroundResult, error) {
 	url := fmt.Sprintf("%s/api/v1/org/clusters/playground", c.BaseURL)
 	var body any
@@ -201,20 +214,55 @@ func ExistingPlaygroundID(err error) string {
 	return ""
 }
 
-// ResizePlaygroundResult is the resize POST body.
+// ResizePlaygroundResult is the resize POST body. Message, RestartsServer
+// and Disk are what an Ankra Cloud playground's resize answers; an older
+// platform leaves them out.
 type ResizePlaygroundResult struct {
-	ClusterID string                `json:"cluster_id"`
-	Plan      PlaygroundOrderedPlan `json:"plan"`
+	ClusterID      string                `json:"cluster_id"`
+	Plan           PlaygroundOrderedPlan `json:"plan"`
+	RestartsServer bool                  `json:"restarts_server,omitempty"`
+	Message        string                `json:"message,omitempty"`
+	Disk           *PlaygroundDiskGrowth `json:"disk,omitempty"`
 }
 
-// ResizePlayground changes a paid playground to another paid size in place:
-// only the namespace quota and the price change (billed pro-rata across the
-// change), nothing deployed inside is touched.
+// PlaygroundDiskGrowth is the disk growth a resize with a disk size
+// started: the size the disk had (0 when the platform did not say), the
+// size asked for, and the Ankra Cloud operation growing it.
+type PlaygroundDiskGrowth struct {
+	FromGB      int    `json:"from_gb"`
+	ToGB        int    `json:"to_gb"`
+	OperationID string `json:"operation_id"`
+}
+
+type resizePlaygroundDiskRequest struct {
+	DiskGB int `json:"disk_gb"`
+}
+
+// ResizePlayground moves a playground's server to another Ankra Cloud plan in
+// place. Ankra Cloud stops the server, moves it to the new plan and starts it
+// again, and bills the new plan to the organisation's Ankra Cloud account from
+// the change. A trial keeps its size, and a plan the playground cannot move
+// to is refused with the plans it can.
 func (c *Client) ResizePlayground(clusterID string, planID string) (*ResizePlaygroundResult, error) {
 	url := fmt.Sprintf("%s/api/v1/org/clusters/playground/%s/resize",
 		c.BaseURL, neturl.PathEscape(clusterID))
 	var result ResizePlaygroundResult
 	if err := c.postCSRFJSON(url, createPlaygroundRequest{Plan: planID}, &result, "resize playground"); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ResizePlaygroundDisk grows an Ankra Cloud playground's disk to diskGB
+// without changing its plan. Ankra Cloud grows the disk while the
+// playground runs, then restarts its server so the node sees the new size,
+// and bills the disk beyond what the plan includes. The disk only grows, and
+// a trial keeps its disk.
+func (c *Client) ResizePlaygroundDisk(clusterID string, diskGB int) (*ResizePlaygroundResult, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/playground/%s/resize",
+		c.BaseURL, neturl.PathEscape(clusterID))
+	var result ResizePlaygroundResult
+	if err := c.postCSRFJSON(url, resizePlaygroundDiskRequest{DiskGB: diskGB}, &result, "grow playground disk"); err != nil {
 		return nil, err
 	}
 	return &result, nil

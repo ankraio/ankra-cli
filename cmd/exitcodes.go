@@ -97,6 +97,13 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &invalidCloudPolicy) {
 		return exitUsage
 	}
+	if errors.Is(err, client.ErrWAFNotFound) {
+		return exitNotFound
+	}
+	var wafRefusal *client.WAFRefusalError
+	if errors.As(err, &wafRefusal) {
+		return exitUsage
+	}
 	// A cluster access request the organisation access policy refused (a
 	// role above the ceiling, a missing or too long --expires, a missing
 	// --reason) is fixed by changing the invocation, not the caller's role:

@@ -62,20 +62,77 @@ func (c *Client) getJSON(url string, target interface{}) error {
 		return err
 	}
 	defer closeBody(resp)
-	if resp.StatusCode == http.StatusUnauthorized {
-		return ErrUnauthorized
-	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := readResponseBody(resp)
-		if denied := PermissionDeniedFromResponse(resp.StatusCode, body); denied != nil {
-			return denied
-		}
-		if restricted := BillingRestrictedFromResponse(body); restricted != nil {
-			return restricted
-		}
-		return newUnexpectedResponseErrorWithMessage(resp.StatusCode, fmt.Sprintf("unexpected status: %s", resp.Status))
+		return readErrorFromResponse(resp.StatusCode, resp.Status, body)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, maxResponseBodySize)).Decode(target)
+}
+
+// readErrorFromResponse is the error a read (getJSON and the reads built
+// like it) answers for any status but 200: ErrUnauthorized for a 401, the
+// RBAC and billing refusals, then the platform's own reason, so the user
+// reads why the read failed and not only that it did. The reason is the
+// body's `detail` sentence, else its problem+json `title` when that says
+// more than the status line, else the redacted, truncated body. Only an
+// empty body leaves the bare "unexpected status: <status>". The status
+// code rides on the *UnexpectedResponseError either way, so the exit code
+// a script sees does not change.
+//
+// getJSON answered the bare status line for every refusal from the first
+// release on, so `ankra cluster proxmox hosts` printed "unexpected status:
+// 400 Bad Request" where the platform had said the Proxmox VE API refused
+// the connection (ankra-ujbj6s.1; ankra-fx388 was closed against a platform
+// pull request that never changed the CLI).
+func readErrorFromResponse(statusCode int, status string, body []byte) error {
+	if statusCode == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if denied := PermissionDeniedFromResponse(statusCode, body); denied != nil {
+		return denied
+	}
+	if restricted := BillingRestrictedFromResponse(body); restricted != nil {
+		return restricted
+	}
+	if strings.TrimSpace(status) == "" {
+		status = strings.TrimSpace(fmt.Sprintf("%d %s", statusCode, http.StatusText(statusCode)))
+	}
+	unexpected := "unexpected status: " + status
+	if detail := strings.TrimSpace(detailFromBody(body)); detail != "" {
+		if statusCode == http.StatusNotFound && detail == RouterNotFoundDetail {
+			// The router's answer for a path it does not serve says
+			// nothing on its own, so the message keeps the status line;
+			// Detail still records it for the callers that tell a
+			// route the platform does not serve from a handler's 404.
+			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
+		}
+		return newBackendDetailError(statusCode, detail)
+	}
+	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
+		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
+	}
+	if trimmed := strings.TrimSpace(string(body)); trimmed != "" {
+		return newUnexpectedResponseErrorWithMessage(statusCode,
+			unexpected+": "+redactedBodyForError([]byte(trimmed), readErrorBodyLimit))
+	}
+	return newUnexpectedResponseErrorWithMessage(statusCode, unexpected)
+}
+
+// readErrorBodyLimit caps the body a read's error quotes when the body
+// carries no detail or title: enough for a proxy's one-line answer, short
+// enough that an HTML error page does not bury the status line.
+const readErrorBodyLimit = 300
+
+// titleFromBody extracts the problem+json (RFC 9457) `title` string from an
+// error body, "" when the body is not JSON or has no string title.
+func titleFromBody(body []byte) string {
+	var parsed struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Title)
 }
 
 func parseJSON(data []byte, target interface{}) error {
@@ -122,32 +179,10 @@ func (c *Client) sendJSONThrough(ctx context.Context, httpClient *http.Client, m
 		return fmt.Errorf("create request: %w", requestError)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+c.Token)
 
-	response, doError := httpClient.Do(request)
-	if doError != nil {
-		return fmt.Errorf("request failed: %w", doError)
-	}
-	defer closeBody(response)
-
-	body, readError := readResponseBody(response)
-	if readError != nil {
-		return fmt.Errorf("read response: %w", readError)
-	}
-	if response.StatusCode == http.StatusUnauthorized {
-		return ErrUnauthorized
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		if denied := PermissionDeniedFromResponse(response.StatusCode, body); denied != nil {
-			return denied
-		}
-		if restricted := BillingRestrictedFromResponse(body); restricted != nil {
-			return restricted
-		}
-		if detail := detailFromBody(body); detail != "" {
-			return newBackendDetailError(response.StatusCode, detail)
-		}
-		return newUnexpectedResponseError("request failed", response.StatusCode, redactedBodyForError(body, 500))
+	body, sendError := c.sendAuthenticated(httpClient, request)
+	if sendError != nil {
+		return sendError
 	}
 	if target == nil {
 		return nil
@@ -156,6 +191,74 @@ func (c *Client) sendJSONThrough(ctx context.Context, httpClient *http.Client, m
 		return fmt.Errorf("parse response: %w", unmarshalError)
 	}
 	return nil
+}
+
+// getAccepting reads url with a GET bound to ctx, asking for the media type
+// accept names, and answers the body of a 2xx. It is for a route that can
+// answer something other than JSON, such as a report rendered as markdown;
+// it goes the way every JSON call goes (sendAuthenticated), so a refusal
+// reads as it does there.
+func (c *Client) getAccepting(ctx context.Context, url string, accept string) ([]byte, error) {
+	request, requestError := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if requestError != nil {
+		return nil, fmt.Errorf("create request: %w", requestError)
+	}
+	request.Header.Set("Accept", accept)
+	return c.sendAuthenticated(c.HTTP, request)
+}
+
+// sendAuthenticated sends request with the client's bearer token through
+// httpClient and answers the body of a 2xx, or the error errorFromResponse
+// answers for any other status. It is the one place a request is sent and
+// its answer read, for JSON calls (sendJSONThrough) and others
+// (getAccepting) alike.
+func (c *Client) sendAuthenticated(httpClient *http.Client, request *http.Request) ([]byte, error) {
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+	response, doError := httpClient.Do(request)
+	if doError != nil {
+		return nil, fmt.Errorf("request failed: %w", doError)
+	}
+	defer closeBody(response)
+
+	body, readError := readResponseBody(response)
+	if readError != nil {
+		return nil, fmt.Errorf("read response: %w", readError)
+	}
+	if responseError := errorFromResponse(response.StatusCode, body); responseError != nil {
+		return nil, responseError
+	}
+	return body, nil
+}
+
+// errorFromResponse is the error sendJSON answers for a status that is not
+// 2xx, nil for a 2xx: ErrUnauthorized for a 401, the RBAC and billing
+// refusals, the backend's detail sentence, else the redacted body. A caller
+// that reads one refusal's body as a document of its own (the Overview
+// layout's 409) answers that one first and hands every other status here.
+func errorFromResponse(statusCode int, body []byte) error {
+	if statusCode == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if statusCode >= 200 && statusCode < 300 {
+		return nil
+	}
+	if denied := PermissionDeniedFromResponse(statusCode, body); denied != nil {
+		return denied
+	}
+	if restricted := BillingRestrictedFromResponse(body); restricted != nil {
+		return restricted
+	}
+	if detail := detailFromBody(body); detail != "" {
+		return newBackendDetailError(statusCode, detail)
+	}
+	unexpected := newUnexpectedResponseError("request failed", statusCode, redactedBodyForError(body, 500))
+	if statusCode == http.StatusConflict {
+		// Kept only for a 409, the one answer a caller reads as a
+		// document (ResolveCloudWasteBatch); every other body is
+		// dropped with the request.
+		unexpected.body = body
+	}
+	return unexpected
 }
 
 // detailFromBody extracts the FastAPI `detail` string from a JSON error

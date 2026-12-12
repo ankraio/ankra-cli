@@ -668,6 +668,7 @@ func registerApplicationAutonomyCommands(applicationCommand *cobra.Command) {
 		newApplicationAutonomyCommand(),
 		newApplicationAutoFixBuildsCommand(),
 		newApplicationSetupAutoMergeCommand(),
+		newApplicationSetupPullRequestCommand(),
 		newApplicationDatabaseBackupCommand(),
 		newApplicationCostEstimateCommand(),
 	)

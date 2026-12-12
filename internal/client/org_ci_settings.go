@@ -17,8 +17,9 @@ import (
 // whether the Ankra-operated build cluster stays available when that cluster
 // cannot build, how much of the run and step schedulers the organisation may
 // occupy, which images its steps may name and which private networks they may
-// reach, how long artifacts, caches and run history survive, and which image
-// findings block a publish.
+// reach, how long artifacts, caches and run history survive, which image
+// findings block a publish, and whether a run too large for the pipeline
+// cluster may move to a CI playground.
 //
 // Every field the platform stores is carried, so `-o json` is the whole
 // record rather than a subset a reader would have to know was incomplete.
@@ -32,12 +33,19 @@ type OrganisationCISettings struct {
 	// its own, and the command that changes that. Only a write can carry it.
 	WorkspaceSandboxWarning string `json:"workspace_sandbox_warning,omitempty" yaml:"workspace_sandbox_warning,omitempty"`
 
-	ClusterID            *string  `json:"ci_cluster_id" yaml:"ci_cluster_id"`
-	ClusterName          *string  `json:"ci_cluster_name" yaml:"ci_cluster_name"`
-	BuildFallback        string   `json:"ci_build_fallback" yaml:"ci_build_fallback"`
-	MaxParallelRuns      int      `json:"ci_max_parallel_runs" yaml:"ci_max_parallel_runs"`
-	MaxParallelSteps     int      `json:"ci_max_parallel_steps" yaml:"ci_max_parallel_steps"`
-	AllowedImagePrefixes []string `json:"ci_allowed_image_prefixes" yaml:"ci_allowed_image_prefixes"`
+	ClusterID        *string `json:"ci_cluster_id" yaml:"ci_cluster_id"`
+	ClusterName      *string `json:"ci_cluster_name" yaml:"ci_cluster_name"`
+	BuildFallback    string  `json:"ci_build_fallback" yaml:"ci_build_fallback"`
+	MaxParallelRuns  int     `json:"ci_max_parallel_runs" yaml:"ci_max_parallel_runs"`
+	MaxParallelSteps int     `json:"ci_max_parallel_steps" yaml:"ci_max_parallel_steps"`
+	// MaxParallelStepsAuto says the step cap is auto: MaxParallelSteps is then
+	// the cap a run that is not default-branch work is held to now, its share
+	// of the CI pool, and MaxParallelStepsReason says how it was worked out
+	// and what default-branch work gets. Both are absent from a platform that
+	// predates auto, and the reason is absent while the cap is a number.
+	MaxParallelStepsAuto   *bool    `json:"ci_max_parallel_steps_auto,omitempty" yaml:"ci_max_parallel_steps_auto,omitempty"`
+	MaxParallelStepsReason *string  `json:"ci_max_parallel_steps_reason,omitempty" yaml:"ci_max_parallel_steps_reason,omitempty"`
+	AllowedImagePrefixes   []string `json:"ci_allowed_image_prefixes" yaml:"ci_allowed_image_prefixes"`
 	// EgressAllowedCIDRs are the private networks every pipeline step may
 	// reach on top of the public internet; each becomes a peer on the step's
 	// NetworkPolicy, so the platform bounds the list and refuses anything
@@ -65,6 +73,36 @@ type OrganisationCISettings struct {
 	AlwaysRunStages        []string `json:"ci_always_run_stages,omitempty" yaml:"ci_always_run_stages,omitempty"`
 	FullRunOnDefaultBranch *bool    `json:"ci_full_run_on_default_branch,omitempty" yaml:"ci_full_run_on_default_branch,omitempty"`
 	SkipMarkers            string   `json:"ci_skip_markers,omitempty" yaml:"ci_skip_markers,omitempty"`
+	// RunAdmission is how a queued run is admitted: fixed (whenever the
+	// organisation is under MaxParallelRuns), shadow (as fixed, counting what
+	// capacity would have decided), capacity (MaxParallelRuns is a ceiling
+	// and a queued run also waits for free CI step capacity) or resources
+	// (capacity, counted in the CPU and memory the CI nodes have free, and a
+	// step is sent only when a node has its requests free). It is absent
+	// from a platform that predates it rather than reading as empty.
+	RunAdmission string `json:"ci_run_admission,omitempty" yaml:"ci_run_admission,omitempty"`
+	// PullRequestAgeingMinutes is how long a run that is not default-branch
+	// work (a push to a repository's default branch, a merge train car) waits,
+	// counted from when it was queued, before run admission, the step claim
+	// and the agent's job priority serve it with default-branch work. Zero,
+	// Ankra's default, never ages a run; the most is 1440. It is absent from a
+	// platform that predates it rather than reading as zero.
+	PullRequestAgeingMinutes *int `json:"ci_pull_request_ageing_minutes,omitempty" yaml:"ci_pull_request_ageing_minutes,omitempty"`
+	// RunBudgetFromFirstDispatch is whether a run's overall time budget, after
+	// which a step still pending is concluded step_stranded, counts from the
+	// run's first dispatched step rather than its creation, so time spent
+	// queued spends none of it; a run nothing ever started still ends 24 hours
+	// after it was created. False, Ankra's default, counts from creation. It
+	// is absent from a platform that predates it rather than reading as false.
+	RunBudgetFromFirstDispatch *bool `json:"ci_run_budget_from_first_dispatch,omitempty" yaml:"ci_run_budget_from_first_dispatch,omitempty"`
+	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
+	// a run whose largest step no node of the pipeline cluster can hold moves
+	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
+	// default), and how many minutes an idle one on a paid plan is kept
+	// before it is torn down (0-1440, 5 by default). Both are absent from a
+	// platform that predates them rather than reading as false and zero.
+	AutoPlayground        *bool `json:"ci_auto_playground,omitempty" yaml:"ci_auto_playground,omitempty"`
+	PlaygroundIdleMinutes *int  `json:"ci_playground_idle_minutes,omitempty" yaml:"ci_playground_idle_minutes,omitempty"`
 	// PlatformBuildsEnabled reports whether Ankra has granted the organisation
 	// the platform-builders capability that gates the Ankra-operated build
 	// lane. It is Ankra's grant rather than a setting, so the platform refuses
@@ -93,6 +131,19 @@ const (
 	CIBuildFallbackNone = "none"
 )
 
+// The step cap of one run, mirroring enginekit/cisettings: auto, or a number
+// between the two bounds.
+const (
+	// CIMaxParallelStepsAuto lets the platform work each run's step cap out
+	// from the CI pool's slots and the runs in flight and queued. The stored
+	// number is kept for when auto is switched off again.
+	CIMaxParallelStepsAuto = "auto"
+	// CIMaxParallelStepsMin is the smallest step cap the platform stores.
+	CIMaxParallelStepsMin = 1
+	// CIMaxParallelStepsMax is the largest step cap the platform stores.
+	CIMaxParallelStepsMax = 256
+)
+
 // The skip-marker vocabulary, mirroring enginekit/cisettings: where a
 // [skip ci] style marker in a pushed head commit's message skips the run. A
 // merge train car and a tag push never honour one.
@@ -104,6 +155,53 @@ const (
 	CISkipMarkersExceptDefaultBranch = "except_default_branch"
 	// CISkipMarkersNever ignores every marker.
 	CISkipMarkersNever = "never"
+)
+
+// The run-admission vocabulary, mirroring enginekit/cisettings: how the
+// platform decides that a queued pipeline run may start. A push to a
+// repository's default branch and a merge train car are never held for
+// capacity.
+const (
+	// CIRunAdmissionFixed starts a queued run whenever the organisation is
+	// under its maximum parallel runs. It is Ankra's default.
+	CIRunAdmissionFixed = "fixed"
+	// CIRunAdmissionShadow admits as fixed and counts what capacity would
+	// have decided, holding nothing.
+	CIRunAdmissionShadow = "shadow"
+	// CIRunAdmissionCapacity keeps maximum parallel runs as a ceiling and
+	// also holds a queued run while the organisation's CI clusters have no
+	// step capacity left beside the runs already started.
+	CIRunAdmissionCapacity = "capacity"
+	// CIRunAdmissionResources is capacity counted in what the CI nodes can
+	// hold: a member's room is the steps that still fit its nodes' free CPU
+	// and memory, and a step is sent to a CI cluster only when one of its
+	// nodes has the step's CPU and memory requests free, waiting on the
+	// platform until one has instead of Pending on the cluster.
+	CIRunAdmissionResources = "resources"
+)
+
+// CIRunAdmissionModes lists the run-admission values in the order help text
+// and refusals name them.
+var CIRunAdmissionModes = []string{
+	CIRunAdmissionFixed, CIRunAdmissionShadow, CIRunAdmissionCapacity, CIRunAdmissionResources,
+}
+
+// The pull request ageing bounds, mirroring enginekit/cisettings: zero is
+// off, and a day is the longest a run can usefully be asked to wait before it
+// is served with default-branch work.
+const (
+	CIPullRequestAgeingMinutesMin = 0
+	CIPullRequestAgeingMinutesMax = 1440
+)
+
+// The CI playground idle time, mirroring enginekit/cisettings: how many
+// minutes an idle CI playground on a paid plan is kept before it is torn
+// down. Zero tears it down as soon as its last run concludes; a day is the
+// most an idle one may keep billing.
+const (
+	CIPlaygroundIdleMinutesMin     = 0
+	CIPlaygroundIdleMinutesMax     = 1440
+	CIPlaygroundIdleMinutesDefault = 5
 )
 
 // The image-gate vocabulary, mirroring enginekit/trivygate. The stored values
@@ -186,11 +284,14 @@ type OrganisationCICapacity struct {
 
 // OrganisationCICapacityMember is one CI pool member's slots and load.
 // CanRunSteps says its agent exists, runs pipeline steps and is checking in;
-// IsFull says every one of its workers is taken.
+// IsFull says every one of its workers is taken. Priority is the member's
+// tier, filled before every lower one; nil from a platform that predates
+// priorities.
 type OrganisationCICapacityMember struct {
 	ClusterID     string `json:"cluster_id" yaml:"cluster_id"`
 	ClusterName   string `json:"cluster_name" yaml:"cluster_name"`
 	Weight        int    `json:"weight" yaml:"weight"`
+	Priority      *int   `json:"priority,omitempty" yaml:"priority,omitempty"`
 	IsPrimary     bool   `json:"is_primary" yaml:"is_primary"`
 	IsListed      bool   `json:"is_listed" yaml:"is_listed"`
 	CIWorkerCount int    `json:"ci_worker_count" yaml:"ci_worker_count"`
@@ -254,11 +355,82 @@ func (c *Client) GetOrganisationCICapacity(ctx context.Context) (*OrganisationCI
 	return &capacity, nil
 }
 
-// The two paths of the organisation CI settings surface.
+// The paths of the organisation CI settings surface.
 const (
-	ciSettingsPath = "/api/v1/org/ci-settings"
-	ciCapacityPath = "/api/v1/org/ci-settings/capacity"
+	ciSettingsPath  = "/api/v1/org/ci-settings"
+	ciCapacityPath  = "/api/v1/org/ci-settings/capacity"
+	ciResourcesPath = "/api/v1/org/ci-settings/capacity/resources"
 )
+
+// OrganisationCIMemberGPUs is the GPUs one CI cluster offers pipeline steps
+// that ask for them (resources.gpu): the nodes advertising nvidia.com/gpu
+// devices that a step with the GPU toleration can be scheduled on. State is
+// "known" or "unknown"; the figures are nil while it is unknown, so a cluster
+// whose nodes could not be read is not shown as one with none. Allocatable is
+// the devices the kubelets hand out, Capacity the devices the machines have,
+// PendingNodes the GPU nodes whose device plugin has not registered yet.
+type OrganisationCIMemberGPUs struct {
+	ClusterID    string   `json:"cluster_id" yaml:"cluster_id"`
+	ClusterName  string   `json:"cluster_name" yaml:"cluster_name"`
+	State        string   `json:"state" yaml:"state"`
+	Nodes        *int     `json:"nodes" yaml:"nodes"`
+	Allocatable  *int     `json:"allocatable" yaml:"allocatable"`
+	Capacity     *int     `json:"capacity" yaml:"capacity"`
+	PendingNodes *int     `json:"pending_nodes" yaml:"pending_nodes"`
+	Types        []string `json:"types" yaml:"types"`
+}
+
+// ErrCIGPUsUnavailable is a platform that does not serve the resources read: it
+// predates it. A member with no gpu_state is not that: the platform answered
+// without observing it, so it is reported as unknown.
+var ErrCIGPUsUnavailable = errors.New("the platform does not report CI GPU capacity")
+
+// GetOrganisationCIGPUs reads the GPUs each member of the organisation's CI
+// pool offers, from the resources read the portal's CI page uses. A platform
+// that predates the read, or the GPU figures, answers ErrCIGPUsUnavailable.
+func (c *Client) GetOrganisationCIGPUs(ctx context.Context) ([]OrganisationCIMemberGPUs, error) {
+	body, requestError := c.doCISettingsRequestAt(ctx, http.MethodGet, ciResourcesPath, nil)
+	if requestError != nil {
+		var unexpected *UnexpectedResponseError
+		if errors.As(requestError, &unexpected) && unexpected.StatusCode == http.StatusNotFound {
+			return nil, ErrCIGPUsUnavailable
+		}
+		return nil, requestError
+	}
+	var response struct {
+		Members []struct {
+			ClusterID   string `json:"cluster_id"`
+			ClusterName string `json:"cluster_name"`
+			Resources   struct {
+				GPUState        string   `json:"gpu_state"`
+				GPUNodes        *int     `json:"gpu_nodes"`
+				GPUAllocatable  *int     `json:"gpu_allocatable"`
+				GPUCapacity     *int     `json:"gpu_capacity"`
+				GPUPendingNodes *int     `json:"gpu_pending_nodes"`
+				GPUTypes        []string `json:"gpu_types"`
+			} `json:"resources"`
+		} `json:"members"`
+	}
+	if unmarshalError := json.Unmarshal(body, &response); unmarshalError != nil {
+		return nil, fmt.Errorf("parse response: %w", unmarshalError)
+	}
+	members := make([]OrganisationCIMemberGPUs, 0, len(response.Members))
+	for _, member := range response.Members {
+		if member.Resources.GPUState == "" {
+			members = append(members, OrganisationCIMemberGPUs{
+				ClusterID: member.ClusterID, ClusterName: member.ClusterName, State: "unknown",
+			})
+			continue
+		}
+		members = append(members, OrganisationCIMemberGPUs{
+			ClusterID: member.ClusterID, ClusterName: member.ClusterName,
+			State: member.Resources.GPUState, Nodes: member.Resources.GPUNodes,
+			Allocatable: member.Resources.GPUAllocatable, Capacity: member.Resources.GPUCapacity,
+			PendingNodes: member.Resources.GPUPendingNodes, Types: member.Resources.GPUTypes,
+		})
+	}
+	return members, nil
+}
 
 func decodeOrganisationCISettings(body []byte) (*OrganisationCISettings, error) {
 	var settings OrganisationCISettings

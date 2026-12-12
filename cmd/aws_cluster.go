@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -15,20 +16,23 @@ import (
 var awsCmd = &cobra.Command{
 	Use:   "aws",
 	Short: "Manage self-managed AWS clusters",
-	Long: `Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
+	Long: providerGroupLong(`Manage the lifecycle of self-managed Kubernetes clusters Ankra builds on EC2.
 
 These are k3s (or kubeadm) clusters on plain EC2 instances, not EKS. By
 default Ankra creates the whole network for the cluster (VPC, subnets,
 internet gateway, route tables, NAT) and removes it with the cluster; pass
 --vpc-id to build inside a VPC you already own instead. For an EKS control
-plane use 'ankra cluster managed'.`,
+plane use 'ankra cluster managed'.`, false),
 }
 
 var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
 	Short: "Stop an AWS cluster",
-	Long:  "Stop an AWS cluster by terminating its EC2 instances while preserving its configuration so it can be re-provisioned later.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Stop an AWS cluster. Ankra stops its EC2 instances and keeps them with their root volumes, so etcd and the " +
+		"cluster's state survive and the next start powers them back on. A stopped instance bills no compute, but its " +
+		"EBS volumes, the Elastic IPs and, in a VPC Ankra created, the NAT gateways keep billing while the cluster is " +
+		"stopped. A forced stop (--force) terminates the instances instead of stopping them.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -66,8 +70,9 @@ var awsStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 var awsStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "start <cluster_id|name>",
 	Short: "Start a stopped AWS cluster",
-	Long:  "Re-provision a stopped AWS cluster. Use --scope control_plane to bring up only the control plane.",
-	Args:  cobra.ExactArgs(1),
+	Long: "Start a stopped AWS cluster: Ankra starts its stopped EC2 instances, creates any a forced stop terminated, and " +
+		"brings Kubernetes up again. Use --scope control_plane to bring up only the control plane.",
+	Args: cobra.ExactArgs(1),
 	RunE: func(command *cobra.Command, arguments []string) error {
 		clusterID, resolveError := resolveClusterArg(arguments[0])
 		if resolveError != nil {
@@ -95,7 +100,7 @@ var awsStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 			fmt.Printf("  Marked to start at: %s\n", result.MarkedToStartAt)
 		}
 		fmt.Printf("  Created operations: %d\n", result.CreatedOperations)
-		printStartStateOutcome(result.StateRestore, result.StateSnapshotID)
+		printStartStateOutcome(result.StateRestore, result.StateSnapshotID, result.StateRestoreMessage)
 		return nil
 	},
 })
@@ -111,7 +116,9 @@ func init() {
 	awsStopCmd.Flags().String("mode", "", stopModeFlagUsage)
 	registerAwsCreateFlags(awsCreateCmd, awsPreflightCmd)
 	registerAwsCatalogFlags(false, false, awsRegionsCmd)
-	registerAwsCatalogFlags(true, false, awsInstanceTypesCmd, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerAwsCatalogFlags(true, false, awsVpcsCmd, awsAvailabilityZonesCmd, awsImagesCmd, awsPricingCmd)
+	registerCatalogSourceFlags("AWS credential ID", awsInstanceTypesCmd)
+	awsInstanceTypesCmd.Flags().String("region", "", "AWS region, e.g. eu-north-1 (required with --credential-id)")
 	registerAwsCatalogFlags(true, true, awsSubnetsCmd)
 	awsDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	awsDeprovisionCmd.Flags().Bool("force", false, "Force teardown: also delete the cluster's load balancers even when retention_policy is retain, and tolerate unreachable infrastructure - the agent's dependency chain is skipped so the EC2 teardown runs even when the cluster can no longer be reached. It never deletes the persistent volumes of a retain cluster; a delete cluster's volumes need --accept-volume-data-loss, forced or not")
@@ -131,6 +138,7 @@ func init() {
 	awsCmd.AddCommand(awsWorkersCmd)
 	awsCmd.AddCommand(awsK8sVersionCmd)
 	awsCmd.AddCommand(awsAccessInfoCmd)
+	markDeprecatedForGenericVerb("ankra cluster access-info <cluster_id>", awsAccessInfoCmd)
 	awsCmd.AddCommand(awsRegionsCmd)
 	awsCmd.AddCommand(awsInstanceTypesCmd)
 	awsCmd.AddCommand(awsVpcsCmd)
@@ -140,38 +148,6 @@ func init() {
 	awsCmd.AddCommand(awsPricingCmd)
 	awsCmd.AddCommand(newControlPlaneCmd(awsControlPlaneOps, "AWS", "aws instance-types"))
 	clusterCmd.AddCommand(awsCmd)
-}
-
-// awsCNIFeatureNames are the members of the cni_features object, in the
-// spelling the --cni-features flag takes.
-var awsCNIFeatureNames = []string{"kube_proxy_replacement", "hubble", "wireguard_encryption", "ebpf_dataplane"}
-
-// awsCNIFeaturesFromFlag turns the comma-separated --cni-features list into
-// the cni_features object the API decodes: four booleans, each true when
-// named. An empty list sends nothing so every feature stays at the server
-// default (off); a name outside the set is refused here rather than being
-// dropped on the way to the server.
-func awsCNIFeaturesFromFlag(names []string) (*client.AwsCNIFeatures, error) {
-	if len(names) == 0 {
-		return nil, nil
-	}
-	var features client.AwsCNIFeatures
-	for _, name := range names {
-		switch strings.TrimSpace(name) {
-		case "kube_proxy_replacement":
-			features.KubeProxyReplacement = true
-		case "hubble":
-			features.Hubble = true
-		case "wireguard_encryption":
-			features.WireguardEncryption = true
-		case "ebpf_dataplane":
-			features.EbpfDataplane = true
-		case "":
-		default:
-			return nil, fmt.Errorf("unknown --cni-features value %q: want one or more of %s", name, strings.Join(awsCNIFeatureNames, ", "))
-		}
-	}
-	return &features, nil
 }
 
 // awsEgressModes are the egress_mode values and the network mode each one
@@ -288,19 +264,29 @@ func awsCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAwsClusterReque
 	etcdNodeCount, _ := cmd.Flags().GetInt("etcd-node-count")
 	etcdType, _ := cmd.Flags().GetString("etcd-type")
 	cni, _ := cmd.Flags().GetString("cni")
-	cniFeatures, _ := cmd.Flags().GetStringSlice("cni-features")
-	k3sDisabledComponents, _ := cmd.Flags().GetStringSlice("k3s-disabled-components")
 	ubuntuSeries, _ := cmd.Flags().GetString("ubuntu-series")
 	architecture, _ := cmd.Flags().GetString("architecture")
 	rootVolumeGiB, _ := cmd.Flags().GetInt("root-volume-gib")
-	gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-	gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-	gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
 	retentionPolicy, _ := cmd.Flags().GetString("retention-policy")
 
-	cniFeatureFlags, cniFeaturesError := awsCNIFeaturesFromFlag(cniFeatures)
+	cniFeatureFlags, cniFeaturesError := cniFeaturesFromFlags(cmd)
 	if cniFeaturesError != nil {
 		return client.CreateAwsClusterRequest{}, cniFeaturesError
+	}
+	k3sDisabledComponents, k3sError := k3sDisabledComponentsFromFlags(cmd, distribution)
+	if k3sError != nil {
+		return client.CreateAwsClusterRequest{}, k3sError
+	}
+	nodeGroups, nodeGroupsError := createNodeGroupsFromFlags(cmd, awsNodeGroupRules, distribution)
+	if nodeGroupsError != nil {
+		return client.CreateAwsClusterRequest{}, nodeGroupsError
+	}
+	if workersError := checkCreateWorkers(cmd, awsNodeGroupRules, nodeGroups, distribution); workersError != nil {
+		return client.CreateAwsClusterRequest{}, workersError
+	}
+	gitops, gitopsError := createGitopsSourceFromFlags(cmd)
+	if gitopsError != nil {
+		return client.CreateAwsClusterRequest{}, gitopsError
 	}
 	if networkError := validateAwsNetworkFlags(awsNetworkFlags{
 		vpcID:                       vpcID,
@@ -331,6 +317,7 @@ func awsCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAwsClusterReque
 		ControlPlaneCount:     controlPlaneCount,
 		ControlPlaneType:      controlPlaneType,
 		WorkerType:            workerType,
+		NodeGroups:            addNodeGroupRequests(nodeGroups),
 		Distribution:          distribution,
 		EtcdTopology:          etcdTopology,
 		EtcdNodeCount:         etcdNodeCount,
@@ -348,6 +335,9 @@ func awsCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAwsClusterReque
 	if cmd.Flags().Changed("worker-count") {
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
 		request.WorkerCount = &workerCount
+	}
+	if sandboxError := applyAwsSandboxNodes(cmd, &request); sandboxError != nil {
+		return client.CreateAwsClusterRequest{}, sandboxError
 	}
 	if cmd.Flags().Changed("include-networking") {
 		includeNetworking, _ := cmd.Flags().GetBool("include-networking")
@@ -369,15 +359,8 @@ func awsCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAwsClusterReque
 	if kubernetesVersion != "" {
 		request.KubernetesVersion = &kubernetesVersion
 	}
-	if gitopsCredentialName != "" {
-		request.GitopsCredentialName = &gitopsCredentialName
-	}
-	if gitopsRepository != "" {
-		request.GitopsRepository = &gitopsRepository
-	}
-	if gitopsBranch != "" {
-		request.GitopsBranch = &gitopsBranch
-	}
+	request.GitopsCredentialName, request.GitopsRepository, request.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+	request.GitopsProvider, request.GitopsWorkspace, request.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 	environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 	if classificationError != nil {
 		return client.CreateAwsClusterRequest{}, classificationError
@@ -385,6 +368,29 @@ func awsCreateRequestFromFlags(cmd *cobra.Command) (client.CreateAwsClusterReque
 	request.Environment = environment
 	request.Criticality = criticality
 	return request, nil
+}
+
+// awsSandboxFlags are AWS's --sandbox-nodes flags.
+var awsSandboxFlags = createSandboxFlags{sizeFlag: "sandbox-node-type", workerSizeFlag: "worker-type"}
+
+// applyAwsSandboxNodes turns --sandbox-nodes into the request's node groups
+// (sandboxNodeGroups), the way Ankra Cloud's create does. Without
+// --node-group the workers become a group of their own beside the sandbox
+// one, and the plain worker fields are cleared so the request says one thing.
+func applyAwsSandboxNodes(cmd *cobra.Command, request *client.CreateAwsClusterRequest) error {
+	workerCount := defaultCreateWorkerCount
+	if request.WorkerCount != nil {
+		workerCount = *request.WorkerCount
+	}
+	groups, applied, sandboxError := sandboxNodeGroups(cmd, awsSandboxFlags, request.Distribution,
+		workerCount, request.WorkerType, request.NodeGroups)
+	if sandboxError != nil || !applied {
+		return sandboxError
+	}
+	request.NodeGroups = groups
+	request.WorkerCount = nil
+	request.WorkerType = ""
+	return nil
 }
 
 var awsCreateCmd = &cobra.Command{
@@ -792,10 +798,28 @@ func renderAwsPricingWarning(pricingComplete bool, incompleteReasons []string) {
 
 var awsInstanceTypesCmd = &cobra.Command{
 	Use:   "instance-types",
-	Short: "List EC2 instance types available in a region",
+	Short: "List EC2 instance types available in a region or to an existing cluster",
+	Long: `List the EC2 instance types the create and node-group flags take.
+
+Pass --credential-id and --region to browse before creating a cluster, or
+--cluster instead of both to list the types available to an existing cluster,
+under its own credential and region (for node groups and control-plane resizes).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, region, _ := awsCatalogArgs(cmd)
-		result, listError := apiClient.ListAwsInstanceTypes(credentialID, region)
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
+		var result *client.AwsInstanceTypesCatalog
+		var listError error
+		if clusterID != "" {
+			result, listError = apiClient.ListAwsClusterInstanceTypes(clusterID)
+		} else {
+			region, _ := cmd.Flags().GetString("region")
+			if region == "" {
+				return withExitCode(exitUsage, errors.New("--region is required with --credential-id"))
+			}
+			result, listError = apiClient.ListAwsInstanceTypes(credentialID, region)
+		}
 		if listError != nil {
 			return fmt.Errorf("listing AWS instance types: %w", listError)
 		}
@@ -805,8 +829,11 @@ var awsInstanceTypesCmd = &cobra.Command{
 		} else if handled {
 			return nil
 		}
-		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons,
-			"No instance types available for this credential and region.")
+		emptyMessage := "No instance types available for this credential and region."
+		if clusterID != "" {
+			emptyMessage = "No instance types available to this cluster in its region."
+		}
+		renderAwsInstanceTypes(result.InstanceTypes, result.PricingComplete, result.IncompleteReasons, emptyMessage)
 		return nil
 	},
 }
@@ -1016,11 +1043,16 @@ var awsPricingCmd = &cobra.Command{
 // two commands can never drift.
 func registerAwsCreateFlags(commands ...*cobra.Command) {
 	registerClusterClassificationFlags(commands...)
+	registerCNIFeaturesFlag(commands...)
+	registerK3sDisabledComponentsFlag(commands...)
+	registerCreateNodeGroupFlag(awsNodeGroupRules, commands...)
+	registerSandboxNodesFlags(awsSandboxFlags, "EC2 instance type", commands...)
+	registerCreateGitopsFlags(commands...)
 	for _, command := range commands {
 		command.Flags().String("name", "", "Cluster name (required)")
 		command.Flags().String("description", "", "Cluster description")
 		command.Flags().String("credential-id", "", "AWS credential ID - an access key pair or an assumable role (required)")
-		command.Flags().String("ssh-key-credential-id", "", "SSH key credential ID (required)")
+		command.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 		command.Flags().String("region", "", "AWS region, e.g. eu-north-1 (required)")
 		command.Flags().String("vpc-id", "", "Adopt an existing VPC instead of letting Ankra create the network; needs --node-subnet-ids and --bastion-subnet-id")
 		command.Flags().StringSlice("node-subnet-ids", nil, "Adopted VPC only: subnets the control plane and workers are spread across, comma-separated (required with --vpc-id)")
@@ -1041,21 +1073,15 @@ func registerAwsCreateFlags(commands ...*cobra.Command) {
 		command.Flags().Int("etcd-node-count", 0, "External etcd node count, 3 or 5 (server default: 3)")
 		command.Flags().String("etcd-type", "", "External etcd instance type (server default: t3.medium)")
 		command.Flags().String("cni", "", "CNI plugin: cilium, calico or flannel (server default: cilium; kubeadm requires cilium; immutable after create)")
-		command.Flags().StringSlice("cni-features", nil, "CNI features to switch on, comma-separated: kube_proxy_replacement, hubble, wireguard_encryption, ebpf_dataplane (default: all off)")
-		command.Flags().StringSlice("k3s-disabled-components", nil, "k3s packaged components to disable, comma-separated (e.g. traefik,servicelb)")
 		command.Flags().String("ubuntu-series", "", "Ubuntu series for the node AMI, e.g. 24.04 (server default: 24.04; see 'images')")
 		command.Flags().String("architecture", "", "Node CPU architecture (server default: amd64; arm64 is refused until its image catalogue is audited)")
 		command.Flags().Int("root-volume-gib", 0, "Encrypted gp3 root volume size in GiB per instance, 20-2000 (server default: 40)")
-		command.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated stack is committed to Git")
-		command.Flags().String("gitops-repository", "", "GitOps repository (owner/repo) the generated stack is committed to")
-		command.Flags().String("gitops-branch", "", "GitOps branch (server default: master)")
 		command.Flags().String("retention-policy", "", "Teardown policy for EBS volumes and load balancers: retain or delete (server default: retain)")
 		command.Flags().Bool("include-networking", true, "Provision the networking stack (default on; pass --include-networking=false to skip)")
 		registerIncludeDNSFlag(command)
 		registerGatewayAPIFlag(command)
 		_ = command.MarkFlagRequired("name")
 		_ = command.MarkFlagRequired("credential-id")
-		_ = command.MarkFlagRequired("ssh-key-credential-id")
 		_ = command.MarkFlagRequired("region")
 	}
 }

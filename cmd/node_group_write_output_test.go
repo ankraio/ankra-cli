@@ -13,10 +13,11 @@ import (
 
 // nodeGroupRecordedMock answers node-group writes the way the platform does
 // under wait=true: once the change is recorded, before any node exists, and
-// with no operation id.
+// with no operation id. heldCount, when set, is the count an older platform
+// held a scale to instead of the one asked for.
 type nodeGroupRecordedMock struct {
-	baseMock
 	previousCount int
+	heldCount     int
 	submitted     bool
 }
 
@@ -24,9 +25,18 @@ func (m *nodeGroupRecordedMock) GetClusterByID(clusterID string) (client.Cluster
 	return client.ClusterListItem{ID: clusterID, Name: "demo", Kind: "hetzner"}, nil
 }
 
+// GetHetznerNodeGroupAutoscaling answers the group as not autoscaling, so a
+// scale is sent without a bounds warning.
+func (m *nodeGroupRecordedMock) GetHetznerNodeGroupAutoscaling(_, groupName string) (*client.NodeGroupAutoscalingResult, error) {
+	return &client.NodeGroupAutoscalingResult{GroupName: groupName, Enabled: false, MinCount: 1, MaxCount: 100}, nil
+}
+
 func (m *nodeGroupRecordedMock) ScaleHetznerNodeGroup(_ context.Context, _, groupName string, count int, _ client.DrainOptions, _ bool) (*client.ScaleNodeGroupResult, bool, error) {
 	if m.submitted {
 		return nil, true, nil
+	}
+	if m.heldCount > 0 {
+		count = m.heldCount
 	}
 	return &client.ScaleNodeGroupResult{GroupName: groupName, PreviousCount: m.previousCount, NewCount: count}, false, nil
 }
@@ -39,7 +49,7 @@ func (m *nodeGroupRecordedMock) DeleteHetznerNodeGroup(_ context.Context, _, gro
 	return &client.DeleteNodeGroupResult{GroupName: groupName, Deleted: 2}, false, nil
 }
 
-func runNodeGroupWrite(t *testing.T, mock APIClient, args ...string) string {
+func runNodeGroupWrite(t *testing.T, mock any, args ...string) string {
 	t.Helper()
 	var runError error
 	stdout := captureStdout(t, func() {
@@ -72,7 +82,7 @@ func TestNodeGroupWriteSaysTheNodesAreStillReconciling(t *testing.T) {
 			name: "scale up", mock: &nodeGroupRecordedMock{previousCount: 2},
 			args:    []string{"cluster", "node-group", "scale", testClusterID, "workers", "3", "--wait"},
 			want:    []string{"set to 3 node(s), up from 2", "being created", "become Ready", follow},
-			notWant: []string{"scaled from"},
+			notWant: []string{"scaled from", "was asked for"},
 		},
 		{
 			name: "scale down", mock: &nodeGroupRecordedMock{previousCount: 3},
@@ -83,7 +93,14 @@ func TestNodeGroupWriteSaysTheNodesAreStillReconciling(t *testing.T) {
 			name: "scale to the same count", mock: &nodeGroupRecordedMock{previousCount: 2},
 			args:    []string{"cluster", "node-group", "scale", testClusterID, "workers", "2", "--wait"},
 			want:    []string{"already has 2 node(s); nothing to change"},
-			notWant: []string{follow},
+			notWant: []string{follow, "was asked for"},
+		},
+		{
+			name: "a count the platform held to a bound is said", mock: &nodeGroupRecordedMock{previousCount: 6, heldCount: 6},
+			args: []string{"cluster", "node-group", "scale", testClusterID, "workers", "10", "--wait"},
+			want: []string{"was asked for 10 node(s), but the platform set 6",
+				"'ankra cluster node-group autoscaling get " + testClusterID + " workers'",
+				"already has 6 node(s); nothing to change"},
 		},
 		{
 			name: "add", mock: &nodeGroupRecordedMock{},
@@ -174,7 +191,6 @@ func TestNodeGroupWriteWaitHelpSaysWhatItWaitsFor(t *testing.T) {
 // submittedNodeGroupMock answers every older per-provider node-group write
 // the way the platform answers wait=false: accepted, nothing more.
 type submittedNodeGroupMock struct {
-	baseMock
 }
 
 func (m *submittedNodeGroupMock) AddHetznerNodeGroup(context.Context, string, client.AddNodeGroupRequest, bool) (*client.AddNodeGroupResult, bool, error) {
@@ -255,7 +271,6 @@ func TestAutoscalingSetSubmittedSaysWaitFollowsTheOperation(t *testing.T) {
 // way the platform does: once the change is recorded, before any node is
 // resized, with the operation resizing them when it started one.
 type resizedNodeGroupMock struct {
-	baseMock
 	operationID *string
 	notice      string
 }

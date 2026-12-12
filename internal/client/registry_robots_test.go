@@ -200,6 +200,11 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 			})
 		case request.Method == http.MethodPost && request.URL.Path == "/api/v1/org/registry-projects":
 			jsonResponse(t, writer, http.StatusCreated, map[string]any{"name": "edge", "project": "org-abc-edge", "host": "artifact.ankra.cloud"})
+		case request.Method == http.MethodPatch && request.URL.Path == "/api/v1/org/registry-projects/edge":
+			jsonResponse(t, writer, http.StatusOK, map[string]any{"name": "edge", "project": "org-abc-edge", "host": "artifact.ankra.cloud",
+				"public": true})
+		case request.Method == http.MethodPatch && request.URL.Path == "/api/v1/org/registry-projects/default":
+			jsonResponse(t, writer, http.StatusConflict, map[string]any{"detail": "The organisation's own registry project cannot be made public"})
 		case request.Method == http.MethodDelete && request.URL.Path == "/api/v1/org/registry-projects/edge":
 			jsonResponse(t, writer, http.StatusOK, map[string]any{"success": true})
 		case request.Method == http.MethodDelete && request.URL.Path == "/api/v1/org/registry-projects/busy":
@@ -214,9 +219,20 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 		list.Projects[1].Name != "staging" || list.ExtraProjectLimit != 5 {
 		t.Fatalf("list: %+v %v", list, listError)
 	}
-	created, createError := client.CreateRegistryProject(context.Background(), "edge")
-	if createError != nil || created.Project != "org-abc-edge" {
+	created, createError := client.CreateRegistryProject(context.Background(), "edge", false)
+	if createError != nil || created.Project != "org-abc-edge" || created.Public != nil {
 		t.Fatalf("create: %+v %v", created, createError)
+	}
+	if _, publicError := client.CreateRegistryProject(context.Background(), "edge", true); publicError != nil {
+		t.Fatalf("public create: %v", publicError)
+	}
+	madePublic, publicError := client.SetRegistryProjectVisibility(context.Background(), "edge", true)
+	if publicError != nil || madePublic.Public == nil || !*madePublic.Public {
+		t.Fatalf("set visibility: %+v %v", madePublic, publicError)
+	}
+	if _, defaultError := client.SetRegistryProjectVisibility(context.Background(), "default", true); defaultError == nil ||
+		!strings.Contains(defaultError.Error(), "cannot be made public") {
+		t.Fatalf("the default project's refusal must be relayed, got %v", defaultError)
 	}
 	if deleteError := client.DeleteRegistryProject(context.Background(), "edge"); deleteError != nil {
 		t.Fatalf("delete: %v", deleteError)
@@ -228,6 +244,9 @@ func TestRegistryProjectsLaneParity(t *testing.T) {
 	expected := []call{
 		{http.MethodGet, "/api/v1/org/registry-projects", ""},
 		{http.MethodPost, "/api/v1/org/registry-projects", `{"name":"edge"}`},
+		{http.MethodPost, "/api/v1/org/registry-projects", `{"name":"edge","public":true}`},
+		{http.MethodPatch, "/api/v1/org/registry-projects/edge", `{"public":true}`},
+		{http.MethodPatch, "/api/v1/org/registry-projects/default", `{"public":true}`},
 		{http.MethodDelete, "/api/v1/org/registry-projects/edge", ""},
 		{http.MethodDelete, "/api/v1/org/registry-projects/busy", ""},
 	}
@@ -255,14 +274,14 @@ func TestListIntegratedRegistryProjects(t *testing.T) {
 			http.NotFound(writer, request)
 			return
 		}
-		jsonResponse(t, writer, http.StatusOK, map[string]any{"registry": "smartoptics-harbor", "total_count": 1,
-			"projects": []map[string]any{{"name": "collectorcharts", "project": "collectorcharts", "host": "artifact.smartoptics.dev"}}})
+		jsonResponse(t, writer, http.StatusOK, map[string]any{"registry": "example-org-harbor", "total_count": 1,
+			"projects": []map[string]any{{"name": "platform-charts", "project": "platform-charts", "host": "artifact.example-org.dev"}}})
 	})
-	list, listError := client.ListIntegratedRegistryProjects(context.Background(), "smartoptics-harbor", "so admin")
-	if listError != nil || list.Registry != "smartoptics-harbor" || len(list.Projects) != 1 || list.Projects[0].Name != "collectorcharts" {
+	list, listError := client.ListIntegratedRegistryProjects(context.Background(), "example-org-harbor", "so admin")
+	if listError != nil || list.Registry != "example-org-harbor" || len(list.Projects) != 1 || list.Projects[0].Name != "platform-charts" {
 		t.Fatalf("list: %+v %v", list, listError)
 	}
-	if query.Get("registry") != "smartoptics-harbor" || query.Get("admin_credential_name") != "so admin" {
+	if query.Get("registry") != "example-org-harbor" || query.Get("admin_credential_name") != "so admin" {
 		t.Fatalf("query = %v", query)
 	}
 }

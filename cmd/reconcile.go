@@ -367,7 +367,7 @@ const (
 // It is NOT the only such list, and the other one still has a hole. This list
 // covers the nine SELF-HOSTED kinds, which are exactly the kinds
 // DeprovisionImportedCluster refuses (cluster providers/lifecycle.go). The
-// eight MANAGED kinds - kapsule, doks, uks, gke, ovh_mks, aks, eks, ankracloud_k8s - are
+// nine MANAGED kinds - kapsule, doks, uks, gke, ovh_mks, aks, eks, ankracloud_k8s, transip - are
 // refused only by the imported DELETE route, not by deprovision, so they
 // still reach the generic lane and get a 200. Adding them here would be
 // wrong: they need managed-delete routing this dispatch does not have. See
@@ -431,10 +431,11 @@ This is a teardown, not a power-off:
 
   - all cloud resources are released (servers, networks, SSH keys);
   - every stack resource on the cluster is uninstalled;
-  - on hetzner, ovh, upcloud, digitalocean, scaleway, ankracloud and aws the cluster's
-    persistent volumes (the cloud volumes its CSI driver provisioned) are
-    deleted with it, and the data on them. The command names them first and
-    deletes them only when you accept that: answer the prompt on a terminal,
+  - on hetzner, ovh, upcloud, digitalocean, scaleway, ankracloud, aws and proxmox
+    the cluster's persistent volumes (the cloud volumes or, on proxmox, the
+    disks its CSI driver provisioned) are deleted with it, and the data on
+    them. The command names them first and deletes them only when you accept
+    that: answer the prompt on a terminal,
     or pass --accept-volume-data-loss (--yes does not imply it). A cluster
     whose retention_policy is retain (aws, scaleway, ankracloud) keeps its volumes, which
     keep billing in your cloud account.
@@ -611,12 +612,18 @@ shared by every shell and agent session on the machine.`,
 				return fmt.Errorf("deprovisioning Proxmox VE cluster: %w", deprovisionError)
 			}
 			if format != outputDefault {
+				if force {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), proxmoxForcedDeprovisionHint(clusterID))
+				}
 				return encodeStructured(cmd.OutOrStdout(), format, result)
 			}
 			fmt.Printf("Proxmox VE cluster deprovision initiated.\n")
 			fmt.Printf("  Cluster ID: %s\n", result.ClusterID)
 			if result.OperationID != nil && *result.OperationID != "" {
 				fmt.Printf("  Operation ID: %s\n", *result.OperationID)
+			}
+			if force {
+				fmt.Println(proxmoxForcedDeprovisionHint(clusterID))
 			}
 			return nil
 		case cloudClusterKindMorpheus:
@@ -754,7 +761,7 @@ func init() {
 	// so existing scripts don't break on an unknown flag; see DEPRECATIONS.md.
 	_ = clusterDeprovisionCmd.Flags().MarkDeprecated("auto-delete",
 		"the backend does not support it; deprovision never deletes the cluster record (use 'ankra delete cluster' afterwards)")
-	clusterDeprovisionCmd.Flags().Bool("force", false, "Force the teardown of a cloud cluster of any kind: skip the in-cluster agent's uninstall of the stack resources and tolerate infrastructure that can no longer be reached. On UpCloud, Hetzner, OVH, DigitalOcean and AWS it also deletes leftover load balancers; on Proxmox it finishes the teardown when the host or jumphost is unreachable, leaving the VMs behind. It never decides the persistent volumes: they are deleted only with --accept-volume-data-loss or a yes at the prompt, and a cluster whose retention_policy is retain keeps them. No effect on an imported cluster")
+	clusterDeprovisionCmd.Flags().Bool("force", false, "Force the teardown of a cloud cluster of any kind: skip the in-cluster agent's uninstall of the stack resources and tolerate infrastructure that can no longer be reached. On UpCloud, Hetzner, OVH, DigitalOcean and AWS it also deletes leftover load balancers; on Proxmox it finishes the teardown when the host or jumphost is unreachable, leaving the VMs behind ('ankra cluster proxmox left-behind-vms <cluster_id>' lists them). It never decides the persistent volumes: they are deleted only with --accept-volume-data-loss or a yes at the prompt, and a cluster whose retention_policy is retain keeps them. No effect on an imported cluster")
 	clusterDeprovisionCmd.Flags().Bool("yes", false, "Skip the confirmation prompt (not the persistent volume acknowledgement)")
 	registerAcceptVolumeDataLossFlag(clusterDeprovisionCmd)
 

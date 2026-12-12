@@ -20,7 +20,6 @@ import (
 // called with. The cluster is a Hetzner one; the kind dispatch itself is
 // pinned by TestNodeGroupSelectorsForKind.
 type forceDrainNodeGroupMock struct {
-	baseMock
 	cluster      client.ClusterListItem
 	scaleDrains  []client.DrainOptions
 	resizeDrains []client.DrainOptions
@@ -191,7 +190,6 @@ type controlPlaneResizeCall struct {
 // instance-type change, so a command routed to the wrong provider's method is
 // caught as well as a flag that never reaches the call.
 type forceDrainControlPlaneMock struct {
-	baseMock
 	calls []controlPlaneResizeCall
 }
 
@@ -200,6 +198,20 @@ func (m *forceDrainControlPlaneMock) record(provider, instanceType string, optio
 	return &client.ChangeControlPlaneInstanceTypeResult{
 		PreviousInstanceType: "small", NewInstanceType: instanceType, Updated: 3, Mode: client.ControlPlaneChangeModeRolling,
 	}, nil
+}
+
+// The catalog reads answer the type the test sends, so the providers whose
+// instance type the CLI checks before sending reach their write too.
+func (m *forceDrainControlPlaneMock) ListAwsClusterInstanceTypes(clusterID string) (*client.AwsInstanceTypesCatalog, error) {
+	return &client.AwsInstanceTypesCatalog{InstanceTypes: []client.AwsInstanceType{{Name: "large"}}}, nil
+}
+
+func (m *forceDrainControlPlaneMock) ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error) {
+	return []client.UpcloudPlan{{Name: "large"}}, nil
+}
+
+func (m *forceDrainControlPlaneMock) ListAnkraCloudClusterPlans(clusterID string) (*client.AnkraCloudCatalogResult, error) {
+	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "large"}}}, nil
 }
 
 func (m *forceDrainControlPlaneMock) ChangeHetznerControlPlaneInstanceType(clusterID, instanceType string, options client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error) {
@@ -262,7 +274,11 @@ func findSetInstanceTypeCommand(t *testing.T, provider string) *cobra.Command {
 func TestControlPlaneSetInstanceTypePassesForceDrainThrough(t *testing.T) {
 	for _, provider := range controlPlaneProviderCommands {
 		for _, isForced := range []bool{false, true} {
-			arguments := []string{"cluster", provider, "control-plane", "set-instance-type", testClusterID, "large"}
+			instanceType := "large"
+			if provider == "morpheus" {
+				instanceType = "12"
+			}
+			arguments := []string{"cluster", provider, "control-plane", "set-instance-type", testClusterID, instanceType}
 			name := provider + "/unset"
 			if isForced {
 				arguments = append(arguments, "--force-drain")

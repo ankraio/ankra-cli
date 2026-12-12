@@ -206,10 +206,11 @@ func TestPipelineRepositoriesListShowsCICluster(t *testing.T) {
 }
 
 // TestPipelineRepositoriesConnectPassesApplicationAndCluster pins that
-// --application/--cluster (cluster PR #2509) reach the request unmodified.
+// --application/--cluster (cluster PR #2509) reach the request unmodified
+// when --cluster is already an id.
 func TestPipelineRepositoriesConnectPassesApplicationAndCluster(t *testing.T) {
 	applicationID := "app-1"
-	clusterID := "cluster-1"
+	clusterID := "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e"
 	mockClient := &pipelineLaneMock{connectRepositoryResult: &client.ConnectPipelineRepositoryResult{
 		PipelineRepository: client.PipelineRepository{
 			ID: "repo-1", Provider: "github", Owner: "acme", Name: "webapp",
@@ -229,6 +230,59 @@ func TestPipelineRepositoriesConnectPassesApplicationAndCluster(t *testing.T) {
 	if !strings.Contains(output, applicationID) || !strings.Contains(output, clusterID) {
 		t.Errorf("output = %q, want it to show the linked application and CI cluster", output)
 	}
+}
+
+// TestPipelineRepositoriesConnectResolvesAClusterName pins that --cluster
+// takes a cluster name the way set-cluster does: the platform takes only an
+// id, and a name sent raw was answered "Cluster not found in this
+// organisation" (ankra-594qvm).
+func TestPipelineRepositoriesConnectResolvesAClusterName(t *testing.T) {
+	clusterID := "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e"
+	mockClient := &pipelineConnectClusterNameMock{
+		pipelineLaneMock: pipelineLaneMock{connectRepositoryResult: &client.ConnectPipelineRepositoryResult{
+			PipelineRepository: client.PipelineRepository{
+				ID: "repo-1", Provider: "github", Owner: "acme", Name: "webapp", ClusterID: &clusterID,
+			},
+		}},
+		clusters: []client.ClusterListItem{{ID: clusterID, Name: "mac-mini"}},
+	}
+	if _, executeError := runPipelineCommand(t, mockClient, "repositories", "connect",
+		"--provider", "github", "--owner", "acme", "--name", "webapp", "--cluster", "mac-mini"); executeError != nil {
+		t.Fatalf("connect error = %v", executeError)
+	}
+	if mockClient.connectRepositoryRequest.ClusterID != clusterID {
+		t.Errorf("sent cluster %q, want the resolved id %q", mockClient.connectRepositoryRequest.ClusterID, clusterID)
+	}
+}
+
+// A cluster name that matches no cluster is refused before anything is
+// connected, with the not-found exit code the id path would also give.
+func TestPipelineRepositoriesConnectUnknownClusterNameConnectsNothing(t *testing.T) {
+	mockClient := &pipelineConnectClusterNameMock{
+		clusters: []client.ClusterListItem{{ID: "4b1f0f8e-9c1a-4c2f-9e6f-2a1d8b3c4d5e", Name: "mac-mini"}},
+	}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "connect",
+		"--provider", "github", "--owner", "acme", "--name", "webapp", "--cluster", "no-such-cluster")
+	if executeError == nil || exitCodeFor(executeError) != exitNotFound {
+		t.Fatalf("error = %v (exit %d), want a not-found error", executeError, exitCodeFor(executeError))
+	}
+	if mockClient.connectRepositoryCalls != 0 {
+		t.Errorf("ConnectPipelineRepository calls = %d, want 0", mockClient.connectRepositoryCalls)
+	}
+}
+
+// pipelineConnectClusterNameMock serves a cluster listing so connect can
+// resolve a --cluster name.
+type pipelineConnectClusterNameMock struct {
+	pipelineLaneMock
+
+	clusters []client.ClusterListItem
+}
+
+func (m *pipelineConnectClusterNameMock) ListClusters(page int, pageSize int) (*client.ClusterListResponse, error) {
+	response := &client.ClusterListResponse{Result: m.clusters}
+	response.Pagination.TotalPages = 1
+	return response, nil
 }
 
 func TestPipelineRepositoriesConnectApplicationNotFound(t *testing.T) {
@@ -286,8 +340,8 @@ func TestPipelineRepositoriesDisconnectDeclinedConfirmationDoesNotCall(t *testin
 	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 	mockClient := &pipelineLaneMock{}
 	previousClient := apiClient
-	apiClient = mockClient
-	t.Cleanup(func() { apiClient = previousClient })
+	apiClient = adaptMockClient(mockClient)
+	t.Cleanup(func() { apiClient = adaptMockClient(previousClient) })
 
 	pipelineCommand := newPipelineCommand()
 	var output bytes.Buffer
@@ -336,8 +390,8 @@ func TestPipelineRepositoriesDisconnectStructuredOutputStaysCleanOfThePrompt(t *
 	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 	mockClient := &pipelineLaneMock{}
 	previousClient := apiClient
-	apiClient = mockClient
-	t.Cleanup(func() { apiClient = previousClient })
+	apiClient = adaptMockClient(mockClient)
+	t.Cleanup(func() { apiClient = adaptMockClient(previousClient) })
 
 	pipelineCommand := newPipelineCommand()
 	var stdout, stderr bytes.Buffer
@@ -413,8 +467,6 @@ func TestPipelineRepositoriesSetClusterRequiresTheFlagAndAUUID(t *testing.T) {
 
 // pipelineSetClusterMock records the repository cluster change.
 type pipelineSetClusterMock struct {
-	baseMock
-
 	clusters     []client.ClusterListItem
 	result       *client.PipelineRepository
 	called       bool
@@ -516,8 +568,6 @@ func TestPipelineRepositoriesConnectWorkspacesOnlyNamesTheRepositoryWhenTheUndoF
 
 // pipelineSetModeMock records the repository mode change.
 type pipelineSetModeMock struct {
-	baseMock
-
 	called           bool
 	repositoryID     string
 	isWorkspacesOnly bool
@@ -583,5 +633,434 @@ func TestPipelineRepositoriesSetModeFailsWhenTheModeWasNotApplied(t *testing.T) 
 		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "workspaces-only")
 	if executeError == nil || !strings.Contains(executeError.Error(), "without applying the mode") {
 		t.Errorf("error = %v, want the unapplied mode reported", executeError)
+	}
+}
+
+// pipelineSetAutomaticRerunMock records the automatic re-run change and the
+// repository read.
+type pipelineSetAutomaticRerunMock struct {
+	called       bool
+	repositoryID string
+	isOn         bool
+	answered     *bool
+	isUnreported bool
+	err          error
+}
+
+func (m *pipelineSetAutomaticRerunMock) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context,
+	repositoryID string, isOn bool) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.isOn = true, repositoryID, isOn
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &isOn
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "acme", Name: "cluster",
+		AutomaticInfrastructureRerun: answered}, nil
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunSendsEachValue(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	for _, testCase := range []struct {
+		value          string
+		want           bool
+		wantLine       string
+		isSentenceWant bool
+	}{
+		{value: "on", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+		{value: "off", want: false, wantLine: "Auto re-run:    off"},
+		{value: "ON", want: true, wantLine: "Auto re-run:    on", isSentenceWant: true},
+	} {
+		mockClient := &pipelineSetAutomaticRerunMock{}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-automatic-rerun %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.isOn != testCase.want {
+			t.Errorf("set-automatic-rerun %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("set-automatic-rerun %s output = %q, want %q", testCase.value, output, testCase.wantLine)
+		}
+		if strings.Contains(output, pipelineAutomaticRerunOnSentence) != testCase.isSentenceWant {
+			t.Errorf("set-automatic-rerun %s output = %q, sentence wanted %v", testCase.value, output,
+				testCase.isSentenceWant)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticInfrastructureRerunAliasWorks(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-infrastructure-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+	if executeError != nil || !mockClient.called || !mockClient.isOn {
+		t.Errorf("alias: error = %v mock = %+v", executeError, mockClient)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "sometimes")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun", "acme/cluster", "on")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunFailsWhenNotStored(t *testing.T) {
+	for _, mockClient := range []*pipelineSetAutomaticRerunMock{
+		{answered: new(bool)},
+		{isUnreported: true},
+	} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+			"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the automatic re-run") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunPassesThePlatformError(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetAutomaticRerunStructuredOutputCarriesTheField(t *testing.T) {
+	mockClient := &pipelineSetAutomaticRerunMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-automatic-rerun",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["automatic_infrastructure_rerun"] != true {
+		t.Errorf("automatic_infrastructure_rerun = %v, want true", decoded["automatic_infrastructure_rerun"])
+	}
+}
+
+func TestPipelineRepositoriesGetShowsTheAutomaticRerun(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	isOn := true
+	for _, testCase := range []struct {
+		value    *bool
+		wantLine string
+	}{
+		{value: &isOn, wantLine: "Auto re-run:    on"},
+		{value: new(bool), wantLine: "Auto re-run:    off"},
+		{value: nil, wantLine: "Auto re-run:    -"},
+	} {
+		mockClient := &pipelineLaneMock{getRepositoryResult: &client.PipelineRepository{
+			ID: repositoryID, Provider: "github", Owner: "acme", Name: "cluster", DefaultBranch: "main",
+			AutomaticInfrastructureRerun: testCase.value,
+		}}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "get", repositoryID)
+		if executeError != nil {
+			t.Fatalf("get error = %v", executeError)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("output = %q, want %q", output, testCase.wantLine)
+		}
+	}
+}
+
+// pipelineSetActionCacheMock records the action cache change.
+type pipelineSetActionCacheMock struct {
+	called       bool
+	repositoryID string
+	isOn         bool
+	answered     *bool
+	isUnreported bool
+	err          error
+}
+
+func (m *pipelineSetActionCacheMock) SetPipelineRepositoryActionCache(ctx context.Context,
+	repositoryID string, isOn bool) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.isOn = true, repositoryID, isOn
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &isOn
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "acme", Name: "cluster", ActionCache: answered}, nil
+}
+
+func TestPipelineRepositoriesSetActionCacheSendsEachValue(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	for _, testCase := range []struct {
+		value          string
+		want           bool
+		wantLine       string
+		isSentenceWant bool
+	}{
+		{value: "on", want: true, wantLine: "Action cache:   on", isSentenceWant: true},
+		{value: "off", want: false, wantLine: "Action cache:   off"},
+		{value: "On", want: true, wantLine: "Action cache:   on", isSentenceWant: true},
+	} {
+		mockClient := &pipelineSetActionCacheMock{}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-action-cache",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-action-cache %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.isOn != testCase.want {
+			t.Errorf("set-action-cache %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("set-action-cache %s output = %q, want %q", testCase.value, output, testCase.wantLine)
+		}
+		if strings.Contains(output, pipelineActionCacheOnSentence) != testCase.isSentenceWant {
+			t.Errorf("set-action-cache %s output = %q, sentence wanted %v", testCase.value, output,
+				testCase.isSentenceWant)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetActionCacheRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetActionCacheMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-action-cache",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "maybe")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-action-cache", "acme/cluster", "on")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetActionCacheFailsWhenNotStored(t *testing.T) {
+	for _, mockClient := range []*pipelineSetActionCacheMock{
+		{answered: new(bool)},
+		{isUnreported: true},
+	} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-action-cache",
+			"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the action cache") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetActionCachePassesThePlatformError(t *testing.T) {
+	mockClient := &pipelineSetActionCacheMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-action-cache",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetActionCacheStructuredOutputCarriesTheField(t *testing.T) {
+	mockClient := &pipelineSetActionCacheMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-action-cache",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "on", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["action_cache"] != true {
+		t.Errorf("action_cache = %v, want true", decoded["action_cache"])
+	}
+}
+
+// pipelineSetCarProofMock records the car proof change.
+type pipelineSetCarProofMock struct {
+	called        bool
+	repositoryID  string
+	carProof      string
+	answered      *string
+	isUnreported  bool
+	isActionCache *bool
+	err           error
+}
+
+func (m *pipelineSetCarProofMock) SetPipelineRepositoryCarProof(ctx context.Context,
+	repositoryID string, carProof string) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.carProof = true, repositoryID, carProof
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &carProof
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "acme", Name: "cluster", CarProof: answered,
+		ActionCache: m.isActionCache}, nil
+}
+
+func TestPipelineRepositoriesSetCarProofSendsEachValue(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	isOn := true
+	for _, testCase := range []struct {
+		value    string
+		want     string
+		wantLine string
+	}{
+		{value: "auto", want: "auto", wantLine: "Car proof:      auto"},
+		{value: "declared", want: "declared", wantLine: "Car proof:      declared"},
+		{value: "off", want: "off", wantLine: "Car proof:      off"},
+		{value: " AUTO ", want: "auto", wantLine: "Car proof:      auto"},
+	} {
+		mockClient := &pipelineSetCarProofMock{isActionCache: &isOn}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-car-proof %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.carProof != testCase.want {
+			t.Errorf("set-car-proof %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, testCase.wantLine) {
+			t.Errorf("set-car-proof %s output = %q, want %q", testCase.value, output, testCase.wantLine)
+		}
+		if strings.Contains(output, pipelineCarProofNeedsActionCacheSentence) {
+			t.Errorf("set-car-proof %s output = %q, want no action cache warning", testCase.value, output)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetCarProofWarnsWhileTheActionCacheIsOff(t *testing.T) {
+	mockClient := &pipelineSetCarProofMock{isActionCache: new(bool)}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "auto")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	if !strings.Contains(output, pipelineCarProofNeedsActionCacheSentence) {
+		t.Errorf("output = %q, want the action cache warning", output)
+	}
+	mockClient = &pipelineSetCarProofMock{isActionCache: new(bool)}
+	output, executeError = runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError != nil || strings.Contains(output, pipelineCarProofNeedsActionCacheSentence) {
+		t.Errorf("off: error = %v output = %q, want no warning", executeError, output)
+	}
+}
+
+func TestPipelineRepositoriesSetCarProofRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetCarProofMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "always")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-car-proof", "acme/cluster", "auto")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetCarProofFailsWhenNotStored(t *testing.T) {
+	declared := "declared"
+	for _, mockClient := range []*pipelineSetCarProofMock{
+		{answered: &declared},
+		{isUnreported: true},
+	} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+			"3fa85f64-5717-4562-b3fc-2c963f66afa6", "auto")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the car proof") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetCarProofPassesThePlatformError(t *testing.T) {
+	mockClient := &pipelineSetCarProofMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "off")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetCarProofStructuredOutputCarriesTheField(t *testing.T) {
+	isOn := true
+	mockClient := &pipelineSetCarProofMock{isActionCache: &isOn}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-car-proof",
+		"3fa85f64-5717-4562-b3fc-2c963f66afa6", "auto", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["car_proof"] != "auto" || decoded["action_cache"] != true {
+		t.Errorf("car_proof = %v action_cache = %v, want auto and true", decoded["car_proof"], decoded["action_cache"])
+	}
+}
+
+func TestPipelineRepositoriesGetShowsTheActionCacheAndCarProof(t *testing.T) {
+	repositoryID := "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+	isOn := true
+	auto := "auto"
+	for _, testCase := range []struct {
+		actionCache   *bool
+		carProof      *string
+		wantLines     []string
+		wantJSONField map[string]any
+	}{
+		{actionCache: &isOn, carProof: &auto,
+			wantLines:     []string{"Action cache:   on", "Car proof:      auto"},
+			wantJSONField: map[string]any{"action_cache": true, "car_proof": "auto"}},
+		{actionCache: new(bool), carProof: nil,
+			wantLines:     []string{"Action cache:   off", "Car proof:      -"},
+			wantJSONField: map[string]any{"action_cache": false}},
+		{actionCache: nil, carProof: nil,
+			wantLines:     []string{"Action cache:   -", "Car proof:      -"},
+			wantJSONField: map[string]any{}},
+	} {
+		repository := &client.PipelineRepository{
+			ID: repositoryID, Provider: "github", Owner: "acme", Name: "cluster", DefaultBranch: "main",
+			ActionCache: testCase.actionCache, CarProof: testCase.carProof,
+		}
+		output, executeError := runPipelineCommand(t, &pipelineLaneMock{getRepositoryResult: repository},
+			"repositories", "get", repositoryID)
+		if executeError != nil {
+			t.Fatalf("get error = %v", executeError)
+		}
+		for _, wantLine := range testCase.wantLines {
+			if !strings.Contains(output, wantLine) {
+				t.Errorf("output = %q, want %q", output, wantLine)
+			}
+		}
+		output, executeError = runPipelineCommand(t, &pipelineLaneMock{getRepositoryResult: repository},
+			"repositories", "get", repositoryID, "-o", "json")
+		if executeError != nil {
+			t.Fatalf("get -o json error = %v", executeError)
+		}
+		var decoded map[string]any
+		if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+			t.Fatalf("output %q is not JSON: %v", output, decodeError)
+		}
+		for field, want := range testCase.wantJSONField {
+			if decoded[field] != want {
+				t.Errorf("%s = %v, want %v", field, decoded[field], want)
+			}
+		}
+		if testCase.carProof == nil {
+			if _, isPresent := decoded["car_proof"]; isPresent {
+				t.Errorf("car_proof present in %q, want it left out when unknown", output)
+			}
+		}
 	}
 }

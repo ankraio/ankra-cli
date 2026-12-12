@@ -26,6 +26,10 @@ type RegistryProject struct {
 	// bound to the project.
 	RobotCount int    `json:"robot_count" yaml:"robot_count"`
 	CreatedAt  string `json:"created_at" yaml:"created_at"`
+	// Public is true when anyone can pull the project's images without
+	// credentials. Absent from a platform that predates public projects, and
+	// for an integrated registry, whose visibility Ankra does not read.
+	Public *bool `json:"public,omitempty" yaml:"public,omitempty"`
 }
 
 // RegistryProjectList is the list response: the organisation's own project
@@ -76,9 +80,16 @@ func (c *Client) ListIntegratedRegistryProjects(ctx context.Context, registryNam
 	return &list, nil
 }
 
-// CreateRegistryProject creates an extra registry project.
-func (c *Client) CreateRegistryProject(ctx context.Context, projectName string) (*RegistryProject, error) {
-	encoded, marshalError := json.Marshal(map[string]string{"name": projectName})
+// CreateRegistryProject creates an extra registry project, public when
+// isPublic: anyone may then pull its images without credentials. A private
+// create sends no public field, so it reads the same to a platform that
+// predates public projects.
+func (c *Client) CreateRegistryProject(ctx context.Context, projectName string, isPublic bool) (*RegistryProject, error) {
+	request := map[string]any{"name": projectName}
+	if isPublic {
+		request["public"] = true
+	}
+	encoded, marshalError := json.Marshal(request)
 	if marshalError != nil {
 		return nil, fmt.Errorf("encode request: %w", marshalError)
 	}
@@ -92,6 +103,26 @@ func (c *Client) CreateRegistryProject(ctx context.Context, projectName string) 
 		return nil, fmt.Errorf("parse response: %w", unmarshalError)
 	}
 	return &created, nil
+}
+
+// SetRegistryProjectVisibility makes an extra registry project public, so
+// anyone may pull its images without credentials, or private again. The
+// platform refuses the organisation's own project.
+func (c *Client) SetRegistryProjectVisibility(ctx context.Context, projectName string, isPublic bool) (*RegistryProject, error) {
+	encoded, marshalError := json.Marshal(map[string]bool{"public": isPublic})
+	if marshalError != nil {
+		return nil, fmt.Errorf("encode request: %w", marshalError)
+	}
+	body, requestError := c.doRegistryRobotRequest(ctx, http.MethodPatch,
+		registryProjectsAPIPath+"/"+url.PathEscape(projectName), encoded, http.StatusOK)
+	if requestError != nil {
+		return nil, requestError
+	}
+	var updated RegistryProject
+	if unmarshalError := json.Unmarshal(body, &updated); unmarshalError != nil {
+		return nil, fmt.Errorf("parse response: %w", unmarshalError)
+	}
+	return &updated, nil
 }
 
 // DeleteRegistryProject deletes an extra registry project. The platform

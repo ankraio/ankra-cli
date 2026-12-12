@@ -246,13 +246,41 @@ type ClusterCost struct {
 	Trend      []CostTrendPoint    `json:"trend" yaml:"trend"`
 	Namespaces []NamespaceCost     `json:"namespaces" yaml:"namespaces"`
 	Readiness  *CostReadiness      `json:"readiness,omitempty" yaml:"readiness,omitempty"`
+	// DiscountAccount is the cloud provider account the cluster's figures are
+	// priced through, whose discount Summary.AppliedDiscountPct is. Nil when
+	// the cluster is priced through no account (its figures carry the
+	// organisation's Everything else discount), when it has no current bill,
+	// and from a platform that predates per-account discounts.
+	DiscountAccount *ClusterDiscountAccount `json:"discount_account,omitempty" yaml:"discount_account,omitempty"`
+}
+
+// ClusterDiscountAccount names the provider account a cluster's discount
+// comes from. For a reader confined to a project, an account that is a
+// credential pinned to another project reads with CredentialOutsideProjects
+// true and no id or name: the reader learns the provider, never which
+// account.
+type ClusterDiscountAccount struct {
+	CredentialID              *string `json:"credential_id" yaml:"credential_id"`
+	CredentialName            *string `json:"credential_name" yaml:"credential_name"`
+	Provider                  string  `json:"provider" yaml:"provider"`
+	CredentialOutsideProjects bool    `json:"credential_outside_projects" yaml:"credential_outside_projects"`
 }
 
 // CostSettings is the organisation's pricing configuration: the display
-// currency (usd, eur or gbp), the effective discount in percent applied on
-// top of list prices, and IncludeNetworkEgressEstimate, which is stored, not
-// metered yet: no figure includes network egress today, whichever way it is
-// set (ankra-bn86k4.8.21).
+// currency (usd, eur or gbp), the discounts off list price, and
+// IncludeNetworkEgressEstimate, which is stored, not metered yet: no figure
+// includes network egress today, whichever way it is set (ankra-bn86k4.8.21).
+//
+// A discount is negotiated on a cloud provider account, so each account has
+// its own (AccountDiscounts, ankra-pmyd49) and a cluster's figures carry the
+// discount of the account it is priced through. EffectiveDiscountPct is the
+// "Everything else" discount: the one every cluster priced through no
+// provider account carries (an imported cluster, one whose account was
+// removed), EverythingElseClusterCount of them. AccountDiscounts and
+// EverythingElseClusterCount are nil when the platform could not read the
+// accounts (or predates them): every cluster then carries
+// EffectiveDiscountPct. AccountDiscountChanges is how an update states or
+// clears accounts' figures, and is never serialised.
 //
 // AnalysedClusterLimit is how many of the costliest priced clusters the
 // savings model analyses: the limit in effect (the organisation's own, or the
@@ -268,7 +296,44 @@ type CostSettings struct {
 	Currency                     string                      `json:"currency" yaml:"currency"`
 	IncludeNetworkEgressEstimate bool                        `json:"include_network_egress_estimate" yaml:"include_network_egress_estimate"`
 	AnalysedClusterLimit         *int                        `json:"analysed_cluster_limit,omitempty" yaml:"analysed_cluster_limit,omitempty"`
+	AccountDiscounts             []CostAccountDiscount       `json:"account_discounts,omitempty" yaml:"account_discounts,omitempty"`
+	EverythingElseClusterCount   *int                        `json:"everything_else_cluster_count,omitempty" yaml:"everything_else_cluster_count,omitempty"`
 	AnalysedClusterLimitChange   *AnalysedClusterLimitChange `json:"-" yaml:"-"`
+	AccountDiscountChanges       []AccountDiscountChange     `json:"-" yaml:"-"`
+}
+
+// Where the discount an account's clusters carry comes from
+// (CostAccountDiscount.Source).
+const (
+	// CostDiscountSourceAccount is the figure stated for the account.
+	CostDiscountSourceAccount = "account"
+	// CostDiscountSourceListPrice is an account with no figure of its own:
+	// its clusters show list price.
+	CostDiscountSourceListPrice = "list_price"
+)
+
+// CostAccountDiscount is one cloud provider account on the pricing settings:
+// the account a discount is negotiated on (its credential), how many clusters
+// it prices now, the figure stated for it (DiscountPct, nil when none is, so
+// its clusters show list price) and the discount those clusters carry with
+// where it comes from (Source).
+type CostAccountDiscount struct {
+	CredentialID       string   `json:"credential_id" yaml:"credential_id"`
+	CredentialName     string   `json:"credential_name" yaml:"credential_name"`
+	Provider           string   `json:"provider" yaml:"provider"`
+	ClusterCount       int      `json:"cluster_count" yaml:"cluster_count"`
+	DiscountPct        *float64 `json:"discount_pct" yaml:"discount_pct"`
+	AppliedDiscountPct float64  `json:"applied_discount_pct" yaml:"applied_discount_pct"`
+	Source             string   `json:"source" yaml:"source"`
+}
+
+// AccountDiscountChange is what a settings update does to one provider
+// account's discount: state DiscountPct (0 to 100), or clear it when
+// DiscountPct is nil (sent as null), so the account's clusters show list
+// price. An account no change names keeps its figure.
+type AccountDiscountChange struct {
+	CredentialID string
+	DiscountPct  *float64
 }
 
 // AnalysedClusterLimitChange is what a settings update does to the
@@ -329,7 +394,9 @@ func (c *Client) GetCostSettings() (*CostSettings, error) {
 // analysed_cluster_limit is three-state on the route, so it is sent only for
 // an AnalysedClusterLimitChange: omitted keeps the stored limit, null returns
 // it to the default, a number sets it. The read-only AnalysedClusterLimit is
-// never sent.
+// never sent. account_discounts is sent only for AccountDiscountChanges: the
+// route keeps every account a body does not name, so the accounts a read
+// listed are never restated.
 // PUT /api/v1/org/cloud-cost/settings
 func (c *Client) UpdateCostSettings(settings CostSettings) (*CostSettings, error) {
 	body := map[string]any{
@@ -343,6 +410,17 @@ func (c *Client) UpdateCostSettings(settings CostSettings) (*CostSettings, error
 		} else {
 			body["analysed_cluster_limit"] = change.Limit
 		}
+	}
+	if len(settings.AccountDiscountChanges) > 0 {
+		entries := make([]map[string]any, 0, len(settings.AccountDiscountChanges))
+		for _, change := range settings.AccountDiscountChanges {
+			var discountPct any
+			if change.DiscountPct != nil {
+				discountPct = *change.DiscountPct
+			}
+			entries = append(entries, map[string]any{"credential_id": change.CredentialID, "discount_pct": discountPct})
+		}
+		body["account_discounts"] = entries
 	}
 	var result CostSettings
 	if err := c.putCSRFJSON(c.BaseURL+"/api/v1/org/cloud-cost/settings", body, &result, "update cost settings"); err != nil {

@@ -837,8 +837,11 @@ func printPipelineRunDetail(out io.Writer, detail client.PipelineRunDetail, sele
 	}
 	writer.Render()
 	printPipelineStepQueueing(out, detail)
+	printPipelineCacheTimings(out, detail)
 	printPipelineStepResourceUse(out, detail)
 	printPipelineStepQuarantinedTests(out, detail)
+	printPipelineReusedSteps(out, detail)
+	printPipelineCarProofDecisions(out, detail)
 	printPipelinePlatformBuilderSteps(out, detail)
 	printPipelineSupersededAttempts(out, detail, selector)
 }
@@ -882,7 +885,7 @@ func printPipelineStepCaches(out io.Writer, detail client.PipelineRunDetail, ste
 	writer := table.NewWriter()
 	writer.SetOutputMirror(out)
 	writer.SetStyle(table.StyleRounded)
-	writer.AppendHeader(table.Row{"PATH", "OUTCOME", "REASON", "RESTORED", "TOOK", "SAVED", "DETAIL"})
+	writer.AppendHeader(table.Row{"PATH", "OUTCOME", "REASON", "RESTORED", "TOOK", "RATE", "SAVED", "SAVE TOOK", "DETAIL"})
 	for _, cache := range selected.Caches {
 		reason := cache.Reason
 		if reason == "" {
@@ -900,10 +903,103 @@ func printPipelineStepCaches(out io.Writer, detail client.PipelineRunDetail, ste
 		if cache.Saved {
 			saved = "yes (" + formatPipelineCacheBytes(cache.SavedBytes) + ")"
 		}
-		writer.AppendRow(table.Row{cache.Path, cache.Outcome, reason, restored, took, saved, cache.Error})
+		saveTook := "-"
+		if cache.SaveDurationMilliseconds > 0 {
+			saveTook = (time.Duration(cache.SaveDurationMilliseconds) * time.Millisecond).String()
+		}
+		writer.AppendRow(table.Row{cache.Path, cache.Outcome, reason, restored, took,
+			formatPipelineCacheRate(cache.Bytes, cache.DurationMilliseconds), saved, saveTook, cache.Error})
 	}
 	writer.Render()
 	return nil
+}
+
+// formatPipelineCacheRate is the restore's download rate, "-" when either the
+// size or the time is unreported.
+func formatPipelineCacheRate(sizeBytes int64, durationMilliseconds int64) string {
+	if sizeBytes <= 0 || durationMilliseconds <= 0 {
+		return "-"
+	}
+	bytesPerSecond := float64(sizeBytes) * 1000 / float64(durationMilliseconds)
+	return formatPipelineCacheBytes(int64(bytesPerSecond)) + "/s"
+}
+
+// printPipelineCacheTimings says what the caches cost each step that reported
+// a restore or save time: the restore time with its outcomes, and the save
+// time, summed over the step's caches, so the effect of a cache on a run is
+// visible without opening each step. A run whose steps reported no cache time
+// prints nothing.
+func printPipelineCacheTimings(out io.Writer, detail client.PipelineRunDetail) {
+	var lines []string
+	for _, step := range detail.Steps {
+		var restoreMilliseconds, saveMilliseconds, restoredBytes int64
+		outcomeCounts := map[string]int{}
+		var ratedBytes, ratedMilliseconds int64
+		hasUnratedBytes, hasUnreportedSave := false, false
+		for _, cache := range step.Caches {
+			restoreMilliseconds += cache.DurationMilliseconds
+			saveMilliseconds += cache.SaveDurationMilliseconds
+			restoredBytes += cache.Bytes
+			if cache.Bytes > 0 && cache.DurationMilliseconds > 0 {
+				ratedBytes += cache.Bytes
+				ratedMilliseconds += cache.DurationMilliseconds
+			} else if cache.Bytes > 0 {
+				hasUnratedBytes = true
+			}
+			if cache.Saved && cache.SaveDurationMilliseconds <= 0 {
+				hasUnreportedSave = true
+			}
+			outcomeCounts[cache.Outcome]++
+		}
+		if restoreMilliseconds == 0 && saveMilliseconds == 0 {
+			continue
+		}
+		outcomes := make([]string, 0, len(outcomeCounts))
+		listedOutcomes := []string{"hit", "restored", "miss", "failed"}
+		for _, outcome := range listedOutcomes {
+			if outcomeCounts[outcome] > 0 {
+				outcomes = append(outcomes, fmt.Sprintf("%d %s", outcomeCounts[outcome], outcome))
+				delete(outcomeCounts, outcome)
+			}
+		}
+		otherOutcomes := make([]string, 0, len(outcomeCounts))
+		for outcome := range outcomeCounts {
+			otherOutcomes = append(otherOutcomes, outcome)
+		}
+		sort.Strings(otherOutcomes)
+		for _, outcome := range otherOutcomes {
+			label := outcome
+			if label == "" {
+				label = "unreported"
+			}
+			outcomes = append(outcomes, fmt.Sprintf("%d %s", outcomeCounts[outcome], label))
+		}
+		line := fmt.Sprintf("  %s (attempt %d): %s; restore %s", step.StepKey, step.Attempt,
+			strings.Join(outcomes, ", "), (time.Duration(restoreMilliseconds) * time.Millisecond).String())
+		if restoredBytes > 0 {
+			rate := formatPipelineCacheRate(ratedBytes, ratedMilliseconds)
+			if hasUnratedBytes {
+				rate = "-"
+			}
+			line += " (" + formatPipelineCacheBytes(restoredBytes) + ", " + rate + ")"
+		}
+		switch {
+		case saveMilliseconds <= 0:
+			line += ", save unknown"
+		case hasUnreportedSave:
+			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String() + " (partial)"
+		default:
+			line += ", save " + (time.Duration(saveMilliseconds) * time.Millisecond).String()
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nCache time per step:")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
 }
 
 // formatPipelineCacheBytes states a size in the largest binary unit that
@@ -1031,6 +1127,74 @@ func printPipelineStepQuarantinedTests(out io.Writer, detail client.PipelineRunD
 		_, _ = fmt.Fprintln(out, line)
 	}
 	_, _ = fmt.Fprintf(out, "  'ankra pipeline tests %s' lists the quarantined failures.\n", detail.ID)
+}
+
+// printPipelineReusedSteps lists the steps the action cache or a merge train
+// car's proof answered from an earlier result instead of running them: the run
+// and step the result came from, and how long that step ran, which is what
+// answering it saved. Nothing is printed when no step was reused, which is
+// every run on a platform older than the fields.
+func printPipelineReusedSteps(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	totalMinutes := 0.0
+	measuredSteps := 0
+	for _, step := range detail.Steps {
+		if step.ReusedFromRunNumber == nil {
+			continue
+		}
+		source := fmt.Sprintf("run #%d", *step.ReusedFromRunNumber)
+		if step.ReusedFromStepKey != nil && *step.ReusedFromStepKey != step.StepKey {
+			source += ", step " + *step.ReusedFromStepKey
+		}
+		saved := "saving not measured"
+		if step.MinutesSaved != nil {
+			saved = fmt.Sprintf("saved %.1f min", *step.MinutesSaved)
+			totalMinutes += *step.MinutesSaved
+			measuredSteps++
+		}
+		lines = append(lines, fmt.Sprintf("  %s: from %s, %s", step.StepKey, source, saved))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nReused results (these steps did not run):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
+	if measuredSteps == len(lines) {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min in total.\n", totalMinutes)
+	} else if measuredSteps > 0 {
+		_, _ = fmt.Fprintf(out, "  Saved %.1f min across %d of %d reused steps.\n", totalMinutes, measuredSteps, len(lines))
+	}
+}
+
+// printPipelineCarProofDecisions lists what the planner decided for each step
+// of a merge train car or main's push run: "would reuse" when a car's passing
+// result may answer it, or "refused: <reason>". Nothing is printed for a run
+// that recorded none.
+func printPipelineCarProofDecisions(out io.Writer, detail client.PipelineRunDetail) {
+	lines := []string{}
+	for _, step := range detail.Steps {
+		if step.CarProof == nil {
+			continue
+		}
+		if step.CarProof.Eligible {
+			lines = append(lines, fmt.Sprintf("  %s: would reuse a merge train car's result", step.StepKey))
+			continue
+		}
+		reason := "no reason recorded"
+		if step.CarProof.Reason != nil && *step.CarProof.Reason != "" {
+			reason = *step.CarProof.Reason
+		}
+		lines = append(lines, fmt.Sprintf("  %s: refused: %s", step.StepKey, reason))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nCar proof (whether a merge train car's result may answer the step):")
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(out, line)
+	}
 }
 
 // pipelineStepResourceUseLine is one step's line of the resources section.
@@ -1408,8 +1572,8 @@ func pipelineRunSupersessionPhrase(run client.PipelineRun) string {
 // error_class null" with nothing saying whether that was the concurrency
 // policy, a queue watchdog, a person in the portal or the platform - and with
 // several sessions and webhooks acting on one repository, that is the
-// difference between "expected" and "something is wrong" (PLA-866 ask j,
-// Smartoptics). The platform now records the actor and a reason code, and this
+// difference between "expected" and "something is wrong" (PLA-866 ask j, a
+// customer). The platform now records the actor and a reason code, and this
 // is where a reader of `ankra pipeline get` sees them.
 //
 // A superseded run prints nothing here: printPipelineRunSupersession already
@@ -1475,7 +1639,7 @@ func optionalPipelineRunField(field *string) string {
 // It was on the wire from the start and only `-o json` ever showed it, so a
 // caller reading the run the way a caller does - `ankra pipeline get <run>` -
 // saw the message alone. For a platform-builders build that message used to be
-// a fragment of the BuildKit transcript, and Smartoptics spent a day auditing
+// a fragment of the BuildKit transcript, and a customer spent a day auditing
 // their own Dockerfiles over a 401 from their own Harbor because nothing on
 // the run said registry_push_failed (PLA-851, ankra-edt1b).
 //

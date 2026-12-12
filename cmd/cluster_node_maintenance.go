@@ -33,7 +33,7 @@ const defaultNodeMaintenanceTimeout = 4 * time.Minute
 var (
 	etcdLaneProviders     = []string{"hetzner", "ovh", "upcloud", "digitalocean", "scaleway", "aws", "ankracloud"}
 	osPatchLaneProviders  = etcdLaneProviders
-	nodeOSPolicyProviders = []string{"hetzner", "ovh", "upcloud", "digitalocean", "aws", "ankracloud", "proxmox", "morpheus"}
+	nodeOSPolicyProviders = []string{"hetzner", "ovh", "upcloud", "digitalocean", "scaleway", "aws", "ankracloud", "proxmox", "morpheus"}
 )
 
 // newEtcdCommand builds `ankra cluster <provider> etcd`.
@@ -128,14 +128,15 @@ func newOSPatchesCommand(provider string, label string, hasLane bool, hasNodePol
 	command := &cobra.Command{
 		Use:   "os-patches",
 		Short: fmt.Sprintf("Roll OS security patches across a %s cluster, one host at a time", label),
-		Long: `Unattended upgrades hold back the packages whose maintainer scripts restart
-networking in place; the rolling OS patch lane installs them instead, one
-host at a time, drained and returned to service before the next.
+		Long: `On a host whose OS updates are automatic, unattended upgrades hold back the
+packages whose maintainer scripts restart networking in place; the rolling OS
+patch lane installs them instead, one host at a time, drained and returned to
+service before the next.
 
   status       the policy, the newest run host by host, the last dry run
   plan         the dry run: what each host would install
   run          start the rolling patch (asks first)
-  policy set   change the maintenance window and the opt-in
+  policy set   change the maintenance window and the OS updates mode
   node-policy  write or remove the node OS update hold by hand`,
 	}
 
@@ -301,9 +302,21 @@ func newOSPatchesPolicyCommand(provider string) *cobra.Command {
 		Use:   "set <cluster_id|name>",
 		Short: "Change the OS patch policy; a setting not named is kept",
 		Long: `Change the cluster's OS patch policy. Only the flags passed are changed.
-Turning the policy off also removes the node OS update hold from every host,
-and is refused while a run or a node OS policy operation is in flight.
-Needs clusters.write.
+
+--enable chooses the automatic OS updates mode for the cluster: Ankra starts
+the rolling run on its own inside the maintenance window, no sooner than
+--cadence-days after the last run. --disable chooses the advisory mode: the
+control planes, the bastion and every node group without a mode of its own
+become advisory, and Ankra starts no run on them on its own. --disable does
+not switch OS patching off: a node group set to automatic stays automatic and
+keeps its hold, the daily dry run goes on, and a person can still start a run
+with 'run'.
+
+Making hosts advisory removes the node OS update hold from them, so unattended
+upgrades install the held packages again. That change is refused while a run
+or a node OS policy operation is in flight. To clear the cluster's mode, or to
+give a node group a mode of its own, use 'ankra cluster os-updates set'. Needs
+clusters.write.
 
   ankra cluster hetzner os-patches policy set prod --enable --window-days sat,sun --window-start-hour 2 --window-duration-hours 4
   ankra cluster hetzner os-patches policy set prod --disable`,
@@ -332,8 +345,8 @@ Needs clusters.write.
 			return writeDocument(cmd.OutOrStdout(), "OS patch policy updated", policy)
 		},
 	})
-	set.Flags().Bool("enable", false, "Turn the rolling OS patch policy on")
-	set.Flags().Bool("disable", false, "Turn the rolling OS patch policy off")
+	set.Flags().Bool("enable", false, "Choose the automatic OS updates mode for the cluster")
+	set.Flags().Bool("disable", false, "Choose the advisory OS updates mode for the cluster (does not switch patching off)")
 	set.Flags().StringSlice("window-days", nil, "Days the maintenance window opens (mon,tue,...)")
 	set.Flags().Int("window-start-hour", 0, "Hour of the day (UTC, 0-23) the window opens")
 	set.Flags().Int("window-duration-hours", 0, "How many hours the window stays open")
@@ -350,20 +363,19 @@ Needs clusters.write.
 	return command
 }
 
+// nodePolicyBastionlessProviders are the providers whose bastion is a
+// provider-managed gateway with no operating system of its own (Scaleway's
+// Public Gateway): the policy reaches their nodes through it but cannot be
+// written on it, so their node-policy command has no --include-bastion.
+var nodePolicyBastionlessProviders = []string{"scaleway"}
+
 func newOSPatchesNodePolicyCommand(provider string) *cobra.Command {
+	takesBastion := !containsString(nodePolicyBastionlessProviders, provider)
 	command := withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		Use:   "node-policy <cluster_id|name>",
 		Short: "Write, or with --revert remove, the node OS update hold",
-		Long: `Write the node OS update hold - the apt policy that keeps unattended
-upgrades away from the packages that restart networking - on the nodes named
-with --node, on every node with --all-nodes, and on the bastion with
---include-bastion. The rolling OS patch lane writes and lifts it on its own;
-this is the by-hand route. Writing it is refused unless the cluster's OS
-patch policy is enabled; --revert removes it and is always allowed.
-
-The command asks first (--yes skips, declining exits 4). Needs
-clusters.operate.`,
-		Args: cobra.ExactArgs(1),
+		Long:  nodePolicyLong(takesBastion),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clusterID, resolveError := resolveClusterArg(args[0])
 			if resolveError != nil {
@@ -372,9 +384,14 @@ clusters.operate.`,
 			request := client.NodeOSPolicyRequest{}
 			request.NodeIDs, _ = cmd.Flags().GetStringSlice("node")
 			request.AllNodes, _ = cmd.Flags().GetBool("all-nodes")
-			request.IncludeBastion, _ = cmd.Flags().GetBool("include-bastion")
+			if takesBastion {
+				request.IncludeBastion, _ = cmd.Flags().GetBool("include-bastion")
+			}
 			request.Revert, _ = cmd.Flags().GetBool("revert")
 			if len(request.NodeIDs) == 0 && !request.AllNodes && !request.IncludeBastion {
+				if !takesBastion {
+					return withExitCode(exitUsage, errors.New("nothing to apply the policy to: pass --node or --all-nodes"))
+				}
 				return withExitCode(exitUsage, errors.New("nothing to apply the policy to: pass --node, --all-nodes or --include-bastion"))
 			}
 			verb := "Write the node OS update hold on"
@@ -400,13 +417,38 @@ clusters.operate.`,
 	})
 	command.Flags().StringSlice("node", nil, "Node id to apply the policy to (repeatable)")
 	command.Flags().Bool("all-nodes", false, "Apply the policy to every node")
-	command.Flags().Bool("include-bastion", false, "Apply the policy to the bastion too")
+	if takesBastion {
+		command.Flags().Bool("include-bastion", false, "Apply the policy to the bastion too")
+	}
 	command.Flags().Bool("revert", false, "Remove the hold instead of writing it")
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	command.Flags().Duration("timeout", defaultNodeMaintenanceTimeout, "Maximum time to wait for the per-host report")
 	command.MarkFlagsMutuallyExclusive("node", "all-nodes")
 	registerStructuredOutputFlags(command)
 	return command
+}
+
+// nodePolicyLong is node-policy's help. A provider whose bastion has no
+// operating system is told the nodes are reached through it and that the
+// gateway itself takes no policy, instead of being offered --include-bastion.
+func nodePolicyLong(takesBastion bool) string {
+	const hold = `Write the node OS update hold - the apt policy that keeps unattended
+upgrades away from the packages that restart networking - `
+	const shared = `The rolling OS patch lane writes and lifts it on its own;
+this is the by-hand route. Writing it is allowed in every OS updates mode;
+--revert removes it.
+
+The command asks first (--yes skips, declining exits 4). Needs
+clusters.operate.`
+	if !takesBastion {
+		return hold + `on the nodes named
+with --node or on every node with --all-nodes. The nodes are reached through
+the cluster's managed Public Gateway, which has no operating system of its
+own, so the gateway takes no policy. ` + shared
+	}
+	return hold + `on the nodes named
+with --node, on every node with --all-nodes, and on the bastion with
+--include-bastion. ` + shared
 }
 
 // osPatchPolicyUpdateFromFlags reads `policy set`'s flags; a flag not passed

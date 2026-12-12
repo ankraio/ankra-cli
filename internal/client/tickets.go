@@ -367,6 +367,39 @@ func (c *Client) CloseTicket(ticketID string, request TicketCloseRequest) (*Tick
 	return &ticket, nil
 }
 
+// TicketCodingAgentRequest hands a ticket to the Ankra AI coding agent.
+type TicketCodingAgentRequest struct {
+	ApplicationID string `json:"application_id"`
+	Instructions  string `json:"instructions,omitempty"`
+}
+
+// TicketCodingAgentTask is the agent task the coding agent runs as.
+type TicketCodingAgentTask struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// TicketCodingAgentStart is a dispatched coding-agent mission: the task, the
+// repository it changes, the branch it pushes and the branch its pull request
+// targets.
+type TicketCodingAgentStart struct {
+	AgentTask  TicketCodingAgentTask `json:"agent_task"`
+	Repository string                `json:"repository"`
+	Branch     string                `json:"branch"`
+	BaseBranch string                `json:"base_branch"`
+}
+
+// StartTicketCodingAgent hands a ticket to the Ankra AI coding agent, which
+// works the change in the application's Ankra Workspace and opens a pull
+// request. It never merges.
+func (c *Client) StartTicketCodingAgent(ticketID string, request TicketCodingAgentRequest) (*TicketCodingAgentStart, error) {
+	var started TicketCodingAgentStart
+	if sendError := c.sendJSON(http.MethodPost, ticketPath(c, ticketID, "/coding-agent"), request, &started); sendError != nil {
+		return nil, fmt.Errorf("starting the coding agent: %w", sendError)
+	}
+	return &started, nil
+}
+
 // CreateTicket files a top-level ticket on the board.
 func (c *Client) CreateTicket(request TicketCreateRequest) (*Ticket, error) {
 	var ticket Ticket

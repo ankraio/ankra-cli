@@ -20,7 +20,10 @@ type DnsZone struct {
 
 // DnsRecord mirrors the backend response shape for one org-managed DNS
 // record. Name is the full FQDN (label + org zone); State follows the
-// pending/active/deleting/failed reconciler lifecycle.
+// pending/active/deleting/failed reconciler lifecycle. Source, Proxied and
+// Comment are set only for a zone that lives on Ankra Cloud: Source names who
+// wrote the record (external-dns, platform, user), Proxied and Comment are its
+// edge settings.
 type DnsRecord struct {
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
@@ -32,6 +35,9 @@ type DnsRecord struct {
 	CreatedBy  string  `json:"created_by"`
 	CreatedAt  string  `json:"created_at"`
 	UpdatedAt  string  `json:"updated_at"`
+	Source     string  `json:"source,omitempty"`
+	Proxied    *bool   `json:"proxied,omitempty"`
+	Comment    *string `json:"comment,omitempty"`
 }
 
 type DnsRecordsListResult struct {

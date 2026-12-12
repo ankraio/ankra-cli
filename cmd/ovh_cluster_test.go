@@ -13,7 +13,6 @@ import (
 )
 
 type ovhStopMock struct {
-	baseMock
 	gotClusterID string
 }
 
@@ -42,7 +41,6 @@ func TestOvhStopCommand(t *testing.T) {
 }
 
 type ovhStartMock struct {
-	baseMock
 	gotClusterID string
 	gotScope     string
 }
@@ -73,7 +71,6 @@ func TestOvhStartCommandWithScope(t *testing.T) {
 }
 
 type ovhAccessInfoMock struct {
-	baseMock
 }
 
 func (m *ovhAccessInfoMock) GetOvhAccessInfo(clusterID string) (*client.ClusterAccessInfo, error) {
@@ -107,7 +104,6 @@ func TestOvhAccessInfoCommand(t *testing.T) {
 }
 
 type ovhSSHKeysMock struct {
-	baseMock
 	gotSetIDs []string
 }
 
@@ -155,7 +151,6 @@ func TestOvhSSHKeysSetCommand(t *testing.T) {
 }
 
 type ovhNodeGroupAddMock struct {
-	baseMock
 	gotRequest client.AddNodeGroupRequest
 }
 
@@ -236,7 +231,6 @@ func resetOvhNodeGroupFlags(t *testing.T) {
 }
 
 type ovhNodeGroupLabelsMock struct {
-	baseMock
 	called    bool
 	gotLabels map[string]string
 }
@@ -312,7 +306,6 @@ func TestOvhNodeGroupLabels_SetLabels(t *testing.T) {
 }
 
 type ovhNodeGroupTaintsMock struct {
-	baseMock
 	called    bool
 	gotTaints []client.NodeTaint
 }
@@ -388,7 +381,6 @@ func TestOvhNodeGroupTaints_SetTaints(t *testing.T) {
 }
 
 type ovhDeprovisionMock struct {
-	baseMock
 	called bool
 }
 
@@ -428,7 +420,6 @@ func TestOvhDeprovision_YesSkipsPrompt(t *testing.T) {
 }
 
 type ovhNodeGroupDeleteMock struct {
-	baseMock
 	called bool
 }
 
@@ -468,7 +459,6 @@ func TestOvhNodeGroupDelete_YesSkipsPrompt(t *testing.T) {
 }
 
 type ovhCreateZonesMock struct {
-	baseMock
 	gotRequest client.CreateOvhClusterRequest
 }
 
@@ -568,7 +558,6 @@ func TestOvhCreateSendsIncludeDNS(t *testing.T) {
 }
 
 type ovhNodeGroupZoneMock struct {
-	baseMock
 	gotRequest client.AddNodeGroupRequest
 }
 
@@ -596,7 +585,6 @@ func TestOvhNodeGroupAddSendsTheAvailabilityZone(t *testing.T) {
 }
 
 type ovhRegionsZonesMock struct {
-	baseMock
 	gotWithDetails bool
 }
 
@@ -632,8 +620,74 @@ func TestOvhRegionsWithZonesListsTheZoneNames(t *testing.T) {
 	}
 }
 
+type ovhRegionsComputeMock struct{}
+
+func (ovhRegionsComputeMock) ListOvhRegions(_ string, _ bool) (*client.OvhRegionListResult, error) {
+	return &client.OvhRegionListResult{
+		Regions: []string{"DE1", "EU-WEST-PAR", "SBG5"},
+		RegionDetails: []client.OvhRegionDetail{
+			{Name: "DE", Type: "region", Status: "UP", Compute: client.OvhRegionComputeNone, ComputeRegions: []string{"DE1"},
+				Services: []client.OvhRegionService{{Name: "storage-s3-standard", Status: "UP"}}},
+			{Name: "DE1", Type: "region", Status: "UP", Compute: client.OvhRegionComputeAvailable,
+				Services: []client.OvhRegionService{{Name: "instance", Status: "UP"}}},
+			{Name: "EU-WEST-PAR", Type: "region-3-az", Status: "UP", Compute: client.OvhRegionComputeAvailable,
+				AvailabilityZones: []string{"eu-west-par-a", "eu-west-par-b", "eu-west-par-c"}},
+			{Name: "RBX-ARCHIVE", Type: "region", Status: "UP", Compute: client.OvhRegionComputeNone},
+			{Name: "SBG5", Compute: client.OvhRegionComputeUnknown},
+			{Name: "UK1", Type: "region", Status: "MAINTENANCE", Compute: client.OvhRegionComputeUnavailable,
+				Services: []client.OvhRegionService{{Name: "instance", Status: "UP"}}},
+		},
+	}, nil
+}
+
+// OVH lists its Object Storage regions beside the compute ones (DE beside
+// DE1). The listing puts the regions a cluster can be created in first and
+// every other one apart, with why and where to go instead (ankra-ujbj6s.12).
+func TestOvhRegionsListsRegionsWithoutServersApart(t *testing.T) {
+	resetOvhCommandFlags(t, ovhRegionsCmd)
+	setMockClient(t, ovhRegionsComputeMock{})
+
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "ovh", "regions", "--credential-id", "credential-1")
+	})
+
+	hosting, notHosting, found := strings.Cut(output, "Not for servers:")
+	if !found {
+		t.Fatalf("no 'Not for servers' section in: %s", output)
+	}
+	for _, wanted := range []string{"DE1", "EU-WEST-PAR", "SBG5", "compute unknown"} {
+		if !strings.Contains(hosting, wanted) {
+			t.Errorf("expected %q among the regions a cluster can use, got: %s", wanted, hosting)
+		}
+	}
+	for _, unwanted := range []string{"RBX-ARCHIVE", "UK1", "  DE  "} {
+		if strings.Contains(hosting, unwanted) {
+			t.Errorf("%q listed as a place for a cluster: %s", unwanted, hosting)
+		}
+	}
+	for _, wanted := range []string{"RBX-ARCHIVE", "servers here: DE1", "compute down: instance service UP, region MAINTENANCE"} {
+		if !strings.Contains(notHosting, wanted) {
+			t.Errorf("expected %q among the regions without servers, got: %s", wanted, notHosting)
+		}
+	}
+}
+
+// --with-zones keeps the zone column on the compute-marked listing.
+func TestOvhRegionsWithZonesKeepsZonesOnTheComputeListing(t *testing.T) {
+	resetOvhCommandFlags(t, ovhRegionsCmd)
+	setMockClient(t, ovhRegionsComputeMock{})
+
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "ovh", "regions", "--credential-id", "credential-1", "--with-zones")
+	})
+	for _, wanted := range []string{"region-3-az", "eu-west-par-c", "Not for servers:"} {
+		if !strings.Contains(output, wanted) {
+			t.Errorf("expected %q in the listing, got: %s", wanted, output)
+		}
+	}
+}
+
 type ovhRegionsNoDetailsMock struct {
-	baseMock
 }
 
 func (m *ovhRegionsNoDetailsMock) ListOvhRegions(_ string, _ bool) (*client.OvhRegionListResult, error) {

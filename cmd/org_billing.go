@@ -17,7 +17,10 @@ func newOrgBillingCommand() *cobra.Command {
 		Long: `Read the organisation's billing state. Both need billing.read.
 
   ankra org billing standing   whether billing restricts what the organisation may do
-  ankra org billing wallet     the prepaid credit balance`,
+  ankra org billing wallet     the prepaid credit balance
+
+Ankra staff change a customer organisation's billing plan with
+'ankra org billing plan set' (staff session only).`,
 	}
 
 	standing := &cobra.Command{
@@ -97,7 +100,7 @@ func newOrgBillingCommand() *cobra.Command {
 	}
 
 	registerStructuredOutputFlags(standing, wallet)
-	command.AddCommand(standing, wallet)
+	command.AddCommand(standing, wallet, orgBillingPlanCmd)
 	return command
 }
 

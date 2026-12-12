@@ -26,7 +26,7 @@ type CreateScalewayClusterRequest struct {
 	Description          *string               `json:"description,omitempty"`
 	CredentialID         string                `json:"credential_id"`
 	RuntimeCredentialID  *string               `json:"runtime_credential_id,omitempty"`
-	SSHKeyCredentialID   string                `json:"ssh_key_credential_id"`
+	SSHKeyCredentialID   string                `json:"ssh_key_credential_id,omitempty"`
 	Region               string                `json:"region"`
 	Zone                 string                `json:"zone"`
 	PrivateNetworkID     *string               `json:"private_network_id,omitempty"`
@@ -54,6 +54,16 @@ type CreateScalewayClusterRequest struct {
 	RetentionPolicy      string                `json:"retention_policy,omitempty"`
 	Environment          *string               `json:"environment,omitempty"`
 	Criticality          *string               `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateScalewayClusterResponse struct {
@@ -81,39 +91,58 @@ type ScalewayLocation struct {
 	Zones  []string `json:"zones"`
 }
 
-// ScalewayInstanceType is one commercial type from the instance-types catalog.
+// ScalewayInstanceType is one commercial type from the instance-types
+// catalog, in the platform's shape (cluster
+// go/internal/usecase/providers/scaleway_catalogs.go): Scaleway's own core
+// count, RAM in bytes and architecture, its hourly price in EUR, the
+// platform's monthly figure from it, and whether a create can use it.
+// Available is false for a type Scaleway has marked end of service or
+// reports a shortage of in the zone, and UnavailableReason says which
+// (end_of_service, shortage). Stock is Scaleway's stock of the type in the
+// zone: available, scarce, shortage, or unknown when the platform could not
+// read it; a platform that predates the stock read sends none.
 type ScalewayInstanceType struct {
-	Name         string  `json:"name"`
-	CPUs         int     `json:"cpus"`
-	MemoryGB     float64 `json:"memory_gb"`
-	Architecture string  `json:"architecture"`
-	MonthlyPrice float64 `json:"monthly_price"`
-	Currency     string  `json:"currency"`
+	Name              string  `json:"name" yaml:"name"`
+	VCPUs             int     `json:"vcpus" yaml:"vcpus"`
+	MemoryBytes       uint64  `json:"memory_bytes" yaml:"memory_bytes"`
+	Arch              string  `json:"arch" yaml:"arch"`
+	HourlyEUR         float64 `json:"hourly_eur" yaml:"hourly_eur"`
+	MonthlyEUR        float64 `json:"monthly_eur" yaml:"monthly_eur"`
+	Available         bool    `json:"available" yaml:"available"`
+	Stock             string  `json:"stock,omitempty" yaml:"stock,omitempty"`
+	UnavailableReason string  `json:"unavailable_reason,omitempty" yaml:"unavailable_reason,omitempty"`
 }
 
+// ScalewayGatewayType is one Public Gateway size. Scaleway's gateway API
+// publishes a size's bandwidth (bits per second) and zone, not its price,
+// so the platform sends none.
 type ScalewayGatewayType struct {
-	Name         string  `json:"name"`
-	MonthlyPrice float64 `json:"monthly_price"`
-	Currency     string  `json:"currency"`
+	Name      string `json:"name" yaml:"name"`
+	Bandwidth uint64 `json:"bandwidth" yaml:"bandwidth"`
+	Zone      string `json:"zone" yaml:"zone"`
 }
 
 type ScalewayNetwork struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Subnets []string `json:"subnets"`
+	ID      string   `json:"id" yaml:"id"`
+	Name    string   `json:"name" yaml:"name"`
+	Region  string   `json:"region,omitempty" yaml:"region,omitempty"`
+	Subnets []string `json:"subnets" yaml:"subnets"`
 }
 
 // ScalewayCatalogResult is the envelope the catalog routes return. Pricing is
 // deliberately allowed to be incomplete: gateway, flexible IP and dependent
 // networking prices are not published, so PricingComplete can be false with
-// IncompleteReasons naming what is missing.
+// IncompleteReason naming what is missing.
 type ScalewayCatalogResult struct {
-	Locations        []ScalewayLocation     `json:"locations,omitempty"`
-	InstanceTypes    []ScalewayInstanceType `json:"instance_types,omitempty"`
-	GatewayTypes     []ScalewayGatewayType  `json:"gateway_types,omitempty"`
-	Networks         []ScalewayNetwork      `json:"networks,omitempty"`
-	PricingComplete  bool                   `json:"pricing_complete"`
-	IncompleteReason []string               `json:"incomplete_reasons,omitempty"`
+	Locations        []ScalewayLocation     `json:"locations,omitempty" yaml:"locations,omitempty"`
+	InstanceTypes    []ScalewayInstanceType `json:"instance_types,omitempty" yaml:"instance_types,omitempty"`
+	GatewayTypes     []ScalewayGatewayType  `json:"gateway_types,omitempty" yaml:"gateway_types,omitempty"`
+	Networks         []ScalewayNetwork      `json:"networks,omitempty" yaml:"networks,omitempty"`
+	PricingComplete  bool                   `json:"pricing_complete" yaml:"pricing_complete"`
+	IncompleteReason []string               `json:"incomplete_reasons,omitempty" yaml:"incomplete_reasons,omitempty"`
+	// StockUnknownReason says why Scaleway's stock could not be read for
+	// the zone, in which case every type's Stock is unknown.
+	StockUnknownReason string `json:"stock_unknown_reason,omitempty" yaml:"stock_unknown_reason,omitempty"`
 }
 
 func (c *Client) CreateScalewayCluster(request CreateScalewayClusterRequest) (*CreateScalewayClusterResponse, error) {
@@ -298,6 +327,25 @@ func (c *Client) ListScalewayInstanceTypes(credentialID, region, zone string) (*
 
 func (c *Client) ListScalewayGatewayTypes(credentialID, region, zone string) (*ScalewayCatalogResult, error) {
 	return c.scalewayCatalog("gateway-types", credentialID, region, zone)
+}
+
+// scalewayClusterCatalog reads one of the catalogs under an existing
+// cluster's own credential, in the cluster's zone. Each caller spells its
+// route out in full, so the cluster route check can resolve it.
+func (c *Client) scalewayClusterCatalog(endpoint string) (*ScalewayCatalogResult, error) {
+	var result ScalewayCatalogResult
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
+	}
+	return &result, nil
+}
+
+func (c *Client) ListScalewayClusterInstanceTypes(clusterID string) (*ScalewayCatalogResult, error) {
+	return c.scalewayClusterCatalog(fmt.Sprintf("%s/api/v1/clusters/scaleway/%s/instance-types", c.BaseURL, url.PathEscape(clusterID)))
+}
+
+func (c *Client) ListScalewayClusterGatewayTypes(clusterID string) (*ScalewayCatalogResult, error) {
+	return c.scalewayClusterCatalog(fmt.Sprintf("%s/api/v1/clusters/scaleway/%s/gateway-types", c.BaseURL, url.PathEscape(clusterID)))
 }
 
 func (c *Client) ListScalewayNetworks(credentialID, region, zone string) (*ScalewayCatalogResult, error) {

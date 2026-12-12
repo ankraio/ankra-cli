@@ -29,8 +29,10 @@ const (
 // AuditLogActorTypes are the actor_type values the platform filters on.
 var AuditLogActorTypes = []string{"agent", "human", "service_account", "system"}
 
-// AuditLogOutcomes are the outcome values the platform filters on.
-var AuditLogOutcomes = []string{"succeeded", "failed"}
+// AuditLogOutcomes are the outcome values the platform filters on: every
+// outcome an entry shows except unknown. cancelled is an action whose work was
+// stopped before it finished, such as a Kubernetes upgrade someone cancelled.
+var AuditLogOutcomes = []string{"succeeded", "failed", "cancelled"}
 
 // AuditLogFilters narrows the trail. Empty members are not sent.
 type AuditLogFilters struct {

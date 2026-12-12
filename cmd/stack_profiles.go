@@ -248,6 +248,9 @@ var stackProfilesImportCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("reading file: %w", err)
 		}
+		if multipleStacksError := refuseMultipleStackImport(content); multipleStacksError != nil {
+			return multipleStacksError
+		}
 
 		var profileName *string
 		if name != "" {
@@ -438,7 +441,10 @@ one command; a summary table reports each cluster at the end.
 
 Bind profile parameters with --set name=value. For secret parameters prefer
 --set-file name=path or --set-env name=ENV_VAR so the value never appears in your
-shell history or process list. Use 'ankra stack-profiles get <profile-id>' to see
+shell history or process list, or --set-secret name=<secret> to bind an
+organisation secret ('ankra secrets list', by name or id): the parameter then
+carries the secret's ${SECRET_SLOT:<id>} sentinel and the value never leaves
+Ankra, which substitutes it only when it seals the manifest for delivery. Use 'ankra stack-profiles get <profile-id>' to see
 which parameters a profile expects.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -463,6 +469,12 @@ which parameters a profile expects.`,
 		if err != nil {
 			return err
 		}
+		setSecrets, _ := cmd.Flags().GetStringArray("set-secret")
+		secretBindings, secretBindingsError := secretSlotParameterBindings(cmd.Context(), setSecrets)
+		if secretBindingsError != nil {
+			return secretBindingsError
+		}
+		parameters = append(parameters, secretBindings...)
 
 		if dryRun {
 			return previewApply(cmd, profileID, versionFlag, parameters)
@@ -794,6 +806,7 @@ func init() {
 	stackProfilesApplyCmd.Flags().StringArray("set", nil, "Bind a parameter: name=value (repeatable; not for secrets)")
 	stackProfilesApplyCmd.Flags().StringArray("set-file", nil, "Bind a parameter from a file: name=path (repeatable; secret-safe)")
 	stackProfilesApplyCmd.Flags().StringArray("set-env", nil, "Bind a parameter from an environment variable: name=ENV_VAR (repeatable; secret-safe)")
+	stackProfilesApplyCmd.Flags().StringArray("set-secret", nil, "Bind a secret parameter to an organisation secret: name=<secret name or id> (repeatable; the value never leaves Ankra)")
 	stackProfilesApplyCmd.Flags().Bool("deploy", false, "Deploy the stack immediately instead of leaving a draft for review")
 	stackProfilesApplyCmd.Flags().Bool("dry-run", false, "Show the value every input would deploy with (your --set, the selected choice, or the default) without creating anything")
 	registerStructuredOutputFlags(stackProfilesApplyCmd)

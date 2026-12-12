@@ -43,11 +43,63 @@ const (
 // not change again, so a --watch loop knows when to stop polling.
 func isTerminalExecutionStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "success", "succeeded", "failed", "critical", "error", "cancelled", "canceled", "timeout":
+	case "success", "succeeded", "failed", "critical", "error", "cancelled", "canceled", "timeout", executionRefusedStatus:
 		return true
 	default:
 		return false
 	}
+}
+
+// executionIntentClusterCreate is the intent of the execution that creates
+// a cluster.
+const executionIntentClusterCreate = "cluster_create"
+
+// createRefusalPrefix opens the step error of a create the provider refused
+// before it created anything (no room in the region, or a region that does
+// not offer the cluster). Such a create is shown as refused rather than as a
+// platform failure.
+const createRefusalPrefix = "Refused by the provider"
+
+// executionRefusedStatus is the status shown for a refused create.
+const executionRefusedStatus = "refused"
+
+// isRefusedClusterCreate reports whether an execution is a cluster create
+// the provider refused: its intent is cluster_create, it failed, and its own
+// error excerpt or one of its steps' errors starts with createRefusalPrefix.
+// steps may be nil, as in a listing, which carries only the execution's own
+// excerpt.
+func isRefusedClusterCreate(execution client.ExecutionSummary, steps []client.ExecutionStep) bool {
+	if execution.Intent == nil || *execution.Intent != executionIntentClusterCreate {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(execution.Status)) {
+	case "failed", "critical", "error":
+	default:
+		return false
+	}
+	if isCreateRefusalError(execution.ErrorExcerpt) {
+		return true
+	}
+	for _, step := range steps {
+		if isCreateRefusalError(step.ErrorExcerpt) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCreateRefusalError(errorExcerpt *string) bool {
+	return errorExcerpt != nil && strings.HasPrefix(strings.TrimSpace(*errorExcerpt), createRefusalPrefix)
+}
+
+// displayedExecutionStatus is the status a person reads for an execution:
+// "refused" for a create the provider refused, the recorded status
+// otherwise.
+func displayedExecutionStatus(execution client.ExecutionSummary, steps []client.ExecutionStep) string {
+	if isRefusedClusterCreate(execution, steps) {
+		return executionRefusedStatus
+	}
+	return execution.Status
 }
 
 // clampWatchInterval keeps the watch poll cadence at a sane floor: non-positive
@@ -119,6 +171,7 @@ var clusterOperationsListCmd = &cobra.Command{
 			return err
 		}
 		includeInternal, _ := cmd.Flags().GetBool("include-internal")
+		includePipelineSteps, _ := cmd.Flags().GetBool("include-pipeline-steps")
 		limit, _ := cmd.Flags().GetInt("limit")
 		if limit <= 0 {
 			limit = defaultExecutionsPageSize
@@ -148,6 +201,7 @@ var clusterOperationsListCmd = &cobra.Command{
 				ClusterID:                 clusterID,
 				StatusList:                statusList,
 				IncludeInternalExecutions: includeInternal,
+				IncludePipelineSteps:      includePipelineSteps,
 				AttentionState:            attentionState,
 				Page:                      1,
 				PageSize:                  limit,
@@ -521,7 +575,7 @@ printed under each step, and merged into the steps in -o json|yaml output.`,
 
 		fmt.Printf("Execution: %s  Status: %s\n",
 			detail.Execution.DisplayName,
-			renderColouredStatus(detail.Execution.Status),
+			renderColouredStatus(displayedExecutionStatus(detail.Execution, detail.Steps)),
 		)
 		if detail.Execution.ErrorExcerpt != nil && *detail.Execution.ErrorExcerpt != "" {
 			fmt.Printf("Error: %s\n", *detail.Execution.ErrorExcerpt)
@@ -801,7 +855,7 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 		t.AppendRow(table.Row{
 			execution.ID,
 			displayName,
-			renderColouredStatus(execution.Status),
+			renderColouredStatus(displayedExecutionStatus(execution, nil)),
 			renderAttention(execution),
 			summary,
 			errExcerpt,
@@ -886,7 +940,7 @@ func printExecutionDetail(detail client.ExecutionDetail) {
 	fmt.Printf("  Type: %s\n", detail.Execution.Type)
 	fmt.Printf("  Scope: %s\n", detail.Execution.Scope)
 	fmt.Printf("  Initiated By: %s\n", executionInitiator(detail.Execution))
-	fmt.Printf("  Status: %s\n", renderColouredStatus(detail.Execution.Status))
+	fmt.Printf("  Status: %s\n", renderColouredStatus(displayedExecutionStatus(detail.Execution, detail.Steps)))
 	if attention := renderAttention(detail.Execution); attention != "" {
 		fmt.Printf("  Attention: %s\n", attention)
 	}
@@ -927,6 +981,8 @@ func renderColouredStatus(status string) string {
 		return text.FgRed.Sprint("✗ " + status)
 	case "cancelled", "cancelling", "stopping":
 		return text.FgHiBlack.Sprint("⊘ " + status)
+	case executionRefusedStatus:
+		return text.FgYellow.Sprint("⊘ " + status)
 	default:
 		return text.FgYellow.Sprint("⟳ " + status)
 	}
@@ -958,6 +1014,8 @@ func init() {
 		"Maximum number of executions to return. Above 100, or with --name, the listing walks the API's pages instead of asking for one oversized page")
 	clusterOperationsListCmd.Flags().Bool("include-internal", false,
 		"Also list the platform's internal maintenance executions, such as the GitOps reconcile snapshot push, which the default listing hides")
+	clusterOperationsListCmd.Flags().Bool("include-pipeline-steps", false,
+		"Also list the steps and workspace cleanups of the Ankra Pipelines runs a CI cluster hosts, which the default listing leaves out because they are not changes to the cluster")
 	clusterOperationsListCmd.Flags().BoolP("watch", "w", false,
 		"Continuously poll and refresh until all executions reach a terminal state")
 	clusterOperationsListCmd.Flags().Duration("interval", defaultWatchInterval,

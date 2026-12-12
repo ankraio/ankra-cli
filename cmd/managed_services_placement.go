@@ -48,8 +48,10 @@ func newServicesPackagesListCommand() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the service packages this organisation can set up",
 		Long: `List the service packages this organisation can set up: each version's name,
-capability (database, cache, search, metrics, logs, ...), publisher and id.
-Pass the name, name@version or id to 'ankra services setup --package'.`,
+capability (database, cache, search, metrics, logs, ...), label, publisher and
+id. A Beta package is one Ankra offers with less than it will: 'ankra services
+packages get <package>' says what Beta means for it. Pass the name,
+name@version or id to 'ankra services setup --package'.`,
 		Example: "  ankra services packages list\n  ankra services packages list -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
@@ -77,10 +79,10 @@ Pass the name, name@version or id to 'ankra services setup --package'.`,
 			packageTable := table.NewWriter()
 			packageTable.SetOutputMirror(out)
 			packageTable.SetStyle(table.StyleRounded)
-			packageTable.AppendHeader(table.Row{"Name", "Version", "Capability", "Publisher", "ID"})
+			packageTable.AppendHeader(table.Row{"Name", "Version", "Capability", "Label", "Publisher", "ID"})
 			for _, servicePackage := range packages {
 				packageTable.AppendRow(table.Row{servicePackage.Name, servicePackage.Version, servicePackage.Capability,
-					servicePackagePublisher(servicePackage), servicePackage.ID})
+					servicePackageLabelText(servicePackage.Label), servicePackagePublisher(servicePackage), servicePackage.ID})
 			}
 			packageTable.Render()
 			return nil
@@ -97,14 +99,29 @@ func servicePackagePublisher(servicePackage client.ServicePackageSummary) string
 	return servicePackage.PublisherID
 }
 
+// servicePackageLabelText is the label a package shows: its text (Beta), its
+// name when the platform sent no text, so a label the platform sent is never
+// hidden, and nothing when the package carries no label or the platform does
+// not send labels yet.
+func servicePackageLabelText(label *client.ServicePackageLabel) string {
+	if label == nil {
+		return ""
+	}
+	if label.Text != "" {
+		return label.Text
+	}
+	return label.Name
+}
+
 func newServicesPackagesGetCommand() *cobra.Command {
 	getCommand := &cobra.Command{
 		Use:   "get <package>",
 		Short: "Show a package's contract: modes, parameters, secret inputs and outputs",
 		Long: `Show a package version's contract: the modes it can run in, the parameters a
 setup may choose (with their bounds and defaults), the secret inputs it needs
-and the outputs it publishes. The package is a name, name@version or id.`,
-		Example: "  ankra services packages get postgresql\n  ankra services packages get postgresql@1.0.0 -o json",
+and the outputs it publishes, and its label (Beta) with what the label means
+for the package. The package is a name, name@version or id.`,
+		Example: "  ankra services packages get postgresql\n  ankra services packages get postgresql@1.11.0 -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
@@ -143,6 +160,14 @@ func printServicePackage(out io.Writer, detail client.ServicePackageDetail) {
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", detail.ID)
 	_, _ = fmt.Fprintf(out, "  Capability:  %s\n", detail.Capability)
 	_, _ = fmt.Fprintf(out, "  Publisher:   %s\n", servicePackagePublisher(detail.ServicePackageSummary))
+	if label := detail.Label; label != nil {
+		if labelText := servicePackageLabelText(label); labelText != "" {
+			_, _ = fmt.Fprintf(out, "  Label:       %s\n", labelText)
+			if label.Meaning != "" {
+				_, _ = fmt.Fprintf(out, "               %s\n", label.Meaning)
+			}
+		}
+	}
 	_, _ = fmt.Fprintf(out, "  Digest:      %s\n", detail.Digest)
 	_, _ = fmt.Fprintf(out, "  Modes:       %s\n", strings.Join(servicePackageModes(detail.Contract), ", "))
 	if len(detail.Contract.Parameters) == 0 {
@@ -473,7 +498,7 @@ func newServicesConsumersGetCommand() *cobra.Command {
 		Long: `Show a consumer binding resolved as setup would resolve it: the cluster's
 declared region and data boundary, the policy and binding revisions, and the
 application installation it binds (none for a planned binding).`,
-		Example: "  ankra services consumers get 5b1f0c7e-0d7a-4c55-a6f4-2f1f4a9b1c11",
+		Example: "  ankra services consumers get 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
@@ -638,6 +663,20 @@ application's next deploy. 'ankra services get <service>' shows its pickup.`,
 // binding a service that has not been released was planned with.
 const serviceBindingInUseDetail = "A service still uses this binding"
 
+// serviceBindingUnavailableDetail is the platform's answer (409) to a read of
+// a binding whose application deployment was removed while its cluster and
+// its application remain: the binding exists, and resolving it fails closed.
+const serviceBindingUnavailableDetail = "Application deployment binding is unavailable"
+
+// isServiceBindingUnavailable reports that answer to a binding read. The
+// status alone is not enough: any other conflict says nothing about the
+// binding.
+func isServiceBindingUnavailable(readError error) bool {
+	var unexpected *client.UnexpectedResponseError
+	return errors.As(readError, &unexpected) && unexpected.StatusCode == http.StatusConflict &&
+		strings.Contains(unexpected.Detail, serviceBindingUnavailableDetail)
+}
+
 func newServicesConsumersUnbindCommand() *cobra.Command {
 	unbindCommand := &cobra.Command{
 		Use:     "unbind <consumer-id>",
@@ -653,12 +692,13 @@ still pending that names the binding can no longer be confirmed.
 
 The platform removes a binding only at the revision you last read. Without
 --revision the current one is read from the binding. A binding whose
-application or cluster has since been removed can still be unbound, but it can
-no longer be read by id: pass --revision with the revision 'ankra services
-consumers list --application <application>' shows. Asks first; --yes skips the
-question.`,
-		Example: "  ankra services consumers unbind 5b1f0c7e-0d7a-4c55-a6f4-2f1f4a9b1c11\n" +
-			"  ankra services consumers unbind 5b1f0c7e-0d7a-4c55-a6f4-2f1f4a9b1c11 --revision 3 --yes",
+application or cluster has since been removed, or whose application was
+removed from its cluster ('ankra application remove'), can still be unbound,
+but it can no longer be read by id: pass --revision with the revision 'ankra
+services consumers list --application <application>' shows. Asks first; --yes
+skips the question.`,
+		Example: "  ankra services consumers unbind 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f\n" +
+			"  ankra services consumers unbind 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f --revision 3 --yes",
 		Args: cobra.ExactArgs(1),
 		RunE: runServicesConsumersUnbind,
 	}
@@ -684,18 +724,19 @@ func runServicesConsumersUnbind(command *cobra.Command, arguments []string) erro
 
 	// The binding is read to show what is removed and, without --revision,
 	// for the revision to remove it at. A binding whose application or
-	// cluster is gone no longer reads by id, yet can still be removed.
-	// Only a binding that reads as not found is removed unread: any other
+	// cluster is gone no longer reads by id, and one whose deployment was
+	// removed while both remain reads as unavailable; either can still be
+	// removed. Only those two answers remove a binding unread: any other
 	// failure says nothing about the binding, so nothing is removed.
 	consumer, getError := apiClient.GetServiceConsumer(ctx, consumerID)
 	if getError != nil {
-		if !isServiceNotFound(getError) {
+		if !isServiceNotFound(getError) && !isServiceBindingUnavailable(getError) {
 			return getError
 		}
 		if revision == 0 {
-			return fmt.Errorf("consumer binding %s could not be read (%w): it may not exist, or its application or cluster "+
-				"was removed - such a binding can still be unbound with --revision <n>, using the revision "+
-				"'ankra services consumers list --application <application>' shows", consumerID, getError)
+			return fmt.Errorf("consumer binding %s could not be read (%w): it may not exist, or its application, its "+
+				"deployment or its cluster was removed - such a binding can still be unbound with --revision <n>, using "+
+				"the revision 'ankra services consumers list --application <application>' shows", consumerID, getError)
 		}
 	}
 	description := consumerID

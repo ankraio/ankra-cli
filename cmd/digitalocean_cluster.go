@@ -14,7 +14,9 @@ var digitaloceanCmd = &cobra.Command{
 	Use:     "digitalocean",
 	Aliases: []string{"do"},
 	Short:   "Manage DigitalOcean clusters",
-	Long:    "Commands to create, deprovision, and scale DigitalOcean clusters.",
+	Long: providerGroupLong(`Create DigitalOcean clusters, read the DigitalOcean catalog a create needs,
+stop and start a cluster, and manage its bastion, control plane, etcd
+members, nodes and OS patches.`, true),
 }
 
 var digitaloceanCreateCmd = &cobra.Command{
@@ -28,6 +30,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 		networkIPRange, _ := cmd.Flags().GetString("network-ip-range")
 		bastionSize, _ := cmd.Flags().GetString("bastion-size")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpSize, _ := cmd.Flags().GetString("control-plane-size")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -46,9 +49,26 @@ var digitaloceanCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cni, _ := cmd.Flags().GetString("cni")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, digitaloceanNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, digitaloceanNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		req := client.CreateDigitaloceanClusterRequest{
 			Name:                  name,
@@ -58,6 +78,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 			NetworkIPRange:        networkIPRange,
 			BastionSize:           bastionSize,
 			BastionAllowedIPs:     bastionAllowedIPs,
+			BastionSSHRestricted:  isBastionSSHRestricted,
 			ControlPlaneCount:     cpCount,
 			ControlPlaneSize:      cpSize,
 			WorkerCount:           workerCount,
@@ -74,15 +95,19 @@ var digitaloceanCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.Description = createDescriptionFromFlags(cmd)
+		req.CNI = cni
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = addNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerSize = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -91,6 +116,11 @@ var digitaloceanCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "DigitalOcean", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightDigitaloceanCluster(req)
+			})
+		}
 		result, err := apiClient.CreateDigitaloceanCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating DigitalOcean cluster: %w", err)
@@ -109,9 +139,14 @@ var digitaloceanCreateCmd = &cobra.Command{
 	},
 }
 
+// digitaloceanPreflightCmd runs the DigitalOcean create's checks over the create's own
+// flags and request, without creating anything.
+var digitaloceanPreflightCmd = newCreatePreflightCommand(digitaloceanCreateCmd, "DigitalOcean",
+	"the request's shape, the organisation's billing standing, whether the region can create every Droplet size the cluster uses, the Kubernetes version, the cluster name, the credential, the SSH key and the CNI features")
+
 var digitaloceanDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "deprovision <cluster_id|name>",
-	Short: "Deprovision an DigitalOcean cluster",
+	Short: "Deprovision a DigitalOcean cluster",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -164,8 +199,8 @@ var digitaloceanDeprovisionCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 
 var digitaloceanStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "stop <cluster_id|name>",
-	Short: "Stop an DigitalOcean cluster",
-	Long:  "Stop an DigitalOcean cluster's compute while keeping its configuration so it can be started again later.",
+	Short: "Stop a DigitalOcean cluster",
+	Long:  "Stop a DigitalOcean cluster's compute while keeping its configuration so it can be started again later.",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -182,6 +217,9 @@ var digitaloceanStopCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command
 		result, err := apiClient.StopDigitaloceanCluster(clusterID, stopOptions)
 		if err != nil {
 			return fmt.Errorf("stopping cluster: %w", err)
+		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
 		}
 
 		if result.Success {
@@ -217,6 +255,9 @@ var digitaloceanStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 		if err != nil {
 			return fmt.Errorf("starting cluster: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, result); renderError != nil || handled {
+			return renderError
+		}
 
 		fmt.Println(text.FgGreen.Sprint("DigitalOcean cluster start initiated."))
 		fmt.Printf("  Scope: %s\n", result.Scope)
@@ -224,14 +265,14 @@ var digitaloceanStartCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 			fmt.Printf("  Marked to start at: %s\n", result.MarkedToStartAt)
 		}
 		fmt.Printf("  Created operations: %d\n", result.CreatedOperations)
-		printStartStateOutcome(result.StateRestore, result.StateSnapshotID)
+		printStartStateOutcome(result.StateRestore, result.StateSnapshotID, result.StateRestoreMessage)
 		return nil
 	},
 })
 
 var digitaloceanWorkersCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "workers <cluster_id|name>",
-	Short: "Get current worker count for an DigitalOcean cluster",
+	Short: "Get current worker count for a DigitalOcean cluster",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -259,8 +300,8 @@ var digitaloceanWorkersCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comm
 
 var digitaloceanScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "scale <cluster_id|name> <worker_count>",
-	Short: "Scale workers for an DigitalOcean cluster",
-	Long:  "Scale the number of worker nodes up or down for an DigitalOcean cluster.",
+	Short: "Scale workers for a DigitalOcean cluster",
+	Long:  "Scale the number of worker nodes up or down for a DigitalOcean cluster.",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -298,7 +339,7 @@ var digitaloceanScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comman
 
 var digitaloceanK8sVersionCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "k8s-version <cluster_id|name>",
-	Short: "Get current Kubernetes version for an DigitalOcean cluster",
+	Short: "Get current Kubernetes version for a DigitalOcean cluster",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		clusterID, resolveError := resolveClusterArg(args[0])
@@ -329,8 +370,8 @@ var digitaloceanK8sVersionCmd = withClusterArgument(clusterMustBeNamed, &cobra.C
 
 var digitaloceanUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:        "upgrade <cluster_id|name> <target_version>",
-	Short:      "Upgrade Kubernetes version for an DigitalOcean cluster",
-	Long:       "Upgrade the Kubernetes version on all nodes in an DigitalOcean cluster. This deprecated form always runs the safe non-forced rollout; use `ankra cluster upgrade` for --force (PodDisruptionBudget override) and operation progress tracking.",
+	Short:      "Upgrade Kubernetes version for a DigitalOcean cluster",
+	Long:       "Upgrade the Kubernetes version on all nodes in a DigitalOcean cluster. This deprecated form always runs the safe non-forced rollout; use `ankra cluster upgrade` for --force (PodDisruptionBudget override) and operation progress tracking.",
 	Deprecated: "use `ankra cluster upgrade <cluster_id> <target_version>` instead; the cloud provider is detected automatically.",
 	Args:       cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -365,7 +406,7 @@ var digitaloceanUpgradeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Comm
 
 var digitaloceanNodeGroupCmd = &cobra.Command{
 	Use:   "node-group",
-	Short: "Manage node groups for an DigitalOcean cluster",
+	Short: "Manage node groups for a DigitalOcean cluster",
 	Long:  "List, add, scale, upgrade, and delete node groups.",
 }
 
@@ -487,7 +528,7 @@ var digitaloceanNodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cob
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
@@ -591,6 +632,9 @@ var digitaloceanRegionsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing regions: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(regions)); renderError != nil || handled {
+			return renderError
+		}
 		if len(regions) == 0 {
 			fmt.Println("No regions available for this credential.")
 			return nil
@@ -610,23 +654,50 @@ var digitaloceanRegionsCmd = &cobra.Command{
 var digitaloceanSizesCmd = &cobra.Command{
 	Use:   "sizes",
 	Short: "List DigitalOcean droplet sizes",
-	Long:  "List DigitalOcean droplet sizes. Pass --region to filter by region availability.",
+	Long: "List DigitalOcean droplet sizes with their monthly and hourly list prices and how many regions " +
+		"DigitalOcean offers each in. Pass --region to mark the sizes that region cannot create as unavailable; " +
+		"-o json lists each size's regions. " +
+		"Each size shows the CPU DigitalOcean's documentation gives for its plan, the x86-64 level that CPU meets (v3 and up have AVX2) " +
+		"and whether its vCPUs are shared or dedicated; 'CPU not documented' where DigitalOcean says nothing.\n\n" +
+		"Pass --cluster instead of --credential-id to list the sizes under an existing cluster's own credential, " +
+		"with availability in the cluster's own region: the sizes its node groups can take.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "region")
+		if sourceError != nil {
+			return sourceError
+		}
 		region, _ := cmd.Flags().GetString("region")
 		availableOnly, _ := cmd.Flags().GetBool("available-only")
 
-		sizes, err := apiClient.ListDigitaloceanSizes(credentialID, region)
+		var sizes []client.DigitaloceanSize
+		var err error
+		if clusterID != "" {
+			sizes, err = apiClient.ListDigitaloceanClusterSizes(clusterID)
+		} else {
+			sizes, err = apiClient.ListDigitaloceanSizes(credentialID, region)
+		}
 		if err != nil {
 			return fmt.Errorf("listing sizes: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(sizes, availableOnly,
+			func(size client.DigitaloceanSize) bool { return size.Available })); renderError != nil || handled {
+			return renderError
+		}
 		if len(sizes) == 0 {
-			fmt.Println("No sizes found.")
+			if clusterID != "" {
+				fmt.Println("No droplet sizes available to this cluster in its region.")
+			} else {
+				fmt.Println("No sizes found.")
+			}
 			return nil
 		}
-		fmt.Printf("Droplet sizes for credential %s", credentialID)
-		if region != "" {
-			fmt.Printf(" in region %s", region)
+		if clusterID != "" {
+			fmt.Print("Droplet sizes in the cluster's region")
+		} else {
+			fmt.Printf("Droplet sizes for credential %s", credentialID)
+			if region != "" {
+				fmt.Printf(" in region %s", region)
+			}
 		}
 		fmt.Println(":")
 		for _, size := range sizes {
@@ -637,27 +708,64 @@ var digitaloceanSizesCmd = &cobra.Command{
 			if !size.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-20s %d vCPU, %d GB RAM, %d GB disk ($%.2f/mo, available: %s)\n",
-				size.Slug, size.Vcpus, size.Memory/1024, size.Disk, size.PriceMonthly, available)
+			fmt.Printf("  %-20s %-18s %d vCPU, %s RAM, %d GB disk ($%.2f/mo, %s, %s, available: %s; CPU: %s)\n",
+				size.Slug, orDash(size.Description), size.Vcpus, digitaloceanMemory(size.Memory), size.Disk,
+				size.PriceMonthly, digitaloceanHourlyPrice(size.PriceHourly), digitaloceanRegionCount(size.Regions),
+				available, documentedCPUSummary(size.CPUVendor, size.CPUModel, size.X86_64Level, size.CPUType))
 		}
 		return nil
 	},
 }
 
+// digitaloceanHourlyPrice writes DigitalOcean's hourly list price of a size,
+// "$-/h" when the platform sent none: unknown is not free.
+func digitaloceanHourlyPrice(priceHourly *float64) string {
+	if priceHourly == nil {
+		return "$-/h"
+	}
+	return fmt.Sprintf("$%.4f/h", *priceHourly)
+}
+
+// digitaloceanRegionCount writes how many regions DigitalOcean lists a size
+// in, "regions: -" when the platform sent no region list (the list itself is
+// in -o json).
+func digitaloceanRegionCount(regions []string) string {
+	switch {
+	case regions == nil:
+		return "regions: -"
+	case len(regions) == 1:
+		return "1 region"
+	default:
+		return fmt.Sprintf("%d regions", len(regions))
+	}
+}
+
+// digitaloceanMemory writes a size's memory, which DigitalOcean gives in
+// MiB, in binary units: "512 MiB", "1 GiB". Dividing by 1024 printed the
+// 512 MiB sizes as 0 GB.
+func digitaloceanMemory(mebibytes int) string {
+	if mebibytes <= 0 {
+		return "-"
+	}
+	return formatBytesGiB(int64(mebibytes) * 1024 * 1024)
+}
+
 func init() {
 	digitaloceanCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	digitaloceanCreateCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
-	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID (required)")
+	digitaloceanCreateCmd.Flags().String("description", "", "Cluster description")
+	digitaloceanCreateCmd.Flags().String("ssh-key-credential-id", "", optionalSSHKeyFlagUsage)
 	digitaloceanCreateCmd.Flags().String("region", "", "DigitalOcean region (required)")
 	digitaloceanCreateCmd.Flags().String("network-ip-range", "", "VPC IP range (optional). Left unset, the platform derives a /24 from the cluster id, so clusters in one account do not all ask for the same range; pass one only to pin it")
 	digitaloceanCreateCmd.Flags().String("bastion-size", "", "Bastion droplet size (server default: s-1vcpu-1gb)")
 	digitaloceanCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	digitaloceanCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	digitaloceanCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	digitaloceanCreateCmd.Flags().String("control-plane-size", "", "Control plane droplet size (server default: s-2vcpu-4gb)")
 	digitaloceanCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
 	digitaloceanCreateCmd.Flags().String("worker-size", "", "Worker droplet size (server default: s-2vcpu-4gb)")
 	digitaloceanCreateCmd.Flags().String("distribution", "kubeadm", "Kubernetes distribution: kubeadm (default, vanilla upstream Kubernetes with Cilium) or k3s")
-	digitaloceanCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see `ankra cluster kubeadm-versions` or `ankra cluster k3s-versions`)")
+	digitaloceanCreateCmd.Flags().String("kubernetes-version", "", "Kubernetes version (optional; see 'ankra cluster kubeadm-versions' or 'ankra cluster k3s-versions')")
 	digitaloceanCreateCmd.Flags().String("etcd-topology", "stacked", "etcd topology for kubeadm clusters: stacked (on control plane) or external (dedicated VMs)")
 	digitaloceanCreateCmd.Flags().Int("etcd-node-count", 3, "Number of dedicated etcd nodes when --etcd-topology=external (3 or 5)")
 	digitaloceanCreateCmd.Flags().String("etcd-size", "", "Droplet size for dedicated etcd nodes when --etcd-topology=external (server default: s-2vcpu-4gb)")
@@ -666,13 +774,14 @@ func init() {
 	registerIncludeDNSFlag(digitaloceanCreateCmd)
 	registerGatewayAPIFlag(digitaloceanCreateCmd)
 	registerClusterClassificationFlags(digitaloceanCreateCmd)
-	digitaloceanCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated digitalocean-cloud-provider stack is committed to Git (optional)")
-	digitaloceanCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	digitaloceanCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	digitaloceanCreateCmd.Flags().String("cni", "", createCNIFlagUsage)
+	registerCreateGitopsFlags(digitaloceanCreateCmd)
+	registerCNIFeaturesFlag(digitaloceanCreateCmd)
+	registerK3sDisabledComponentsFlag(digitaloceanCreateCmd)
+	registerCreateNodeGroupFlag(digitaloceanNodeGroupRules, digitaloceanCreateCmd)
 
 	_ = digitaloceanCreateCmd.MarkFlagRequired("name")
 	_ = digitaloceanCreateCmd.MarkFlagRequired("credential-id")
-	_ = digitaloceanCreateCmd.MarkFlagRequired("ssh-key-credential-id")
 	_ = digitaloceanCreateCmd.MarkFlagRequired("region")
 
 	digitaloceanStartCmd.Flags().String("scope", "all", "Provisioning scope: 'all' or 'control_plane'")
@@ -697,6 +806,10 @@ func init() {
 
 	registerStructuredOutputFlags(
 		digitaloceanCreateCmd,
+		digitaloceanRegionsCmd,
+		digitaloceanSizesCmd,
+		digitaloceanStopCmd,
+		digitaloceanStartCmd,
 		digitaloceanDeprovisionCmd,
 		digitaloceanWorkersCmd,
 		digitaloceanScaleCmd,
@@ -724,10 +837,9 @@ func init() {
 
 	digitaloceanRegionsCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
 	_ = digitaloceanRegionsCmd.MarkFlagRequired("credential-id")
-	digitaloceanSizesCmd.Flags().String("credential-id", "", "DigitalOcean API credential ID (required)")
+	registerCatalogSourceFlags("DigitalOcean API credential ID", digitaloceanSizesCmd)
 	digitaloceanSizesCmd.Flags().String("region", "", "Filter by region slug")
-	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region")
-	_ = digitaloceanSizesCmd.MarkFlagRequired("credential-id")
+	digitaloceanSizesCmd.Flags().Bool("available-only", false, "Show only sizes available in the selected region (or the cluster's, with --cluster)")
 
 	digitaloceanCmd.AddCommand(digitaloceanCreateCmd)
 	digitaloceanCmd.AddCommand(digitaloceanRegionsCmd)
@@ -740,6 +852,8 @@ func init() {
 	digitaloceanCmd.AddCommand(digitaloceanK8sVersionCmd)
 	digitaloceanCmd.AddCommand(digitaloceanUpgradeCmd)
 	digitaloceanCmd.AddCommand(digitaloceanNodeGroupCmd)
+
+	attachCreatePreflight(digitaloceanCmd, digitaloceanCreateCmd, digitaloceanPreflightCmd)
 
 	clusterCmd.AddCommand(digitaloceanCmd)
 }

@@ -389,7 +389,7 @@ func registerAuditLogFilterFlags(command *cobra.Command, includeCluster bool) {
 	command.Flags().String("user", "", "only actions by this user id")
 	command.Flags().String("action", "", "only this action type")
 	command.Flags().String("resource-type", "", "only this resource type")
-	command.Flags().String("outcome", "", "only succeeded or failed actions")
+	command.Flags().String("outcome", "", "only succeeded, failed or cancelled actions")
 	command.Flags().String("agent-task", "", "only the runs of this agent id")
 	command.Flags().String("search", "", "free-text search over the entries")
 	if includeCluster {

@@ -164,25 +164,83 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		return nil
 	}
 
-	fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-12s  %-15s  %-15s\n",
-		"ID", "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "STATE", "PRIVATE_IP", "PROVIDER_STATUS")
+	// Names print whole: generated names share a long prefix
+	// (ankra-ci-sto2b-580176...) and differ only at the end, so a name cut
+	// to a fixed width left every row reading the same. PROVIDER_STATUS is
+	// shown only when the platform recorded one for some node: only
+	// providers with a state read job (OVH) record it, and a column of "-"
+	// everywhere else said nothing.
+	// CPU_POOL is shown the same way: only Ankra Cloud records the pool a
+	// server was placed in, and the pool decides which CPU instructions
+	// (AVX2) its workloads may use.
+	nameWidth, showProviderStatus, showCPUPool := len("NAME"), false, false
+	for _, n := range result.Nodes {
+		nameWidth = max(nameWidth, len(n.Name))
+		showProviderStatus = showProviderStatus || n.ProviderStatus != nil || n.ProviderPowerState != nil
+		showCPUPool = showCPUPool || n.CPUPool != nil
+	}
+	rowFormat := "%-36s  %-*s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s"
+	header := []any{"ID", nameWidth, "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP"}
+	if showProviderStatus {
+		rowFormat += "  %-15s"
+		header = append(header, "PROVIDER_STATUS")
+	}
+	if showCPUPool {
+		rowFormat += "  %s"
+		header = append(header, "CPU_POOL")
+	}
+	fmt.Printf(rowFormat+"\n", header...)
+	anyZoneOnlyRequested := false
 	for _, n := range result.Nodes {
 		state := n.State
 		if n.IsDeleted {
 			state = state + " (soft-deleted)"
 		}
-		fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-12s  %-15s  %-15s\n",
+		zone, onlyRequested := zoneDisplay(n.AvailabilityZone, n.AvailabilityZoneSource)
+		anyZoneOnlyRequested = anyZoneOnlyRequested || onlyRequested
+		row := []any{
 			n.ID,
-			truncate(n.Name, 22),
+			nameWidth, n.Name,
 			truncate(stringValue(n.Role), 13),
 			truncate(stringValue(n.NodeGroup), 14),
 			truncate(n.InstanceType, 16),
+			zone,
 			truncate(state, 12),
 			truncate(stringValue(n.PrivateIP), 15),
-			truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15),
-		)
+			truncate(orDash(stringValue(n.PublicIP)), 15),
+		}
+		if showProviderStatus {
+			row = append(row, truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15))
+		}
+		if showCPUPool {
+			row = append(row, orDash(stringValue(n.CPUPool)))
+		}
+		fmt.Printf(rowFormat+"\n", row...)
+	}
+	if anyZoneOnlyRequested {
+		fmt.Println()
+		fmt.Println("* the zone the node group asked for; the provider has not confirmed it.")
 	}
 	return nil
+}
+
+// zoneColumnWidth is the width of the ZONE column in the nodes table.
+const zoneColumnWidth = 15
+
+// zoneDisplay renders a node's availability zone for the ZONE column: "-"
+// when the platform knows none (or is a version that does not report zones),
+// and a trailing "*" when the zone is only the one requested, so a zone the
+// provider has not confirmed never reads like one it reported. The bool
+// says the "*" was added. A starred zone is cut one character shorter, so
+// the "*" stays inside the column instead of pushing the next one right.
+func zoneDisplay(zone, source *string) (string, bool) {
+	if zone == nil || *zone == "" {
+		return "-", false
+	}
+	if source != nil && *source == client.AvailabilityZoneSourceRequested {
+		return truncate(*zone, zoneColumnWidth-1) + "*", true
+	}
+	return truncate(*zone, zoneColumnWidth), false
 }
 
 // providerStatusDisplay combines the cloud provider's live status and power

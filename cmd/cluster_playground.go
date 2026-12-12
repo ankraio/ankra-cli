@@ -1,9 +1,15 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"math"
+	"strconv"
 	"strings"
 	"time"
+
+	"ankra/internal/client"
 
 	"github.com/spf13/cobra"
 )
@@ -11,9 +17,12 @@ import (
 var clusterPlaygroundCmd = &cobra.Command{
 	Use:   "playground",
 	Short: "Create, inspect and destroy your organisation's playground",
-	Long: "The playground is a real, writable Kubernetes environment Ankra provisions for you - " +
-		"a virtual cluster on Ankra's own infrastructure, with the agent already installed. " +
-		"Every organisation may hold one; it expires after a period of inactivity.",
+	Long: "The playground is a real, writable Kubernetes cluster Ankra creates for your organisation " +
+		"on Ankra Cloud, with the Ankra agent already installed. Every organisation may hold one. " +
+		"With a payment method on the organisation's Ankra Cloud account, Ankra Cloud bills the " +
+		"playground to that account. Without one, the account gets a free trial while Ankra Cloud " +
+		"still offers it one, and Ankra Cloud deletes the trial when it ends unless a payment method " +
+		"is added first.",
 }
 
 var clusterPlaygroundCreateSize string
@@ -21,9 +30,8 @@ var clusterPlaygroundCreateSize string
 var clusterPlaygroundCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create your organisation's playground",
-	Long: "Create the organisation's playground, optionally at a paid size from " +
-		"`ankra cluster playground plans`. Without --size the free trial is created. " +
-		"Provisioning runs in the background: poll " +
+	Long: "Create the organisation's playground on Ankra Cloud, at the size " +
+		"`ankra cluster playground plans` lists. Provisioning runs in the background: poll " +
 		"`ankra cluster playground status <cluster_id>` until the phase reaches ready.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		result, err := apiClient.CreatePlayground(clusterPlaygroundCreateSize)
@@ -41,8 +49,10 @@ var clusterPlaygroundCreateCmd = &cobra.Command{
 var clusterPlaygroundPlansCmd = &cobra.Command{
 	Use:   "plans",
 	Short: "List the playground sizes you can order",
-	Long: "List every playground size with its monthly price and whether the pool can place " +
-		"it right now. Order one with `ankra cluster playground create --size <id>`.",
+	Long: "List the size a new playground is created at; create it with " +
+		"`ankra cluster playground create`. The sizes an existing playground can move to are " +
+		"Ankra Cloud plans this list does not show: `ankra cluster playground resize` names them " +
+		"when it refuses a size.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		catalog, err := apiClient.ListPlaygroundPlans()
 		if err != nil {
@@ -61,56 +71,149 @@ var clusterPlaygroundPlansCmd = &cobra.Command{
 			_, _ = fmt.Fprintf(writer, "%-8s  %2d vCPU / %2.0f GB RAM / %3d GB storage  %10s%s\n",
 				plan.ID, plan.Vcpus, plan.MemoryGB, plan.StorageGB, price, availability)
 		}
-		if catalog.Quota.LimitMiB > 0 {
-			_, _ = fmt.Fprintf(writer, "\nMemory budget: %d of %d GB used by paid playgrounds (the free trial does not count).\n",
-				catalog.Quota.UsedMiB/1024, catalog.Quota.LimitMiB/1024)
-			_, _ = fmt.Fprintf(writer, "Need more? ankra org limits request --kind playground-memory --gb <n> --justification \"...\"\n")
-		}
-		_, _ = fmt.Fprintf(writer, "\nOrder one with: ankra cluster playground create --size <id>\n")
-		if !catalog.OrganisationHasPaidPlan {
-			_, _ = fmt.Fprintf(writer,
-				"Paid sizes need a billing plan - choose one on the billing page first.\n")
-		} else if catalog.RequiresPaymentCard() && !catalog.OrganisationHasPaymentCard {
-			_, _ = fmt.Fprintf(writer,
-				"Paid sizes need a payment card on file - add one on the billing page first.\n")
-		}
+		_, _ = fmt.Fprintf(writer, "\nCreate one with: ankra cluster playground create --size <id>\n")
 		return nil
 	},
 }
 
 var clusterPlaygroundResizeSize string
+var clusterPlaygroundResizeDisk int
 
 var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "resize <cluster_id|name>",
-	Short: "Resize a paid playground to another size",
-	Long: "Change a paid playground to another paid size in place: only the namespace quota and " +
-		"the monthly price change (the month is billed pro-rata across the change), nothing you " +
-		"deployed is touched. The free trial cannot be resized - order a paid size instead.",
+	Short: "Move a playground to another Ankra Cloud plan, or grow its disk",
+	Long: "Move the playground to another Ankra Cloud plan in place. For a playground that runs on " +
+		"an Ankra Cloud dev cluster, Ankra Cloud stops its server, moves it to the new plan and " +
+		"starts it again, so nothing on the playground answers for a few minutes (Ankra Cloud " +
+		"allows up to 30). The server's disk grows to the new plan's disk with it. A playground that " +
+		"runs on Ankra Cloud Kubernetes cannot be resized yet, " +
+		"and the command says so. `ankra cluster playground status` shows which one a playground " +
+		"runs on. Ankra Cloud bills the new plan to your Ankra Cloud account from the change. A plan " +
+		"the playground cannot move to is refused with the plans it can. A free trial keeps its " +
+		"size: add a payment method to your Ankra Cloud account and it becomes an ordinary " +
+		"playground you can resize. Requires permission to manage the organisation's billing.\n\n" +
+		"--disk <GB> instead of --size grows the playground's disk without changing its plan, for a " +
+		"node that runs short of storage (pods evicted under disk pressure). Ankra Cloud grows the disk " +
+		"while the playground runs, then restarts its server so the node sees the new size; nothing on " +
+		"the playground answers for that restart, usually a minute. The disk only grows, and Ankra " +
+		"Cloud bills the disk beyond what the plan includes to your Ankra Cloud account.",
+	Example: "  ankra cluster playground resize my-playground --size starter-8c-16g\n" +
+		"  ankra cluster playground resize my-playground --disk 160",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if clusterPlaygroundResizeSize == "" {
-			return fmt.Errorf("--size is required; list sizes with `ankra cluster playground plans`")
+		isDisk := cmd.Flags().Changed("disk")
+		switch {
+		case isDisk && clusterPlaygroundResizeSize != "":
+			return withExitCode(exitUsage, fmt.Errorf("give --size or --disk, not both: a plan change already grows the disk to the new plan's disk"))
+		case isDisk && clusterPlaygroundResizeDisk <= 0:
+			return withExitCode(exitUsage, fmt.Errorf("--disk must be a whole number of GB larger than the playground's disk"))
+		case !isDisk && clusterPlaygroundResizeSize == "":
+			return fmt.Errorf("--size is required: name the Ankra Cloud plan to move to; " +
+				"a plan this playground cannot move to is refused with the plans it can. " +
+				"--disk <GB> grows the disk without changing the plan")
 		}
 		clusterID, err := resolveClusterArg(args[0])
 		if err != nil {
 			return err
 		}
+		writer := cmd.OutOrStdout()
+		if isDisk {
+			result, diskError := apiClient.ResizePlaygroundDisk(clusterID, clusterPlaygroundResizeDisk)
+			if diskError != nil {
+				return fmt.Errorf("growing the playground's disk: %w", diskError)
+			}
+			return printPlaygroundDiskGrowth(writer, result, clusterPlaygroundResizeDisk)
+		}
 		result, err := apiClient.ResizePlayground(clusterID, clusterPlaygroundResizeSize)
 		if err != nil {
 			return fmt.Errorf("resizing the playground: %w", err)
 		}
-		writer := cmd.OutOrStdout()
-		_, _ = fmt.Fprintf(writer, "Playground resized.\n")
+		_, _ = fmt.Fprintf(writer, "Playground resize started: %s\n", playgroundResizeRestart(readPlaygroundShape(clusterID)))
 		_, _ = fmt.Fprintf(writer, "  Cluster ID: %s\n", result.ClusterID)
 		_, _ = fmt.Fprintf(writer, "  Size:       %s (%d vCPU / %.0f GB)\n",
 			result.Plan.DisplayName, result.Plan.Vcpus, result.Plan.MemoryGB)
 		if result.Plan.PriceMonthlyCents > 0 {
-			_, _ = fmt.Fprintf(writer, "  Price:      %s%.2f/mo (billed pro-rata across the change)\n",
+			_, _ = fmt.Fprintf(writer, "  Price:      %s%.2f/mo (Ankra Cloud bills it to your Ankra Cloud account from the change)\n",
 				currencySymbol(result.Plan.Currency), float64(result.Plan.PriceMonthlyCents)/100)
 		}
 		return nil
 	},
 })
+
+// errPlaygroundDiskGrowthUnconfirmed is a resize answer without the disk
+// growth: a platform that does not know --disk read the ask as something
+// else, so nothing says the disk grows.
+var errPlaygroundDiskGrowthUnconfirmed = errors.New("the platform did not confirm the disk growth; " +
+	"check `ankra cluster playground status` before trying again, and update the platform if it does not know --disk")
+
+// printPlaygroundDiskGrowth prints a started disk growth, and refuses an
+// answer that does not carry one to the size asked for.
+func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult, requestedGB int) error {
+	if result == nil || result.Disk == nil || result.Disk.ToGB != requestedGB {
+		return errPlaygroundDiskGrowthUnconfirmed
+	}
+	_, _ = fmt.Fprintf(writer, "Playground disk growth started: Ankra Cloud grows the disk, then restarts the server so the node sees the new size.\n")
+	_, _ = fmt.Fprintf(writer, "  Cluster ID: %s\n", result.ClusterID)
+	if result.Disk.FromGB > 0 {
+		_, _ = fmt.Fprintf(writer, "  Disk:       %d GB to %d GB\n", result.Disk.FromGB, result.Disk.ToGB)
+	} else {
+		_, _ = fmt.Fprintf(writer, "  Disk:       to %d GB\n", result.Disk.ToGB)
+	}
+	if result.Disk.OperationID != "" {
+		_, _ = fmt.Fprintf(writer, "  Operation:  %s (Ankra Cloud)\n", result.Disk.OperationID)
+	}
+	_, _ = fmt.Fprintf(writer, "  Billing:    Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account\n")
+	return nil
+}
+
+// readPlaygroundShape answers what the playground runs on, "" when the
+// status cannot be read or does not say.
+func readPlaygroundShape(clusterID string) string {
+	status, statusError := apiClient.GetPlaygroundStatus(clusterID)
+	if statusError != nil || status == nil || status.Shape == nil {
+		return ""
+	}
+	return *status.Shape
+}
+
+// playgroundResizeRestart says what a resize does to a playground of shape
+// while it runs. A shape the platform did not name is a dev cluster, the
+// shape every playground had before Ankra Cloud Kubernetes ones.
+func playgroundResizeRestart(shape string) string {
+	if shape == client.PlaygroundShapeManaged {
+		return "Ankra Cloud moves the playground's node to the new plan, and what runs on it restarts."
+	}
+	return "Ankra Cloud restarts the server on the new plan."
+}
+
+// playgroundShapeLabel names what a playground runs on, "" for a shape this
+// CLI does not know.
+func playgroundShapeLabel(shape string) string {
+	switch shape {
+	case client.PlaygroundShapeDevCluster:
+		return "Ankra Cloud dev cluster (one server)"
+	case client.PlaygroundShapeManaged:
+		return "Ankra Cloud Kubernetes"
+	default:
+		return ""
+	}
+}
+
+// isPlaygroundStarting reports a phase before the playground is ready, when
+// how long a start usually takes is worth saying.
+func isPlaygroundStarting(phase string) bool {
+	return phase == "pending" || phase == "provisioning" || phase == "agent_installing"
+}
+
+// formatUsualStart renders how long a start usually takes, to the nearest
+// half minute: "usually about 2.5 minutes from order".
+func formatUsualStart(seconds int) string {
+	minutes := strconv.FormatFloat(math.Max(1, math.Round(float64(seconds)/30)/2), 'f', -1, 64)
+	if minutes == "1" {
+		return "usually about 1 minute from order"
+	}
+	return "usually about " + minutes + " minutes from order"
+}
 
 // currencySymbol renders the catalog's currency for terminal output.
 func currencySymbol(currency string) string {
@@ -144,6 +247,14 @@ var clusterPlaygroundStatusCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 		}
 		fmt.Printf("Cluster ID: %s\n", status.ClusterID)
 		fmt.Printf("Phase:      %s\n", status.Phase)
+		if status.Shape != nil {
+			if label := playgroundShapeLabel(*status.Shape); label != "" {
+				fmt.Printf("Runs on:    %s\n", label)
+			}
+		}
+		if status.ExpectedReadySeconds != nil && *status.ExpectedReadySeconds > 0 && isPlaygroundStarting(status.Phase) {
+			fmt.Printf("Ready in:   %s\n", formatUsualStart(*status.ExpectedReadySeconds))
+		}
 		if status.Plan != nil {
 			memory := status.Plan.MemoryGB
 			memoryLabel := fmt.Sprintf("%.0f", memory)
@@ -259,9 +370,11 @@ var clusterPlaygroundDestroyCmd = withClusterArgument(clusterMustBeNamed, &cobra
 
 func init() {
 	clusterPlaygroundCreateCmd.Flags().StringVar(&clusterPlaygroundCreateSize, "size", "",
-		"size to order, from `ankra cluster playground plans` (default: the free trial)")
+		"size to create at (default: the size 'ankra cluster playground plans' lists)")
 	clusterPlaygroundResizeCmd.Flags().StringVar(&clusterPlaygroundResizeSize, "size", "",
-		"the new size, from `ankra cluster playground plans`")
+		"the Ankra Cloud plan to move to, for example starter-4c-8g")
+	clusterPlaygroundResizeCmd.Flags().IntVar(&clusterPlaygroundResizeDisk, "disk", 0,
+		"grow the playground's disk to this many GB without changing its plan, for example 160")
 	clusterPlaygroundDestroyCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(clusterPlaygroundStatusCmd, clusterPlaygroundDestroyCmd)
 	clusterPlaygroundCmd.AddCommand(clusterPlaygroundCreateCmd)

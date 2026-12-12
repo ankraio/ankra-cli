@@ -70,6 +70,43 @@ func TestCreateApplication(t *testing.T) {
 	}
 }
 
+// TestCreateApplicationSendsTheBitbucketCloudProvider pins the one key a
+// Bitbucket Cloud application adds to the body. A GitHub request carries no
+// provider at all (TestCreateApplication counts its five keys), because the
+// platform reads an absent app_repo_provider as GitHub.
+func TestCreateApplicationSendsTheBitbucketCloudProvider(t *testing.T) {
+	applicationID := "application-id"
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		var applicationRequest map[string]string
+		if decodeError := json.NewDecoder(request.Body).Decode(&applicationRequest); decodeError != nil {
+			t.Fatalf("decode request: %v", decodeError)
+		}
+		if len(applicationRequest) != 6 {
+			t.Errorf("request keys = %v, want the five application fields and the provider", applicationRequest)
+		}
+		if applicationRequest["app_repo_provider"] != "bitbucket_cloud" {
+			t.Errorf("provider = %q, want bitbucket_cloud", applicationRequest["app_repo_provider"])
+		}
+		if applicationRequest["app_repo_owner"] != "acme-workspace" ||
+			applicationRequest["app_repo_name"] != "payments" ||
+			applicationRequest["app_repo_credential_name"] != "bitbucket-acme" {
+			t.Errorf("request = %v", applicationRequest)
+		}
+		jsonResponse(t, writer, http.StatusOK, CreateApplicationResponse{ID: &applicationID})
+	})
+
+	if _, createError := testClient.CreateApplication(context.Background(), CreateApplicationRequest{
+		Name:                     "payments",
+		RepositoryProvider:       "bitbucket_cloud",
+		RepositoryCredentialName: "bitbucket-acme",
+		RepositoryOwner:          "acme-workspace",
+		RepositoryName:           "payments",
+		RepositoryBranch:         "main",
+	}); createError != nil {
+		t.Fatalf("CreateApplication() error = %v", createError)
+	}
+}
+
 func TestCreateApplicationReturnsPermissionDenied(t *testing.T) {
 	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		jsonResponse(t, writer, http.StatusForbidden, map[string]string{

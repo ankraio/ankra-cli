@@ -42,15 +42,13 @@ only exists in a dashboard.
 
 ## 1. CLI and onboarding
 
-One line installs the CLI and runs `ankra onboard`, which signs the person up or in through the
-browser and then does only what the account still needs: the organisation, a free playground
-cluster when the organisation has no cluster, and the Ankra skills for the coding agents on the
-machine.
+The official installer (https://docs.ankra.ai/integrations/ankra-cli#installation, for macOS,
+Linux and Windows; it never asks and never uses `sudo`) installs the CLI and runs `ankra onboard`,
+which signs the person up or in through the browser and then does only what the account still
+needs: the organisation, a free playground cluster when the organisation has no cluster, and the
+Ankra skills for the coding agents on the machine. Its `--no-onboard` option installs only.
 
 ```bash
-curl -fsSL https://ankra.ai/install | sh          # macOS and Linux; never asks, never uses sudo
-irm https://ankra.ai/install.ps1 | iex            # Windows PowerShell
-curl -fsSL https://ankra.ai/install | sh -s -- --no-onboard   # install only
 ankra onboard                                     # rerun any time; it skips what is done
 ```
 
@@ -150,8 +148,17 @@ ankra cluster playground destroy
 
 Everything below works against it, except the provider-specific lifecycle commands.
 
-**Adopting one that already exists** - write an ImportCluster YAML and apply it
-(`ankra-import-cluster`):
+**Adopting one that already exists** - with nothing to declare on it yet, one command
+registers it and prints the Helm command that installs the Ankra agent:
+
+```bash
+ankra cluster connect prod --environment production   # then run the printed helm command against the cluster
+ankra cluster agent status --cluster prod             # connected within about a minute
+```
+
+A name another cluster in the organisation already has is refused (exit 8) and nothing is
+changed. To declare stacks, add-ons or a GitOps repository in the same step, write an
+ImportCluster YAML and apply it instead (`ankra-import-cluster`):
 
 ```bash
 ankra cluster validate -f cluster.yaml

@@ -89,8 +89,24 @@ type ServicePackageSummary struct {
 	Digest      string `json:"digest" yaml:"digest"`
 	// FirstParty marks a version Ankra publishes itself, readable by every
 	// organisation the rollout admits without a share.
-	FirstParty bool   `json:"first_party" yaml:"first_party"`
-	CreatedAt  string `json:"created_at" yaml:"created_at"`
+	FirstParty bool `json:"first_party" yaml:"first_party"`
+	// Label is the label Ankra shows beside one of its own packages (Beta)
+	// and what it means for that package. It is nil when the package carries
+	// none, and also from a platform that does not send labels yet, so nil
+	// never says a package is not Beta.
+	Label     *ServicePackageLabel `json:"label,omitempty" yaml:"label,omitempty"`
+	CreatedAt string               `json:"created_at" yaml:"created_at"`
+}
+
+// ServicePackageLabel is a label shown beside a package's name and the
+// sentence that says what it means for that package.
+type ServicePackageLabel struct {
+	// Name is the label's stable identifier: beta.
+	Name string `json:"name" yaml:"name"`
+	// Text is how the label reads beside the name: Beta.
+	Text string `json:"text" yaml:"text"`
+	// Meaning is what the label means for this package.
+	Meaning string `json:"meaning" yaml:"meaning"`
 }
 
 // ServicePackagePage is one page of the catalogue.
@@ -269,8 +285,10 @@ type ServiceConsumer struct {
 }
 
 // ServiceReviewRequest is what a setup review is prepared from. Every field
-// is required by the platform: Parameters and SecretReferences are sent as
-// empty objects, never null.
+// down to SecretReferences is required by the platform: Parameters and
+// SecretReferences are sent as empty objects, never null. The fields after
+// it are optional and left out of the request when empty, so a setup that
+// names none of them sends what it sent before they existed.
 type ServiceReviewRequest struct {
 	PackageVersionID string            `json:"package_version_id"`
 	Name             string            `json:"name"`
@@ -281,6 +299,60 @@ type ServiceReviewRequest struct {
 	ConsumerIDs      []string          `json:"consumer_ids"`
 	Parameters       map[string]int64  `json:"parameters"`
 	SecretReferences map[string]string `json:"secret_references"`
+	// SourceInstanceID creates the service from the archive of that
+	// PostgreSQL service instead of empty. SourceMoment, in RFC 3339,
+	// restores to that moment; without it the newest point its backups reach.
+	SourceInstanceID string `json:"source_instance_id,omitempty"`
+	SourceMoment     string `json:"source_moment,omitempty"`
+	// BackupVault names the backup vault the service is backed up into, by
+	// its name. Left out, the platform uses the organisation's single
+	// verified vault, or, with a source, the vault that holds its backups.
+	BackupVault string `json:"backup_vault,omitempty"`
+}
+
+// ServiceInstanceConsumerRequest connects one bound application environment
+// to a running service, at the generation of the service the caller read.
+type ServiceInstanceConsumerRequest struct {
+	ConsumerID         string `json:"consumer_id"`
+	ExpectedGeneration int64  `json:"expected_generation"`
+	// Credential is the credential the application connects with:
+	// ServiceCredentialOwner or ServiceCredentialSharedRole. Empty leaves the
+	// choice to the platform, which gives a database role of the
+	// application's own where the service can carry one and the service's
+	// owner credential where it cannot; the answer's consumer says which.
+	Credential string `json:"credential,omitempty"`
+}
+
+// The credentials a consumer connects with, as ServiceConsumerCredential.Mode
+// answers them and a connect asks for the first two.
+const (
+	// ServiceCredentialOwner is the service's owner credential, shared by
+	// every application on it: disconnecting one cannot revoke it.
+	ServiceCredentialOwner = "owner"
+	// ServiceCredentialSharedRole is a database role of the application's
+	// own that acts as the database owner in the shared database:
+	// disconnecting the application stops it logging in and removes it.
+	ServiceCredentialSharedRole = "shared_role"
+	// ServiceCredentialUnknown says the platform could not read which
+	// credential the consumer connects with; it is not an answer either way.
+	ServiceCredentialUnknown = "unknown"
+)
+
+// ServiceConsumerCredential is the credential one consumer of a PostgreSQL or
+// object storage service connects with, as the platform recorded it: names,
+// never a value. Mode is one of the ServiceCredential values or
+// own_database, kept as the platform sent it so a mode added later decodes
+// and prints as is. State says how far a role of its own is: provisioning
+// (being created; nothing delivers it yet), ready or revoking. Description
+// says in the platform's words what the credential means for the
+// application, and Waiting what a role still being created waits for.
+type ServiceConsumerCredential struct {
+	Mode        string `json:"mode" yaml:"mode"`
+	State       string `json:"state,omitempty" yaml:"state,omitempty"`
+	RoleName    string `json:"role_name,omitempty" yaml:"role_name,omitempty"`
+	SecretName  string `json:"secret_name,omitempty" yaml:"secret_name,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	Waiting     string `json:"waiting,omitempty" yaml:"waiting,omitempty"`
 }
 
 // ServiceReview is a stored setup review: the server-resolved plan exactly
@@ -354,6 +426,53 @@ type ServiceReviewSummary struct {
 	ExpiresAt        string               `json:"expires_at" yaml:"expires_at"`
 	ExecutionID      *string              `json:"execution_id" yaml:"execution_id"`
 	ConfirmedAt      *string              `json:"confirmed_at" yaml:"confirmed_at"`
+	// Source is the service this one is created from. Absent for a service
+	// that starts empty, and on a platform that does not report it.
+	Source *ServiceReviewSource `json:"source,omitempty" yaml:"source,omitempty"`
+	// BackupVault is the backup vault the reviewed plan names. Absent when
+	// the plan names none, and on a platform that does not report it.
+	BackupVault *ServiceReviewBackupVault `json:"backup_vault,omitempty" yaml:"backup_vault,omitempty"`
+	// Backups is what the reviewed plan says the install does about the
+	// service's backups. Absent when the plan says nothing: a package that
+	// keeps no backups, an organisation whose backups are not enabled, and
+	// a platform that does not report it.
+	Backups *ServiceReviewBackups `json:"backups,omitempty" yaml:"backups,omitempty"`
+}
+
+// The states a reviewed plan gives a service's backups.
+const (
+	// ServiceBackupsOn: the service is backed up into the plan's vault.
+	ServiceBackupsOn = "backed_up"
+	// ServiceBackupsOff: the service is set up without backups.
+	ServiceBackupsOff = "not_backed_up"
+)
+
+// ServiceReviewBackups is what a reviewed setup does about the service's
+// backups: backed up into Vault, or not backed up for Reason (no_vault,
+// many_vaults or playground), and the sentence the platform asks the person
+// to approve. The platform decides it; the CLI only shows it.
+type ServiceReviewBackups struct {
+	State     string `json:"state" yaml:"state"`
+	Reason    string `json:"reason,omitempty" yaml:"reason,omitempty"`
+	Vault     string `json:"vault,omitempty" yaml:"vault,omitempty"`
+	Statement string `json:"statement" yaml:"statement"`
+}
+
+// ServiceReviewBackupVault is the backup vault a reviewed setup is backed up
+// into: its name, and the sentence the platform asks the person to approve.
+type ServiceReviewBackupVault struct {
+	Name      string `json:"name" yaml:"name"`
+	Statement string `json:"statement" yaml:"statement"`
+}
+
+// ServiceReviewSource is the service a reviewed setup is created from: which
+// one, as of which moment in RFC 3339 (nil for the newest point its backups
+// reach), and the sentence the platform asks the person to approve.
+type ServiceReviewSource struct {
+	InstanceID   string  `json:"instance_id" yaml:"instance_id"`
+	InstanceName string  `json:"instance_name" yaml:"instance_name"`
+	Moment       *string `json:"moment,omitempty" yaml:"moment,omitempty"`
+	Statement    string  `json:"statement" yaml:"statement"`
 }
 
 // ServiceReviewPage is one page of the caller's own reviews, newest first. A
@@ -382,6 +501,11 @@ type ServiceInstanceConsumer struct {
 	// service's consumers; a retirement plan, a released service and a
 	// platform from before delivery carry none.
 	ConnectionDelivery *ServiceConnectionDelivery `json:"connection_delivery,omitempty" yaml:"connection_delivery,omitempty"`
+	// Credential is which credential the consumer connects with, for a
+	// PostgreSQL or object storage service. Other engines, a retirement plan
+	// and a platform from before per-application credentials carry none,
+	// which says nothing either way.
+	Credential *ServiceConsumerCredential `json:"credential,omitempty" yaml:"credential,omitempty"`
 }
 
 // ServiceConnectionDelivery is how one consumer receives the service's
@@ -612,11 +736,111 @@ type ServiceInstance struct {
 	Connection            *ServiceConnection         `json:"connection" yaml:"connection"`
 	Health                *ServiceHealth             `json:"health" yaml:"health"`
 	Retirement            *ServiceInstanceRetirement `json:"retirement" yaml:"retirement"`
+	// Capabilities are the day-2 actions the platform serves for the service
+	// (ankra-otrxtu.46.6); nil from a platform that predates them.
+	Capabilities *ServiceInstanceCapabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
 	// Disconnections are the application environments a confirmed
 	// disconnection is taking off the service and has not finished with; they
 	// are no longer among Consumers. Only the single-instance read answers
 	// it; a listing and a platform from before disconnections carry none.
 	Disconnections *ServiceInstanceDisconnections `json:"disconnections,omitempty" yaml:"disconnections,omitempty"`
+}
+
+// ServiceInstanceCapabilities are the day-2 actions the platform serves for
+// a service: what its engine and the mode it was set up in allow, not whether
+// its state allows one now. A released or retiring service, or one with
+// another review open, is refused by the action itself.
+type ServiceInstanceCapabilities struct {
+	// Resize are the settings a resize review may change, in plan order;
+	// empty when no review resizes the service.
+	Resize []string `json:"resize" yaml:"resize"`
+	// StorageGrow says storage_gib may grow in place; it never shrinks.
+	StorageGrow bool `json:"storage_grow" yaml:"storage_grow"`
+	// Upgrade says an upgrade review may move the service to another
+	// package version.
+	Upgrade bool `json:"upgrade" yaml:"upgrade"`
+	// Rollback says a service whose upgrade roll failed may be moved back
+	// to the version that upgrade left.
+	Rollback bool `json:"rollback" yaml:"rollback"`
+	// Rotation says Ankra rotates the service's shared owner credential.
+	Rotation bool `json:"rotation" yaml:"rotation"`
+	// Backups says the service's pinned profile version declares protection,
+	// so its setup was backed up into the organisation's verified backup
+	// vault unless that setup said why not.
+	Backups bool `json:"backups" yaml:"backups"`
+	// Other are the members a newer platform sends that this CLI does not
+	// know, as sent: a day-2 action added after this CLI was built is carried
+	// through -o json and -o yaml and named by services get, not dropped.
+	Other map[string]json.RawMessage `json:"-" yaml:"-"`
+}
+
+// serviceInstanceCapabilitiesMembers are the members ServiceInstanceCapabilities
+// decodes into its own fields; every other member is kept in Other.
+var serviceInstanceCapabilitiesMembers = []string{"resize", "storage_grow", "upgrade", "rollback", "rotation", "backups"}
+
+// serviceInstanceCapabilitiesFields is ServiceInstanceCapabilities without its
+// methods, so decoding and encoding its own fields do not recurse.
+type serviceInstanceCapabilitiesFields ServiceInstanceCapabilities
+
+// UnmarshalJSON decodes the known members into their fields and keeps every
+// other member in Other, as sent.
+func (capabilities *ServiceInstanceCapabilities) UnmarshalJSON(data []byte) error {
+	var fields serviceInstanceCapabilitiesFields
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	for _, known := range serviceInstanceCapabilitiesMembers {
+		delete(members, known)
+	}
+	fields.Other = nil
+	if len(members) > 0 {
+		fields.Other = members
+	}
+	*capabilities = ServiceInstanceCapabilities(fields)
+	return nil
+}
+
+// MarshalJSON encodes the known fields in their order and, when a newer
+// platform sent members this CLI does not know, those too, as sent.
+func (capabilities ServiceInstanceCapabilities) MarshalJSON() ([]byte, error) {
+	if len(capabilities.Other) == 0 {
+		return json.Marshal(serviceInstanceCapabilitiesFields(capabilities))
+	}
+	members, err := capabilities.allMembers()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(members)
+}
+
+// MarshalYAML is MarshalJSON for -o yaml.
+func (capabilities ServiceInstanceCapabilities) MarshalYAML() (interface{}, error) {
+	if len(capabilities.Other) == 0 {
+		return serviceInstanceCapabilitiesFields(capabilities), nil
+	}
+	return capabilities.allMembers()
+}
+
+// allMembers is every member the platform sent, the known ones from their
+// fields and the others decoded as sent.
+func (capabilities ServiceInstanceCapabilities) allMembers() (map[string]interface{}, error) {
+	members := map[string]interface{}{"resize": capabilities.Resize, "storage_grow": capabilities.StorageGrow,
+		"upgrade": capabilities.Upgrade, "rollback": capabilities.Rollback, "rotation": capabilities.Rotation, "backups": capabilities.Backups}
+	if capabilities.Resize == nil {
+		members["resize"] = []string{}
+	}
+	for name, raw := range capabilities.Other {
+		var value interface{}
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("capability %q: %w", name, err)
+		}
+		members[name] = value
+	}
+	return members, nil
 }
 
 // ServiceInstancePage is one page of the inventory, ascending by id. An empty
@@ -995,6 +1219,25 @@ func (c *Client) GetServiceInstance(ctx context.Context, instanceID string) (*Se
 	var instance ServiceInstance
 	address := c.servicesURL("/api/v1/org/service-admission/instances/%s", nil, instanceID)
 	if requestError := c.sendJSONContext(ctx, http.MethodGet, address, nil, &instance); requestError != nil {
+		return nil, requestError
+	}
+	return &instance, nil
+}
+
+// ConnectServiceConsumer adds one bound application environment to the
+// consumers of a running service and answers the service as it reads
+// afterwards. The platform refuses (409) any other generation than the one
+// named, and a service that is installing, being retired or retired.
+func (c *Client) ConnectServiceConsumer(ctx context.Context, instanceID string, request ServiceInstanceConsumerRequest) (*ServiceInstance, error) {
+	if request.ConsumerID == "" {
+		return nil, errors.New("connecting an application to a service needs the consumer binding to connect")
+	}
+	if request.ExpectedGeneration < 1 {
+		return nil, errors.New("connecting an application to a service needs the service's current generation (1 or higher)")
+	}
+	var instance ServiceInstance
+	address := c.servicesURL("/api/v1/org/service-admission/instances/%s/consumers", nil, instanceID)
+	if requestError := c.sendJSONContext(ctx, http.MethodPost, address, request, &instance); requestError != nil {
 		return nil, requestError
 	}
 	return &instance, nil

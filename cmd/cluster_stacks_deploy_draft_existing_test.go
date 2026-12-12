@@ -15,8 +15,6 @@ const editedDraftID = "7a7a7a7a-7a7a-7a7a-7a7a-7a7a7a7a7a7a"
 // deployedDraftMock answers the three calls the deployed-stack deploy makes:
 // the listing (before and after), the draft read, and the promote.
 type deployedDraftMock struct {
-	baseMock
-
 	listings        [][]client.ClusterStackDocument
 	listCalls       int
 	listError       error
@@ -82,7 +80,7 @@ func editedDraftRead(t *testing.T) client.ClusterStackDocument {
 		"manifests":[{"name":"api","manifest_base64":"a2luZDogQ29uZmlnTWFw","state":"creating"}]}`)
 }
 
-func runDeployDraftCommand(t *testing.T, mock APIClient, arguments ...string) (string, error) {
+func runDeployDraftCommand(t *testing.T, mock any, arguments ...string) (string, error) {
 	t.Helper()
 	writeSelectedClusterJSON(t)
 	setMockClient(t, mock)
@@ -200,6 +198,36 @@ func TestDeployDraftMapsAPromoteRefusal(t *testing.T) {
 	_, runError := runDeployDraftCommand(t, mock, "edited")
 	if runError == nil || !strings.Contains(runError.Error(), "The chart version would move backwards.") {
 		t.Fatalf("the platform's refusal must reach the operator verbatim: %v", runError)
+	}
+}
+
+// A deployed stack's draft that an Ankra AI answer is still changing is
+// refused with 409 DRAFT_HELD_BY_AI_TURN. The cluster is fine, so the
+// operator reads the platform's reason, not "cluster is not available"
+// (ankra-eup5n4).
+func TestDeployDraftSaysWhyADraftHeldByAnAnswerWasNotDeployed(t *testing.T) {
+	const heldSentence = "Ankra AI is still changing this draft in an answer that has not finished, so the draft may hold only part of its change. Nothing was deployed. Deploy when the answer has finished, or stop the answer first."
+	mock := &deployedDraftMock{
+		listings: [][]client.ClusterStackDocument{editedListing(t)},
+		draft:    editedDraftRead(t),
+		promoteError: &client.PatchStackError{
+			StatusCode: http.StatusConflict,
+			Body:       []byte(`{"detail":"` + heldSentence + `","error_code":"DRAFT_HELD_BY_AI_TURN"}`),
+		},
+	}
+
+	_, runError := runDeployDraftCommand(t, mock, "edited")
+	if runError == nil {
+		t.Fatal("a held draft must not deploy")
+	}
+	if got, want := runError.Error(), "deploying the draft: "+heldSentence; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+	if got := exitCodeFor(runError); got != exitError {
+		t.Fatalf("exit code = %d, want %d: a held draft is a refusal, not a missing cluster", got, exitError)
+	}
+	if len(mock.promoted) != 1 {
+		t.Fatalf("the held draft must reach the platform once and be refused there, promoted %d times", len(mock.promoted))
 	}
 }
 

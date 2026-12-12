@@ -13,7 +13,7 @@ import (
 // The CI pool lane parity table: each call's method, path and body, pinned on
 // the request itself, because a typo here fails only against a real platform.
 func TestOrganisationCIPoolLaneParity(t *testing.T) {
-	weight := 150
+	weight, priority := 150, 10
 	lanes := []struct {
 		name       string
 		wantMethod string
@@ -34,7 +34,25 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			name: "add with a weight sends it, and a 201 is success", wantMethod: http.MethodPut,
 			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"weight":150}`, status: http.StatusCreated,
 			call: func(testClient *Client) error {
-				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight)
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight, nil)
+				return setError
+			},
+		},
+		{
+			name: "add with a priority sends it alone", wantMethod: http.MethodPut,
+			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"priority":10}`, status: http.StatusOK,
+			call: func(testClient *Client) error {
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, &priority)
+				return setError
+			},
+		},
+		{
+			name: "add with both sends both", wantMethod: http.MethodPut,
+			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"priority":10,"weight":150}`,
+			status: http.StatusOK,
+			call: func(testClient *Client) error {
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight,
+					&priority)
 				return setError
 			},
 		},
@@ -42,7 +60,7 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			name: "add without a weight sends no body", wantMethod: http.MethodPut,
 			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", status: http.StatusOK,
 			call: func(testClient *Client) error {
-				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil)
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil)
 				return setError
 			},
 		},
@@ -63,7 +81,7 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 				body, _ := io.ReadAll(request.Body)
 				seenBody = string(body)
 				jsonResponse(t, writer, lane.status, OrganisationCIPool{IsPooled: true,
-					Members: []OrganisationCIPoolMember{{ClusterID: "cluster-1", Weight: 150}}})
+					Members: []OrganisationCIPoolMember{{ClusterID: "cluster-1", Weight: 150, Priority: &priority}}})
 			})
 			if callError := lane.call(testClient); callError != nil {
 				t.Fatalf("call error = %v", callError)
@@ -75,6 +93,25 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 				t.Errorf("body = %q, want %q", seenBody, lane.wantBody)
 			}
 		})
+	}
+}
+
+// A platform that predates priorities stores the rest of a write and ignores
+// the priority, answering a pool without one: that is reported, not read as a
+// member at priority 0. A write that names no priority is unaffected.
+func TestSetOrganisationCIPoolMemberReportsAPlatformWithoutPriorities(t *testing.T) {
+	older := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write([]byte(`{"is_pooled":true,"members":[{"cluster_id":"cluster-1",` +
+			`"cluster_name":"ci-office","weight":100,"is_primary":false,"is_listed":true,"created_at":null}]}`))
+	})
+	priority := 10
+	if _, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil,
+		&priority); !errors.Is(setError, ErrCIPoolPriorityUnsupported) {
+		t.Errorf("a priority the platform did not store is reported, got %v", setError)
+	}
+	pool, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil)
+	if setError != nil || pool.Members[0].Priority != nil {
+		t.Errorf("a write without a priority succeeds and reads none, got %+v, %v", pool, setError)
 	}
 }
 
@@ -145,7 +182,8 @@ func TestGetOrganisationCICapacityDecodesThePoolMembers(t *testing.T) {
 		t.Fatalf("get error = %v", getError)
 	}
 	if !capacity.IsPooled || len(capacity.PoolMembers) != 1 || capacity.PoolMembers[0].Weight != 200 ||
-		capacity.PoolMembers[0].StepsInFlight != 3 || !capacity.PoolMembers[0].CanRunSteps {
+		capacity.PoolMembers[0].StepsInFlight != 3 || !capacity.PoolMembers[0].CanRunSteps ||
+		capacity.PoolMembers[0].Priority != nil {
 		t.Errorf("capacity = %+v", capacity)
 	}
 	encoded, _ := json.Marshal(OrganisationCICapacity{})
@@ -205,5 +243,51 @@ func TestSetPipelineRepositoryWorkspacesOnlySendsOnlyTheMode(t *testing.T) {
 		if repository.WorkspacesOnly == nil || *repository.WorkspacesOnly != isWorkspacesOnly {
 			t.Errorf("decoded workspaces_only = %v", repository.WorkspacesOnly)
 		}
+	}
+}
+
+// Changing the automatic infrastructure re-run names only
+// automatic_infrastructure_rerun, so the CI cluster override and the mode are
+// left alone.
+func TestSetPipelineRepositoryAutomaticInfrastructureRerunSendsOnlyTheSetting(t *testing.T) {
+	for _, isOn := range []bool{true, false} {
+		var seenMethod, seenPath string
+		var seenBody map[string]any
+		testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+			seenMethod, seenPath = request.Method, request.URL.Path
+			_ = json.NewDecoder(request.Body).Decode(&seenBody)
+			_, _ = writer.Write([]byte(`{"id":"repo-1","automatic_infrastructure_rerun":` +
+				map[bool]string{true: "true", false: "false"}[isOn] + `}`))
+		})
+		repository, setError := testClient.SetPipelineRepositoryAutomaticInfrastructureRerun(context.Background(),
+			"repo-1", isOn)
+		if setError != nil {
+			t.Fatalf("set error = %v", setError)
+		}
+		if seenMethod != http.MethodPatch || seenPath != "/api/v1/org/pipelines/repositories/repo-1" {
+			t.Errorf("request = %s %s", seenMethod, seenPath)
+		}
+		if len(seenBody) != 1 || seenBody["automatic_infrastructure_rerun"] != isOn {
+			t.Errorf("body = %v, want only automatic_infrastructure_rerun=%v", seenBody, isOn)
+		}
+		if repository.AutomaticInfrastructureRerun == nil || *repository.AutomaticInfrastructureRerun != isOn {
+			t.Errorf("decoded automatic_infrastructure_rerun = %v", repository.AutomaticInfrastructureRerun)
+		}
+	}
+}
+
+// A platform that predates the setting answers without the member, which
+// decodes as nil (unknown), not as off.
+func TestPipelineRepositoryWithoutAutomaticRerunDecodesAsUnknown(t *testing.T) {
+	var repository PipelineRepository
+	if decodeError := json.Unmarshal([]byte(`{"id":"repo-1"}`), &repository); decodeError != nil {
+		t.Fatalf("decode error = %v", decodeError)
+	}
+	if repository.AutomaticInfrastructureRerun != nil {
+		t.Errorf("automatic_infrastructure_rerun = %v, want nil", *repository.AutomaticInfrastructureRerun)
+	}
+	encoded, _ := json.Marshal(repository)
+	if strings.Contains(string(encoded), "automatic_infrastructure_rerun") {
+		t.Errorf("an older platform's repository must not grow the member: %s", encoded)
 	}
 }

@@ -18,7 +18,6 @@ import (
 const auditLogTestClusterID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 
 type auditLogsMock struct {
-	baseMock
 	trail          client.AuditLogTrail
 	exportBody     string
 	exportResult   client.AuditLogExportResult
@@ -59,7 +58,7 @@ func (mock *auditLogsMock) GetCluster(name string) (client.ClusterListItem, erro
 	return client.ClusterListItem{ID: auditLogTestClusterID, Name: "prod"}, nil
 }
 
-func runAuditLogsCommand(t *testing.T, mock APIClient, args ...string) (string, string, error) {
+func runAuditLogsCommand(t *testing.T, mock any, args ...string) (string, string, error) {
 	t.Helper()
 	withTempHome(t)
 	setMockClient(t, mock)
@@ -273,6 +272,35 @@ func TestClusterAuditLogsNarrowsToTheCluster(t *testing.T) {
 	_, _, runError = runAuditLogsCommand(t, mock, "cluster", "audit-logs", "staging")
 	if runError == nil || exitCodeFor(runError) != exitNotFound || mock.listFilters != nil {
 		t.Fatalf("an unknown cluster exits 3 before reading: %d (%v)", exitCodeFor(runError), runError)
+	}
+}
+
+// TestAuditLogsSendACancelledOutcome proves --outcome cancelled reaches the
+// platform from every audit-log command, whatever its case: the platform
+// filters on it, and the CLI used to refuse it before sending anything.
+func TestAuditLogsSendACancelledOutcome(t *testing.T) {
+	for _, args := range [][]string{
+		{"org", "audit-logs", "list", "--outcome", "cancelled"},
+		{"org", "audit-logs", "list", "--outcome", "Cancelled"},
+		{"cluster", "audit-logs", "prod", "--outcome", "cancelled"},
+	} {
+		mock := &auditLogsMock{trail: sampleAuditTrail()}
+		if _, _, runError := runAuditLogsCommand(t, mock, args...); runError != nil {
+			t.Fatalf("%v: %v", args, runError)
+		}
+		if mock.listFilters == nil || mock.listFilters.Outcome != "cancelled" {
+			t.Fatalf("%v: filters = %+v", args, mock.listFilters)
+		}
+	}
+
+	filePath := filepath.Join(t.TempDir(), "audit.csv")
+	mock := &auditLogsMock{exportBody: "timestamp\n"}
+	if _, _, runError := runAuditLogsCommand(t, mock, "org", "audit-logs", "export", "--outcome", "cancelled",
+		"--file", filePath); runError != nil {
+		t.Fatalf("export: %v", runError)
+	}
+	if mock.exportFilters == nil || mock.exportFilters.Outcome != "cancelled" {
+		t.Fatalf("export filters = %+v", mock.exportFilters)
 	}
 }
 

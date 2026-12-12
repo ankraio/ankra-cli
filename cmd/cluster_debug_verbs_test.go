@@ -20,7 +20,6 @@ import (
 // the field selectors that scope an event listing, and the explicit
 // resource plural the metrics API needs - not only what was rendered.
 type debugVerbsMock struct {
-	baseMock
 	responses     map[string]client.ResourceResponseItem
 	requests      []client.ResourceRequestItem
 	skipCacheSeen []bool
@@ -856,6 +855,63 @@ func TestLogsPreviousRequestsTheTerminatedContainerAndBoundsTheRead(t *testing.T
 	}
 }
 
+// TestLogsWithoutFollowPrintsOnceAndExits pins the default of ankra-39zb9e:
+// a plain `cluster logs <pod>` (with or without --tail) is a bounded read
+// that prints the log once and exits, like kubectl logs. It used to follow by
+// default, which never returned and, for a finished Job pod, printed its
+// whole log again on every reconnect the agent made into it.
+func TestLogsWithoutFollowPrintsOnceAndExits(t *testing.T) {
+	for _, arguments := range [][]string{
+		{"cluster", "logs", "node-pull-path-check-wk9mj", "-n", "kube-system"},
+		{"cluster", "logs", "node-pull-path-check-wk9mj", "-n", "kube-system", "--tail", "30"},
+	} {
+		t.Run(strings.Join(arguments[2:], " "), func(t *testing.T) {
+			writeSelectedClusterJSON(t)
+			resetCommandFlags(t, clusterLogsCmd)
+			mock := newDebugVerbsMock()
+			mock.logOutput["node-pull-path-check-wk9mj"] = "checked\n"
+			setMockClient(t, mock)
+
+			output := captureStdout(t, func() {
+				if _, executeError := executeCommand(arguments...); executeError != nil {
+					t.Fatalf("logs failed: %v", executeError)
+				}
+			})
+			if strings.Count(output, "checked") != 1 {
+				t.Errorf("output = %q, want the log printed once", output)
+			}
+			if len(mock.logOptions) != 1 {
+				t.Fatalf("expected one log read, got %d", len(mock.logOptions))
+			}
+			if mock.logOptions[0].Follow {
+				t.Error("without -f/--follow the read must be bounded")
+			}
+		})
+	}
+}
+
+// TestLogsFollowFlagKeepsTheStreamOpen pins the opt-in: -f asks the
+// platform to follow, and --tail still bounds the backlog it starts from.
+func TestLogsFollowFlagKeepsTheStreamOpen(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	resetCommandFlags(t, clusterLogsCmd)
+	mock := newDebugVerbsMock()
+	setMockClient(t, mock)
+
+	if _, executeError := executeCommand("cluster", "logs", "web-1", "-n", "default", "-f", "--tail", "5"); executeError != nil {
+		t.Fatalf("logs -f failed: %v", executeError)
+	}
+	if len(mock.logOptions) != 1 {
+		t.Fatalf("expected one log read, got %d", len(mock.logOptions))
+	}
+	if !mock.logOptions[0].Follow {
+		t.Error("-f must ask the platform to follow the stream")
+	}
+	if mock.logOptions[0].TailLines != 5 {
+		t.Errorf("tail lines = %d, want 5", mock.logOptions[0].TailLines)
+	}
+}
+
 func TestLogsSelectorReadsEveryMatchingPodWithPrefixes(t *testing.T) {
 	writeSelectedClusterJSON(t)
 	resetCommandFlags(t, clusterLogsCmd)
@@ -1029,7 +1085,7 @@ func TestLogsFollowRefusesTooManyTargets(t *testing.T) {
 	mock.responses["Pod"] = client.ResourceResponseItem{Items: pods}
 	setMockClient(t, mock)
 
-	_, executeError := executeCommand("cluster", "logs", "-l", "app=web", "-n", "default")
+	_, executeError := executeCommand("cluster", "logs", "-l", "app=web", "-n", "default", "--follow")
 	if executeError == nil {
 		t.Fatal("following more targets than the cap must fail")
 	}
@@ -1355,8 +1411,7 @@ func TestLogsPreviousStillWorksWithTheDefaultFollow(t *testing.T) {
 	mock.logOutput["web-1"] = "panic\n"
 	setMockClient(t, mock)
 
-	// --follow defaults to true in this CLI, so rejecting the explicit form
-	// must not reject the ordinary one.
+	// Rejecting an explicit --follow=true must not reject the ordinary form.
 	if _, executeError := executeCommand("cluster", "logs", "web-1", "-n", "default", "--previous"); executeError != nil {
 		t.Fatalf("--previous without an explicit --follow must work: %v", executeError)
 	}

@@ -254,7 +254,7 @@ func (c *Client) UploadPresignedObject(ctx context.Context, upload BackupVaultIm
 	if method == "" {
 		method = http.MethodPut
 	}
-	_, putError := putPresigned(ctx, uploadClient, method, upload.URL, body, size)
+	_, putError := putPresigned(ctx, uploadClient, method, upload.URL, body, size, nil)
 	return putError
 }
 
@@ -263,8 +263,10 @@ func (c *Client) UploadPresignedObject(ctx context.Context, upload BackupVaultIm
 // is handed over as an io.NopCloser because the transport closes a request
 // body it can close: an *os.File passed straight in is closed when the first
 // attempt ends, and every retry after that fails on the rewind instead of on
-// whatever actually went wrong.
-func putPresigned(ctx context.Context, uploadClient *http.Client, method string, uploadURL string, body io.ReadSeeker, size int64) (string, error) {
+// whatever actually went wrong. Headers are the ones the platform signed into
+// the URL, sent as given after the default content type.
+func putPresigned(ctx context.Context, uploadClient *http.Client, method string, uploadURL string, body io.ReadSeeker, size int64,
+	headers map[string]string) (string, error) {
 	var lastError error
 	for attempt := 1; attempt <= presignedUploadAttempts; attempt++ {
 		if _, seekError := body.Seek(0, io.SeekStart); seekError != nil {
@@ -276,6 +278,9 @@ func putPresigned(ctx context.Context, uploadClient *http.Client, method string,
 		}
 		request.ContentLength = size
 		request.Header.Set("Content-Type", "application/octet-stream")
+		for name, value := range headers {
+			request.Header.Set(name, value)
+		}
 		request.GetBody = func() (io.ReadCloser, error) {
 			if _, seekError := body.Seek(0, io.SeekStart); seekError != nil {
 				return nil, seekError
@@ -320,7 +325,7 @@ func uploadMultipart(ctx context.Context, uploadClient *http.Client, upload Back
 		offset := int64(index) * upload.PartSizeBytes
 		length := min(upload.PartSizeBytes, size-offset)
 		section := io.NewSectionReader(body, offset, length)
-		etag, putError := putPresigned(ctx, uploadClient, http.MethodPut, part.URL, section, length)
+		etag, putError := putPresigned(ctx, uploadClient, http.MethodPut, part.URL, section, length, nil)
 		if putError != nil {
 			abortMultipart(ctx, uploadClient, upload.AbortURL)
 			return fmt.Errorf("part %d of %d: %w", part.PartNumber, len(upload.Parts), putError)

@@ -25,11 +25,14 @@ const preserveStateFlagUsage = "Cluster state across the stop: omit to let Ankra
 const restoreStateFlagUsage = "Cluster state on start: omit to restore the newest state snapshot captured at " +
 	"stop when there is one; 'true' to require one (refused otherwise); 'false' to start a fresh cluster."
 
-const stopModeFlagUsage = "How the stop leaves the VMs: 'delete_resources' (default) terminates them (capturing the " +
-	"cluster state first where supported); 'pause' powers the servers off and keeps them with their disks, so " +
-	"etcd, local data and node identities survive and start powers them back on - compute and storage keep " +
-	"billing while paused. Pause is available for k3s clusters on Hetzner, UpCloud and DigitalOcean (a stop on " +
-	"AWS and Scaleway always pauses), cannot be combined with --force, and takes no --preserve-state."
+const stopModeFlagUsage = "How the stop leaves the VMs: 'delete_resources' (the default) terminates them (capturing " +
+	"the cluster state first where supported); 'pause' powers the servers off and keeps them with their disks, so " +
+	"etcd, local data and node identities survive and start powers them back on. Pause is available for k3s " +
+	"clusters on Hetzner, UpCloud and DigitalOcean, which keep billing a powered-off server's compute and storage, " +
+	"cannot be combined with --force, and takes no --preserve-state. A stop on AWS and Scaleway always powers the " +
+	"servers off and keeps them, whatever --mode says: compute stops billing there, while disks, IP addresses and " +
+	"gateways keep billing. On Ankra Cloud a stop keeps the servers unless --mode delete_resources or --force asks " +
+	"to delete them."
 
 // stopModeFlag reads --mode, normalised; anything but delete_resources or
 // pause is refused here so a typo never reaches the API as a teardown.
@@ -222,8 +225,21 @@ func printStopStateOutcome(statePreserved bool, snapshot *client.StateSnapshotRe
 	}
 }
 
-// printStartStateOutcome mirrors it for a start.
-func printStartStateOutcome(stateRestore string, snapshotID *string) {
+// printStartStateOutcome mirrors it for a start. The platform's own sentence
+// (state_restore_message) is printed when it sends one: only the platform
+// knows whether "nothing restored" means an empty etcd or a control plane
+// kept with its state, and a start that brings workers back to a restored
+// control plane must not read as data loss. Older backends send none, and
+// the fallback lines then say only what the CLI knows: nothing is restored.
+func printStartStateOutcome(stateRestore string, snapshotID *string, message string) {
+	if message != "" {
+		line := "  Cluster state: " + message
+		if stateRestore == "requested" {
+			line = text.FgGreen.Sprint(line)
+		}
+		fmt.Println(line)
+		return
+	}
 	switch stateRestore {
 	case "requested":
 		line := "  Cluster state: the first control plane restores the snapshot captured at stop"
@@ -232,8 +248,8 @@ func printStartStateOutcome(stateRestore string, snapshotID *string) {
 		}
 		fmt.Println(text.FgGreen.Sprint(line + "."))
 	case "skipped":
-		fmt.Println("  Cluster state: starting fresh, the captured snapshot is not restored.")
+		fmt.Println("  Cluster state: no state snapshot is restored (restore_state=false).")
 	case "none":
-		fmt.Println("  Cluster state: no captured snapshot to restore; the cluster starts fresh.")
+		fmt.Println("  Cluster state: no state snapshot is restored.")
 	}
 }

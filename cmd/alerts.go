@@ -28,7 +28,9 @@ the rest of your platform configuration.
 
   ankra alerts rules list
   ankra alerts rules disable <alert-id>
+  ankra alerts triggers list <alert-id>
   ankra alerts triggers snooze <alert-id> <trigger-id> --minutes 60
+  ankra alerts delivery
   ankra alerts destinations list
   ankra alerts destinations create --name ops-slack --url https://hooks.slack.com/services/...
   ankra alerts destinations test <destination-id>
@@ -54,6 +56,11 @@ var alertsDestinationsListCmd = &cobra.Command{
 
 Filter by name with --search and by state with --enabled or --disabled. The
 ID column is what routes and the other destination commands take.
+
+Health is the platform's verdict on whether the destination is delivering:
+healthy, failing, or unknown. Unknown is not healthy: the destination has no
+deliveries to judge, has not been judged yet, or its verdict is more than an
+hour old. Last failed is the latest failed delivery the check saw.
 
   ankra alerts destinations list --search slack
   ankra alerts destinations list --disabled -o json`,
@@ -87,7 +94,7 @@ ID column is what routes and the other destination commands take.
 		writer := table.NewWriter()
 		writer.SetOutputMirror(out)
 		writer.SetStyle(table.StyleRounded)
-		writer.AppendHeader(table.Row{"Name", "ID", "Type", "Target", "Enabled"})
+		writer.AppendHeader(table.Row{"Name", "ID", "Type", "Target", "Enabled", "Health", "Last failed"})
 		for _, destination := range list.Items {
 			writer.AppendRow(table.Row{
 				destination.Name,
@@ -95,6 +102,8 @@ ID column is what routes and the other destination commands take.
 				alertDestinationType(destination),
 				alertDestinationTarget(destination),
 				destination.Enabled,
+				alertDestinationHealthState(destination),
+				alertDestinationLastFailed(destination),
 			})
 		}
 		writer.Render()
@@ -447,8 +456,53 @@ func printAlertDestination(out io.Writer, destination *client.AlertDestination) 
 		_, _ = fmt.Fprintln(out, "Template:    custom (use -o json to view)")
 	}
 	_, _ = fmt.Fprintf(out, "Enabled:     %t\n", destination.Enabled)
+	printAlertDestinationHealth(out, destination.Health)
 	_, _ = fmt.Fprintf(out, "Created:     %s (%s)\n", destination.CreatedAt, formatTimeAgo(destination.CreatedAt))
 	_, _ = fmt.Fprintf(out, "Updated:     %s (%s)\n", destination.UpdatedAt, formatTimeAgo(destination.UpdatedAt))
+}
+
+// alertDestinationHealthState is the destination's health state for the
+// list: unknown when the platform reports none.
+func alertDestinationHealthState(destination client.AlertDestination) string {
+	if destination.Health == nil || destination.Health.State == "" {
+		return client.AlertDestinationUnknown
+	}
+	return destination.Health.State
+}
+
+// alertDestinationLastFailed is when the latest failed delivery the health
+// check saw happened, "-" when it saw none.
+func alertDestinationLastFailed(destination client.AlertDestination) string {
+	if destination.Health == nil || destination.Health.LastFailureAt == nil {
+		return "-"
+	}
+	return formatTimeAgo(*destination.Health.LastFailureAt)
+}
+
+// printAlertDestinationHealth writes the health verdict of `destinations
+// get`. An unknown verdict says why it is not counted as delivering, and a
+// platform that reports no health says so instead of reading as healthy.
+func printAlertDestinationHealth(out io.Writer, health *client.AlertDestinationHealth) {
+	if health == nil || health.State == "" {
+		_, _ = fmt.Fprintln(out, "Health:      unknown (this platform does not report destination health)")
+		return
+	}
+	judged := ""
+	if health.JudgedAt != nil {
+		judged = fmt.Sprintf(" (judged %s)", formatTimeAgo(*health.JudgedAt))
+	}
+	switch health.State {
+	case client.AlertDestinationUnknown:
+		_, _ = fmt.Fprintf(out, "Health:      unknown%s: no recent verdict, so not counted as delivering\n", judged)
+	default:
+		_, _ = fmt.Fprintf(out, "Health:      %s%s\n", health.State, judged)
+	}
+	if health.Reason != nil && *health.Reason != "" {
+		_, _ = fmt.Fprintf(out, "Reason:      %s\n", *health.Reason)
+	}
+	if health.LastFailureAt != nil {
+		_, _ = fmt.Fprintf(out, "Last failed: %s (%s)\n", *health.LastFailureAt, formatTimeAgo(*health.LastFailureAt))
+	}
 }
 
 // reportAlertDestinationTest renders a test outcome and turns a failed

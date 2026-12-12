@@ -48,17 +48,24 @@
 #    below for its variables.
 #
 # B) Cloud-managed clusters (provider-native managed Kubernetes via
-#    `ankra cluster managed`): doks, uks, gke, ovh_mks, aks, eks. For each
-#    selected managed provider it provisions a REAL managed cluster and runs
-#    the managed lifecycle:
+#    `ankra cluster managed`): doks, uks, gke, ovh_mks, aks, eks, transip. For
+#    each selected managed provider it provisions a REAL managed cluster and
+#    runs the managed lifecycle:
 #
 #   1. create (initial node pool, optional GitOps)
 #   2. wait until the cluster is online and nodes are Ready
 #   3. scale the initial node pool up (1 -> 3) and down (3 -> 1)
 #   4. add a second node pool, then delete it
 #   5. upgrade Kubernetes (only when MANAGED_UPGRADE_K8S_VERSION_<PROVIDER> is
-#      set -- the CLI has no managed version listing, so the target is explicit)
+#      set, so the target is explicit)
 #   6. delete and confirm the cluster record is removed
+#
+#    `transip` (opt-in) adds to it (transip_lane.sh): it removes what an
+#    earlier run left in Ankra or in the TransIP account before it creates,
+#    picks the versions to create on and to upgrade to from what TransIP
+#    lists, disconnects the cluster after the upgrade, finds it in the account
+#    and imports it, and after the delete checks that the TransIP account
+#    holds nothing of the run.
 #
 # Distributions run as an independent axis for the Ankra-managed family: with
 # ANKRA_SYSTEMTEST_DISTRIBUTIONS="k3s kubeadm" every selected provider gets one
@@ -278,6 +285,7 @@ OVH_MKS_CREDENTIAL_ID="${OVH_MKS_CREDENTIAL_ID:-$OVH_CREDENTIAL_ID}"
 GKE_CREDENTIAL_ID="${GKE_CREDENTIAL_ID:-}"
 AKS_CREDENTIAL_ID="${AKS_CREDENTIAL_ID:-}"
 EKS_CREDENTIAL_ID="${EKS_CREDENTIAL_ID:-}"
+TRANSIP_CREDENTIAL_ID="${TRANSIP_CREDENTIAL_ID:-}"
 
 # Cloud-managed locations (region/zone per provider).
 DOKS_LOCATION="${DOKS_LOCATION:-$DIGITALOCEAN_REGION}"
@@ -286,6 +294,7 @@ OVH_MKS_LOCATION="${OVH_MKS_LOCATION:-$OVH_REGION}"
 GKE_LOCATION="${GKE_LOCATION:-europe-west1}"
 AKS_LOCATION="${AKS_LOCATION:-westeurope}"
 EKS_LOCATION="${EKS_LOCATION:-eu-west-1}"
+TRANSIP_LOCATION="${TRANSIP_LOCATION:-rtm0}"
 
 # Cloud-managed initial node pool sizes/plans.
 DOKS_NODE_POOL_SIZE="${DOKS_NODE_POOL_SIZE:-s-2vcpu-4gb}"
@@ -294,12 +303,14 @@ OVH_MKS_NODE_POOL_SIZE="${OVH_MKS_NODE_POOL_SIZE:-b2-15}"
 GKE_NODE_POOL_SIZE="${GKE_NODE_POOL_SIZE:-e2-standard-2}"
 AKS_NODE_POOL_SIZE="${AKS_NODE_POOL_SIZE:-Standard_D2s_v3}"
 EKS_NODE_POOL_SIZE="${EKS_NODE_POOL_SIZE:-t3.medium}"
+TRANSIP_NODE_POOL_SIZE="${TRANSIP_NODE_POOL_SIZE:-node-k4}"
 
-# Optional cloud-managed Kubernetes versions. The CLI has no managed version
-# listing, so both the create version and the upgrade target are explicit
-# per-provider env vars (e.g. MANAGED_CREATE_K8S_VERSION_DOKS=1.31.9-do.3 and
+# Optional cloud-managed Kubernetes versions: both the create version and the
+# upgrade target are explicit per-provider env vars (e.g.
+# MANAGED_CREATE_K8S_VERSION_DOKS=1.31.9-do.3 and
 # MANAGED_UPGRADE_K8S_VERSION_DOKS=1.32.5-do.0). When the upgrade target is
-# unset the managed upgrade step is skipped (recorded as SKIP, not FAIL).
+# unset the managed upgrade step is skipped (recorded as SKIP, not FAIL). The
+# transip lane picks both from TransIP's own list when neither is set.
 
 # Every cluster this test creates is disposable, volumes included. Since
 # ankra-cli#383 a deprovision run off a terminal refuses to delete a
@@ -313,6 +324,10 @@ DEPROVISION_CONSENT=(--yes --accept-volume-data-loss)
 
 # Timeouts / polling (seconds).
 ONLINE_TIMEOUT="${ONLINE_TIMEOUT:-1500}"     # cluster create -> online
+# TransIP can hold an order for more than an hour before it hands the cluster
+# over (73 minutes on 2026-12-03); the platform waits up to 85 minutes for it.
+TRANSIP_ONLINE_TIMEOUT="${TRANSIP_ONLINE_TIMEOUT:-6600}"
+TRANSIP_LEAK_TIMEOUT="${TRANSIP_LEAK_TIMEOUT:-900}"  # account clean after the delete
 ADDONS_TIMEOUT="${ADDONS_TIMEOUT:-900}"      # addons -> up
 DAYTWO_TIMEOUT="${DAYTWO_TIMEOUT:-900}"      # each day-2 op
 DEPROVISION_TIMEOUT="${DEPROVISION_TIMEOUT:-1500}"
@@ -1872,6 +1887,7 @@ managed_credential_id() {
     ovh_mks) echo "$OVH_MKS_CREDENTIAL_ID" ;;
     aks)     echo "$AKS_CREDENTIAL_ID" ;;
     eks)     echo "$EKS_CREDENTIAL_ID" ;;
+    transip) echo "$TRANSIP_CREDENTIAL_ID" ;;
   esac
 }
 
@@ -1883,6 +1899,7 @@ managed_location() {
     ovh_mks) echo "$OVH_MKS_LOCATION" ;;
     aks)     echo "$AKS_LOCATION" ;;
     eks)     echo "$EKS_LOCATION" ;;
+    transip) echo "$TRANSIP_LOCATION" ;;
   esac
 }
 
@@ -1894,6 +1911,7 @@ managed_node_pool_size() {
     ovh_mks) echo "$OVH_MKS_NODE_POOL_SIZE" ;;
     aks)     echo "$AKS_NODE_POOL_SIZE" ;;
     eks)     echo "$EKS_NODE_POOL_SIZE" ;;
+    transip) echo "$TRANSIP_NODE_POOL_SIZE" ;;
   esac
 }
 
@@ -1906,6 +1924,18 @@ managed_env() {
   variable_name="${1}_$(managed_provider_upper "$2")"
   eval "printf '%s' \"\${$variable_name:-}\""
 }
+
+# How long a new cluster may take to come online.
+managed_online_timeout() {
+  case "$1" in
+    transip) echo "$TRANSIP_ONLINE_TIMEOUT" ;;
+    *)       echo "$ONLINE_TIMEOUT" ;;
+  esac
+}
+
+# The steps only the transip lane adds to the managed lifecycle.
+# shellcheck source=systemtest/transip_lane.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/transip_lane.sh"
 
 # ---------------------------------------------------------------------------
 # Opt-in: node-group autoscaling end to end (ANKRA_SYSTEMTEST_AUTOSCALING=1)
@@ -2596,13 +2626,24 @@ run_managed_provider() {
 
   section "$label :: $name"
 
+  # 0. TransIP only: remove an earlier run's leftovers, pick the versions.
+  create_version="$(managed_env MANAGED_CREATE_K8S_VERSION "$provider")"
+  target="$(managed_env MANAGED_UPGRADE_K8S_VERSION "$provider")"
+  if [ "$provider" = "transip" ]; then
+    transip_sweep "$label" || true
+    if [ -z "$create_version" ] && [ -z "$target" ]; then
+      if ! transip_pick_versions; then fail "$label versions: TransIP's Kubernetes versions could not be listed"; return; fi
+      create_version="$TRANSIP_CREATE_VERSION"
+      log "versions from TransIP's list: create on $create_version, upgrade to ${TRANSIP_UPGRADE_VERSION:-nothing newer}"
+    fi
+  fi
+
   # 1. Create (capture the printed "Cluster ID: <uuid>")
   local gitops_args=()
   if [ -n "$GITOPS_CREDENTIAL_NAME" ] && [ -n "$GITOPS_REPOSITORY" ]; then
     gitops_args=(--gitops-credential-name "$GITOPS_CREDENTIAL_NAME" --gitops-repository "$GITOPS_REPOSITORY" --gitops-branch "$GITOPS_BRANCH")
   fi
   local version_args=()
-  create_version="$(managed_env MANAGED_CREATE_K8S_VERSION "$provider")"
   if [ -n "$create_version" ]; then
     version_args=(--kubernetes-version "$create_version")
   fi
@@ -2620,8 +2661,11 @@ run_managed_provider() {
 
   # 2. Online + nodes (managed control planes are provider-hosted, so only the
   # node pool's workers appear as nodes).
-  if wait_for_online "$name" "$ONLINE_TIMEOUT"; then pass "$label online"; else fail "$label did not reach online"; return; fi
+  if wait_for_online "$name" "$(managed_online_timeout "$provider")"; then pass "$label online"; else fail "$label did not reach online"; return; fi
   if wait_for_nodes "$name" 1 "$DAYTWO_TIMEOUT"; then pass "$label nodes Ready (worker pool)"; else fail "$label nodes not Ready"; fi
+  if [ "$provider" = "transip" ]; then
+    transip_remember_cluster "$id" || log "  ($name: the platform does not name the cluster at TransIP)"
+  fi
 
   # 3. Node pool scale up / down
   if daytwo "node-pool scale up" "$name" managed node-pool scale "$id" workers --provider "$provider" --count 3 \
@@ -2639,20 +2683,36 @@ run_managed_provider() {
      && wait_for_nodes "$name" 1 "$DAYTWO_TIMEOUT"; then
     pass "$label node-pool delete"; else fail "$label node-pool delete"; fi
 
-  # 5. K8s upgrade (explicit target only -- the CLI has no managed version
-  # listing to pick one from, so without a target the step is a SKIP).
-  # Passes on the success of the managed_k8s_upgrade operation the answer
-  # names, then the version.
+  # 5. K8s upgrade (explicit target only, so without one the step is a SKIP;
+  # the transip lane picked its own from TransIP's list). Passes on the
+  # success of the managed_k8s_upgrade operation the answer names, then the
+  # version.
   target="$(managed_env MANAGED_UPGRADE_K8S_VERSION "$provider")"
+  [ "$provider" != "transip" ] || target="${target:-$TRANSIP_UPGRADE_VERSION}"
   if [ -n "$target" ]; then
     assert_managed_upgrade "$label" "$name" "$id" "$provider" "$target"
   else
     skip "$label k8s upgrade (MANAGED_UPGRADE_K8S_VERSION_$(managed_provider_upper "$provider") not set)"
   fi
 
+  # 5b. TransIP only: disconnect, import, and delete what the import made. An
+  # imported cluster is deleted at TransIP only with --force.
+  local -a delete_flags=(--yes)
+  if [ "$provider" = "transip" ]; then
+    transip_import_step "$label" "$name" "$id"
+    if [ -z "$TRANSIP_CLUSTER_ID" ]; then
+      # Disconnected and not imported again: only the sweep can delete it.
+      transip_sweep "$label" || true
+      transip_assert_nothing_left "$label"
+      return
+    fi
+    name="$TRANSIP_CLUSTER_NAME"; id="$TRANSIP_CLUSTER_ID"
+    delete_flags=(--force --yes)
+  fi
+
   # 6. Delete -> removed (with a bounded force fallback on stall)
   log "deleting managed $name ..."
-  ank cluster managed delete "$id" --provider "$provider" --yes | tail -2
+  ank cluster managed delete "$id" --provider "$provider" "${delete_flags[@]}" | tail -2
   if wait_for_removed "$name" "$DEPROVISION_TIMEOUT"; then
     pass "$label delete -> removed"
   else
@@ -2664,6 +2724,9 @@ run_managed_provider() {
       fail "$label delete did not complete (even after force fallback)"
     fi
   fi
+
+  # 7. TransIP only: nothing of the run is left in the account.
+  if [ "$provider" = "transip" ]; then transip_assert_nothing_left "$label"; fi
 }
 
 # wait_until_version reads the version the platform records for the cluster
@@ -2717,7 +2780,7 @@ confirm_cost() {
   #  and volumes on Hetzner / OVH / UpCloud / DigitalOcean (and EC2 plus a  #
   #  VPC/NAT in your AWS account when aws is selected) plus provider-native #
   #  managed clusters                                                        #
-  #  (DOKS / UKS / GKE / OVH MKS / AKS / EKS) and                            #
+  #  (DOKS / UKS / GKE / OVH MKS / AKS / EKS / TransIP) and                  #
   #  runs a multi-step lifecycle (create, scale, node-groups/pools, k8s      #
   #  upgrade, resize, deprovision). A full run can take ~2 hours and WILL    #
   #  incur charges. Clusters are deprovisioned at the end and on abort, but  #
@@ -2752,7 +2815,8 @@ WARNING
 #   doks, uks,      DOKS/UKS/OVH_MKS_CREDENTIAL_ID, which default to
 #   ovh_mks         DIGITALOCEAN/UPCLOUD/OVH_CREDENTIAL_ID - the name a skip
 #                   reports, since that is the one CI maps
-#   gke, aks, eks   GKE/AKS/EKS_CREDENTIAL_ID
+#   gke, aks, eks,  GKE/AKS/EKS/TRANSIP_CREDENTIAL_ID
+#   transip
 lane_missing_config() {
   local family="$1" provider="$2" p="$ANKRA_SYSTEMTEST_CONFIG_PREFIX"
   if [ -z "${ANKRA_API_TOKEN:-}" ] && [ ! -f "$BASE_CONFIG" ]; then
@@ -2940,8 +3004,8 @@ preflight() {
   done
   for m in $ANKRA_SYSTEMTEST_MANAGED_PROVIDERS; do
     case "$m" in
-      doks|uks|gke|ovh_mks|aks|eks) ;;
-      *) die "unknown provider in ANKRA_SYSTEMTEST_MANAGED_PROVIDERS: $m (want doks, uks, gke, ovh_mks, aks or eks)" ;;
+      doks|uks|gke|ovh_mks|aks|eks|transip) ;;
+      *) die "unknown provider in ANKRA_SYSTEMTEST_MANAGED_PROVIDERS: $m (want doks, uks, gke, ovh_mks, aks, eks or transip)" ;;
     esac
   done
   for d in $ANKRA_SYSTEMTEST_DISTRIBUTIONS; do

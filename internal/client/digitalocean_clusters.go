@@ -13,14 +13,19 @@ type CreateDigitaloceanClusterRequest struct {
 	Name               string  `json:"name"`
 	Description        *string `json:"description,omitempty"`
 	CredentialID       string  `json:"credential_id"`
-	SSHKeyCredentialID string  `json:"ssh_key_credential_id"`
+	SSHKeyCredentialID string  `json:"ssh_key_credential_id,omitempty"`
 	Region             string  `json:"region"`
 	NetworkIPRange     string  `json:"network_ip_range,omitempty"`
 	BastionSize        string  `json:"bastion_size,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
-	// keeps the bastion open, as on every platform before the field existed.
+	// keeps the bastion open, as on every platform before the field existed,
+	// unless BastionSSHRestricted is true: that restricts the port to the
+	// platform's own egress and the private networks with no address of the
+	// caller's own. False stays off the wire, and a platform that predates
+	// the member ignores it.
 	BastionAllowedIPs     []string `json:"bastion_allowed_ips,omitempty"`
+	BastionSSHRestricted  bool     `json:"bastion_ssh_restricted,omitempty"`
 	ControlPlaneCount     int      `json:"control_plane_count"`
 	ControlPlaneSize      string   `json:"control_plane_size,omitempty"`
 	WorkerCount           int      `json:"worker_count"`
@@ -39,6 +44,20 @@ type CreateDigitaloceanClusterRequest struct {
 	GitopsBranch          *string  `json:"gitops_branch,omitempty"`
 	Environment           *string  `json:"environment,omitempty"`
 	Criticality           *string  `json:"criticality,omitempty"`
+
+	CNI                   string       `json:"cni,omitempty"`
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool.
+	NodeGroups []AddNodeGroupRequest `json:"node_groups,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateDigitaloceanClusterResponse struct {
@@ -62,6 +81,9 @@ type StartDigitaloceanClusterResult struct {
 	CreatedOperations int     `json:"created_operations"`
 	StateRestore      string  `json:"state_restore,omitempty"`
 	StateSnapshotID   *string `json:"state_snapshot_id,omitempty"`
+	// StateRestoreMessage is the platform's sentence on what the start does
+	// with the cluster's state; "" from older backends.
+	StateRestoreMessage string `json:"state_restore_message,omitempty"`
 }
 
 // DeprovisionDigitaloceanClusterResponse mirrors the backend's shared
@@ -179,7 +201,7 @@ func (c *Client) AddDigitaloceanNodeGroup(ctx context.Context, clusterID string,
 
 func (c *Client) ScaleDigitaloceanNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}
@@ -302,14 +324,28 @@ type DigitaloceanRegion struct {
 	Sizes     []string `json:"sizes"`
 }
 
+// DigitaloceanSize is one Droplet size the platform lists. PriceHourly is
+// DigitalOcean's own hourly list price, nil when the platform did not send
+// one (an API that predates the field, or a size DigitalOcean listed
+// unpriced). Regions are the region slugs DigitalOcean lists the size in,
+// nil when the platform did not send the list. CPUVendor, CPUModel,
+// X86_64Level and CPUType are what DigitalOcean documents about the CPU
+// behind the size's plan, nil when it documents nothing (and always from an
+// older Ankra API).
 type DigitaloceanSize struct {
-	Slug         string  `json:"slug"`
-	Description  string  `json:"description"`
-	Vcpus        int     `json:"vcpus"`
-	Memory       int     `json:"memory"`
-	Disk         int     `json:"disk"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Slug         string   `json:"slug"`
+	Description  string   `json:"description"`
+	Vcpus        int      `json:"vcpus"`
+	Memory       int      `json:"memory"`
+	Disk         int      `json:"disk"`
+	PriceMonthly float64  `json:"price_monthly"`
+	PriceHourly  *float64 `json:"price_hourly"`
+	Regions      []string `json:"regions"`
+	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
+	CPUType      *string  `json:"cpu_type"`
 }
 
 func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanRegion, error) {
@@ -317,6 +353,17 @@ func (c *Client) ListDigitaloceanRegions(credentialID string) ([]DigitaloceanReg
 	var result []DigitaloceanRegion
 	if err := c.getJSON(endpoint, &result); err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+// ListDigitaloceanClusterSizes reads the droplet sizes under an existing
+// cluster's own credential, with availability in the cluster's region.
+func (c *Client) ListDigitaloceanClusterSizes(clusterID string) ([]DigitaloceanSize, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/digitalocean/%s/sizes", c.BaseURL, url.PathEscape(clusterID))
+	var result []DigitaloceanSize
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
 	}
 	return result, nil
 }

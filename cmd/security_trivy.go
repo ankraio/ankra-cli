@@ -17,21 +17,41 @@ import (
 const (
 	securityHistoryDefaultDays     = 90
 	securityReportMaxRecipients    = 20
+	securityReportFrequencyDaily   = "daily"
 	securityReportFrequencyWeekly  = "weekly"
 	securityReportFrequencyMonthly = "monthly"
 )
 
 var securityHistoryCmd = &cobra.Command{
 	Use:   "history",
-	Short: "One cluster's daily security snapshots: how the posture moved over a window",
-	Long: `List a cluster's daily security snapshots for the last --days days (default
-90, the platform clamps to 1..365): findings by severity, what is actionable
-once dispositions are applied, the workloads and namespaces covered and the
-risk score, oldest first, with a one-line trend between the first and last
-snapshot. A day the scanner recorded no snapshot for is simply absent - it
-never reads as zero findings.`,
+	Short: "How the security posture moved over a window: the organisation's, or one cluster's daily snapshots",
+	Long: `Without --cluster, list the organisation's daily security posture for the last
+--days days (default 90, 1 to 365) - the history the Security Dashboard draws:
+on each day, the clusters that reported, their actionable findings by
+severity, those with a fix available, the CVEs CISA lists as used by
+attackers and the accepted risks, oldest first, with a one-line trend. It
+covers the clusters of the project you act in (--all-projects for the whole
+organisation). A day no cluster reported on is absent, never a row of zeros:
+it was not measured.
+
+With --cluster, list that cluster's daily security snapshots instead
+(the platform clamps --days to 1..365): findings by severity, what is
+actionable once dispositions are applied, the workloads and namespaces
+covered and the risk score, oldest first, with a one-line trend between the
+first and last snapshot. A day the scanner recorded no snapshot for is
+simply absent - it never reads as zero findings.
+
+The two modes answer different documents with -o json: the organisation's
+history (days, clusters_in_scope, items) or the cluster's snapshots.`,
+	Example: `  ankra security history
+  ankra security history --days 365 --all-projects
+  ankra security history --cluster production --days 30`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		clusterFlag, _ := cmd.Flags().GetString("cluster")
+		if strings.TrimSpace(clusterFlag) == "" {
+			return runOrganisationSecurityHistory(cmd)
+		}
 		clusterID, err := requiredClusterIDFromFlags(cmd)
 		if err != nil {
 			return err
@@ -104,7 +124,7 @@ func securityHistoryTrendText(points []client.SecurityHistoryPoint) string {
 var securityReportScheduleCmd = &cobra.Command{
 	Use:   "report-schedule",
 	Short: "The recurring security report a cluster emails: frequency, recipients and when it last went out",
-	Long: `Show one cluster's scheduled security report - weekly or monthly, who
+	Long: `Show one cluster's scheduled security report - daily, weekly or monthly, who
 receives it, whether it is enabled, and when it was last sent and is next
 due. A cluster without a schedule reads "not configured". Use
 "report-schedule set" to create or change it and "report-schedule send" to
@@ -161,7 +181,7 @@ var securityReportScheduleSetCmd = &cobra.Command{
 	Use:   "set",
 	Short: "Create or replace a cluster's recurring security report",
 	Long: `Create or replace the cluster's scheduled security report. --frequency is
-weekly or monthly; --recipient is repeatable, at most 20 addresses, and at
+daily, weekly or monthly; --recipient is repeatable, at most 20 addresses, and at
 least one is required while the schedule is enabled. --disabled keeps the
 schedule but pauses sending. Asks for confirmation unless --yes.`,
 	Args: cobra.NoArgs,
@@ -172,8 +192,8 @@ schedule but pauses sending. Asks for confirmation unless --yes.`,
 		}
 		frequencyFlag, _ := cmd.Flags().GetString("frequency")
 		frequency := strings.ToLower(strings.TrimSpace(frequencyFlag))
-		if frequency != securityReportFrequencyWeekly && frequency != securityReportFrequencyMonthly {
-			return withExitCode(exitUsage, fmt.Errorf("--frequency must be weekly or monthly, got %q", frequencyFlag))
+		if frequency != securityReportFrequencyDaily && frequency != securityReportFrequencyWeekly && frequency != securityReportFrequencyMonthly {
+			return withExitCode(exitUsage, fmt.Errorf("--frequency must be daily, weekly or monthly, got %q", frequencyFlag))
 		}
 		recipientFlags, _ := cmd.Flags().GetStringSlice("recipient")
 		recipients, err := securityReportRecipients(recipientFlags)
@@ -277,11 +297,13 @@ func init() {
 	securityCmd.AddCommand(securityHistoryCmd, securityReportScheduleCmd)
 	securityReportScheduleCmd.AddCommand(securityReportScheduleSetCmd, securityReportScheduleSendCmd)
 
-	for _, command := range []*cobra.Command{securityHistoryCmd, securityReportScheduleCmd, securityReportScheduleSetCmd, securityReportScheduleSendCmd} {
+	for _, command := range []*cobra.Command{securityReportScheduleCmd, securityReportScheduleSetCmd, securityReportScheduleSendCmd} {
 		command.Flags().String("cluster", "", "Cluster (name or id), required")
 	}
+	securityHistoryCmd.Flags().String("cluster", "", "Read one cluster's daily snapshots (name or id) instead of the organisation's posture")
 	securityHistoryCmd.Flags().Int("days", securityHistoryDefaultDays, "Window in days (1..365)")
-	securityReportScheduleSetCmd.Flags().String("frequency", "", "weekly or monthly, required")
+	registerSecurityProjectScopeFlag(securityHistoryCmd)
+	securityReportScheduleSetCmd.Flags().String("frequency", "", "daily, weekly or monthly, required")
 	securityReportScheduleSetCmd.Flags().StringSlice("recipient", nil, "Recipient email address (repeatable, at most 20)")
 	securityReportScheduleSetCmd.Flags().Bool("disabled", false, "Store the schedule paused instead of enabled")
 	securityReportScheduleSetCmd.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")

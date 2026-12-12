@@ -13,7 +13,6 @@ import (
 )
 
 type securityMock struct {
-	baseMock
 	overview        *client.SecurityOverview
 	findings        *client.SecurityFindingList
 	findingsOptions *client.SecurityFindingsOptions
@@ -55,10 +54,12 @@ func securityCommandTree() []*cobra.Command {
 		securityEnableBaselineCmd, securityAddonCmd,
 		securityStacksCmd, securityStackCmd, securityPodCmd, securityAccessCmd,
 		securityHistoryCmd, securityReportScheduleCmd, securityReportScheduleSetCmd, securityReportScheduleSendCmd,
+		securityFixCandidatesCmd, securityImagesCmd, securityImagesDeclaredCmd,
+		securityFixPerformanceCmd, securitySettingsCmd, securitySettingsGetCmd, securitySettingsSetCmd,
 	}
 }
 
-func runSecurityCommand(t *testing.T, mock APIClient, args ...string) (string, error) {
+func runSecurityCommand(t *testing.T, mock any, args ...string) (string, error) {
 	t.Helper()
 	withTempHome(t)
 	setMockClient(t, mock)
@@ -420,7 +421,7 @@ func securityClusterPage(totalPages int, clusters ...client.SecurityClusterPostu
 
 // A case variant on the first page must not win over the exact name on a later one.
 func TestSecurityAllProjectsClusterNameReadsEveryPage(t *testing.T) {
-	const exactID = "11111111-1111-4111-8111-111111111111"
+	const exactID = "0b7c4d0c-1111-4111-8111-111111111111"
 	mock := &securityScopeMock{securityMock: securityMock{}, clusterPages: map[int]*client.SecurityClusterList{
 		1: securityClusterPage(2, client.SecurityClusterPosture{ClusterID: "22222222-2222-4222-8222-222222222222", ClusterName: "EDGE"}),
 		2: securityClusterPage(2, client.SecurityClusterPosture{ClusterID: exactID, ClusterName: "edge"}),
@@ -439,7 +440,7 @@ func TestSecurityAllProjectsClusterNameReadsEveryPage(t *testing.T) {
 func TestSecurityAllProjectsSameClusterNameInTwoProjectsIsAmbiguous(t *testing.T) {
 	mock := &securityScopeMock{securityMock: securityMock{}, clusterPages: map[int]*client.SecurityClusterList{
 		1: securityClusterPage(1,
-			client.SecurityClusterPosture{ClusterID: "11111111-1111-4111-8111-111111111111", ClusterName: "edge"},
+			client.SecurityClusterPosture{ClusterID: "0b7c4d0c-1111-4111-8111-111111111111", ClusterName: "edge"},
 			client.SecurityClusterPosture{ClusterID: "22222222-2222-4222-8222-222222222222", ClusterName: "edge"}),
 	}}
 	cmd := &cobra.Command{}
@@ -452,7 +453,8 @@ func TestSecurityAllProjectsSameClusterNameInTwoProjectsIsAmbiguous(t *testing.T
 
 func TestSecurityOrganisationDocumentsDoNotTakeAllProjects(t *testing.T) {
 	for _, command := range []*cobra.Command{securityComplianceCmd, securityComplianceFrameworksCmd, securityComplianceFrameworkReportCmd,
-		securityComplianceExportCmd, securityHistoryCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd} {
+		securityComplianceExportCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd,
+		securitySettingsGetCmd, securitySettingsSetCmd} {
 		if command.Flags().Lookup(securityAllProjectsFlag) != nil {
 			t.Errorf("%s takes --all-projects, but its route takes no project scope", command.CommandPath())
 		}

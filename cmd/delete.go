@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -25,7 +26,12 @@ var deleteCmd = &cobra.Command{
 var deleteClusterCmd = &cobra.Command{
 	Use:   "cluster NAME",
 	Short: "Delete a cluster by name",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a cluster by name. For an imported cluster this is Disconnect
+cluster: it removes the cluster from Ankra and changes nothing inside it, and
+it works while the agent is offline. 'ankra cluster deprovision' is not the way
+to remove an imported cluster: it needs the agent online and keeps the cluster
+in Ankra.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 
@@ -34,17 +40,12 @@ var deleteClusterCmd = &cobra.Command{
 			return nil
 		}
 
-		if err := confirmPrompt(os.Stdin, cmd.ErrOrStderr(),
-			fmt.Sprintf("Are you sure you want to delete cluster %q? This action is irreversible! (y/N): ", name),
-			forceDelete); err != nil {
-			return err
-		}
-
 		// The generic delete must only ever reach a cluster whose kind is
 		// known to allow it: a cloud cluster deleted here would lose its
 		// record while its servers keep running and billing. So the kind is
 		// read first, and when it cannot be read nothing is deleted - a
-		// transient lookup failure must never bypass the check.
+		// transient lookup failure must never bypass the check. It is read
+		// before the prompt, so a refusal is never asked about first.
 		clusterInfo, lookupErr := apiClient.GetCluster(name)
 		if lookupErr != nil {
 			if errors.Is(lookupErr, client.ErrClusterNotFound) {
@@ -58,6 +59,13 @@ var deleteClusterCmd = &cobra.Command{
 		}
 		if refusal := deleteClusterKindRefusal(name, clusterInfo); refusal != nil {
 			return refusal
+		}
+
+		warnRunningAgentBeforeDelete(cmd.ErrOrStderr(), name, clusterInfo.ID)
+		if err := confirmPrompt(os.Stdin, cmd.ErrOrStderr(),
+			fmt.Sprintf("Are you sure you want to delete cluster %q? This action is irreversible! (y/N): ", name),
+			forceDelete); err != nil {
+			return err
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -80,11 +88,31 @@ var deleteClusterCmd = &cobra.Command{
 	},
 }
 
+// warnRunningAgentBeforeDelete says, on stderr and before the prompt, that
+// the cluster's agent is running and what the delete does to it: the agent
+// keeps its credential, so it keeps calling Ankra and is refused until it is
+// uninstalled, and nothing else tells anyone (support ticket 1331: 13.7
+// days). It is printed with --force too, so a script's log carries it. An
+// agent with no record is not mentioned; one that cannot be read gets a note.
+func warnRunningAgentBeforeDelete(errOut io.Writer, name, clusterID string) {
+	if clusterID == "" {
+		return
+	}
+	presence := readRunningAgentPresence(errOut, clusterID, name)
+	if presence == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(errOut, "The Ankra agent in cluster %q %s.\n", name, presence)
+	_, _ = fmt.Fprintln(errOut, "Deleting the cluster cuts that agent off: it keeps calling Ankra, and is refused, "+
+		"until it is uninstalled from the cluster.")
+}
+
 // managedClusterKinds are the provider-managed Kubernetes kinds, removed with
 // `ankra cluster managed delete`; the kind doubles as its --provider value.
 var managedClusterKinds = map[string]bool{
 	"doks": true, "uks": true, "gke": true, "ovh_mks": true,
 	"aks": true, "eks": true, "kapsule": true, "ankracloud_k8s": true,
+	"transip": true,
 }
 
 // deleteClusterKindRefusal is the refusal for a cluster `ankra delete
