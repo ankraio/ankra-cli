@@ -4015,6 +4015,10 @@ func (m baseMock) DiagnoseProxmoxBastion(ctx context.Context, clusterID string) 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*client.BastionDiagnoseResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetProxmoxClusterSSHKeys(clusterID string) (*client.ClusterSSHKeysResult, error) {
 	return nil, errors.New("not implemented")
 }
