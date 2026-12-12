@@ -162,7 +162,7 @@ announce its tickets in channels of its own: 'ankra tickets settings projects'.
 It asks first; --yes skips the question and is required when there is no
 terminal to ask on.`,
 		example: `  ankra tickets settings set --slack-channel C0123ABCD --yes
-  ankra tickets settings set --reviewer-agent 0b6f1c1e-7c0e-4b7e-9a57-0d5f3c1a2b3c --require-agent-review
+  ankra tickets settings set --reviewer-agent 0b7c4d0f-5f6a-4b8c-9d0e-1f2a3b4c5d6e --require-agent-review
   ankra tickets settings set --insight-severities critical,warning
   ankra tickets settings set --notify-mode filtered --notify-min-priority high --notify-environments production --yes`,
 		arguments: cobra.NoArgs,
