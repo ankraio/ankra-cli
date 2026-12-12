@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services get` says which day-2 actions Ankra serves for the service.** A `Day 2:` line lists what can change after setup: the settings a resize may change, storage growth, upgrade, rollback of a failed upgrade, owner credential rotation and backups, or says none is served for that engine and mode yet. It comes from the engine, the mode the service was set up in and the versions it runs, not from its state: a service with another review open is still refused by the action itself. A service being retired says none, and a retired one shows no line. An action from a newer platform is listed by the name it sent, and `-o json` and `-o yaml` carry the platform's `capabilities` member as sent. A platform that predates it prints no line.
+
 ## v0.108.0 - 2026-12-12
 
 ### Added

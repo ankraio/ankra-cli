@@ -2682,6 +2682,104 @@ func TestServicesOnADeletedClusterSayWhatRetirementDoes(t *testing.T) {
 	}
 }
 
+func TestServicesGetSaysWhichDayTwoActionsThePlatformServes(t *testing.T) {
+	names := &serviceNames{clustersLoaded: true, clusters: map[string]string{}, packagesLoaded: true, packages: map[string]string{},
+		applicationsLoaded: true, applications: map[string]string{}}
+	instance := client.ServiceInstance{ID: fakeServiceInstanceID, Name: "orders-db", ClusterID: fakeServiceClusterID,
+		DeploymentState: "deployed", Readiness: "ready"}
+	released := "2026-12-01T10:00:00Z"
+	settled := "2026-12-01T10:00:00Z"
+	postgreSQL := &client.ServiceInstanceCapabilities{Resize: []string{"instances"}, Upgrade: true}
+	for _, testCase := range []struct {
+		name         string
+		capabilities *client.ServiceInstanceCapabilities
+		releasedAt   *string
+		retirement   *client.ServiceInstanceRetirement
+		want         string
+	}{
+		{name: "an older platform", capabilities: nil, want: ""},
+		{name: "a retired service", capabilities: postgreSQL, releasedAt: &released, want: ""},
+		{name: "a service being retired", capabilities: postgreSQL, retirement: &client.ServiceInstanceRetirement{State: "in_progress"},
+			want: "  Day 2:       none while the service is being retired\n"},
+		{name: "a service with a retirement prepared and not confirmed", capabilities: postgreSQL,
+			retirement: &client.ServiceInstanceRetirement{State: "pending"},
+			want:       "  Day 2:       resize (instances), upgrade\n"},
+		{name: "a service whose retirement settled without retiring it", capabilities: postgreSQL,
+			retirement: &client.ServiceInstanceRetirement{State: "settled", SettledAt: &settled},
+			want:       "  Day 2:       resize (instances), upgrade\n"},
+		{name: "an action from a newer platform", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{},
+			Other: map[string]json.RawMessage{"restore": json.RawMessage(`true`), "failover": json.RawMessage(`false`),
+				"scale_out": json.RawMessage(`["replicas"]`), "maintenance": json.RawMessage(`null`),
+				"window": json.RawMessage(`{ "day" : "sunday", "notes": "` + strings.Repeat("x", 80) + `" }`)}},
+			want: "  Day 2:       restore, scale_out (replicas), window ({\"day\":\"sunday\",\"notes\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)\n"},
+		{name: "an engine with nothing served", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{}},
+			want: "  Day 2:       none served for this engine and mode yet\n"},
+		{name: "PostgreSQL in customer mode", capabilities: &client.ServiceInstanceCapabilities{
+			Resize: []string{"instances", "storage_gib"}, StorageGrow: true, Upgrade: true, Rollback: true, Rotation: true, Backups: true},
+			want: "  Day 2:       resize (instances, storage_gib), storage growth, upgrade, rollback of a failed upgrade, owner credential rotation, backups\n"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			instance.Capabilities = testCase.capabilities
+			instance.ReleasedAt = testCase.releasedAt
+			instance.Retirement = testCase.retirement
+			var out bytes.Buffer
+			printServiceInstance(&out, names, instance)
+			if testCase.want == "" {
+				if strings.Contains(out.String(), "Day 2:") {
+					t.Errorf("%s must print no Day 2 line:\n%s", testCase.name, out.String())
+				}
+				return
+			}
+			if !strings.Contains(out.String(), testCase.want) {
+				t.Errorf("get must print %q:\n%s", testCase.want, out.String())
+			}
+		})
+	}
+}
+
+// TestServiceCapabilitiesCarryAMemberFromANewerPlatformThroughStructuredOutput
+// pins that -o json and -o yaml carry a capability this CLI does not know, as
+// the platform sent it, and that a platform sending only the known members
+// keeps their order.
+func TestServiceCapabilitiesCarryAMemberFromANewerPlatformThroughStructuredOutput(t *testing.T) {
+	var newer client.ServiceInstanceCapabilities
+	if err := json.Unmarshal([]byte(`{"resize":["instances"],"storage_grow":false,"upgrade":true,"rollback":true,"rotation":false,"backups":false,"restore":{"points":3}}`), &newer); err != nil {
+		t.Fatal(err)
+	}
+	if !newer.Upgrade || len(newer.Resize) != 1 || string(newer.Other["restore"]) != `{"points":3}` || len(newer.Other) != 1 {
+		t.Fatalf("decoded %+v", newer)
+	}
+	encoded, err := json.Marshal(newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]interface{}
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 7 || members["upgrade"] != true || fmt.Sprint(members["restore"]) != "map[points:3]" {
+		t.Fatalf("-o json carries %s", encoded)
+	}
+	var yamlOut bytes.Buffer
+	if _, err := encodeStructuredCounting(&yamlOut, outputYAML, newer); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(yamlOut.String(), "restore:\n") || !strings.Contains(yamlOut.String(), "points: 3") || !strings.Contains(yamlOut.String(), "upgrade: true") {
+		t.Fatalf("-o yaml carries:\n%s", yamlOut.String())
+	}
+	var known client.ServiceInstanceCapabilities
+	if err := json.Unmarshal([]byte(`{"resize":[],"storage_grow":false,"upgrade":false,"rollback":false,"rotation":false,"backups":true}`), &known); err != nil {
+		t.Fatal(err)
+	}
+	if known.Other != nil {
+		t.Fatalf("a platform sending only the known members leaves %v", known.Other)
+	}
+	if encoded, err := json.Marshal(known); err != nil ||
+		string(encoded) != `{"resize":[],"storage_grow":false,"upgrade":false,"rollback":false,"rotation":false,"backups":true}` {
+		t.Fatalf("-o json of the known members: %s %v", encoded, err)
+	}
+}
+
 // TestServicePackageLabelTextNeverHidesALabelThePlatformSent pins what a
 // package shows for its label: the text when the platform sends one, the name
 // when it sends no text, and nothing only when there is no label at all.

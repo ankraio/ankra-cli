@@ -736,11 +736,111 @@ type ServiceInstance struct {
 	Connection            *ServiceConnection         `json:"connection" yaml:"connection"`
 	Health                *ServiceHealth             `json:"health" yaml:"health"`
 	Retirement            *ServiceInstanceRetirement `json:"retirement" yaml:"retirement"`
+	// Capabilities are the day-2 actions the platform serves for the service
+	// (ankra-otrxtu.46.6); nil from a platform that predates them.
+	Capabilities *ServiceInstanceCapabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
 	// Disconnections are the application environments a confirmed
 	// disconnection is taking off the service and has not finished with; they
 	// are no longer among Consumers. Only the single-instance read answers
 	// it; a listing and a platform from before disconnections carry none.
 	Disconnections *ServiceInstanceDisconnections `json:"disconnections,omitempty" yaml:"disconnections,omitempty"`
+}
+
+// ServiceInstanceCapabilities are the day-2 actions the platform serves for
+// a service: what its engine and the mode it was set up in allow, not whether
+// its state allows one now. A released or retiring service, or one with
+// another review open, is refused by the action itself.
+type ServiceInstanceCapabilities struct {
+	// Resize are the settings a resize review may change, in plan order;
+	// empty when no review resizes the service.
+	Resize []string `json:"resize" yaml:"resize"`
+	// StorageGrow says storage_gib may grow in place; it never shrinks.
+	StorageGrow bool `json:"storage_grow" yaml:"storage_grow"`
+	// Upgrade says an upgrade review may move the service to another
+	// package version.
+	Upgrade bool `json:"upgrade" yaml:"upgrade"`
+	// Rollback says a service whose upgrade roll failed may be moved back
+	// to the version that upgrade left.
+	Rollback bool `json:"rollback" yaml:"rollback"`
+	// Rotation says Ankra rotates the service's shared owner credential.
+	Rotation bool `json:"rotation" yaml:"rotation"`
+	// Backups says the service's pinned profile version declares protection,
+	// so its setup was backed up into the organisation's verified backup
+	// vault unless that setup said why not.
+	Backups bool `json:"backups" yaml:"backups"`
+	// Other are the members a newer platform sends that this CLI does not
+	// know, as sent: a day-2 action added after this CLI was built is carried
+	// through -o json and -o yaml and named by services get, not dropped.
+	Other map[string]json.RawMessage `json:"-" yaml:"-"`
+}
+
+// serviceInstanceCapabilitiesMembers are the members ServiceInstanceCapabilities
+// decodes into its own fields; every other member is kept in Other.
+var serviceInstanceCapabilitiesMembers = []string{"resize", "storage_grow", "upgrade", "rollback", "rotation", "backups"}
+
+// serviceInstanceCapabilitiesFields is ServiceInstanceCapabilities without its
+// methods, so decoding and encoding its own fields do not recurse.
+type serviceInstanceCapabilitiesFields ServiceInstanceCapabilities
+
+// UnmarshalJSON decodes the known members into their fields and keeps every
+// other member in Other, as sent.
+func (capabilities *ServiceInstanceCapabilities) UnmarshalJSON(data []byte) error {
+	var fields serviceInstanceCapabilitiesFields
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	for _, known := range serviceInstanceCapabilitiesMembers {
+		delete(members, known)
+	}
+	fields.Other = nil
+	if len(members) > 0 {
+		fields.Other = members
+	}
+	*capabilities = ServiceInstanceCapabilities(fields)
+	return nil
+}
+
+// MarshalJSON encodes the known fields in their order and, when a newer
+// platform sent members this CLI does not know, those too, as sent.
+func (capabilities ServiceInstanceCapabilities) MarshalJSON() ([]byte, error) {
+	if len(capabilities.Other) == 0 {
+		return json.Marshal(serviceInstanceCapabilitiesFields(capabilities))
+	}
+	members, err := capabilities.allMembers()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(members)
+}
+
+// MarshalYAML is MarshalJSON for -o yaml.
+func (capabilities ServiceInstanceCapabilities) MarshalYAML() (interface{}, error) {
+	if len(capabilities.Other) == 0 {
+		return serviceInstanceCapabilitiesFields(capabilities), nil
+	}
+	return capabilities.allMembers()
+}
+
+// allMembers is every member the platform sent, the known ones from their
+// fields and the others decoded as sent.
+func (capabilities ServiceInstanceCapabilities) allMembers() (map[string]interface{}, error) {
+	members := map[string]interface{}{"resize": capabilities.Resize, "storage_grow": capabilities.StorageGrow,
+		"upgrade": capabilities.Upgrade, "rollback": capabilities.Rollback, "rotation": capabilities.Rotation, "backups": capabilities.Backups}
+	if capabilities.Resize == nil {
+		members["resize"] = []string{}
+	}
+	for name, raw := range capabilities.Other {
+		var value interface{}
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil, fmt.Errorf("capability %q: %w", name, err)
+		}
+		members[name] = value
+	}
+	return members, nil
 }
 
 // ServiceInstancePage is one page of the inventory, ascending by id. An empty
