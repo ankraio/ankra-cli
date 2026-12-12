@@ -4327,6 +4327,10 @@ func (m baseMock) GetClusterProviderIncidents(clusterID string) (*client.Provide
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetNamespaceInventory(clusterID string, options client.NamespaceInventoryOptions) (*client.NamespaceInventory, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListAlertmanagerSilences(clusterID string, state string, location client.AlertmanagerLocation) (*client.AlertmanagerSilenceList, error) {
 	return nil, errors.New("not implemented")
 }
