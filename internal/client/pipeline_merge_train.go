@@ -55,6 +55,12 @@ import (
 // train's first pass in auto. nil is a platform that predates them, which is
 // "not reported", never "off".
 //
+// CancelPullRequestRunWhenCarTests is "on" or "off" (cluster ankra-rctc5p.64):
+// on, the train stands down a pull request's own run while a car run tests
+// the same pull request at the same head, and re-runs it if the pull request
+// leaves the train without merging. Empty is a platform that predates it,
+// which is "not reported", never "off".
+//
 // BatchWhenCongested is "on" or "off" (cluster ankra-8tks8v.20): on, while the
 // organisation's CI queue is long, auto-admit boards a ready pull request
 // before its own run passed and lets its car run be its test. Empty is a
@@ -122,6 +128,7 @@ type PipelineMergeTrainSettings struct {
 	ParallelCarsCeiling              *int                                    `json:"parallel_cars_ceiling,omitempty" yaml:"parallel_cars_ceiling,omitempty"`
 	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
 	BatchWhenCongested               string                                  `json:"batch_when_congested,omitempty" yaml:"batch_when_congested,omitempty"`
+	CancelPullRequestRunWhenCarTests string                                  `json:"cancel_pull_request_run_when_car_tests,omitempty" yaml:"cancel_pull_request_run_when_car_tests,omitempty"`
 }
 
 // PipelineMergeTrainParallelCarsDecision is the number of batches a train in
@@ -239,6 +246,10 @@ type PipelineMergeTrainEntry struct {
 	// BoardedWithoutOwnRun says why auto-admit boarded the entry before its own
 	// run passed (cluster ankra-8tks8v.20), null for every other entry.
 	BoardedWithoutOwnRun *string `json:"boarded_without_own_run,omitempty"`
+	// PullRequestRunsStoodDown is how many of the pull request's own runs the
+	// train stood down while a car run tested the entry at its head (cluster
+	// ankra-rctc5p.64); nil from a platform that predates it.
+	PullRequestRunsStoodDown *int `json:"pull_request_runs_stood_down,omitempty" yaml:"pull_request_runs_stood_down,omitempty"`
 }
 
 // PipelineMergeTrainAdmissionDecision is one auto-admit decision about a
@@ -264,6 +275,11 @@ type PipelineMergeTrain struct {
 	// Main is the base branch as red main mode last read it; nil from a
 	// platform that predates red main mode.
 	Main *PipelineMergeTrainMain `json:"main,omitempty" yaml:"main,omitempty"`
+	// PullRequestRunsStoodDownLastDay is how many pull request runs the train
+	// stood down while a car run tested the same head, over the entries
+	// enqueued in the last 24 hours (cluster ankra-rctc5p.64); nil from a
+	// platform that predates it.
+	PullRequestRunsStoodDownLastDay *int `json:"pull_request_runs_stood_down_last_day,omitempty" yaml:"pull_request_runs_stood_down_last_day,omitempty"`
 }
 
 // PipelineMergeTrainMain is the base branch under red main mode: whether it
@@ -377,6 +393,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	ParallelCars             any                      `json:"parallel_cars,omitempty"`
 	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
 	BatchWhenCongested       *string                  `json:"batch_when_congested,omitempty"`
+	CancelPullRequestRun     *string                  `json:"cancel_pull_request_run_when_car_tests,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.

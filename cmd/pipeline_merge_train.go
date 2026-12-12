@@ -221,6 +221,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	if sentence := pipelineTrainMainSentence(train.Main); sentence != "" {
 		_, _ = fmt.Fprintln(output, sentence)
 	}
+	if sentence := pipelineTrainStoodDownSentence(train); sentence != "" {
+		_, _ = fmt.Fprintln(output, sentence)
+	}
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
 	} else {
@@ -358,6 +361,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainSideLanesSentence(settings),
 		pipelineTrainParallelCarsSentence(settings),
 		pipelineTrainBatchWhenCongestedSentence(settings),
+		pipelineTrainCancelPullRequestRunSentence(settings),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -711,6 +715,61 @@ func pipelineTrainBatchWhenCongestedSentence(settings client.PipelineMergeTrainS
 			"request before its own run passed, and its car run is its test."
 	}
 	return ""
+}
+
+// pipelineTrainCancelPullRequestRunSentence says whether the train stands
+// down a pull request's own run while a car run tests the same head. It is
+// empty for a platform that sent no value, which predates the setting.
+func pipelineTrainCancelPullRequestRunSentence(settings client.PipelineMergeTrainSettings) string {
+	switch settings.CancelPullRequestRunWhenCarTests {
+	case "off":
+		return "Cancel pull request run when car tests: off; a pull request's own run keeps running beside its car."
+	case "on":
+		return "Cancel pull request run when car tests: on; while a car run tests a pull request at its head, " +
+			"its own run at that head is stood down, and re-run if it leaves the train without merging."
+	}
+	return ""
+}
+
+// pipelineTrainStoodDownSentence says how many pull request runs the train
+// stood down for its cars over the last day, empty when the platform sent no
+// count or the setting is not on and the count is 0.
+func pipelineTrainStoodDownSentence(train *client.PipelineMergeTrain) string {
+	if train.PullRequestRunsStoodDownLastDay == nil {
+		return ""
+	}
+	count := *train.PullRequestRunsStoodDownLastDay
+	if count == 0 && train.Settings.CancelPullRequestRunWhenCarTests != "on" {
+		return ""
+	}
+	return fmt.Sprintf("Pull request runs stood down for cars in the last 24 hours: %d.", count)
+}
+
+// pipelineTrainCancelPullRequestRunFromFlag reads
+// --cancel-pr-run-when-car-tests, nil when it is not named.
+func pipelineTrainCancelPullRequestRunFromFlag(command *cobra.Command) (*string, error) {
+	if command.Flags().Lookup("cancel-pr-run-when-car-tests") == nil ||
+		!command.Flags().Changed("cancel-pr-run-when-car-tests") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("cancel-pr-run-when-car-tests")
+	value := strings.ToLower(strings.TrimSpace(named))
+	if value == "on" || value == "off" {
+		return &value, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--cancel-pr-run-when-car-tests must be on or off, got %q",
+		named))
+}
+
+// pipelineTrainCancelPullRequestRunNotStored is pipelineTrainCriterionNotStored
+// for --cancel-pr-run-when-car-tests.
+func pipelineTrainCancelPullRequestRunNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.CancelPullRequestRun == nil || settings.CancelPullRequestRunWhenCarTests != "" {
+		return nil
+	}
+	return errors.New("the platform did not store --cancel-pr-run-when-car-tests: it predates standing down " +
+		"pull request runs; the other settings shown were stored")
 }
 
 // pipelineTrainBatchWhenCongestedFromFlag reads --batch-when-congested, nil
@@ -1337,7 +1396,16 @@ clear, dependencies landed, merges cleanly, no step of its run failed), and a
 pull request touching a protected path still waits for its own run. Below 20
 queued runs nothing changes. Off by default; it acts only while --auto-admit is
 on. 'ankra pipeline train list' notes an entry that boarded without its own run.
-A service account token may switch it off but not on.`
+A service account token may switch it off but not on.
+
+--cancel-pr-run-when-car-tests on|off stands down a pull request's own run while
+a car run tests that pull request at the same head: the run, queued or running,
+is cancelled as superseded by the car run, and its Ankra pipeline check
+concludes neutral. A run at another head is never touched. A pull request that
+leaves the train without merging, other than by a new push, closing or merging
+outside the train, gets the run re-run. Off by default. 'ankra pipeline train
+list' shows how many runs were stood down in the last 24 hours. A service
+account token may switch it off but not on.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --max-cars auto --side-lanes auto
@@ -1359,7 +1427,8 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --side-lanes 3
   ankra pipeline train enable --parallel-cars 2
   ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6
-  ankra pipeline train enable --batch-when-congested on`
+  ankra pipeline train enable --batch-when-congested on
+  ankra pipeline train enable --cancel-pr-run-when-car-tests on`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1573,6 +1642,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if batchWhenCongestedError != nil {
 				return batchWhenCongestedError
 			}
+			cancelPullRequestRun, cancelPullRequestRunError := pipelineTrainCancelPullRequestRunFromFlag(command)
+			if cancelPullRequestRunError != nil {
+				return cancelPullRequestRunError
+			}
 			parallelCars, parallelCarsCeiling, parallelCarsError := pipelineTrainParallelCarsFromFlags(command)
 			if parallelCarsError != nil {
 				return parallelCarsError
@@ -1612,7 +1685,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
 				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
 				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling,
-				BatchWhenCongested: batchWhenCongested}
+				BatchWhenCongested: batchWhenCongested, CancelPullRequestRun: cancelPullRequestRun}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -1640,7 +1713,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainSideLanesNotStored(request, settings),
 				pipelineTrainMaxCarsNotStored(request, settings),
 				pipelineTrainParallelCarsNotStored(request, settings),
-				pipelineTrainBatchWhenCongestedNotStored(request, settings))
+				pipelineTrainBatchWhenCongestedNotStored(request, settings),
+				pipelineTrainCancelPullRequestRunNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1737,6 +1811,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("batch-when-congested", "",
 			"Whether auto-admit boards a ready pull request before its own run passed while 20 or more runs are "+
 				"queued in CI, its car run being its test: on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("cancel-pr-run-when-car-tests", "",
+			"Whether the train stands down a pull request's own run while a car run tests it at the same head, "+
+				"and re-runs it if the pull request leaves without merging: on or off; omitted keeps the current value")
 		settingsCommand.Flags().Int("parallel-cars-ceiling", 0,
 			"The most batches --parallel-cars auto may choose (1-8); omitted keeps the current value")
 	}
@@ -1769,6 +1846,9 @@ func pipelineTrainStatusLabel(entry client.PipelineMergeTrainEntry) string {
 	}
 	if isBoardedWithoutOwnRun {
 		return entry.Status + " (boarded without its own run)"
+	}
+	if entry.Status == "testing" && entry.PullRequestRunsStoodDown != nil && *entry.PullRequestRunsStoodDown > 0 {
+		return "testing (own run stood down)"
 	}
 	if entry.Status == "passed" && entry.Reason != nil && *entry.Reason == "head_run_reused" {
 		return "passed (head_run_reused)"
