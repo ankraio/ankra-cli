@@ -85,7 +85,7 @@ The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
 	Example: `  ankra pages unshare docs ada@example.com
   ankra pages unshare docs role:admin --yes
-  ankra pages unshare docs 0b5f2c1e-8d4a-4f7e-9c11-2a6f3e4d5b60`,
+  ankra pages unshare docs 0b7c4d92-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesUnshare,
 }

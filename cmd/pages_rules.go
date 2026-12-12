@@ -104,8 +104,8 @@ asks; --yes skips the question, and a run with no terminal needs it.
 
 Needs owner or admin, held organisation-wide, and Pages sharing for your
 organisation.`,
-	Example: `  ankra pages rules undo 7d1c2e4a
-  ankra pages rules undo 7d1c2e4a-5b6f-4a8e-9c0d-1e2f3a4b5c6d --yes`,
+	Example: `  ankra pages rules undo 0b7c4d91
+  ankra pages rules undo 0b7c4d91-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: runPagesRulesUndo,
 }
