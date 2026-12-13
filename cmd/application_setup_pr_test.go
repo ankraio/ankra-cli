@@ -40,6 +40,21 @@ func TestApplicationSetupPullRequestStatusShowsChecksMergeabilityAndTheRefusal(t
 	}
 }
 
+func TestApplicationSetupPullRequestStatusNamesTheMergeTrainCommand(t *testing.T) {
+	for remedy, want := range map[string]bool{
+		`{"kind":"use_merge_train","target":{"url":"https://github.com/acme/shop/pull/91","pull_request_number":91}}`: true,
+		`{"kind":"fix_input","target":{"url":"https://github.com/acme/shop/pull/91","pull_request_number":91}}`:       false,
+	} {
+		document := strings.TrimSuffix(setupPullRequestTestOpen, "}") + `,"refusal":{"code":"setup_refused","message":"No.","remedy":` + remedy + `}}`
+		server, _ := serveDocuments(t, map[string]documentRoute{"GET " + setupPullRequestTestPath: {http.StatusOK, document}})
+		stdout, _, runError := runDocumentCommand(t, server, newApplicationCommand(), "", "setup-pr", "status", testApplicationID)
+		if runError != nil || strings.Contains(stdout, "ankra pipeline train add 91") != want ||
+			strings.Count(stdout, "https://github.com/acme/shop/pull/91") != 1 {
+			t.Errorf("%s: error %v, want the train command %v and the address once:\n%s", remedy, runError, want, stdout)
+		}
+	}
+}
+
 func TestApplicationSetupPullRequestStatusOfNoneAndMerged(t *testing.T) {
 	for _, testCase := range []struct {
 		document string

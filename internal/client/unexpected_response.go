@@ -23,6 +23,10 @@ type UnexpectedResponseError struct {
 	// one: the stable code a caller branches on instead of the detail's
 	// wording. Empty when the body had none.
 	ErrorCode string
+	// Refusal is the backend's "no" as data when the response carried one
+	// beside its detail: the limit in the way and the remedy, which the CLI
+	// words as a command. nil when the body had none.
+	Refusal *Refusal
 	// body is the raw body of a 409 answer without a detail, kept because
 	// ResolveCloudWasteBatch's 409 is itself the document to show. Other
 	// statuses never keep it, and it is never part of Error(): bodies can

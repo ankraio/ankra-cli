@@ -106,7 +106,7 @@ func readErrorFromResponse(statusCode int, status string, body []byte) error {
 			// route the platform does not serve from a handler's 404.
 			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
 		}
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
 		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
@@ -254,9 +254,8 @@ func errorFromResponse(statusCode int, body []byte) error {
 		errorCode = decoded.ErrorCode
 	}
 	if detail := detailFromBody(body); detail != "" {
-		refusal := newBackendDetailError(statusCode, detail)
-		refusal.ErrorCode = errorCode
-		return refusal
+		// Carries the body's error_code (and its refusal) itself.
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	unexpected := newUnexpectedResponseError("request failed", statusCode, redactedBodyForError(body, 500))
 	unexpected.ErrorCode = errorCode
