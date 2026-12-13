@@ -190,6 +190,7 @@ func runPipelineRepositoriesGet(command *cobra.Command, repositoryID string) err
 		return encodeStructured(command.OutOrStdout(), format, repository)
 	}
 	printPipelineRepository(command.OutOrStdout(), repository)
+	_, _ = fmt.Fprintf(command.OutOrStdout(), "  Fix suggested:  %s\n", pipelineFixSuggestionLine(repository))
 	return nil
 }
 
@@ -208,9 +209,6 @@ func printPipelineRepository(out io.Writer, repository *client.PipelineRepositor
 	_, _ = fmt.Fprintf(out, "  Action cache:   %s\n", pipelineRepositoryOnOff(repository.ActionCache))
 	_, _ = fmt.Fprintf(out, "  Car proof:      %s\n", pipelineOptionalString(repository.CarProof))
 	_, _ = fmt.Fprintf(out, "  Failure fix:    %s\n", pipelineOptionalString(repository.ContinuousFailureFix))
-	if suggestion := pipelineFixSuggestionLine(repository); suggestion != "" {
-		_, _ = fmt.Fprintf(out, "  Fix suggested:  %s\n", suggestion)
-	}
 	_, _ = fmt.Fprintf(out, "  Application:    %s\n", pipelineOptionalString(repository.ApplicationID))
 	_, _ = fmt.Fprintf(out, "  CI cluster:     %s\n", pipelineOptionalString(repository.ClusterID))
 	_, _ = fmt.Fprintf(out, "  Created:        %s\n", formatTimeAgo(repository.CreatedAt))
@@ -865,15 +863,18 @@ func runPipelineRepositoriesSetContinuousFailureFix(command *cobra.Command, repo
 }
 
 // pipelineFixSuggestionLine is the repository's newest fix suggestion in one
-// line: the pull request once it is open, else its state and reason; "" when
-// there is none, and "unknown" when it could not be read.
+// line, for the single-repository read, the only answer that carries it: the
+// pull request once it is open, else its state and reason; "none" when the
+// platform read it and Ankra made none, and "unknown" when it could not be
+// read. Every other printout leaves the line out rather than say "none"
+// about a field its answer does not carry.
 func pipelineFixSuggestionLine(repository *client.PipelineRepository) string {
 	if repository.FixSuggestionUnavailable != "" {
 		return "unknown (" + repository.FixSuggestionUnavailable + ")"
 	}
 	suggestion := repository.FixSuggestion
 	if suggestion == nil {
-		return ""
+		return "none"
 	}
 	if suggestion.PullRequestNumber != nil {
 		line := fmt.Sprintf("PR #%d for %s on %s", *suggestion.PullRequestNumber, suggestion.StepKey,

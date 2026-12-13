@@ -160,7 +160,7 @@ func TestPipelineRepositoriesGetHappyPath(t *testing.T) {
 	if mockClient.getRepositoryID != repositoryID {
 		t.Errorf("repository id = %q", mockClient.getRepositoryID)
 	}
-	if !strings.Contains(output, "acme/webapp") {
+	if !strings.Contains(output, "acme/webapp") || !strings.Contains(output, "Fix suggested:  none") {
 		t.Errorf("output = %q", output)
 	}
 }
@@ -1168,7 +1168,7 @@ func TestPipelineFixSuggestionLineSaysWhatAnkraDid(t *testing.T) {
 		repository client.PipelineRepository
 		want       string
 	}{
-		"none": {repository: client.PipelineRepository{}, want: ""},
+		"none": {repository: client.PipelineRepository{}, want: "none"},
 		"unreadable": {repository: client.PipelineRepository{FixSuggestionUnavailable: "could not be read"},
 			want: "unknown (could not be read)"},
 		"opened": {repository: client.PipelineRepository{FixSuggestion: &client.PipelineFixSuggestion{
@@ -1183,5 +1183,14 @@ func TestPipelineFixSuggestionLineSaysWhatAnkraDid(t *testing.T) {
 		if line := pipelineFixSuggestionLine(&repository); line != testCase.want {
 			t.Errorf("%s: got %q, want %q", name, line, testCase.want)
 		}
+	}
+}
+
+func TestOnlyTheRepositoryReadPrintsTheFixSuggestionLine(t *testing.T) {
+	mockClient := &pipelineSetContinuousFailureFixMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+		"7627b292-5193-4a5f-a864-6b51116038be", "suggest")
+	if executeError != nil || strings.Contains(output, "Fix suggested") {
+		t.Fatalf("a PATCH answer carries no suggestion, so no line is printed: %v %q", executeError, output)
 	}
 }
