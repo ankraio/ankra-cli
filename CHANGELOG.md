@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline train front` goes behind the cars already running, and says what a move costs.** Moving a pull request to the front used to put it ahead of every car still queued, building or testing, so each of them was rebuilt behind it: their running tests were stopped, and cars that had already passed lost that pass. The pull request now goes behind the last car and ahead of every pull request with no car yet, so it is the next car built and nothing is rebuilt. `--cancel-running` makes the old move, for a fix that cannot wait. The command prints the place the pull request held and holds, what the move took (cars rebuilt, running tests stopped, passes lost) and what `--cancel-running` would take, so the default move shows the price before you pay it; `-o json` carries it under `front`. The platform makes the same default move for every earlier release of the CLI. On a platform that does not report the cost yet, the command says the move went ahead of the running cars.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
