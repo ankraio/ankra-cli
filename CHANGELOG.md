@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra org ci-settings set --step-placement off|shadow|on` lets a run's later steps go to another CI pool member when the run's own member is full.** It applies to runs with per-step workspaces. `off`, the default, keeps every step on the run's member, where it waits for room; `on` sends a later step that has no room there to another member of the CI pool that has; `shadow` places as `off` does and records the member `on` would have chosen, so you can see how often it would move a step first. `ankra org ci-settings get` prints the value on a `Step placement:` line with what it does, and `-o json` and `-o yaml` carry `ci_step_placement`. Only the flags you pass are written. A value other than the three exits 2 before anything is sent, and a platform that predates the setting is reported as not storing it, with a non-zero exit.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
