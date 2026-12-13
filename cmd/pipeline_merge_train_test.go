@@ -499,3 +499,61 @@ func TestPipelineTrainListSaysNothingAboutAutoAdmitOnAnOlderPlatform(t *testing.
 		t.Fatalf("a platform that sent no mode is not described as off:\n%s", output)
 	}
 }
+
+func TestPipelineTrainListSaysWhatTheTrainThrewAway(t *testing.T) {
+	requestedBy := "user:auth0|mark"
+	stoppedRun := "run-1"
+	mock := &pipelineTrainMock{train: &client.PipelineMergeTrain{
+		Settings: client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 5},
+		Discards: &client.PipelineMergeTrainDiscards{Since: "2026-12-12T03:00:00Z", PassesLost: 6, RunsStopped: 3,
+			ByReason: []client.PipelineMergeTrainDiscardsReason{
+				{Reason: "fronted", PassesLost: 5, RunsStopped: 2},
+				{Reason: "base_moved", PassesLost: 1, RunsStopped: 1},
+			}},
+		Activity: []client.PipelineMergeTrainActivity{
+			{Kind: "discard", PullRequestNumber: 7871, Reason: "fronted", PassLost: true,
+				RecordedAt: "2026-12-12T23:23:05Z"},
+			{Kind: "discard", PullRequestNumber: 7864, Reason: "fronted", RunStopped: true, PipelineRunID: &stoppedRun,
+				RecordedAt: "2026-12-12T23:23:05Z"},
+			{Kind: "discard", PullRequestNumber: 7837, Reason: "base_moved", PassLost: true, RunStopped: true,
+				RecordedAt: "2026-12-12T23:23:04Z"},
+			{Kind: "front", PullRequestNumber: 7903, Reason: "cancel_running", RequestedBy: &requestedBy,
+				CarsRebuilt: 15, RunsStopped: 2, PassesLost: 5, RecordedAt: "2026-12-12T23:22:49Z"},
+			{Kind: "front", PullRequestNumber: 7910, Reason: "keep_running", RecordedAt: "2026-12-12T22:00:00Z"},
+		},
+	}}
+	output, runError := runPipelineTrainCommand(t, mock, "list", "--repository", testPipelineRepositoryID)
+	if runError != nil {
+		t.Fatalf("list: %v", runError)
+	}
+	for _, sentence := range []string{
+		"Results thrown away in the last 24 hours: 6 passes lost, 3 running tests stopped.",
+		"By reason: fronted: 5 passes lost, 2 running tests stopped; base_moved: 1 pass lost, 1 running test stopped.",
+		"Recent activity:", "#7871", "pass lost", "running test stopped", "pass lost, running test stopped",
+		"moved ahead of the running cars",
+		"by user:auth0|mark, at the cost of 15 cars rebuilt, 5 passes lost, 2 running tests stopped",
+		"moved behind the last car", "by someone, at no cost",
+	} {
+		if !strings.Contains(output, sentence) {
+			t.Fatalf("output lacks %q:\n%s", sentence, output)
+		}
+	}
+}
+
+func TestPipelineTrainListTellsNothingThrownAwayFromNotRecorded(t *testing.T) {
+	recording := &pipelineTrainMock{train: &client.PipelineMergeTrain{
+		Settings: client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 1},
+		Discards: &client.PipelineMergeTrainDiscards{ByReason: []client.PipelineMergeTrainDiscardsReason{}},
+	}}
+	output, runError := runPipelineTrainCommand(t, recording, "list", "--repository", testPipelineRepositoryID)
+	if runError != nil || !strings.Contains(output, "Results thrown away in the last 24 hours: none.") ||
+		strings.Contains(output, "Recent activity:") {
+		t.Fatalf("a train that threw nothing away says so and lists no activity, got %v:\n%s", runError, output)
+	}
+	older := &pipelineTrainMock{train: &client.PipelineMergeTrain{
+		Settings: client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 1}}}
+	output, runError = runPipelineTrainCommand(t, older, "list", "--repository", testPipelineRepositoryID)
+	if runError != nil || strings.Contains(output, "thrown away") {
+		t.Fatalf("a platform that records none of it prints nothing about it, got %v:\n%s", runError, output)
+	}
+}
