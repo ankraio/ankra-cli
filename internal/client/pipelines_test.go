@@ -966,7 +966,7 @@ func TestMovePipelineMergeTrainToFrontSendsABodyOnlyForAnOption(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		capturedBodies = append(capturedBodies, string(body))
 		_, _ = fmt.Fprint(w, `{"id":"entry-1","pull_request_number":776,"status":"queued","position":4,
-			"front":{"cancel_running":true,"dry_run":true,"moved":false,"place_before":9,"place":1,
+			"front":{"cancel_running":true,"moved":true,"place_before":9,"place":1,
 			"cars_rebuilt":6,"runs_stopped":2,"passes_lost":3,
 			"if_cancel_running":{"place":1,"cars_rebuilt":6,"runs_stopped":2,"passes_lost":3}}}`)
 	})
@@ -976,16 +976,16 @@ func TestMovePipelineMergeTrainToFrontSendsABodyOnlyForAnOption(t *testing.T) {
 		t.Fatalf("the default move: %v", err)
 	}
 	move, err := testClient.MovePipelineMergeTrainToFront(context.Background(), selector, "entry-1",
-		PipelineMergeTrainFrontOptions{CancelRunning: true, DryRun: true})
+		PipelineMergeTrainFrontOptions{CancelRunning: true})
 	if err != nil {
 		t.Fatalf("the move with options: %v", err)
 	}
 	if len(capturedBodies) != 2 || capturedBodies[0] != "" ||
-		capturedBodies[1] != `{"cancel_running":true,"dry_run":true}` {
+		capturedBodies[1] != `{"cancel_running":true}` {
 		t.Fatalf("no option sends no body, as earlier releases did, and options are sent by name, got %q",
 			capturedBodies)
 	}
-	if move.Front == nil || !move.Front.DryRun || move.Front.PlaceBefore != 9 || move.Front.Place != 1 ||
+	if move.Front == nil || !move.Front.Moved || move.Front.PlaceBefore != 9 || move.Front.Place != 1 ||
 		move.Front.CarsRebuilt != 6 || move.Front.IfCancelRunning.PassesLost != 3 {
 		t.Fatalf("the move's cost is decoded, got %+v", move.Front)
 	}

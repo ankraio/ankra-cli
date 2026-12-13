@@ -459,9 +459,6 @@ type PipelineMergeTrainFrontOptions struct {
 	// CancelRunning moves it ahead of every car still queued, building or
 	// testing: each of those cars and every car behind them is rebuilt.
 	CancelRunning bool `json:"cancel_running,omitempty"`
-	// DryRun asks where it would stand and what the move would cost, and
-	// moves nothing.
-	DryRun bool `json:"dry_run,omitempty"`
 }
 
 // PipelineMergeTrainFrontPlan is one way of moving a pull request forward:
@@ -475,12 +472,11 @@ type PipelineMergeTrainFrontPlan struct {
 	PassesLost  int `json:"passes_lost"`
 }
 
-// PipelineMergeTrainFront is what a move forward did, or on a dry run would
-// do, and under IfCancelRunning what the move ahead of the running cars costs,
-// counted on the train as it stood before the call.
+// PipelineMergeTrainFront is what a move forward did, and under
+// IfCancelRunning what the move ahead of the running cars costs, counted on
+// the train as it stood before the call.
 type PipelineMergeTrainFront struct {
 	CancelRunning bool `json:"cancel_running"`
-	DryRun        bool `json:"dry_run"`
 	Moved         bool `json:"moved"`
 	PlaceBefore   int  `json:"place_before"`
 	PipelineMergeTrainFrontPlan
@@ -490,8 +486,9 @@ type PipelineMergeTrainFront struct {
 // PipelineMergeTrainFrontMove is the answer of a move forward: the entry as
 // it stands after the call, and Front, what the move did. Front is nil on a
 // platform that predates the cost report. Such a platform reads no options:
-// it made the move ahead of the running cars whatever was asked, a dry run
-// included.
+// it made the move ahead of the running cars whatever was asked. That is why
+// the options hold no dry run: there, asking only to look would move the
+// pull request.
 type PipelineMergeTrainFrontMove struct {
 	PipelineMergeTrainEntry
 	Front *PipelineMergeTrainFront `json:"front"`
