@@ -322,11 +322,11 @@ func TestClusterUpdateRefusesABadDescriptionBeforeWriting(t *testing.T) {
 // would let Ankra upgrade the cluster's add-ons on its own and names no
 // reason (cluster#7883).
 func reasonRequiredError() error {
-	return fmt.Errorf("request refused: %w", &client.UnexpectedResponseError{
-		StatusCode: http.StatusUnprocessableEntity,
-		Detail:     "Say in one line why: this change lets Ankra upgrade these add-ons on its own.",
-		ErrorCode:  client.AddonAutofixReasonRequiredErrorCode,
-	})
+	refusal := client.NewUnexpectedResponseError(http.StatusUnprocessableEntity,
+		"Say in one line why: after this change, Ankra upgrades this cluster's add-ons on its own "+
+			"(ankra_runs_it), and the reason is kept in the audit log. Nothing was changed.")
+	refusal.ErrorCode = client.AddonAutofixReasonRequiredErrorCode
+	return refusal
 }
 
 // --reason reaches the platform trimmed, and is not sent unless it is given.
@@ -351,15 +351,21 @@ func TestClusterUpdateSendsTheReasonWhenGiven(t *testing.T) {
 	}
 }
 
-// A refusal for want of a reason names the flag that gives one; any other
-// refusal does not.
+// A refusal for want of a reason names the flag that gives one, says once that
+// nothing was changed, and is a usage error, so a script does not send it
+// again as it is; any other refusal is none of these.
 func TestClusterUpdateNamesTheReasonFlagWhenThePlatformNeedsOne(t *testing.T) {
 	mock := newClusterUpdateMock()
 	mock.updateError = reasonRequiredError()
 	_, runError := runClusterUpdateCommand(t, mock, "so-infrastructure", "--environment", "staging")
-	if runError == nil || !strings.Contains(runError.Error(), `--reason "<one line>"`) ||
-		!strings.Contains(runError.Error(), "nothing was changed") {
+	if runError == nil || !strings.Contains(runError.Error(), `--reason "<one line>"`) {
 		t.Fatalf("expected the refusal to name --reason, got %v", runError)
+	}
+	if said := strings.Count(strings.ToLower(runError.Error()), "nothing was changed"); said != 1 {
+		t.Errorf("said %d times that nothing was changed, want once: %v", said, runError)
+	}
+	if code := exitCodeFor(runError); code != exitUsage {
+		t.Errorf("exit code = %d, want %d (usage)", code, exitUsage)
 	}
 	var refusal *client.UnexpectedResponseError
 	if !errors.As(runError, &refusal) || refusal.StatusCode != http.StatusUnprocessableEntity {
@@ -367,7 +373,7 @@ func TestClusterUpdateNamesTheReasonFlagWhenThePlatformNeedsOne(t *testing.T) {
 	}
 	mock.updateError = errors.New("Cluster not found")
 	_, runError = runClusterUpdateCommand(t, mock, "so-infrastructure", "--environment", "staging")
-	if runError == nil || strings.Contains(runError.Error(), "--reason") {
+	if runError == nil || strings.Contains(runError.Error(), "--reason") || exitCodeFor(runError) != exitError {
 		t.Fatalf("expected the plain refusal, got %v", runError)
 	}
 }

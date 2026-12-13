@@ -178,8 +178,8 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 	if isSettingEnvironment {
 		result, updateError := apiClient.SetClusterEnvironment(ctx, clusterID, environment, criticality, reason)
 		if isEnvironmentReasonRequired(updateError) {
-			return fmt.Errorf("updating cluster %q: %w\nGive the reason with --reason \"<one line>\" and run it again; nothing was changed",
-				clusterName, updateError)
+			// The platform's sentence already says nothing was changed.
+			return fmt.Errorf("updating cluster %q: %w\nRun it again with --reason \"<one line>\"", clusterName, updateError)
 		}
 		if updateError != nil {
 			return fmt.Errorf("updating cluster %q: %w", clusterName, updateError)

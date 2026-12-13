@@ -393,6 +393,12 @@ func TestApplyNamesTheCommandForAChangeThatNeedsAReason(t *testing.T) {
 			t.Errorf("the refusal should say %q: %v", want, executeError)
 		}
 	}
+	if strings.Contains(strings.ToLower(executeError.Error()), "nothing was changed") {
+		t.Errorf("the configuration was applied, so something was changed: %v", executeError)
+	}
+	if code := exitCodeFor(executeError); code != exitUsage {
+		t.Errorf("exit code = %d, want %d (usage)", code, exitUsage)
+	}
 	if len(mock.updates) != 1 || mock.updates[0].reason != "" {
 		t.Errorf("a cluster file carries no reason, sent %+v", mock.updates)
 	}
