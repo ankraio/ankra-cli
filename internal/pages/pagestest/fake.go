@@ -109,6 +109,9 @@ type Server struct {
 	publishedRecords map[string]bool
 	// domainBodies is every add request body, decoded as sent.
 	domainBodies []map[string]any
+	// sharing is the organisation's sharing state: grants, members, roles,
+	// projects and the Pages rules (sharing.go).
+	sharing sharingState
 }
 
 // fakeDomain is one hostname a site claims.
@@ -695,6 +698,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		fake.usage(writer)
 		return
 	}
+	if fake.serveSharing(writer, request) {
+		return
+	}
 	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
 		http.NotFound(writer, request)
 		return
@@ -858,10 +864,13 @@ func (fake *Server) setAccess(writer http.ResponseWriter, request *http.Request,
 	var body client.PagesSiteAccessRequest
 	_ = json.Unmarshal(raw, &body)
 	switch {
+	case body.Mode == client.PagesAccessNamed && !fake.sharing.enabled:
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeSharingUnavailable, sharingUnavailableMessage, nil)
+		return
 	case body.Mode != client.PagesAccessPublic && body.Mode != client.PagesAccessOrganisation &&
-		body.Mode != client.PagesAccessPassword:
+		body.Mode != client.PagesAccessPassword && body.Mode != client.PagesAccessNamed:
 		writeProblem(writer, http.StatusBadRequest, client.PagesCodeAccessModeInvalid,
-			"mode must be public, organisation or password.", nil)
+			"mode must be public, organisation, password or named.", nil)
 		return
 	case (body.Password != "" || body.RotatePassword) && body.Mode != client.PagesAccessPassword:
 		writeProblem(writer, http.StatusBadRequest, client.PagesCodePasswordInvalid,

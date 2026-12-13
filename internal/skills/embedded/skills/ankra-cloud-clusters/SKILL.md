@@ -403,7 +403,8 @@ Per-provider reads and power:
 ```bash
 ankra cluster <provider> k8s-version <cluster_id>
 ankra cluster <provider> workers <cluster_id>
-ankra cluster <provider> nodes list|get <cluster_id> [node]
+ankra cluster nodes capabilities|list <cluster_id>    # any kind of cluster, managed ones included
+ankra cluster nodes get|console|diagnose|restart <cluster_id> <node>
 ankra cluster <provider> control-plane get|set-count|set-instance-type <cluster_id>
 ankra cluster <provider> bastion ...
 ankra cluster <provider> stop <cluster_id>            # terminate the VMs after capturing state (--mode pause keeps them)

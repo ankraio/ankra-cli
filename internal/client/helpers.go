@@ -106,7 +106,7 @@ func readErrorFromResponse(statusCode int, status string, body []byte) error {
 			// route the platform does not serve from a handler's 404.
 			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
 		}
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
 		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
@@ -249,7 +249,7 @@ func errorFromResponse(statusCode int, body []byte) error {
 		return restricted
 	}
 	if detail := detailFromBody(body); detail != "" {
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	unexpected := newUnexpectedResponseError("request failed", statusCode, redactedBodyForError(body, 500))
 	if statusCode == http.StatusConflict {

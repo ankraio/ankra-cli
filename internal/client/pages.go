@@ -391,6 +391,9 @@ type PagesError struct {
 	// HeldUntil is, on PagesCodeSiteNameHeld, when the name is free to every
 	// organisation again; zero when the platform did not say.
 	HeldUntil time.Time
+	// Refusals lists, on a share the platform refused, why each subject was
+	// refused; nothing of the share was written.
+	Refusals []PagesGrantRefusal
 	// Document is the refusal as the platform answered it, for structured
 	// output; nil for a refusal the CLI made up.
 	Document json.RawMessage
@@ -771,9 +774,10 @@ func pagesErrorFromResponse(statusCode int, body []byte) error {
 			Message: "Ankra Pages is not available on this Ankra platform."}
 	case isPagesCode:
 		var details struct {
-			MissingSHA256 []string  `json:"missing_sha256"`
-			Missing       []string  `json:"missing"`
-			HeldUntil     time.Time `json:"held_until"`
+			MissingSHA256 []string            `json:"missing_sha256"`
+			Missing       []string            `json:"missing"`
+			HeldUntil     time.Time           `json:"held_until"`
+			Refusals      []PagesGrantRefusal `json:"refusals"`
 		}
 		_ = json.Unmarshal(body, &details)
 		var document json.RawMessage
@@ -781,7 +785,7 @@ func pagesErrorFromResponse(statusCode int, body []byte) error {
 			document = append(json.RawMessage(nil), body...)
 		}
 		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: details.MissingSHA256,
-			Missing: details.Missing, HeldUntil: details.HeldUntil, Document: document}
+			Missing: details.Missing, HeldUntil: details.HeldUntil, Refusals: details.Refusals, Document: document}
 	}
 	return newUnexpectedResponseError("Ankra Pages request failed", statusCode, truncateForError(body, 500))
 }
