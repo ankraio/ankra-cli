@@ -330,6 +330,14 @@ type APIClient interface {
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
+	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
+	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
+	GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error)
+	ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error)
+	GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error)
+	SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
+	ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -670,6 +678,7 @@ type APIClient interface {
 	ResolveCloudWasteFinding(ctx context.Context, findingID string, request client.CloudWasteResolveRequest) (json.RawMessage, error)
 	ResolveCloudWasteBatch(ctx context.Context, request client.CloudWasteResolveRequest) (json.RawMessage, error)
 	GetResolvedCloudWaste(ctx context.Context, days int) (json.RawMessage, error)
+	ListCloudWaste(ctx context.Context, clusterID string) (json.RawMessage, error)
 	GetClusterCostEstimate(ctx context.Context, clusterID string) (json.RawMessage, error)
 	EstimateClusterCost(ctx context.Context, clusterID string, draft map[string]any) (json.RawMessage, error)
 	ListAITasks(ctx context.Context) (json.RawMessage, error)
@@ -718,6 +727,11 @@ type APIClient interface {
 	UpdateTicketSyncConnection(ctx context.Context, connectionID string, request client.TicketSyncConnectionRequest) (json.RawMessage, error)
 	DeleteTicketSyncConnection(ctx context.Context, connectionID string) error
 	ListTicketSyncDestinations(ctx context.Context, request client.TicketSyncDestinationsRequest) (json.RawMessage, error)
+	GetTicketDeskSettings(ctx context.Context) (json.RawMessage, error)
+	UpdateTicketDeskSettings(ctx context.Context, changes map[string]any) (json.RawMessage, error)
+	GetTicketBoardSummary(ctx context.Context, filter client.TicketSummaryFilter) (json.RawMessage, error)
+	ListTicketChanges(ctx context.Context, ticketID string) (json.RawMessage, error)
+	UpdateTicket(ctx context.Context, ticketID string, changes map[string]any) (json.RawMessage, error)
 	GetAIMemoryProfile(ctx context.Context) (json.RawMessage, error)
 	UpdateAIMemoryProfile(ctx context.Context, update client.AIMemoryProfileUpdate) (json.RawMessage, error)
 	ResetAIMemoryProfile(ctx context.Context) error
@@ -1496,4 +1510,7 @@ type APIClient interface {
 	ConfirmServiceDisconnection(ctx context.Context, instanceID string, disconnectionID string, digest string) (*client.ServiceDisconnection, error)
 	PrepareServiceOwnerCredentialRotation(ctx context.Context, instanceID string, request client.ServiceOwnerCredentialRotationRequest) (*client.ServiceOwnerCredentialRotation, error)
 	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
+	PrepareServiceReconfiguration(ctx context.Context, instanceID string, request client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
+	ConfirmServiceReconfiguration(ctx context.Context, instanceID string, reconfigurationID string, digest string) (*client.ServiceReconfiguration, error)
+	GetServicePostgreSQLParameters(ctx context.Context, instanceID string) (*client.ServicePostgreSQLParameters, error)
 }

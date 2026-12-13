@@ -1458,6 +1458,38 @@ func (m baseMock) RemovePagesCustomDomain(ctx context.Context, siteName string, 
 	return errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemovePagesGrant(ctx context.Context, siteName string, grantID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -6912,6 +6944,18 @@ func (m baseMock) ConfirmServiceOwnerCredentialRotation(context.Context, string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PrepareServiceReconfiguration(context.Context, string, client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string, string) (*client.ServiceReconfiguration, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*client.ServicePostgreSQLParameters, error) {
+	return nil, errors.New("not implemented")
+}
+
 // TestClusterAgentStatusSecurityUpgradeNote pins the security-upgrade note: it
 // shows only when the platform says the upgrade is required. An agent already
 // on the scoped grant, and an answer the platform could not decide (nil), show
@@ -7132,5 +7176,29 @@ func (m baseMock) GetClusterCostEstimate(ctx context.Context, clusterID string) 
 }
 
 func (m baseMock) EstimateClusterCost(ctx context.Context, clusterID string, draft map[string]any) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListCloudWaste(ctx context.Context, clusterID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetTicketDeskSettings(ctx context.Context) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTicketDeskSettings(ctx context.Context, changes map[string]any) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetTicketBoardSummary(ctx context.Context, filter client.TicketSummaryFilter) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListTicketChanges(ctx context.Context, ticketID string) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTicket(ctx context.Context, ticketID string, changes map[string]any) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

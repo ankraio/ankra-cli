@@ -118,6 +118,14 @@ func (m mockClientAdapter) AddPagesCustomDomain(a0 context.Context, a1 string, a
 	}
 	return baseMock{}.AddPagesCustomDomain(a0, a1, a2)
 }
+func (m mockClientAdapter) AddPagesGrants(a0 context.Context, a1 string, a2 client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error) {
+	if target, ok := m.target.(interface {
+		AddPagesGrants(a0 context.Context, a1 string, a2 client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+	}); ok {
+		return target.AddPagesGrants(a0, a1, a2)
+	}
+	return baseMock{}.AddPagesGrants(a0, a1, a2)
+}
 func (m mockClientAdapter) AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error) {
 	if target, ok := m.target.(interface {
 		AddPersonalAIKey(a0 client.AddPersonalAIKeyRequest) (*client.PersonalAIKey, error)
@@ -681,6 +689,14 @@ func (m mockClientAdapter) ConfirmServiceOwnerCredentialRotation(a0 context.Cont
 		return target.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
 	}
 	return baseMock{}.ConfirmServiceOwnerCredentialRotation(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) ConfirmServiceReconfiguration(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceReconfiguration, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceReconfiguration(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceReconfiguration, error)
+	}); ok {
+		return target.ConfirmServiceReconfiguration(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceReconfiguration(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ConfirmServiceRetirement(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
@@ -4428,6 +4444,22 @@ func (m mockClientAdapter) GetPagesGitSource(a0 context.Context, a1 string) (*cl
 	}
 	return baseMock{}.GetPagesGitSource(a0, a1)
 }
+func (m mockClientAdapter) GetPagesRules(a0 context.Context) (*client.PagesRulesAnswer, error) {
+	if target, ok := m.target.(interface {
+		GetPagesRules(a0 context.Context) (*client.PagesRulesAnswer, error)
+	}); ok {
+		return target.GetPagesRules(a0)
+	}
+	return baseMock{}.GetPagesRules(a0)
+}
+func (m mockClientAdapter) GetPagesSharing(a0 context.Context, a1 string) (*client.PagesSharing, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSharing(a0 context.Context, a1 string) (*client.PagesSharing, error)
+	}); ok {
+		return target.GetPagesSharing(a0, a1)
+	}
+	return baseMock{}.GetPagesSharing(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error)
@@ -4435,6 +4467,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 		return target.GetPagesSite(a0, a1)
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
+}
+func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error)
+	}); ok {
+		return target.GetPagesSiteHistory(a0, a1, a2)
+	}
+	return baseMock{}.GetPagesSiteHistory(a0, a1, a2)
 }
 func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
 	if target, ok := m.target.(interface {
@@ -5068,6 +5108,14 @@ func (m mockClientAdapter) GetServicePackage(a0 context.Context, a1 string) (*cl
 	}
 	return baseMock{}.GetServicePackage(a0, a1)
 }
+func (m mockClientAdapter) GetServicePostgreSQLParameters(a0 context.Context, a1 string) (*client.ServicePostgreSQLParameters, error) {
+	if target, ok := m.target.(interface {
+		GetServicePostgreSQLParameters(a0 context.Context, a1 string) (*client.ServicePostgreSQLParameters, error)
+	}); ok {
+		return target.GetServicePostgreSQLParameters(a0, a1)
+	}
+	return baseMock{}.GetServicePostgreSQLParameters(a0, a1)
+}
 func (m mockClientAdapter) GetServiceProfilePin(a0 context.Context, a1 string, a2 string) (*client.ServiceProfilePin, error) {
 	if target, ok := m.target.(interface {
 		GetServiceProfilePin(a0 context.Context, a1 string, a2 string) (*client.ServiceProfilePin, error)
@@ -5283,6 +5331,22 @@ func (m mockClientAdapter) GetTicket(a0 string) (*client.Ticket, error) {
 		return target.GetTicket(a0)
 	}
 	return baseMock{}.GetTicket(a0)
+}
+func (m mockClientAdapter) GetTicketBoardSummary(a0 context.Context, a1 client.TicketSummaryFilter) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetTicketBoardSummary(a0 context.Context, a1 client.TicketSummaryFilter) (json.RawMessage, error)
+	}); ok {
+		return target.GetTicketBoardSummary(a0, a1)
+	}
+	return baseMock{}.GetTicketBoardSummary(a0, a1)
+}
+func (m mockClientAdapter) GetTicketDeskSettings(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetTicketDeskSettings(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.GetTicketDeskSettings(a0)
+	}
+	return baseMock{}.GetTicketDeskSettings(a0)
 }
 func (m mockClientAdapter) GetTicketSyncConnection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6132,6 +6196,14 @@ func (m mockClientAdapter) ListCloudDNSZones(a0 context.Context) (*client.CloudD
 	}
 	return baseMock{}.ListCloudDNSZones(a0)
 }
+func (m mockClientAdapter) ListCloudWaste(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListCloudWaste(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListCloudWaste(a0, a1)
+	}
+	return baseMock{}.ListCloudWaste(a0, a1)
+}
 func (m mockClientAdapter) ListCloudflareCredentials(a0 context.Context) (*client.CloudflareCredentialsListResult, error) {
 	if target, ok := m.target.(interface {
 		ListCloudflareCredentials(a0 context.Context) (*client.CloudflareCredentialsListResult, error)
@@ -6780,6 +6852,14 @@ func (m mockClientAdapter) ListOrganisationRestorePoints(a0 client.ListRestorePo
 	}
 	return baseMock{}.ListOrganisationRestorePoints(a0)
 }
+func (m mockClientAdapter) ListOrganisationRoles(a0 context.Context) ([]client.PagesOrganisationRole, error) {
+	if target, ok := m.target.(interface {
+		ListOrganisationRoles(a0 context.Context) ([]client.PagesOrganisationRole, error)
+	}); ok {
+		return target.ListOrganisationRoles(a0)
+	}
+	return baseMock{}.ListOrganisationRoles(a0)
+}
 func (m mockClientAdapter) ListOrganisationUsers(a0 string) ([]client.OrganisationUser, error) {
 	if target, ok := m.target.(interface {
 		ListOrganisationUsers(a0 string) ([]client.OrganisationUser, error)
@@ -6867,6 +6947,14 @@ func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a
 		return target.ListPagesDeployments(a0, a1, a2)
 	}
 	return baseMock{}.ListPagesDeployments(a0, a1, a2)
+}
+func (m mockClientAdapter) ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error) {
+	if target, ok := m.target.(interface {
+		ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error)
+	}); ok {
+		return target.ListPagesShareCandidates(a0, a1)
+	}
+	return baseMock{}.ListPagesShareCandidates(a0, a1)
 }
 func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSiteList, error) {
 	if target, ok := m.target.(interface {
@@ -7564,6 +7652,14 @@ func (m mockClientAdapter) ListTeamsChannels() (*client.TeamsChannelList, error)
 	}
 	return baseMock{}.ListTeamsChannels()
 }
+func (m mockClientAdapter) ListTicketChanges(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListTicketChanges(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListTicketChanges(a0, a1)
+	}
+	return baseMock{}.ListTicketChanges(a0, a1)
+}
 func (m mockClientAdapter) ListTicketEvents(a0 string, a1 int) (*client.TicketEventListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListTicketEvents(a0 string, a1 int) (*client.TicketEventListResponse, error)
@@ -7945,6 +8041,14 @@ func (m mockClientAdapter) PrepareServiceOwnerCredentialRotation(a0 context.Cont
 		return target.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
 	}
 	return baseMock{}.PrepareServiceOwnerCredentialRotation(a0, a1, a2)
+}
+func (m mockClientAdapter) PrepareServiceReconfiguration(a0 context.Context, a1 string, a2 client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceReconfiguration(a0 context.Context, a1 string, a2 client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
+	}); ok {
+		return target.PrepareServiceReconfiguration(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceReconfiguration(a0, a1, a2)
 }
 func (m mockClientAdapter) PrepareServiceRetirement(a0 context.Context, a1 string, a2 client.ServiceRetirementRequest) (*client.ServiceRetirement, error) {
 	if target, ok := m.target.(interface {
@@ -8357,6 +8461,14 @@ func (m mockClientAdapter) RemovePagesCustomDomain(a0 context.Context, a1 string
 		return target.RemovePagesCustomDomain(a0, a1, a2)
 	}
 	return baseMock{}.RemovePagesCustomDomain(a0, a1, a2)
+}
+func (m mockClientAdapter) RemovePagesGrant(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		RemovePagesGrant(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.RemovePagesGrant(a0, a1, a2)
+	}
+	return baseMock{}.RemovePagesGrant(a0, a1, a2)
 }
 func (m mockClientAdapter) RemoveStandaloneVM(a0 context.Context, a1 string, a2 string, a3 string, a4 bool) (*client.RemoveStandaloneVMResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -9513,6 +9625,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 		return target.SetPagesAlias(a0, a1, a2, a3)
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
+	if target, ok := m.target.(interface {
+		SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
+	}); ok {
+		return target.SetPagesRule(a0, a1)
+	}
+	return baseMock{}.SetPagesRule(a0, a1)
 }
 func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
 	if target, ok := m.target.(interface {
@@ -11087,6 +11207,22 @@ func (m mockClientAdapter) UpdateStackProfileDraft(a0 string, a1 client.UpdateSt
 		return target.UpdateStackProfileDraft(a0, a1)
 	}
 	return baseMock{}.UpdateStackProfileDraft(a0, a1)
+}
+func (m mockClientAdapter) UpdateTicket(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdateTicket(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
+	}); ok {
+		return target.UpdateTicket(a0, a1, a2)
+	}
+	return baseMock{}.UpdateTicket(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateTicketDeskSettings(a0 context.Context, a1 map[string]any) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdateTicketDeskSettings(a0 context.Context, a1 map[string]any) (json.RawMessage, error)
+	}); ok {
+		return target.UpdateTicketDeskSettings(a0, a1)
+	}
+	return baseMock{}.UpdateTicketDeskSettings(a0, a1)
 }
 func (m mockClientAdapter) UpdateTicketSyncConnection(a0 context.Context, a1 string, a2 client.TicketSyncConnectionRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -13955,6 +14091,15 @@ var _ interface {
 var _ interface {
 	StopOvhCluster(a0 string, a1 client.StopClusterOptions) (*client.StopOvhClusterResponse, error)
 } = (*ovhStopMock)(nil)
+var _ interface {
+	AddPagesGrants(a0 context.Context, a1 string, a2 client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+} = (*pagesSharingReadFails)(nil)
+var _ interface {
+	GetPagesSharing(a0 context.Context, a1 string) (*client.PagesSharing, error)
+} = (*pagesSharingReadFails)(nil)
+var _ interface {
+	ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error)
+} = (*pagesSharingReadFails)(nil)
 var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*patchCommandMock)(nil)

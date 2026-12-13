@@ -578,6 +578,25 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: the site or your organisation holds as many custom domains as it may (10 a site, 50 an organisation, verified or not); remove one it no longer needs with 'ankra pages domains remove <site> <hostname>'", action)
 	case client.PagesCodeDomainLookupFailed:
 		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
+	case client.PagesCodeSharingUnavailable:
+		return fmt.Errorf("%s: sharing Pages sites with named people, and the organisation's Pages rules, are not available for your organisation yet; nothing was changed", action)
+	case client.PagesCodeGrantSubjectInvalid, client.PagesCodeGrantKindUnavailable, client.PagesCodeGrantEndInvalid,
+		client.PagesCodeRuleInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesRefusalSentence(pagesRefusal)))
+	case client.PagesCodeGrantExists:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s; 'ankra pages sharing %s' lists who it is shared with", action,
+			pagesRefusalSentence(pagesRefusal), siteName))
+	case client.PagesCodeGrantLimit:
+		return fmt.Errorf("%s: %s; remove a grant it no longer needs with 'ankra pages unshare %s <subject>'", action,
+			pagesRefusalSentence(pagesRefusal), siteName)
+	case client.PagesCodeGrantNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s is not shared with that grant (it may have been removed already); 'ankra pages sharing %s' lists its grants", action, siteName, siteName))
+	case client.PagesCodeRulesStale:
+		return fmt.Errorf("%s: the organisation's Pages rules changed while this ran, and nothing was changed; check them with 'ankra pages rules' and run the command again", action)
+	case client.PagesCodePublicNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeRulesOrganisationOnly:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: the Pages rules hold every site of the organisation, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	case client.PagesCodeUsageOrganisationOnly:
 		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
@@ -585,6 +604,25 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return fmt.Errorf("%s: %s", action, message)
+}
+
+// pagesRefusalSentence is a refusal's sentence, followed by each refused
+// subject's own when the platform refused several.
+func pagesRefusalSentence(refusal *client.PagesError) string {
+	sentence := refusal.Message
+	if sentence == "" {
+		sentence = refusal.Code
+	}
+	if len(refusal.Refusals) < 2 {
+		return sentence
+	}
+	var builder strings.Builder
+	builder.WriteString(sentence)
+	for _, subject := range refusal.Refusals {
+		builder.WriteString("\n  - ")
+		builder.WriteString(subject.Message)
+	}
+	return builder.String()
 }
 
 func renderPagesSites(out io.Writer, sites []client.PagesSite) {
