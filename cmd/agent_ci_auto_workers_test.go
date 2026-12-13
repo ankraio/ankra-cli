@@ -220,7 +220,10 @@ func TestClusterAgentCISetWorkersCeilingAloneIsSentAlone(t *testing.T) {
 }
 
 func TestClusterAgentCISetWorkersCeilingZeroClearsIt(t *testing.T) {
-	mock := &agentCIMock{settings: newAgentCISettings()}
+	settings := newAgentCISettings()
+	fixed := client.AgentCIWorkerModeFixed
+	settings.CIWorkerMode = &fixed
+	mock := &agentCIMock{settings: settings}
 	if _, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers-ceiling",
 		"0"); runError != nil {
 		t.Fatalf("clearing the ceiling = %v", runError)
@@ -301,5 +304,16 @@ func TestClusterAgentCIGetShowsTheShadowDecision(t *testing.T) {
 		if _, isPresent := autoWorkers[field]; !isPresent {
 			t.Errorf("ci_auto_workers is missing %s:\n%s", field, output)
 		}
+	}
+}
+
+// A platform older than the ceiling answers a clear with neither the ceiling
+// nor the worker mode; the set must not report the clear as stored.
+func TestClusterAgentCISetWorkersCeilingClearOnAnOlderPlatformIsAnError(t *testing.T) {
+	mock := &agentCIMock{settings: newAgentCISettings()}
+	_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set", "--workers", "8",
+		"--workers-ceiling", "0")
+	if runError == nil || !strings.Contains(runError.Error(), "did not store --workers-ceiling 0") {
+		t.Fatalf("expected the unstored clear to be an error, got %v", runError)
 	}
 }

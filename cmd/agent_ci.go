@@ -840,11 +840,15 @@ func agentCIWorkerModeNotStored(update client.AgentCISettingsUpdate, settings *c
 
 // agentCIWorkerCeilingNotStored is the error for a write that named a ceiling
 // the answer does not carry. A cleared ceiling (0) is served as no ceiling,
-// which a platform older than the setting answers too, so only a ceiling
-// that was set is checked.
+// which a platform older than the setting answers too, so a clear is read as
+// stored only from a platform that answers the worker mode beside it.
 func agentCIWorkerCeilingNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
-	if update.CIWorkerCeiling == nil || *update.CIWorkerCeiling == 0 ||
-		(settings.CIWorkerCeiling != nil && *settings.CIWorkerCeiling == *update.CIWorkerCeiling) {
+	if update.CIWorkerCeiling == nil {
+		return nil
+	}
+	isCleared := *update.CIWorkerCeiling == 0 && settings.CIWorkerCeiling == nil && settings.CIWorkerMode != nil
+	isSet := settings.CIWorkerCeiling != nil && *settings.CIWorkerCeiling == *update.CIWorkerCeiling
+	if isCleared || isSet {
 		return nil
 	}
 	return fmt.Errorf("the platform did not store --workers-ceiling %d: it predates the worker ceiling; the "+
