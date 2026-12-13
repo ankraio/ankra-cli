@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.109.0 - 2026-12-13
+
 ### Added
 
 - **`ankra cluster agent ci set --workers auto` now switches a CI cluster to the automatic worker count, and `--workers shadow` and `--workers-ceiling <n>` are new.** Auto has Ankra keep the cluster's pipeline-step workers in step with the room its CI nodes have, moving in bounded steps once a minute and backing off when step pods wait unscheduled, start slowly or end as infrastructure errors, between a floor that keeps the merge train's front car running and the ceiling (1 to 128; 0 clears it). Shadow keeps the count you set and records what auto would choose. `ankra cluster agent ci get` shows the ceiling and the newest decision (chosen, allowed, room, floor, ceiling, what limited it, warnings, the reason, what would raise or lower it, and the last change), and `-o json` carries them as `ci_worker_ceiling` and `ci_auto_workers`. The "not available yet" message is gone; a platform that predates the mode is named as such. `--workers <n>` goes back to a fixed count.
