@@ -9396,13 +9396,13 @@ func (m mockClientAdapter) SetClusterDescription(a0 context.Context, a1 string, 
 	}
 	return baseMock{}.SetClusterDescription(a0, a1, a2)
 }
-func (m mockClientAdapter) SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error) {
+func (m mockClientAdapter) SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterEnvironmentResult, error) {
 	if target, ok := m.target.(interface {
-		SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
+		SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterEnvironmentResult, error)
 	}); ok {
-		return target.SetClusterEnvironment(a0, a1, a2, a3)
+		return target.SetClusterEnvironment(a0, a1, a2, a3, a4)
 	}
-	return baseMock{}.SetClusterEnvironment(a0, a1, a2, a3)
+	return baseMock{}.SetClusterEnvironment(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) SetClusterHostedLogShipping(a0 context.Context, a1 string, a2 bool) (*client.ClusterHostedLogs, error) {
 	if target, ok := m.target.(interface {
@@ -12034,7 +12034,7 @@ var _ interface {
 	GetCluster(a0 string) (client.ClusterListItem, error)
 } = (*applyEnvironmentMock)(nil)
 var _ interface {
-	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
+	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterEnvironmentResult, error)
 } = (*applyEnvironmentMock)(nil)
 var _ interface {
 	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
@@ -12775,7 +12775,7 @@ var _ interface {
 	SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
 } = (*clusterUpdateMock)(nil)
 var _ interface {
-	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterEnvironmentResult, error)
+	SetClusterEnvironment(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterEnvironmentResult, error)
 } = (*clusterUpdateMock)(nil)
 var _ interface {
 	GetClusterByID(a0 string) (client.ClusterListItem, error)

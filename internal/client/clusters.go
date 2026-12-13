@@ -618,17 +618,29 @@ type ClusterEnvironmentResult struct {
 	Criticality *string `json:"criticality,omitempty"`
 }
 
+// AddonAutofixReasonRequiredErrorCode is the error_code of the platform's
+// 422 when an environment write would leave the cluster where Ankra upgrades
+// its add-ons on its own (the organisation's "Security fixes for add-ons"
+// setting) and carried no reason. Nothing was changed: the same write with a
+// reason, by an organisation owner or admin, goes through.
+const AddonAutofixReasonRequiredErrorCode = "ADDON_AUTOFIX_REASON_REQUIRED"
+
 // SetClusterEnvironment writes a cluster's environment label and, when
 // criticality is not empty, the reporting level its insights are graded at,
 // in one transaction - the route the portal's environment control uses. An
-// empty criticality is not sent, which leaves the stored level as it is. Like
-// the reconcile route, it serves every cluster kind despite "imported" in
-// its path.
-func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string) (*ClusterEnvironmentResult, error) {
+// empty criticality is not sent, which leaves the stored level as it is. A
+// reason that is not empty is sent as the one line the platform keeps in the
+// audit log when the write needs one (AddonAutofixReasonRequiredErrorCode).
+// Like the reconcile route, it serves every cluster kind despite "imported"
+// in its path.
+func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string, reason string) (*ClusterEnvironmentResult, error) {
 	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/environment", c.BaseURL, neturl.PathEscape(clusterID))
 	payload := map[string]any{"environment": environment}
 	if criticality != "" {
 		payload["criticality"] = criticality
+	}
+	if reason != "" {
+		payload["reason"] = reason
 	}
 	var result ClusterEnvironmentResult
 	if err := c.sendJSONContext(ctx, http.MethodPatch, url, payload, &result); err != nil {

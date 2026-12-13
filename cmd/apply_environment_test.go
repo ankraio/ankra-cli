@@ -62,9 +62,10 @@ func (mock *applyEnvironmentMock) ApplyCluster(_ context.Context, request client
 }
 
 func (mock *applyEnvironmentMock) SetClusterEnvironment(_ context.Context, clusterID string, environment string,
-	criticality string) (*client.ClusterEnvironmentResult, error) {
+	criticality string, reason string) (*client.ClusterEnvironmentResult, error) {
 	mock.events = append(mock.events, "environment")
-	mock.updates = append(mock.updates, clusterUpdateCall{clusterID: clusterID, environment: environment, criticality: criticality})
+	mock.updates = append(mock.updates, clusterUpdateCall{clusterID: clusterID, environment: environment,
+		criticality: criticality, reason: reason})
 	if mock.updateError != nil {
 		return nil, mock.updateError
 	}
@@ -375,6 +376,25 @@ func TestApplyReportsARefusedEnvironmentChange(t *testing.T) {
 	}
 	if len(mock.applied) != 1 {
 		t.Errorf("the configuration is applied first, applied %d times", len(mock.applied))
+	}
+}
+
+// A change that needs a reason says the configuration was applied, that the
+// label stayed, and the command that makes the change: a file carries none.
+func TestApplyNamesTheCommandForAChangeThatNeedsAReason(t *testing.T) {
+	mock := &applyEnvironmentMock{stored: storedEdgeCluster("production", "default"), updateError: reasonRequiredError()}
+	_, _, executeError := runApplyCommand(t, mock, applyEnvironmentDocument("  environment: staging\n"))
+	if executeError == nil {
+		t.Fatal("a refused environment change must fail the command")
+	}
+	for _, want := range []string{"the configuration was applied", "kept its environment 'production'",
+		`ankra cluster update eu-edge --environment staging --reason "<one line>"`} {
+		if !strings.Contains(executeError.Error(), want) {
+			t.Errorf("the refusal should say %q: %v", want, executeError)
+		}
+	}
+	if len(mock.updates) != 1 || mock.updates[0].reason != "" {
+		t.Errorf("a cluster file carries no reason, sent %+v", mock.updates)
 	}
 }
 

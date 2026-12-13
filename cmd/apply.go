@@ -461,7 +461,12 @@ func applyDeclaredEnvironment(cmd *cobra.Command, change *declaredEnvironmentCha
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
-	result, updateError := apiClient.SetClusterEnvironment(ctx, change.clusterID, change.to, change.criticality)
+	result, updateError := apiClient.SetClusterEnvironment(ctx, change.clusterID, change.to, change.criticality, "")
+	if isEnvironmentReasonRequired(updateError) {
+		return fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): %w\nA cluster file carries no reason. To make the change: ankra cluster update %s --environment %s --reason \"<one line>\"",
+			change.clusterName, describeEnvironmentLabel(change.from), change.to, updateError,
+			shellWordOrQuoted(change.clusterName), shellWordOrQuoted(change.to))
+	}
 	if updateError != nil {
 		return fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): %w",
 			change.clusterName, describeEnvironmentLabel(change.from), change.to, updateError)
