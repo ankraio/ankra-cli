@@ -179,12 +179,106 @@ func findPipelineRepositoryByIdentity(requestContext context.Context, owner stri
 		maxPipelineRepositoryLookupPages, owner, name)
 }
 
+// printPipelineTrainDiscards prints what the train threw away in the last 24
+// hours - the passes lost and the running tests stopped, by reason - and its
+// newest activity rows: each result thrown away and each move to the front.
+// A platform that does not record them answers neither, and nothing is
+// printed: that is not known, which is not the same as nothing thrown away.
+func printPipelineTrainDiscards(output io.Writer, discards *client.PipelineMergeTrainDiscards,
+	activity []client.PipelineMergeTrainActivity) {
+	if discards == nil {
+		return
+	}
+	if discards.PassesLost == 0 && discards.RunsStopped == 0 {
+		_, _ = fmt.Fprintln(output, "\nResults thrown away in the last 24 hours: none.")
+	} else {
+		reasons := make([]string, 0, len(discards.ByReason))
+		for _, count := range discards.ByReason {
+			reasons = append(reasons, fmt.Sprintf("%s: %s", count.Reason,
+				pipelineTrainDiscardCount(count.PassesLost, count.RunsStopped)))
+		}
+		_, _ = fmt.Fprintf(output, "\nResults thrown away in the last 24 hours: %s.\n",
+			pipelineTrainDiscardCount(discards.PassesLost, discards.RunsStopped))
+		if len(reasons) > 0 {
+			_, _ = fmt.Fprintf(output, "By reason: %s.\n", strings.Join(reasons, "; "))
+		}
+	}
+	if len(activity) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(output, "\nRecent activity:")
+	writer := table.NewWriter()
+	writer.SetOutputMirror(output)
+	writer.SetStyle(table.StyleRounded)
+	writer.AppendHeader(table.Row{"WHEN", "PULL REQUEST", "WHAT", "WHY"})
+	for _, row := range activity {
+		writer.AppendRow(table.Row{row.RecordedAt, fmt.Sprintf("#%d", row.PullRequestNumber),
+			pipelineTrainActivityWhat(row), pipelineTrainActivityWhy(row)})
+	}
+	writer.Render()
+}
+
+// pipelineTrainDiscardCount words how many passes were lost and how many
+// running tests were stopped.
+func pipelineTrainDiscardCount(passesLost int, runsStopped int) string {
+	return fmt.Sprintf("%s lost, %s stopped", pluralize(passesLost, "pass", "passes"),
+		pluralize(runsStopped, "running test", "running tests"))
+}
+
+// pipelineTrainActivityWhat says what one activity row records.
+func pipelineTrainActivityWhat(row client.PipelineMergeTrainActivity) string {
+	if row.Kind == "front" {
+		if row.Reason == "cancel_running" {
+			return "moved ahead of the running cars"
+		}
+		return "moved behind the last car"
+	}
+	switch {
+	case row.PassLost && row.RunStopped:
+		return "pass lost, running test stopped"
+	case row.PassLost:
+		return "pass lost"
+	case row.RunStopped:
+		return "running test stopped"
+	}
+	return row.Kind
+}
+
+// pipelineTrainActivityWhy says why: the reason of a result thrown away, or
+// who made a move to the front and what it was worked out to cost.
+func pipelineTrainActivityWhy(row client.PipelineMergeTrainActivity) string {
+	if row.Kind != "front" {
+		return row.Reason
+	}
+	requestedBy := "someone"
+	if row.RequestedBy != nil && *row.RequestedBy != "" {
+		requestedBy = *row.RequestedBy
+	}
+	if row.CarsRebuilt == 0 && row.RunsStopped == 0 && row.PassesLost == 0 {
+		return "by " + requestedBy + ", at no cost"
+	}
+	return fmt.Sprintf("by %s, at the cost of %s rebuilt, %s", requestedBy,
+		pluralize(row.CarsRebuilt, "car", "cars"), pipelineTrainDiscardCount(row.PassesLost, row.RunsStopped))
+}
+
 func newPipelineTrainListCommand() *cobra.Command {
 	listCommand := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "Show the merge train in order, and what recently left it",
-		Args:    cobra.NoArgs,
+		Long: `Show the merge train in order, and what recently left it.
+
+After the train and the pull requests that recently left it, the list says
+what the train threw away in the last 24 hours: how many pull requests lost a
+pass and how many running tests were stopped, by reason, and the newest
+events, each result thrown away and each move to the front. A result is
+thrown away when the train takes the car from a pull request that had passed,
+or stops a run that was still testing it: "base_moved" is someone merging
+around the train, "fronted" a pull request moved ahead of the running cars
+with 'front --cancel-running', "predecessor_changed" a pull request ahead that
+left or was rebuilt. A platform that does not record this prints nothing
+about it.`,
+		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			selector, selectorError := resolvePipelineTrainSelector(command)
 			if selectorError != nil {
@@ -258,6 +352,7 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 		}
 		writer.Render()
 	}
+	printPipelineTrainDiscards(output, train.Discards, train.Activity)
 	if len(train.AutoAdmitDecisions) > 0 {
 		_, _ = fmt.Fprintln(output, "\nAuto-admit's latest decisions:")
 		writer := table.NewWriter()

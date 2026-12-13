@@ -286,6 +286,53 @@ type PipelineMergeTrain struct {
 	// Main is the base branch as red main mode last read it; nil from a
 	// platform that predates red main mode.
 	Main *PipelineMergeTrainMain `json:"main,omitempty" yaml:"main,omitempty"`
+	// Discards is the results the train threw away in the last 24 hours; nil
+	// from a platform that does not record them, which is not the same as a
+	// train that threw nothing away. Activity is its newest activity rows,
+	// newest first: each result thrown away and each move to the front.
+	Discards *PipelineMergeTrainDiscards  `json:"discards,omitempty" yaml:"discards,omitempty"`
+	Activity []PipelineMergeTrainActivity `json:"activity,omitempty" yaml:"activity,omitempty"`
+}
+
+// PipelineMergeTrainDiscards is the results a merge train threw away since
+// Since: how many pull requests lost a pass and how many car runs were
+// stopped while testing, in total and by reason, the costliest reason first.
+// A result is thrown away when the train takes the car from a pull request
+// that had passed, or stops a run still testing it.
+type PipelineMergeTrainDiscards struct {
+	Since       string                             `json:"since" yaml:"since"`
+	PassesLost  int                                `json:"passes_lost" yaml:"passes_lost"`
+	RunsStopped int                                `json:"runs_stopped" yaml:"runs_stopped"`
+	ByReason    []PipelineMergeTrainDiscardsReason `json:"by_reason" yaml:"by_reason"`
+}
+
+// PipelineMergeTrainDiscardsReason is the results thrown away for one reason:
+// the reason the car was taken for, or "fronted" for a pull request moved
+// ahead of the running cars.
+type PipelineMergeTrainDiscardsReason struct {
+	Reason      string `json:"reason" yaml:"reason"`
+	PassesLost  int    `json:"passes_lost" yaml:"passes_lost"`
+	RunsStopped int    `json:"runs_stopped" yaml:"runs_stopped"`
+}
+
+// PipelineMergeTrainActivity is one row of a merge train's activity record.
+// Kind "discard" is a result thrown away: Reason says why, PassLost and
+// RunStopped what was lost. Kind "front" is a move to the front: Reason is
+// "keep_running" or "cancel_running", RequestedBy who asked, and the three
+// counts what the move was worked out to cost when it was made.
+type PipelineMergeTrainActivity struct {
+	Kind              string  `json:"kind" yaml:"kind"`
+	EntryID           string  `json:"entry_id" yaml:"entry_id"`
+	PullRequestNumber int64   `json:"pull_request_number" yaml:"pull_request_number"`
+	Reason            string  `json:"reason" yaml:"reason"`
+	PassLost          bool    `json:"pass_lost" yaml:"pass_lost"`
+	RunStopped        bool    `json:"run_stopped" yaml:"run_stopped"`
+	PipelineRunID     *string `json:"pipeline_run_id" yaml:"pipeline_run_id"`
+	RequestedBy       *string `json:"requested_by" yaml:"requested_by"`
+	CarsRebuilt       int     `json:"cars_rebuilt" yaml:"cars_rebuilt"`
+	RunsStopped       int     `json:"runs_stopped" yaml:"runs_stopped"`
+	PassesLost        int     `json:"passes_lost" yaml:"passes_lost"`
+	RecordedAt        string  `json:"recorded_at" yaml:"recorded_at"`
 }
 
 // PipelineMergeTrainMain is the base branch under red main mode: whether it

@@ -1139,3 +1139,31 @@ func TestSetPipelineMergeTrainSettingsSurfacesThePlatformsRefusal(t *testing.T) 
 		}
 	}
 }
+
+func TestGetPipelineMergeTrainDecodesWhatTheTrainThrewAway(t *testing.T) {
+	answer := `{"repository_id":"repo-1","settings":{"enabled":true,"max_cars":5},"entries":[],"recent":[]}`
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, answer)
+	})
+	selector := PipelineSelector{RepositoryID: "repo-1"}
+	older, err := testClient.GetPipelineMergeTrain(context.Background(), selector)
+	if err != nil || older.Discards != nil || len(older.Activity) != 0 {
+		t.Fatalf("a platform that records none of it answers neither, got %+v %v", older, err)
+	}
+	answer = `{"repository_id":"repo-1","settings":{"enabled":true,"max_cars":5},"entries":[],"recent":[],
+		"discards":{"since":"2026-12-12T03:00:00Z","passes_lost":5,"runs_stopped":2,
+			"by_reason":[{"reason":"fronted","passes_lost":5,"runs_stopped":2}]},
+		"activity":[{"kind":"front","entry_id":"entry-9","pull_request_number":7903,"reason":"cancel_running",
+			"pass_lost":false,"run_stopped":false,"pipeline_run_id":null,"requested_by":"user:one",
+			"cars_rebuilt":15,"runs_stopped":2,"passes_lost":5,"recorded_at":"2026-12-12T23:22:49Z"}]}`
+	train, err := testClient.GetPipelineMergeTrain(context.Background(), selector)
+	if err != nil || train.Discards == nil || train.Discards.PassesLost != 5 || train.Discards.RunsStopped != 2 ||
+		len(train.Discards.ByReason) != 1 || train.Discards.ByReason[0].Reason != "fronted" {
+		t.Fatalf("the discards are decoded, got %+v %v", train.Discards, err)
+	}
+	if len(train.Activity) != 1 || train.Activity[0].Kind != "front" || train.Activity[0].RequestedBy == nil ||
+		*train.Activity[0].RequestedBy != "user:one" || train.Activity[0].CarsRebuilt != 15 ||
+		train.Activity[0].PipelineRunID != nil {
+		t.Fatalf("the activity is decoded, got %+v", train.Activity)
+	}
+}

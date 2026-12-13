@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline train list` says what the merge train threw away.** After the train and the pull requests that recently left it, the list now prints how many pull requests lost a pass and how many running tests were stopped in the last 24 hours, by reason, and the newest events: each result thrown away and each move to the front, with who made the move and what it cost. A result is thrown away when the train takes the car from a pull request that had passed, or stops a run still testing it, for example when someone merges around the train (`base_moved`) or moves a pull request ahead of the running cars (`fronted`). `-o json` carries it under `discards` and `activity`. A platform that does not record this prints nothing about it.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
