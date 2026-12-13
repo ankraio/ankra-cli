@@ -11933,6 +11933,12 @@ var _ interface {
 	RollbackApplicationDataMigrationRun(a0 context.Context, a1 string, a2 string) (*client.DataMigrationRun, error)
 } = (*applicationDataMigrationMock)(nil)
 var _ interface {
+	GetApplicationDemoConfig(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*applicationDemoConfigMock)(nil)
+var _ interface {
+	UpdateApplicationDemoConfig(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error)
+} = (*applicationDemoConfigMock)(nil)
+var _ interface {
 	DeployApplicationDemo(a0 context.Context, a1 string, a2 client.DeployApplicationDemoRequest) (json.RawMessage, error)
 } = (*applicationDemoMock)(nil)
 var _ interface {
@@ -12012,6 +12018,9 @@ var _ interface {
 } = (*applicationPipelineConvertMock)(nil)
 var _ interface {
 	GetApplicationAIConfig(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*applicationPreviewsMock)(nil)
+var _ interface {
+	GetApplicationDemoConfig(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationPreviewsMock)(nil)
 var _ interface {
 	UpdateApplicationAIConfig(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error)
