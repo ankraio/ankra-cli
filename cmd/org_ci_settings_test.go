@@ -1651,3 +1651,163 @@ func TestRunOrgCISettingsGet_AGPUReadFailureIsReportedOnStderr(t *testing.T) {
 }
 
 func gpuCountPointer(value int) *int { return &value }
+
+// --pool-member-away is written alone and as typed, for each of its three
+// values: a set that also restated a neighbouring setting would reset it.
+func TestRunOrgCISettingsSet_WritesThePoolMemberAway(t *testing.T) {
+	for _, poolMemberAway := range client.CIPoolMemberAwayModes {
+		t.Run(poolMemberAway, func(t *testing.T) {
+			stored := defaultCISettings()
+			stored.PoolMemberAway = poolMemberAway
+			mock := &orgCISettingsMock{settings: stored}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--pool-member-away", " "+poolMemberAway+" ")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			changes := mock.updateSeen[0]
+			if changes["ci_pool_member_away"] != poolMemberAway {
+				t.Errorf("ci_pool_member_away = %v, want %s", changes["ci_pool_member_away"], poolMemberAway)
+			}
+			if len(changes) != 1 {
+				t.Errorf("only the pool member away setting may be written, got %v", changes)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteThePoolMemberAwayWhenUntouched(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "12")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if _, isPresent := mock.updateSeen[0]["ci_pool_member_away"]; isPresent {
+		t.Errorf("an untouched --pool-member-away must not be written, got %v", mock.updateSeen[0])
+	}
+}
+
+func TestRunOrgCISettingsSet_NamesTheVocabularyForAnUnknownPoolMemberAwayValue(t *testing.T) {
+	for _, poolMemberAway := range []string{"enabled", "true", ""} {
+		t.Run("value "+poolMemberAway, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--pool-member-away", poolMemberAway)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(), "--pool-member-away must be off, shadow or on") {
+				t.Errorf("error = %v, want the vocabulary named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+// A platform that predates the setting ignores it when another setting rides
+// along and answers without ci_pool_member_away. The write must not read as
+// "away is on": the answer is printed and the command fails naming the flag.
+func TestRunOrgCISettingsSet_SaysWhenThePlatformDidNotStoreThePoolMemberAway(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "set",
+		"--pool-member-away", "on", "--max-parallel-runs", "12")
+	if executeError == nil {
+		t.Fatalf("a setting the platform did not store must fail the command, output: %s", output)
+	}
+	if !strings.Contains(executeError.Error(), "the platform did not store --pool-member-away on") {
+		t.Errorf("error = %v, want the unstored flag named", executeError)
+	}
+	if !strings.Contains(output, "Max parallel runs:       4") || strings.Contains(output, "Pool member away:") {
+		t.Errorf("the platform's answer is printed without a setting it did not store:\n%s", output)
+	}
+}
+
+// `get` says beside each value how a member that drops out is treated, and
+// -o json carries the value as the platform returned it.
+func TestRunOrgCISettingsGet_ShowsThePoolMemberAway(t *testing.T) {
+	for poolMemberAway, wantLine := range map[string]string{
+		client.CIPoolMemberAwayOff:    "Pool member away:        off (a CI pool member that drops out is treated as before)",
+		client.CIPoolMemberAwayShadow: "Pool member away:        shadow (as off; what on would have done is recorded)",
+		client.CIPoolMemberAwayOn: "Pool member away:        on (a CI pool member that drops out is away, not " +
+			"failing: it takes no new work, its steps run on another member, and it comes back on a ramp)",
+		"a-later-value": "Pool member away:        a-later-value",
+	} {
+		t.Run(poolMemberAway, func(t *testing.T) {
+			settings := defaultCISettings()
+			settings.PoolMemberAway = poolMemberAway
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, "\n"+wantLine+"\n") {
+				t.Errorf("get output must show %q:\n%s", wantLine, output)
+			}
+
+			jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+			if jsonError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+			}
+			var decoded map[string]any
+			if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+				t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+			}
+			if decoded["ci_pool_member_away"] != poolMemberAway {
+				t.Errorf("ci_pool_member_away = %v, want %s as the platform returned it",
+					decoded["ci_pool_member_away"], poolMemberAway)
+			}
+		})
+	}
+}
+
+// A platform that predates the setting sends no ci_pool_member_away: `get`
+// prints no line for it and -o json leaves the key out, never an "off" the
+// platform did not say.
+func TestRunOrgCISettingsGet_OlderPlatformShowsNoPoolMemberAwayLine(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "Pool member away") {
+		t.Errorf("a platform that sends no setting must not show the line:\n%s", output)
+	}
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	if strings.Contains(jsonOutput, "ci_pool_member_away") {
+		t.Errorf("an unreported ci_pool_member_away must be absent, not invented: %s", jsonOutput)
+	}
+}
+
+// The flag's help and the set help both name all three values and say what
+// on does to a member that drops out.
+func TestOrgCISettingsSetHelp_ExplainsThePoolMemberAway(t *testing.T) {
+	registered := orgCISettingsSetCmd.Flags().Lookup("pool-member-away")
+	if registered == nil {
+		t.Fatalf("--pool-member-away is not registered")
+	}
+	for _, want := range append([]string{"away rather than failing", "comes back on a ramp"},
+		client.CIPoolMemberAwayModes...) {
+		if !strings.Contains(registered.Usage, want) {
+			t.Errorf("--pool-member-away help must say %q, got %q", want, registered.Usage)
+		}
+	}
+	help := orgCISettingsSetCmd.Long
+	for _, want := range []string{
+		"ankra org ci-settings set --pool-member-away on",
+		"the steps it held run on another member within minutes",
+		"shadow treats the member as off does",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the set help must say %q, got:\n%s", want, help)
+		}
+	}
+}

@@ -95,6 +95,14 @@ type OrganisationCISettings struct {
 	// after it was created. False, Ankra's default, counts from creation. It
 	// is absent from a platform that predates it rather than reading as false.
 	RunBudgetFromFirstDispatch *bool `json:"ci_run_budget_from_first_dispatch,omitempty" yaml:"ci_run_budget_from_first_dispatch,omitempty"`
+	// PoolMemberAway is how a CI pool member that drops out is treated: off
+	// (Ankra's default; as before), shadow (as off, with what on would have
+	// done recorded) or on (a member whose agent stops checking in, or whose
+	// steps stop starting, is away rather than failing: it takes no new work,
+	// the steps it held run on another member, and it comes back on a ramp).
+	// It is absent from a platform that predates it rather than reading as
+	// empty.
+	PoolMemberAway string `json:"ci_pool_member_away,omitempty" yaml:"ci_pool_member_away,omitempty"`
 	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
 	// a run whose largest step no node of the pipeline cluster can hold moves
 	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
@@ -185,6 +193,26 @@ const (
 var CIRunAdmissionModes = []string{
 	CIRunAdmissionFixed, CIRunAdmissionShadow, CIRunAdmissionCapacity, CIRunAdmissionResources,
 }
+
+// The pool-member-away vocabulary: how a CI pool member that drops out is
+// treated.
+const (
+	// CIPoolMemberAwayOff treats a member that drops out as before. It is
+	// Ankra's default.
+	CIPoolMemberAwayOff = "off"
+	// CIPoolMemberAwayShadow treats it as off does and records what on would
+	// have done, changing nothing.
+	CIPoolMemberAwayShadow = "shadow"
+	// CIPoolMemberAwayOn makes a member whose agent stops checking in, or
+	// whose steps stop starting, away rather than failing: it takes no new
+	// work, the steps it held run on another member within minutes, and it
+	// takes its workers back on a ramp when it returns.
+	CIPoolMemberAwayOn = "on"
+)
+
+// CIPoolMemberAwayModes lists the pool-member-away values in the order help
+// text and refusals name them.
+var CIPoolMemberAwayModes = []string{CIPoolMemberAwayOff, CIPoolMemberAwayShadow, CIPoolMemberAwayOn}
 
 // The pull request ageing bounds, mirroring enginekit/cisettings: zero is
 // off, and a day is the longest a run can usefully be asked to wait before it
@@ -287,6 +315,12 @@ type OrganisationCICapacity struct {
 // IsFull says every one of its workers is taken. Priority is the member's
 // tier, filled before every lower one; nil from a platform that predates
 // priorities.
+//
+// Opportunistic says the member is expected to come and go, and MemberState
+// is whether the pool sends it work, since when and what happens next. Both
+// are nil from a platform that predates them, and MemberState is also nil
+// when the platform read no state for the member: neither is "in placement",
+// and both stay out of structured output then.
 type OrganisationCICapacityMember struct {
 	ClusterID     string `json:"cluster_id" yaml:"cluster_id"`
 	ClusterName   string `json:"cluster_name" yaml:"cluster_name"`
@@ -307,10 +341,59 @@ type OrganisationCICapacityMember struct {
 	// The state is "blocked", "none_observed" or "unknown"; an empty list
 	// with "unknown" is not "nothing is wrong". All four are absent from a
 	// platform that predates them and stay out of structured output then.
-	WaitingSteps               *int                            `json:"waiting_steps,omitempty" yaml:"waiting_steps,omitempty"`
-	ScaleUpBlockers            []OrganisationCICapacityBlocker `json:"scale_up_blockers,omitempty" yaml:"scale_up_blockers,omitempty"`
-	ScaleUpBlockersState       string                          `json:"scale_up_blockers_state,omitempty" yaml:"scale_up_blockers_state,omitempty"`
-	ScaleUpBlockersUnavailable *string                         `json:"scale_up_blockers_unavailable,omitempty" yaml:"scale_up_blockers_unavailable,omitempty"`
+	WaitingSteps               *int                               `json:"waiting_steps,omitempty" yaml:"waiting_steps,omitempty"`
+	ScaleUpBlockers            []OrganisationCICapacityBlocker    `json:"scale_up_blockers,omitempty" yaml:"scale_up_blockers,omitempty"`
+	ScaleUpBlockersState       string                             `json:"scale_up_blockers_state,omitempty" yaml:"scale_up_blockers_state,omitempty"`
+	ScaleUpBlockersUnavailable *string                            `json:"scale_up_blockers_unavailable,omitempty" yaml:"scale_up_blockers_unavailable,omitempty"`
+	Opportunistic              *bool                              `json:"opportunistic,omitempty" yaml:"opportunistic,omitempty"`
+	MemberState                *OrganisationCICapacityMemberState `json:"member_state,omitempty" yaml:"member_state,omitempty"`
+}
+
+// The states of a CI pool member, as OrganisationCICapacityMemberState.State
+// carries them.
+const (
+	// CIMemberStateInPlacement takes work as usual.
+	CIMemberStateInPlacement = "in_placement"
+	// CIMemberStateAway takes no new work: its agent stopped checking in, or
+	// its steps stopped starting.
+	CIMemberStateAway = "away"
+	// CIMemberStateReturning is back and takes a growing share of its workers.
+	CIMemberStateReturning = "returning"
+	// CIMemberStateFailing loses steps while its agent is connected, and is
+	// cooling down.
+	CIMemberStateFailing = "failing"
+	// CIMemberStateProbing is failing and takes probe runs.
+	CIMemberStateProbing = "probing"
+	// CIMemberStateUnknown has no fresh reading.
+	CIMemberStateUnknown = "unknown"
+)
+
+// Why an away or returning CI pool member went away, as
+// OrganisationCICapacityMemberState.Reason carries it.
+const (
+	CIMemberAwayReasonAgentSilent      = "agent_silent"
+	CIMemberAwayReasonStepsNotStarting = "steps_not_starting"
+)
+
+// OrganisationCICapacityMemberState is one CI pool member's state as the pool
+// reads it. Reason is why an away or returning member went away and nil
+// otherwise. Since is when the absence began (away), when the member came
+// back (returning) or when it was found failing (failing, probing), as the
+// platform sent it. SharePercent is the share of its CI workers the member
+// may hold: 0 while away, rising to 100 while returning, 100 otherwise.
+// RescuedSteps is how many steps it held that its current absence had run on
+// another member, or under shadow would have. Next is what happens next in a
+// sentence, nil for a member in placement. IsEnforced is false when the
+// reading was only recorded (ci_pool_member_away is shadow) and no placement
+// or step was changed.
+type OrganisationCICapacityMemberState struct {
+	State        string  `json:"state" yaml:"state"`
+	Reason       *string `json:"reason" yaml:"reason"`
+	Since        *string `json:"since" yaml:"since"`
+	SharePercent int     `json:"share_percent" yaml:"share_percent"`
+	RescuedSteps int     `json:"rescued_steps" yaml:"rescued_steps"`
+	Next         *string `json:"next" yaml:"next"`
+	IsEnforced   bool    `json:"is_enforced" yaml:"is_enforced"`
 }
 
 // OrganisationCICapacityBlocker is one reason a CI pool member is not

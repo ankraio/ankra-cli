@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 // the request itself, because a typo here fails only against a real platform.
 func TestOrganisationCIPoolLaneParity(t *testing.T) {
 	weight, priority := 150, 10
+	isOpportunistic, isOrdinary := true, false
 	lanes := []struct {
 		name       string
 		wantMethod string
@@ -34,7 +36,7 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			name: "add with a weight sends it, and a 201 is success", wantMethod: http.MethodPut,
 			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"weight":150}`, status: http.StatusCreated,
 			call: func(testClient *Client) error {
-				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight, nil)
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight, nil, nil)
 				return setError
 			},
 		},
@@ -42,7 +44,7 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			name: "add with a priority sends it alone", wantMethod: http.MethodPut,
 			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"priority":10}`, status: http.StatusOK,
 			call: func(testClient *Client) error {
-				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, &priority)
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, &priority, nil)
 				return setError
 			},
 		},
@@ -52,7 +54,37 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			status: http.StatusOK,
 			call: func(testClient *Client) error {
 				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight,
-					&priority)
+					&priority, nil)
+				return setError
+			},
+		},
+		{
+			name: "add marking the member opportunistic sends the flag alone", wantMethod: http.MethodPut,
+			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"opportunistic":true}`,
+			status: http.StatusOK,
+			call: func(testClient *Client) error {
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil,
+					&isOpportunistic)
+				return setError
+			},
+		},
+		{
+			name: "add clearing the mark sends an explicit false", wantMethod: http.MethodPut,
+			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", wantBody: `{"opportunistic":false}`,
+			status: http.StatusOK,
+			call: func(testClient *Client) error {
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil,
+					&isOrdinary)
+				return setError
+			},
+		},
+		{
+			name: "add with all three sends all three", wantMethod: http.MethodPut,
+			wantPath: "/api/v1/org/ci-settings/pool/cluster-1",
+			wantBody: `{"opportunistic":true,"priority":10,"weight":150}`, status: http.StatusOK,
+			call: func(testClient *Client) error {
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight,
+					&priority, &isOpportunistic)
 				return setError
 			},
 		},
@@ -60,7 +92,7 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 			name: "add without a weight sends no body", wantMethod: http.MethodPut,
 			wantPath: "/api/v1/org/ci-settings/pool/cluster-1", status: http.StatusOK,
 			call: func(testClient *Client) error {
-				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil)
+				_, setError := testClient.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil, nil)
 				return setError
 			},
 		},
@@ -81,7 +113,8 @@ func TestOrganisationCIPoolLaneParity(t *testing.T) {
 				body, _ := io.ReadAll(request.Body)
 				seenBody = string(body)
 				jsonResponse(t, writer, lane.status, OrganisationCIPool{IsPooled: true,
-					Members: []OrganisationCIPoolMember{{ClusterID: "cluster-1", Weight: 150, Priority: &priority}}})
+					Members: []OrganisationCIPoolMember{{ClusterID: "cluster-1", Weight: 150, Priority: &priority,
+						Opportunistic: &isOpportunistic}}})
 			})
 			if callError := lane.call(testClient); callError != nil {
 				t.Fatalf("call error = %v", callError)
@@ -106,12 +139,65 @@ func TestSetOrganisationCIPoolMemberReportsAPlatformWithoutPriorities(t *testing
 	})
 	priority := 10
 	if _, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil,
-		&priority); !errors.Is(setError, ErrCIPoolPriorityUnsupported) {
+		&priority, nil); !errors.Is(setError, ErrCIPoolPriorityUnsupported) {
 		t.Errorf("a priority the platform did not store is reported, got %v", setError)
 	}
-	pool, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil)
+	pool, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil, nil)
 	if setError != nil || pool.Members[0].Priority != nil {
 		t.Errorf("a write without a priority succeeds and reads none, got %+v, %v", pool, setError)
+	}
+}
+
+// A platform that predates opportunistic members stores the rest of a write
+// and ignores the flag, answering a pool without it: that is reported, not
+// read as a member that was marked. A write that names no flag is unaffected,
+// and the pool it reads carries none rather than a false.
+func TestSetOrganisationCIPoolMemberReportsAPlatformWithoutOpportunisticMembers(t *testing.T) {
+	older := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write([]byte(`{"is_pooled":true,"members":[{"cluster_id":"cluster-1",` +
+			`"cluster_name":"ci-laptop","weight":100,"priority":0,"is_primary":false,"is_listed":true,` +
+			`"created_at":null}]}`))
+	})
+	for _, isOpportunistic := range []bool{true, false} {
+		if _, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", nil, nil,
+			&isOpportunistic); !errors.Is(setError, ErrCIPoolOpportunisticUnsupported) {
+			t.Errorf("a flag (%t) the platform did not store is reported, got %v", isOpportunistic, setError)
+		}
+	}
+	weight := 150
+	pool, setError := older.SetOrganisationCIPoolMember(context.Background(), "cluster-1", &weight, nil, nil)
+	if setError != nil || pool.Members[0].Opportunistic != nil {
+		t.Fatalf("a write without the flag succeeds and reads none, got %+v, %v", pool, setError)
+	}
+	encoded, _ := json.Marshal(pool)
+	if strings.Contains(string(encoded), "opportunistic") {
+		t.Errorf("an older platform's pool must not grow an opportunistic key: %s", encoded)
+	}
+}
+
+// A platform that stores the flag answers it on every member, false included,
+// and the pool carries it as sent.
+func TestGetOrganisationCIPoolDecodesTheOpportunisticFlag(t *testing.T) {
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write([]byte(`{"is_pooled":true,"members":[` +
+			`{"cluster_id":"c-1","cluster_name":"ci-hel1","weight":100,"priority":0,"weight_auto":true,` +
+			`"opportunistic":false,"is_primary":true,"is_listed":false,"created_at":null},` +
+			`{"cluster_id":"c-2","cluster_name":"ci-laptop","weight":100,"priority":0,"weight_auto":true,` +
+			`"opportunistic":true,"is_primary":false,"is_listed":true,"created_at":"2026-12-13T09:00:00Z"}]}`))
+	})
+	pool, getError := testClient.GetOrganisationCIPool(context.Background())
+	if getError != nil {
+		t.Fatalf("get error = %v", getError)
+	}
+	primary, laptop := pool.Members[0], pool.Members[1]
+	if primary.Opportunistic == nil || *primary.Opportunistic || laptop.Opportunistic == nil ||
+		!*laptop.Opportunistic {
+		t.Errorf("opportunistic = %v and %v, want false and true", primary.Opportunistic, laptop.Opportunistic)
+	}
+	encoded, _ := json.Marshal(pool)
+	if !strings.Contains(string(encoded), `"opportunistic":false`) ||
+		!strings.Contains(string(encoded), `"opportunistic":true`) {
+		t.Errorf("the pool carries each member's flag, false included: %s", encoded)
 	}
 }
 
@@ -289,5 +375,57 @@ func TestPipelineRepositoryWithoutAutomaticRerunDecodesAsUnknown(t *testing.T) {
 	encoded, _ := json.Marshal(repository)
 	if strings.Contains(string(encoded), "automatic_infrastructure_rerun") {
 		t.Errorf("an older platform's repository must not grow the member: %s", encoded)
+	}
+}
+
+// The capacity read carries each member's opportunistic flag and the state
+// the pool reads for it. A null state stays nil, and so does a state or a
+// flag the platform never sent: neither becomes "in placement" or false, and
+// neither is written back into structured output.
+func TestGetOrganisationCICapacityDecodesTheMemberState(t *testing.T) {
+	member := `{"cluster_id":"%s","cluster_name":"%s","weight":100,"priority":0,"is_primary":false,` +
+		`"is_listed":true,"ci_worker_count":8,"steps_in_flight":0,"can_run_steps":true,"is_full":false%s}`
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write([]byte(`{"cluster_id":null,"cluster_name":null,"ci_worker_count":0,` +
+			`"is_pooled":true,"pool_members":[` +
+			fmt.Sprintf(member, "c-1", "ci-laptop", `,"opportunistic":true,"member_state":{"state":"away",`+
+				`"reason":"agent_silent","since":"2026-12-13T10:02:00Z","share_percent":0,"rescued_steps":3,`+
+				`"next":"It takes work again once its agent checks in.","is_enforced":true}`) + "," +
+			fmt.Sprintf(member, "c-2", "ci-hel1", `,"opportunistic":false,"member_state":null`) + "," +
+			fmt.Sprintf(member, "c-3", "ci-older", "") + `]}`))
+	})
+	capacity, getError := testClient.GetOrganisationCICapacity(context.Background())
+	if getError != nil {
+		t.Fatalf("get error = %v", getError)
+	}
+	away, unread, older := capacity.PoolMembers[0], capacity.PoolMembers[1], capacity.PoolMembers[2]
+	if away.Opportunistic == nil || !*away.Opportunistic || away.MemberState == nil {
+		t.Fatalf("away member = %+v", away)
+	}
+	wantState := OrganisationCICapacityMemberState{State: CIMemberStateAway, Reason: away.MemberState.Reason,
+		Since: away.MemberState.Since, SharePercent: 0, RescuedSteps: 3, Next: away.MemberState.Next,
+		IsEnforced: true}
+	if *away.MemberState != wantState || away.MemberState.Reason == nil ||
+		*away.MemberState.Reason != CIMemberAwayReasonAgentSilent || away.MemberState.Since == nil ||
+		*away.MemberState.Since != "2026-12-13T10:02:00Z" || away.MemberState.Next == nil ||
+		*away.MemberState.Next != "It takes work again once its agent checks in." {
+		t.Errorf("member state = %+v", *away.MemberState)
+	}
+	if unread.Opportunistic == nil || *unread.Opportunistic || unread.MemberState != nil {
+		t.Errorf("a null state stays nil beside an explicit false flag, got %+v", unread)
+	}
+	if older.Opportunistic != nil || older.MemberState != nil {
+		t.Errorf("a member sent without either carries neither, got %+v", older)
+	}
+	encoded, _ := json.Marshal(older)
+	if strings.Contains(string(encoded), "opportunistic") || strings.Contains(string(encoded), "member_state") {
+		t.Errorf("an older platform's member must not grow the keys: %s", encoded)
+	}
+	encodedAway, _ := json.Marshal(away)
+	for _, fragment := range []string{`"opportunistic":true`, `"state":"away"`, `"reason":"agent_silent"`,
+		`"since":"2026-12-13T10:02:00Z"`, `"share_percent":0`, `"rescued_steps":3`, `"is_enforced":true`} {
+		if !strings.Contains(string(encodedAway), fragment) {
+			t.Errorf("structured output passes %s through, got %s", fragment, encodedAway)
+		}
 	}
 }

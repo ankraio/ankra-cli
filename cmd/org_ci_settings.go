@@ -197,6 +197,7 @@ func renderOrganisationCICapacity(cmd *cobra.Command, capacity *client.Organisat
 	if capacity.IsPooled {
 		renderOrganisationCIPoolCapacity(out, capacity.PoolMembers)
 	}
+	renderOrganisationCIMemberStates(out, capacity.PoolMembers)
 	renderOrganisationCIScaleUpBlockers(out, capacity.PoolMembers)
 	_, _ = fmt.Fprintf(out, "  Runs in flight:          %d of %d\n",
 		capacity.OrganisationRunsInFlight, capacity.MaxParallelRuns)
@@ -233,9 +234,96 @@ func renderOrganisationCIPoolCapacity(out io.Writer, members []client.Organisati
 		if member.Priority != nil {
 			priority = fmt.Sprintf(", priority %d", *member.Priority)
 		}
-		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s%s\n", member.ClusterName,
-			member.StepsInFlight, member.CIWorkerCount, member.Weight, priority, role, state)
+		opportunistic := ""
+		if member.Opportunistic != nil && *member.Opportunistic {
+			opportunistic = ", opportunistic"
+		}
+		_, _ = fmt.Fprintf(out, "    %-22s %d of %d in use, weight %d%s%s%s%s\n", member.ClusterName,
+			member.StepsInFlight, member.CIWorkerCount, member.Weight, priority, role, opportunistic, state)
 	}
+}
+
+// renderOrganisationCIMemberStates prints, for each CI pool member the
+// platform read a state for, whether the pool sends it work, since when, and
+// what happens next. A member with no state prints nothing, and so does a
+// platform that predates the state: an absent state is not "in placement".
+func renderOrganisationCIMemberStates(out io.Writer, members []client.OrganisationCICapacityMember) {
+	isHeaderPrinted := false
+	for _, member := range members {
+		memberState := member.MemberState
+		if memberState == nil {
+			continue
+		}
+		if !isHeaderPrinted {
+			_, _ = fmt.Fprintln(out, "  Member state:")
+			isHeaderPrinted = true
+		}
+		enforcement := ""
+		if !memberState.IsEnforced {
+			enforcement = " [shadow: recorded only, nothing was changed]"
+		}
+		_, _ = fmt.Fprintf(out, "    %s: %s%s%s%s\n", member.ClusterName, ciMemberStateLabel(memberState.State),
+			ciMemberAwayReasonClause(memberState), ciMemberStateSinceClause(memberState.Since), enforcement)
+		if memberState.SharePercent < 100 {
+			_, _ = fmt.Fprintf(out, "      Share of its CI workers it may hold: %d%%\n", memberState.SharePercent)
+		}
+		if memberState.RescuedSteps > 0 {
+			rescued := "ran"
+			if !memberState.IsEnforced {
+				rescued = "would have run"
+			}
+			_, _ = fmt.Fprintf(out, "      Steps it held that %s on another member: %d\n", rescued,
+				memberState.RescuedSteps)
+		}
+		if memberState.Next != nil && *memberState.Next != "" {
+			_, _ = fmt.Fprintf(out, "      Next: %s\n", *memberState.Next)
+		}
+	}
+}
+
+// ciMemberStateLabel is a member state in words. A state this build does not
+// know is printed as the platform sent it.
+func ciMemberStateLabel(state string) string {
+	switch state {
+	case client.CIMemberStateInPlacement:
+		return "in placement"
+	case client.CIMemberStateUnknown:
+		return "unknown (no fresh reading)"
+	default:
+		return state
+	}
+}
+
+// ciMemberAwayReasonClause says why an away or returning member went away,
+// and nothing for a state the platform gave no reason for.
+func ciMemberAwayReasonClause(memberState *client.OrganisationCICapacityMemberState) string {
+	if memberState.Reason == nil || *memberState.Reason == "" {
+		return ""
+	}
+	reason := *memberState.Reason
+	switch reason {
+	case client.CIMemberAwayReasonAgentSilent:
+		reason = "its agent stopped checking in"
+	case client.CIMemberAwayReasonStepsNotStarting:
+		reason = "its steps stopped starting"
+	}
+	if memberState.State == client.CIMemberStateReturning {
+		return fmt.Sprintf(" (was away: %s)", reason)
+	}
+	return fmt.Sprintf(" (%s)", reason)
+}
+
+// ciMemberStateSinceClause is " since <timestamp> (<how long ago>)", the
+// timestamp as the platform sent it, and nothing when it sent none.
+func ciMemberStateSinceClause(since *string) string {
+	if since == nil || *since == "" {
+		return ""
+	}
+	relative := formatTimeAgo(*since)
+	if relative == *since {
+		return " since " + *since
+	}
+	return fmt.Sprintf(" since %s (%s)", *since, relative)
 }
 
 // hasTieredCapacityMembers says the members differ in priority, so the pool
@@ -333,6 +421,7 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --run-admission resources
   ankra org ci-settings set --pull-request-ageing-minutes 120
   ankra org ci-settings set --run-budget-from-first-dispatch
+  ankra org ci-settings set --pool-member-away on
 
 --always-run-stage, --full-run-on-default-branch and --skip-markers are the
 safety net around path filters. An always-run stage (and every stage it
@@ -385,6 +474,16 @@ run's first dispatched step instead of at its creation, so time spent queued
 spends none of it. A run nothing ever started still ends 24 hours after it
 was created. It is off by default; =false counts from creation again.
 
+--pool-member-away decides how a CI pool member that drops out is treated.
+off (Ankra's default) treats it as before. Under on, a member whose agent
+stops checking in, or whose steps stop starting, is away rather than failing:
+it takes no new work, the steps it held run on another member within minutes,
+and it comes back on a ramp. shadow treats the member as off does and records
+what on would have done, so you can see it before you turn it on. 'get' shows
+each member's state under Capacity, and a member marked with
+'ankra org ci-settings pool add <cluster> --opportunistic' takes only overflow
+work while it is on.
+
 --allowed-image-prefix and --egress-allowed-cidr replace their whole list
 rather than adding to it, because a list you can only grow is one you cannot
 correct. Passing either once with an empty value clears it: no image
@@ -426,8 +525,8 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 					"--egress-allowed-cidr, --artifact-retention-days, --cache-retention-days, "+
 					"--run-retention-days, --image-gate, --ignore-unfixed, --always-run-stage, "+
 					"--full-run-on-default-branch, --skip-markers, --auto-playground, "+
-					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes "+
-					"or --run-budget-from-first-dispatch"))
+					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes, "+
+					"--run-budget-from-first-dispatch or --pool-member-away"))
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
@@ -465,6 +564,7 @@ func organisationCISettingsNotStored(changes map[string]any, settings *client.Or
 			settings.PullRequestAgeingMinutes != nil},
 		{"ci_run_budget_from_first_dispatch", "run-budget-from-first-dispatch", "run budget",
 			settings.RunBudgetFromFirstDispatch != nil},
+		{"ci_pool_member_away", "pool-member-away", "pool member away", settings.PoolMemberAway != ""},
 	}
 	var unstored []error
 	for _, check := range checks {
@@ -644,6 +744,17 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 		changes["ci_run_budget_from_first_dispatch"] = runBudgetFromFirstDispatch
 	}
 
+	if cmd.Flags().Changed("pool-member-away") {
+		poolMemberAway, _ := cmd.Flags().GetString("pool-member-away")
+		poolMemberAway = strings.TrimSpace(poolMemberAway)
+		if !slices.Contains(client.CIPoolMemberAwayModes, poolMemberAway) {
+			modes := client.CIPoolMemberAwayModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--pool-member-away must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
+		}
+		changes["ci_pool_member_away"] = poolMemberAway
+	}
+
 	if cmd.Flags().Changed("auto-playground") {
 		// Presence from Changed, as for --ignore-unfixed: =false is a write.
 		autoPlayground, _ := cmd.Flags().GetBool("auto-playground")
@@ -763,6 +874,9 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 		_, _ = fmt.Fprintf(out, "Run budget counts from:  %s\n",
 			runBudgetStartLabel(*settings.RunBudgetFromFirstDispatch))
 	}
+	if settings.PoolMemberAway != "" {
+		_, _ = fmt.Fprintf(out, "Pool member away:        %s\n", poolMemberAwayLabel(settings.PoolMemberAway))
+	}
 	if len(settings.AllowedImagePrefixes) == 0 {
 		_, _ = fmt.Fprintln(out, "Allowed image prefixes:  (any)")
 	} else {
@@ -821,6 +935,23 @@ func runAdmissionLabel(runAdmission string) string {
 		return "resources (capacity counted in free node CPU and memory; a step is sent only when a node has its requests free)"
 	default:
 		return runAdmission
+	}
+}
+
+// poolMemberAwayLabel says beside a pool-member-away value how a CI pool
+// member that drops out is treated. A value this build does not know is
+// printed as the platform sent it.
+func poolMemberAwayLabel(poolMemberAway string) string {
+	switch poolMemberAway {
+	case client.CIPoolMemberAwayOff:
+		return "off (a CI pool member that drops out is treated as before)"
+	case client.CIPoolMemberAwayShadow:
+		return "shadow (as off; what on would have done is recorded)"
+	case client.CIPoolMemberAwayOn:
+		return "on (a CI pool member that drops out is away, not failing: it takes no new work, " +
+			"its steps run on another member, and it comes back on a ramp)"
+	default:
+		return poolMemberAway
 	}
 }
 
@@ -922,6 +1053,11 @@ func init() {
 	orgCISettingsSetCmd.Flags().Bool("run-budget-from-first-dispatch", false,
 		"Count a run's overall time budget from its first dispatched step instead of its creation, so time "+
 			"queued spends none of it; =false counts from creation")
+	orgCISettingsSetCmd.Flags().String("pool-member-away", "",
+		"How a CI pool member that drops out is treated: off (default), shadow (as off, with what on would "+
+			"have done recorded) or on. Under on, a member whose agent stops checking in, or whose steps stop "+
+			"starting, is away rather than failing: it takes no new work, the steps it held run on another "+
+			"member within minutes, and it comes back on a ramp")
 	// The defaults shown are Ankra's own, as for --ignore-unfixed; neither is
 	// sent unless the flag is passed.
 	orgCISettingsSetCmd.Flags().Bool("auto-playground", true,

@@ -29,6 +29,7 @@ runs are spread across.
   ankra org ci-settings pool add ci-hel1-b
   ankra org ci-settings pool add ci-upcloud --weight 50
   ankra org ci-settings pool add ci-office --priority 10
+  ankra org ci-settings pool add ci-laptop --opportunistic
   ankra org ci-settings pool remove ci-hel1-b
 
 The organisation's pipeline cluster ('ankra org ci-settings set --cluster') is
@@ -51,6 +52,11 @@ dispatched, to a member whose agent can take a step:
 A run never moves between clusters. To fill one cluster first and send runs
 to another only when it has no free CI worker, give the first a higher
 priority: 'ankra org ci-settings pool add ci-office --priority 10'.
+
+A member expected to come and go, such as a laptop or spot capacity, can be
+marked with 'ankra org ci-settings pool add <cluster> --opportunistic'. While
+'ankra org ci-settings set --pool-member-away on' is in force it takes only
+the work no other member has room for, and never default branch work.
 
 An organisation that lists no members runs every pipeline on its pipeline
 cluster exactly as before.
@@ -80,9 +86,9 @@ var orgCIPoolListCmd = &cobra.Command{
 
 var orgCIPoolAddCmd = &cobra.Command{
 	Use:   "add <cluster>",
-	Short: "Add a cluster to the organisation's CI pool, or change its weight or priority",
+	Short: "Add a cluster to the organisation's CI pool, or change its weight, priority or opportunistic flag",
 	Long: `Add a cluster (name or id) to the organisation's CI pool, or change the
-weight or priority of one already in it.
+weight, priority or opportunistic flag of one already in it.
 
 --priority is the member's tier, 0 to 100. Runs go to the highest priority
 that has a member with a CI worker free, and to a lower one only when every
@@ -93,6 +99,13 @@ another.
 --weight scales the member's load against the other members of its
 priority, 1 to 1000. Without it a new member gets 100 and a member already
 listed keeps its weight.
+
+--opportunistic marks the member as one expected to come and go, such as a
+laptop or spot capacity. While 'ankra org ci-settings set --pool-member-away
+on' is in force it takes only the work no other member has room for, and
+never default branch work. --opportunistic=false clears the mark. Without the
+flag a new member is an ordinary one and a member already listed keeps its
+mark, so changing a weight or a priority never clears it.
 
 Runs queued after this land on the member as soon as it is the least loaded
 member of the highest priority with a CI worker free. Requires organisation
@@ -108,13 +121,18 @@ admin.`,
 			value, _ := cmd.Flags().GetInt("priority")
 			priority = &value
 		}
+		var opportunistic *bool
+		if cmd.Flags().Changed("opportunistic") {
+			value, _ := cmd.Flags().GetBool("opportunistic")
+			opportunistic = &value
+		}
 		clusterID, resolveError := resolveClusterID(strings.TrimSpace(args[0]))
 		if resolveError != nil {
 			return resolveError
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 		defer cancel()
-		pool, setError := apiClient.SetOrganisationCIPoolMember(ctx, clusterID, weight, priority)
+		pool, setError := apiClient.SetOrganisationCIPoolMember(ctx, clusterID, weight, priority, opportunistic)
 		if setError != nil {
 			return ciPoolCommandError("add the cluster to the organisation's CI pool", setError)
 		}
@@ -180,7 +198,7 @@ func renderOrganisationCIPool(cmd *cobra.Command, pool *client.OrganisationCIPoo
 	writer := table.NewWriter()
 	writer.SetOutputMirror(out)
 	writer.SetStyle(table.StyleLight)
-	writer.AppendHeader(table.Row{"Cluster", "ID", "Priority", "Weight", "Role"})
+	writer.AppendHeader(table.Row{"Cluster", "ID", "Priority", "Weight", "Opportunistic", "Role"})
 	for _, member := range pool.Members {
 		role := "member"
 		switch {
@@ -190,7 +208,7 @@ func renderOrganisationCIPool(cmd *cobra.Command, pool *client.OrganisationCIPoo
 			role = "primary"
 		}
 		writer.AppendRow(table.Row{member.ClusterName, member.ClusterID, ciPoolPriorityCell(member.Priority),
-			member.Weight, role})
+			member.Weight, ciPoolOpportunisticCell(member.Opportunistic), role})
 	}
 	writer.Render()
 	if !pool.IsPooled {
@@ -209,12 +227,25 @@ func ciPoolPriorityCell(priority *int) string {
 	return fmt.Sprint(*priority)
 }
 
+// ciPoolOpportunisticCell renders a member's opportunistic flag, or "-" from a
+// platform that predates it: an unknown flag is not "no".
+func ciPoolOpportunisticCell(opportunistic *bool) string {
+	if opportunistic == nil {
+		return "-"
+	}
+	return yesNo(*opportunistic)
+}
+
 func init() {
 	registerStructuredOutputFlags(orgCIPoolListCmd, orgCIPoolAddCmd, orgCIPoolRemoveCmd)
 	orgCIPoolAddCmd.Flags().Int("weight", 0,
 		"Scales the member's load against the members of its priority, 1-1000 (100 when new)")
 	orgCIPoolAddCmd.Flags().Int("priority", 0,
 		"The member's tier, 0-100 (0 when new): a higher priority is filled first")
+	orgCIPoolAddCmd.Flags().Bool("opportunistic", false,
+		"Mark the member as one expected to come and go, such as a laptop or spot capacity. While the "+
+			"organisation's pool member away setting is on, it takes only the work no other member has room "+
+			"for, and never default branch work; =false clears the mark")
 	orgCIPoolRemoveCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	orgCIPoolCmd.AddCommand(orgCIPoolListCmd, orgCIPoolAddCmd, orgCIPoolRemoveCmd)
 	orgCISettingsCmd.AddCommand(orgCIPoolCmd)
