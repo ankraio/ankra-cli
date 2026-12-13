@@ -264,6 +264,19 @@ type PipelineMergeTrain struct {
 	// Main is the base branch as red main mode last read it; nil from a
 	// platform that predates red main mode.
 	Main *PipelineMergeTrainMain `json:"main,omitempty" yaml:"main,omitempty"`
+	// LastMergedAt is the train's newest merge in the last seven days.
+	// StalledSince and StallReason are set while the train is stalled: it is
+	// on, holds a pull request and has merged nothing for
+	// StallThresholdMinutes. StalledSince is when it last made progress and
+	// StallReason why it merges nothing, in the platform's sentences. All
+	// four are nil from a platform that predates the stall reading; on one
+	// that has it, the first is nil when nothing merged in seven days, the
+	// two stall fields while the train is not stalled, and the threshold
+	// while the train is off or empty.
+	LastMergedAt          *string `json:"last_merged_at,omitempty" yaml:"last_merged_at,omitempty"`
+	StalledSince          *string `json:"stalled_since,omitempty" yaml:"stalled_since,omitempty"`
+	StallReason           *string `json:"stall_reason,omitempty" yaml:"stall_reason,omitempty"`
+	StallThresholdMinutes *int    `json:"stall_threshold_minutes,omitempty" yaml:"stall_threshold_minutes,omitempty"`
 }
 
 // PipelineMergeTrainMain is the base branch under red main mode: whether it
