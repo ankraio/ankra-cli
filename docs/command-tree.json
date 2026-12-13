@@ -1133,6 +1133,7 @@
     "ankra pipeline repositories set-automatic-rerun",
     "ankra pipeline repositories set-car-proof",
     "ankra pipeline repositories set-cluster",
+    "ankra pipeline repositories set-continuous-failure-fix",
     "ankra pipeline repositories set-mode",
     "ankra pipeline rerun",
     "ankra pipeline resource-suggestions",
