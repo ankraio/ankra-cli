@@ -823,6 +823,37 @@ type PipelineRepository struct {
 	// event_independent: true, "off" none. It matters only with ActionCache
 	// on. Nil when the platform predates the setting.
 	CarProof *string `json:"car_proof,omitempty"`
+	// ContinuousFailureFix is what Ankra does when the repository's pipeline
+	// keeps failing on its own work (cluster ankra-rctc5p.67): "off" nothing,
+	// "suggest" one suggested-fix pull request per failure, labelled
+	// ankra:suggested-fix and never merged automatically,
+	// "suggest_and_validate" the same with the pull request's run including
+	// the pipeline's test environment stages on a throwaway cluster. Nil when
+	// the platform predates the setting.
+	ContinuousFailureFix *string `json:"continuous_failure_fix,omitempty"`
+	// FixSuggestion is the repository's newest continuous-failure fix
+	// suggestion, on the single-repository read only; nil when Ankra made
+	// none.
+	FixSuggestion *PipelineFixSuggestion `json:"fix_suggestion,omitempty"`
+	// FixSuggestionUnavailable is why FixSuggestion could not be read; a nil
+	// FixSuggestion is then unknown, not none.
+	FixSuggestionUnavailable string `json:"fix_suggestion_unavailable,omitempty"`
+}
+
+// PipelineFixSuggestion is what Ankra did about a continuous failure of a
+// repository's pipeline: the suggested pull request once it is open, and why.
+type PipelineFixSuggestion struct {
+	Kind              string `json:"kind"`
+	StepKey           string `json:"step_key"`
+	Branch            string `json:"branch"`
+	State             string `json:"state"`
+	Reason            string `json:"reason"`
+	PullRequestNumber *int64 `json:"pull_request_number"`
+	PullRequestURL    string `json:"pull_request_url"`
+	ValidationState   string `json:"validation_state"`
+	ValidationSummary string `json:"validation_summary"`
+	TriggerRunID      string `json:"trigger_run_id"`
+	AgentTaskID       string `json:"agent_task_id"`
 }
 
 // PipelineRepositoryDefinitionOutcome is what a connect did with the
@@ -1656,6 +1687,24 @@ func (c *Client) SetPipelineRepositoryCarProof(ctx context.Context, repositoryID
 	var result PipelineRepository
 	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
 	request := map[string]any{"car_proof": carProof}
+	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
+		return nil, requestError
+	}
+	return &result, nil
+}
+
+// SetPipelineRepositoryContinuousFailureFix sets what Ankra does when the
+// repository's pipeline keeps failing on its own work (PATCH
+// /org/pipelines/repositories/{repository_id} naming only
+// continuous_failure_fix: "off", "suggest" or "suggest_and_validate"),
+// leaving its other settings alone. The platform answers 422 for any other
+// value. A platform that predates the setting answers 422 for the missing
+// cluster_id, because the body names nothing it knows.
+func (c *Client) SetPipelineRepositoryContinuousFailureFix(ctx context.Context, repositoryID string,
+	value string) (*PipelineRepository, error) {
+	var result PipelineRepository
+	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
+	request := map[string]any{"continuous_failure_fix": value}
 	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
 		return nil, requestError
 	}

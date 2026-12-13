@@ -4861,6 +4861,11 @@ func (m baseMock) SetPipelineRepositoryCarProof(ctx context.Context, repositoryI
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetPipelineRepositoryContinuousFailureFix(ctx context.Context, repositoryID string,
+	value string) (*client.PipelineRepository, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListEnvironments(ctx context.Context) (*client.EnvironmentList, error) {
 	return nil, errors.New("not implemented")
 }

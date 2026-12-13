@@ -79,6 +79,7 @@ its own repository automatically.`,
 		newPipelineRepositoriesSetAutomaticRerunCommand(),
 		newPipelineRepositoriesSetActionCacheCommand(),
 		newPipelineRepositoriesSetCarProofCommand(),
+		newPipelineRepositoriesSetContinuousFailureFixCommand(),
 	)
 	return repositoriesCommand
 }
@@ -206,6 +207,10 @@ func printPipelineRepository(out io.Writer, repository *client.PipelineRepositor
 	_, _ = fmt.Fprintf(out, "  Auto re-run:    %s\n", pipelineRepositoryOnOff(repository.AutomaticInfrastructureRerun))
 	_, _ = fmt.Fprintf(out, "  Action cache:   %s\n", pipelineRepositoryOnOff(repository.ActionCache))
 	_, _ = fmt.Fprintf(out, "  Car proof:      %s\n", pipelineOptionalString(repository.CarProof))
+	_, _ = fmt.Fprintf(out, "  Failure fix:    %s\n", pipelineOptionalString(repository.ContinuousFailureFix))
+	if suggestion := pipelineFixSuggestionLine(repository); suggestion != "" {
+		_, _ = fmt.Fprintf(out, "  Fix suggested:  %s\n", suggestion)
+	}
 	_, _ = fmt.Fprintf(out, "  Application:    %s\n", pipelineOptionalString(repository.ApplicationID))
 	_, _ = fmt.Fprintf(out, "  CI cluster:     %s\n", pipelineOptionalString(repository.ClusterID))
 	_, _ = fmt.Fprintf(out, "  Created:        %s\n", formatTimeAgo(repository.CreatedAt))
@@ -781,6 +786,105 @@ func runPipelineRepositoriesSetCarProof(command *cobra.Command, repositoryID str
 		_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineCarProofNeedsActionCacheSentence)
 	}
 	return nil
+}
+
+// pipelineContinuousFailureFixValues are the continuous-failure fix settings
+// the platform accepts.
+var pipelineContinuousFailureFixValues = []string{"off", "suggest", "suggest_and_validate"}
+
+func newPipelineRepositoriesSetContinuousFailureFixCommand() *cobra.Command {
+	setCommand := &cobra.Command{
+		Use:   "set-continuous-failure-fix <repository-id> <off|suggest|suggest_and_validate>",
+		Short: "Choose whether Ankra suggests a fix when the pipeline keeps failing",
+		Long: `Set what Ankra does when a repository's pipeline keeps failing on its own work.
+
+  ankra pipeline repositories set-continuous-failure-fix <repository-id> suggest
+  ankra pipeline repositories set-continuous-failure-fix <repository-id> suggest_and_validate
+  ankra pipeline repositories set-continuous-failure-fix <repository-id> off
+
+A continuous failure is the same failing step or tests in 3 runs of a branch
+within 7 days, the default branch staying red after its automatic retries
+(merge train red main mode), or a pull request failing the same way at 3
+different commits. Infrastructure failures, time-outs, flaky tests and tests
+the repository's quarantine holds never count.
+
+  off                   nothing (the default)
+  suggest               Ankra's fix mission reproduces the failure in an Ankra
+                        Workspace, fixes it following the repository's own
+                        rules and gates, and opens one pull request labelled
+                        ankra:suggested-fix with the diagnosis, what it ran and
+                        a confidence note. One per failure; never merged by
+                        Ankra, and the merge train never admits it on its own.
+  suggest_and_validate  the same, and the pull request's run includes the
+                        pipeline's test environment stages (kind: environment)
+                        on an isolated throwaway cluster, torn down afterwards
+
+The repository must be linked to an application for the mission to run.
+'ankra pipeline repositories get' prints the setting on the 'Failure fix' line
+and the newest suggestion on the 'Fix suggested' line; -o json carries
+continuous_failure_fix and fix_suggestion. Requires the pipelines.manage
+permission.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			return runPipelineRepositoriesSetContinuousFailureFix(command, arguments[0], arguments[1])
+		},
+	}
+	registerStructuredOutputFlags(setCommand)
+	return setCommand
+}
+
+func runPipelineRepositoriesSetContinuousFailureFix(command *cobra.Command, repositoryID string,
+	value string) error {
+	format, formatError := structuredFormatFromFlags(command)
+	if formatError != nil {
+		return formatError
+	}
+	repositoryID, repositoryError := pipelineRepositoryIDArgument(repositoryID)
+	if repositoryError != nil {
+		return repositoryError
+	}
+	setting := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(value)), "-", "_")
+	if !slices.Contains(pipelineContinuousFailureFixValues, setting) {
+		return withExitCode(exitUsage, fmt.Errorf("%q is not one of %s", value,
+			strings.Join(pipelineContinuousFailureFixValues, ", ")))
+	}
+	repository, setError := apiClient.SetPipelineRepositoryContinuousFailureFix(command.Context(), repositoryID,
+		setting)
+	if setError != nil {
+		return setError
+	}
+	if repository.ContinuousFailureFix == nil || *repository.ContinuousFailureFix != setting {
+		return fmt.Errorf("the platform answered without storing the continuous-failure fix (it reads %s); it "+
+			"may predate the setting", pipelineOptionalString(repository.ContinuousFailureFix))
+	}
+	if format != outputDefault {
+		return encodeStructured(command.OutOrStdout(), format, repository)
+	}
+	printPipelineRepository(command.OutOrStdout(), repository)
+	return nil
+}
+
+// pipelineFixSuggestionLine is the repository's newest fix suggestion in one
+// line: the pull request once it is open, else its state and reason; "" when
+// there is none, and "unknown" when it could not be read.
+func pipelineFixSuggestionLine(repository *client.PipelineRepository) string {
+	if repository.FixSuggestionUnavailable != "" {
+		return "unknown (" + repository.FixSuggestionUnavailable + ")"
+	}
+	suggestion := repository.FixSuggestion
+	if suggestion == nil {
+		return ""
+	}
+	if suggestion.PullRequestNumber != nil {
+		line := fmt.Sprintf("PR #%d for %s on %s", *suggestion.PullRequestNumber, suggestion.StepKey,
+			suggestion.Branch)
+		if suggestion.PullRequestURL != "" {
+			line += " (" + suggestion.PullRequestURL + ")"
+		}
+		return line
+	}
+	return fmt.Sprintf("%s for %s on %s: %s", suggestion.State, suggestion.StepKey, suggestion.Branch,
+		suggestion.Reason)
 }
 
 // pipelineRepositoryIDArgument trims a repository id argument and refuses

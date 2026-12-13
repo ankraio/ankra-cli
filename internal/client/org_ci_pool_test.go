@@ -291,3 +291,34 @@ func TestPipelineRepositoryWithoutAutomaticRerunDecodesAsUnknown(t *testing.T) {
 		t.Errorf("an older platform's repository must not grow the member: %s", encoded)
 	}
 }
+
+// Changing the continuous-failure fix names only continuous_failure_fix, so
+// every other repository setting is left alone, and the answer's suggestion
+// is decoded.
+func TestSetPipelineRepositoryContinuousFailureFixSendsOnlyTheSetting(t *testing.T) {
+	var seenMethod, seenPath string
+	var seenBody map[string]any
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		seenMethod, seenPath = request.Method, request.URL.Path
+		_ = json.NewDecoder(request.Body).Decode(&seenBody)
+		_, _ = writer.Write([]byte(`{"id":"repo-1","continuous_failure_fix":"suggest","fix_suggestion":` +
+			`{"kind":"red_main","step_key":"go-test","branch":"main","state":"pull_request_opened",` +
+			`"pull_request_number":9401,"pull_request_url":"https://github.com/ankraio/cluster/pull/9401"}}`))
+	})
+	repository, setError := testClient.SetPipelineRepositoryContinuousFailureFix(context.Background(), "repo-1",
+		"suggest")
+	if setError != nil {
+		t.Fatalf("set error = %v", setError)
+	}
+	if seenMethod != http.MethodPatch || seenPath != "/api/v1/org/pipelines/repositories/repo-1" {
+		t.Errorf("request = %s %s", seenMethod, seenPath)
+	}
+	if len(seenBody) != 1 || seenBody["continuous_failure_fix"] != "suggest" {
+		t.Errorf("body = %v, want only continuous_failure_fix=suggest", seenBody)
+	}
+	if repository.ContinuousFailureFix == nil || *repository.ContinuousFailureFix != "suggest" ||
+		repository.FixSuggestion == nil || repository.FixSuggestion.PullRequestNumber == nil ||
+		*repository.FixSuggestion.PullRequestNumber != 9401 {
+		t.Errorf("decoded = %+v", repository)
+	}
+}
