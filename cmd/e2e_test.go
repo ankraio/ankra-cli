@@ -165,7 +165,7 @@ func (m baseMock) AdvanceZoneMove(ctx context.Context, sourceClusterID string, a
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) SetClusterEnvironment(context.Context, string, string, string) (*client.ClusterEnvironmentResult, error) {
+func (m baseMock) SetClusterEnvironment(context.Context, string, string, string, string) (*client.ClusterEnvironmentResult, error) {
 	return nil, errors.New("not implemented")
 }
 

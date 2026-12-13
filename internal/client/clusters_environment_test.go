@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -16,14 +17,18 @@ import (
 func TestSetClusterEnvironmentSendsTheCriticalityOnlyWhenGiven(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		criticality string
+		reason      string
 		wantBody    map[string]any
 		response    map[string]any
 	}{
-		"environment and level": {"development",
+		"environment and level": {"development", "",
 			map[string]any{"environment": "development", "criticality": "development"},
 			map[string]any{"environment": "development", "criticality": "development"}},
-		"environment alone": {"",
+		"environment alone": {"", "",
 			map[string]any{"environment": "development"},
+			map[string]any{"environment": "development"}},
+		"environment with a reason": {"", "Moved to the staging pool.",
+			map[string]any{"environment": "development", "reason": "Moved to the staging pool."},
 			map[string]any{"environment": "development"}},
 	} {
 		var receivedMethod, receivedPath string
@@ -33,7 +38,7 @@ func TestSetClusterEnvironmentSendsTheCriticalityOnlyWhenGiven(t *testing.T) {
 			receivedBody, _ = io.ReadAll(r.Body)
 			jsonResponse(t, w, http.StatusOK, testCase.response)
 		})
-		result, setError := testClient.SetClusterEnvironment(context.Background(), "cluster-id", "development", testCase.criticality)
+		result, setError := testClient.SetClusterEnvironment(context.Background(), "cluster-id", "development", testCase.criticality, testCase.reason)
 		if setError != nil {
 			t.Fatalf("%s: unexpected error %v", name, setError)
 		}
@@ -62,9 +67,23 @@ func TestSetClusterEnvironmentRefusalCarriesTheDetail(t *testing.T) {
 	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(t, w, http.StatusNotFound, map[string]any{"detail": "Cluster not found"})
 	})
-	_, setError := testClient.SetClusterEnvironment(context.Background(), "cluster-id", "development", "")
+	_, setError := testClient.SetClusterEnvironment(context.Background(), "cluster-id", "development", "", "")
 	if setError == nil || !strings.Contains(setError.Error(), "Cluster not found") {
 		t.Fatalf("expected the platform detail, got %v", setError)
+	}
+}
+
+// A write that needs a reason is refused with a code the commands branch on.
+func TestSetClusterEnvironmentRefusalCarriesTheReasonRequiredCode(t *testing.T) {
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(t, w, http.StatusUnprocessableEntity, map[string]any{
+			"detail": "Say in one line why.", "error_code": "ADDON_AUTOFIX_REASON_REQUIRED"})
+	})
+	_, setError := testClient.SetClusterEnvironment(context.Background(), "cluster-id", "staging", "staging", "")
+	var refusal *UnexpectedResponseError
+	if !errors.As(setError, &refusal) || refusal.ErrorCode != AddonAutofixReasonRequiredErrorCode ||
+		!strings.Contains(setError.Error(), "Say in one line why.") {
+		t.Fatalf("expected the platform's refusal with its code, got %v", setError)
 	}
 }
 
