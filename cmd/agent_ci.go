@@ -122,6 +122,11 @@ default) or on. In-place CPU resize decides whether a step's pod starts at a
 low CPU request and is raised to its full request when the step's own work
 starts: off (the default) or on.
 
+Warm pods are the most step pods the agent keeps running ahead of time for
+steps to claim, so a step skips creating its own pod: 0 (the default) keeps
+none. Automatic sizing decides whether each step is sized from what its stage
+measurably used: off (the default), shadow (recorded, nothing changes) or on.
+
 The Ankra Workspace class is the storage class the cluster's Ankra Workspaces
 cut their volume from, when they cannot share the one pipeline steps use. Left
 empty, they inherit it.`,
@@ -139,8 +144,10 @@ that has to honour them, whether that agent currently advertises it can run
 pipeline steps, and how the last write was applied. The placement block names
 the node group, node selector, tolerations and mode, and how many Ready nodes
 it admits right now. The run reservation, image pre-pull, step workspaces,
-node-local cache and in-place CPU resize modes are shown with whether the agent advertises each; a platform that
-predates a setting shows neither of its lines. The Ankra Workspace class is
+node-local cache and in-place CPU resize modes and the warm pods are shown with
+whether the agent advertises each, and the automatic sizing mode on its own,
+since Ankra does that when it dispatches a step; a platform that predates a
+setting shows none of its lines. The Ankra Workspace class is
 the storage class the cluster's Ankra Workspaces use, and says when they
 inherit it; a platform that predates it shows no such line. Run workspaces
 says where a new run's workspace is kept: the storage class set for
@@ -323,6 +330,25 @@ an agent that advertises in-place CPU resize and a Kubernetes that serves pod
 resize; without either, steps get their full request from the start. It
 applies to the next step dispatched, and off (the default) is the way back.
 
+--warm-pods <0-128> is the most step pods the agent keeps running ahead of
+time, claimed ones included, so a step that matches one claims it instead of
+creating, placing and pulling the image for a pod of its own. The idle pods
+hold their requests on the cluster's CI nodes. It needs an agent that
+advertises warm pods; until it does, every step creates its own pod. 0 (the
+default) turns them off, and the agent deletes the warm pods it kept. It
+applies to the next step dispatched, with no agent restart.
+
+--automatic-sizing off|shadow|on decides whether each step is sized from what
+its stage measurably used rather than from what it declares. off (every
+cluster's default) computes nothing. shadow records on each step the size it
+would get, beside what it declared, and changes no pod: use it to check the
+sizes first. on lowers each step's CPU request to that size, never below a
+minimum and never above what the step declares, keeps its CPU limit and any
+cpu_request the step declares itself, and raises a step's memory after its
+stage was killed for memory. Ankra does the sizing when it dispatches a step,
+so it needs nothing from the agent; it applies to the next step dispatched,
+and shadow or off is the way back.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -357,6 +383,8 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
   ankra cluster agent ci set --node-local-cache on --cluster ci-01
   ankra cluster agent ci set --in-place-cpu-resize on --cluster ci-01
+  ankra cluster agent ci set --warm-pods 4 --cluster ci-01
+  ankra cluster agent ci set --automatic-sizing shadow --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
@@ -403,6 +431,13 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("in-place-cpu-resize", "",
 		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
 			"raises it to the full request in place when the step's own work starts")
+	setCommand.Flags().Int("warm-pods", 0,
+		"Warm pods: the most step pods (0-128) the agent keeps running for steps to claim instead of creating "+
+			"their own; 0 (default) keeps none and deletes the ones kept (omit the flag to keep the stored value)")
+	setCommand.Flags().String("automatic-sizing", "",
+		"Automatic sizing: off (default) sizes each step as it declares, shadow records the size its stage's "+
+			"measured use would give it without changing the pod, on lowers each step's CPU request to it and "+
+			"raises memory after an out-of-memory kill")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -593,6 +628,21 @@ func agentCIBuildAppArmorProfileFromFlag(command *cobra.Command) (*string, error
 	return &profile, nil
 }
 
+// agentCIWarmPodsFromFlag reads --warm-pods, nil when it is not named. A count
+// outside 0..128 is refused here before anything is sent; the platform
+// validates it again.
+func agentCIWarmPodsFromFlag(command *cobra.Command) (*int, error) {
+	if !command.Flags().Changed("warm-pods") {
+		return nil, nil
+	}
+	warmPods := mustFlagInt(command, "warm-pods")
+	if warmPods < client.AgentCIWarmPodsMinimum || warmPods > client.AgentCIWarmPodsMaximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--warm-pods must be between %d and %d, got %d",
+			client.AgentCIWarmPodsMinimum, client.AgentCIWarmPodsMaximum, warmPods))
+	}
+	return &warmPods, nil
+}
+
 // agentCIWorkersFromFlag reads --workers: a worker count, or auto, which
 // answers the worker mode instead. Both are nil when the flag is not named.
 // Anything else is refused here before anything is sent; the platform
@@ -653,6 +703,15 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if inPlaceCPUResizeError != nil {
 		return inPlaceCPUResizeError
 	}
+	warmPods, warmPodsError := agentCIWarmPodsFromFlag(command)
+	if warmPodsError != nil {
+		return warmPodsError
+	}
+	automaticSizing, automaticSizingError := agentCIModeFromFlag(command, "automatic-sizing",
+		client.AgentCIAutomaticSizingModes)
+	if automaticSizingError != nil {
+		return automaticSizingError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
@@ -673,6 +732,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIStepWorkspaces:       stepWorkspaces,
 		CINodeLocalCache:       nodeLocalCache,
 		CIInPlaceCPUResize:     inPlaceCPUResize,
+		CIWarmPods:             warmPods,
+		CIAutomaticSizing:      automaticSizing,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
@@ -691,7 +752,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --build-apparmor-profile, or a placement flag (--node-group, `+
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --warm-pods, --automatic-sizing, --build-apparmor-profile, or a placement flag (--node-group, `+
 			`--node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
@@ -712,7 +773,10 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		agentCIWorkerModeNotStored(update, settings),
 		agentCIModeNotStored("node-local-cache", "node-local cache", update.CINodeLocalCache, settings.CINodeLocalCache),
 		agentCIModeNotStored("in-place-cpu-resize", "in-place CPU resize", update.CIInPlaceCPUResize,
-			settings.CIInPlaceCPUResize))
+			settings.CIInPlaceCPUResize),
+		agentCIWarmPodsNotStored(update, settings),
+		agentCIModeNotStored("automatic-sizing", "automatic sizing", update.CIAutomaticSizing,
+			settings.CIAutomaticSizing))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -826,6 +890,17 @@ func agentCIModeNotStored(flagName string, settingName string, requested *string
 		"settings shown were stored", flagName, *requested, settingName)
 }
 
+// agentCIWarmPodsNotStored is the error for a write that named a warm pod
+// count the platform's answer does not carry: the platform predates the
+// setting, so whatever else the write named is stored and the count is not.
+func agentCIWarmPodsNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWarmPods == nil || settings.CIWarmPods != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --warm-pods %d: it predates the warm pods setting; the other "+
+		"settings shown were stored", *update.CIWarmPods)
+}
+
 // agentCIBuildAppArmorProfileNotStored is the error for a write that named a
 // build AppArmor profile the platform's answer does not carry: the platform
 // predates the setting, so whatever else the write named is stored and the
@@ -880,7 +955,7 @@ const agentCIAutoWorkersSentence = "Stored; Ankra now sizes the pipeline-step wo
 // agentCIPayloadOnlySentence reports a write that named only settings the
 // platform carries on each step's payload (the placement, the run
 // reservation, the image pre-pull, the build AppArmor profile, the node-local
-// cache, the in-place CPU resize). Nothing was published to the agent, so the apply state, which
+// cache, the in-place CPU resize, the warm pods, the automatic sizing). Nothing was published to the agent, so the apply state, which
 // describes the agent's release, would say "re-rendering" for a release
 // nobody touched.
 const agentCIPayloadOnlySentence = "Stored; it applies to the next pipeline step dispatched, " +
@@ -964,6 +1039,8 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		settings.CINodeLocalCache, settings.SupportsNodeLocalCache)
 	printAgentCIMode(out, "In-place CPU resize:   ", "Resize support:        ",
 		settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize)
+	printAgentCIWarmPods(out, settings)
+	printAgentCIMode(out, "Automatic sizing:      ", "", settings.CIAutomaticSizing, nil)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -985,6 +1062,9 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIWarmPodsNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
@@ -1341,6 +1421,34 @@ func agentCIInPlaceCPUResizeNote(settings *client.AgentCISettings) string {
 	}
 	return "In-place CPU resize is on, but this cluster's agent does not advertise it: steps are scheduled at " +
 		"their full CPU request, as under off, until the agent is upgraded."
+}
+
+// printAgentCIWarmPods renders the warm pod count and whether the agent can
+// honour it. A platform that predates the setting sends neither, and the lines
+// are left out rather than printed as 0: nobody chose off there.
+func printAgentCIWarmPods(out io.Writer, settings *client.AgentCISettings) {
+	if settings.CIWarmPods == nil {
+		return
+	}
+	label := strconv.Itoa(*settings.CIWarmPods)
+	if *settings.CIWarmPods == 0 {
+		label = "0 (off)"
+	}
+	_, _ = fmt.Fprintf(out, "  Warm pods:             %s\n", label)
+	if settings.SupportsWarmPods != nil {
+		_, _ = fmt.Fprintf(out, "  Warm pods support:     %s\n", agentCICapabilityLabel(*settings.SupportsWarmPods))
+	}
+}
+
+// agentCIWarmPodsNote says what a non-zero count means when the agent cannot
+// do it: every step creates its own pod, as at 0.
+func agentCIWarmPodsNote(settings *client.AgentCISettings) string {
+	if settings.CIWarmPods == nil || *settings.CIWarmPods == 0 || settings.SupportsWarmPods == nil ||
+		*settings.SupportsWarmPods {
+		return ""
+	}
+	return fmt.Sprintf("Warm pods are set to %d, but this cluster's agent does not advertise them: every step "+
+		"creates its own pod, as at 0, until the agent is upgraded.", *settings.CIWarmPods)
 }
 
 // printAgentCIRunReservation renders the mode and whether the agent can honour
