@@ -99,6 +99,11 @@ import (
 // ankra-rctc5p.42): what the train does with the cars built behind a car that
 // failed on its own work. Empty is a platform that predates the setting, where
 // they are always rebuilt behind the cars that remain.
+//
+// BuildFailureAttribution is one of PipelineMergeTrainBuildFailureAttributionModes
+// (cluster ankra-rctc5p.73): what the train does with a car run that fails to
+// compile. Empty is a platform that predates the setting, where such a run is
+// decided as any failure.
 type PipelineMergeTrainSettings struct {
 	Enabled                          bool                                    `json:"enabled"`
 	MaxCars                          int                                     `json:"max_cars"`
@@ -128,6 +133,7 @@ type PipelineMergeTrainSettings struct {
 	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
 	BatchWhenCongested               string                                  `json:"batch_when_congested,omitempty" yaml:"batch_when_congested,omitempty"`
 	IsolateFailures                  string                                  `json:"isolate_failures,omitempty" yaml:"isolate_failures,omitempty"`
+	BuildFailureAttribution          string                                  `json:"build_failure_attribution,omitempty" yaml:"build_failure_attribution,omitempty"`
 }
 
 // PipelineMergeTrainParallelCarsDecision is the number of batches a train in
@@ -220,6 +226,21 @@ const (
 // default first, which is also the order help text and refusals name them.
 var PipelineMergeTrainIsolateFailuresModes = []string{PipelineMergeTrainIsolateFailuresOff,
 	PipelineMergeTrainIsolateFailuresShadow, PipelineMergeTrainIsolateFailuresOn}
+
+// The build_failure_attribution modes. off decides a car run that fails to
+// compile as any failure (every repository's default). shadow does the same
+// and records which pull request on would have taken out. on takes out the one
+// pull request the compile errors name and keeps the others in the train.
+const (
+	PipelineMergeTrainBuildFailureAttributionOff    = "off"
+	PipelineMergeTrainBuildFailureAttributionShadow = "shadow"
+	PipelineMergeTrainBuildFailureAttributionOn     = "on"
+)
+
+// PipelineMergeTrainBuildFailureAttributionModes lists the
+// build_failure_attribution modes, the default first.
+var PipelineMergeTrainBuildFailureAttributionModes = []string{PipelineMergeTrainBuildFailureAttributionOff,
+	PipelineMergeTrainBuildFailureAttributionShadow, PipelineMergeTrainBuildFailureAttributionOn}
 
 // PipelineMergeTrainEntry is one pull request in, or recently out of, a
 // train. The car fields are null until the train built a car for it.
@@ -356,8 +377,8 @@ func (count PipelineMergeTrainCount) String() string {
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
 // InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars, SideLanes,
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles,
-// AutoAdmitMaxChangedLines, AutoAdmitStaleGreen or IsolateFailures keeps the
-// current value.
+// AutoAdmitMaxChangedLines, AutoAdmitStaleGreen, IsolateFailures or
+// BuildFailureAttribution keeps the current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -401,6 +422,7 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
 	BatchWhenCongested       *string                  `json:"batch_when_congested,omitempty"`
 	IsolateFailures          *string                  `json:"isolate_failures,omitempty"`
+	BuildFailureAttribution  *string                  `json:"build_failure_attribution,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
