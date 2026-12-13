@@ -362,6 +362,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainParallelCarsSentence(settings),
 		pipelineTrainBatchWhenCongestedSentence(settings),
 		pipelineTrainCancelPullRequestRunSentence(settings),
+		pipelineTrainIsolateFailuresSentence(settings, named.IsolateFailures != nil),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -1165,6 +1166,58 @@ func pipelineTrainStaleGreenFromFlag(command *cobra.Command) (*string, error) {
 	return &rule, nil
 }
 
+// pipelineTrainIsolateFailuresFromFlag reads --isolate-failures, nil when it is
+// not named. The vocabulary is closed, so a misspelling is refused here before
+// anything is sent; the platform validates it again.
+func pipelineTrainIsolateFailuresFromFlag(command *cobra.Command) (*string, error) {
+	if command.Flags().Lookup("isolate-failures") == nil || !command.Flags().Changed("isolate-failures") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("isolate-failures")
+	mode := strings.ToLower(strings.TrimSpace(named))
+	if !slices.Contains(client.PipelineMergeTrainIsolateFailuresModes, mode) {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--isolate-failures must be %s, got %q",
+			strings.Join(client.PipelineMergeTrainIsolateFailuresModes, ", "), named))
+	}
+	return &mode, nil
+}
+
+// pipelineTrainIsolateFailuresSentence says what the train does with the cars
+// behind a car that failed on its own work. It is empty for a platform that
+// sent no mode, which predates the setting, and at off, the default, unless a
+// write named it.
+func pipelineTrainIsolateFailuresSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	switch settings.IsolateFailures {
+	case "":
+		return ""
+	case client.PipelineMergeTrainIsolateFailuresOff:
+		if !isNamed {
+			return ""
+		}
+		return "Isolate failures: off; the cars behind a car that failed on its own work are rebuilt behind the " +
+			"cars that remain."
+	case client.PipelineMergeTrainIsolateFailuresShadow:
+		return "Isolate failures: shadow; the cars behind a failed car are rebuilt as before, and the train " +
+			"records which ones on would have tested alone."
+	case client.PipelineMergeTrainIsolateFailuresOn:
+		return "Isolate failures: on; a car behind a car that failed on its own work, whose pull request changes " +
+			"none of the failed pull requests' files, is tested alone on the base branch head and merges in its " +
+			"turn when that run passes."
+	}
+	return "Isolate failures: " + settings.IsolateFailures + "."
+}
+
+// pipelineTrainIsolateFailuresNotStored is pipelineTrainCriterionNotStored for
+// --isolate-failures.
+func pipelineTrainIsolateFailuresNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.IsolateFailures == nil || settings.IsolateFailures != "" {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --isolate-failures %s: it predates isolating failures; "+
+		"the other settings shown were stored", *request.IsolateFailures)
+}
+
 // pipelineTrainExclusionsNotStored is pipelineTrainCriterionNotStored for the
 // exclusions, whichever flag named one. A platform that has them answers both
 // lists on every write, so an answer carrying none of the three predates them;
@@ -1405,7 +1458,19 @@ concludes neutral. A run at another head is never touched. A pull request that
 leaves the train without merging, other than by a new push, closing or merging
 outside the train, gets the run re-run. Off by default. 'ankra pipeline train
 list' shows how many runs were stood down in the last 24 hours. A service
-account token may switch it off but not on.`
+account token may switch it off but not on.
+
+--isolate-failures off|shadow|on says what the train does with the cars built
+behind a car that failed on its own work (run_failed, a suspect set aside, a
+failed batch). off, the default, rebuilds them behind the cars that remain
+(predecessor_changed), where the next failure ahead rebuilds them again. on
+tests each one whose pull request changes none of the failed pull requests'
+files, and that is not part of a stack, alone on the base branch head
+(isolated_from_failure), so a failure takes out only the failing car. An
+isolated car merges in its turn when its run passed on the base branch head as
+it still stands; one whose base branch moved first goes back in the train
+(isolated_rejoined). shadow decides as off and records which cars on would have
+isolated, in the ankra_pipeline_merge_train_isolation_total metric.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --max-cars auto --side-lanes auto
@@ -1428,7 +1493,9 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --parallel-cars 2
   ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6
   ankra pipeline train enable --batch-when-congested on
-  ankra pipeline train enable --cancel-pr-run-when-car-tests on`
+  ankra pipeline train enable --cancel-pr-run-when-car-tests on
+
+  ankra pipeline train enable --isolate-failures shadow`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1674,6 +1741,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if staleGreenError != nil {
 				return staleGreenError
 			}
+			isolateFailures, isolateFailuresError := pipelineTrainIsolateFailuresFromFlag(command)
+			if isolateFailuresError != nil {
+				return isolateFailuresError
+			}
 			selector, selectorError := resolvePipelineTrainSelector(command)
 			if selectorError != nil {
 				return selectorError
@@ -1685,7 +1756,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
 				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
 				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling,
-				BatchWhenCongested: batchWhenCongested, CancelPullRequestRun: cancelPullRequestRun}
+				BatchWhenCongested: batchWhenCongested, CancelPullRequestRun: cancelPullRequestRun,
+				IsolateFailures: isolateFailures}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -1714,7 +1786,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainMaxCarsNotStored(request, settings),
 				pipelineTrainParallelCarsNotStored(request, settings),
 				pipelineTrainBatchWhenCongestedNotStored(request, settings),
-				pipelineTrainCancelPullRequestRunNotStored(request, settings))
+				pipelineTrainCancelPullRequestRunNotStored(request, settings),
+				pipelineTrainIsolateFailuresNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1816,6 +1889,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				"and re-runs it if the pull request leaves without merging: on or off; omitted keeps the current value")
 		settingsCommand.Flags().Int("parallel-cars-ceiling", 0,
 			"The most batches --parallel-cars auto may choose (1-8); omitted keeps the current value")
+		settingsCommand.Flags().String("isolate-failures", "",
+			"What the train does with the cars behind a car that failed on its own work: off (rebuild them "+
+				"behind the others), shadow (do so and record what on would do) or on (test the ones the failure "+
+				"cannot reach alone on the base branch); omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand

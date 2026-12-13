@@ -16,7 +16,7 @@ version; running one prints a warning pointing at the replacement.
 
 ## Upcoming removals
 
-### v0.109.0
+### v0.110.0
 
 | Deprecated | Deprecated in | Replacement | Notes |
 |---|---|---|---|
