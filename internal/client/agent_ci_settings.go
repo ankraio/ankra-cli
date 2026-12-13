@@ -138,13 +138,16 @@ type AgentCISettings struct {
 	CINodeLocalStorage       *string `json:"ci_node_local_storage,omitempty" yaml:"ci_node_local_storage,omitempty"`
 	SupportsNodeLocalStorage *bool   `json:"supports_node_local_storage,omitempty" yaml:"supports_node_local_storage,omitempty"`
 	// CIWorkerMode says whether CIWorkerCount is the number set for the
-	// cluster (fixed) or one Ankra derives from the cluster's CI nodes and
-	// keeps current as nodes come and go (auto). CIAutoWorkers is what the
-	// newest derivation was computed from, served in auto mode once one ran.
-	// Both are nil on a platform older than the setting, which is "not
-	// reported", never "fixed".
-	CIWorkerMode  *string             `json:"ci_worker_mode,omitempty" yaml:"ci_worker_mode,omitempty"`
-	CIAutoWorkers *AgentCIAutoWorkers `json:"ci_auto_workers,omitempty" yaml:"ci_auto_workers,omitempty"`
+	// cluster (fixed), one Ankra keeps in step with the room the cluster's CI
+	// nodes have (auto), or the number set with what auto would choose
+	// recorded beside it (shadow). CIWorkerCeiling is the most auto or shadow
+	// may choose, nil when none is set (the platform's maximum, 128).
+	// CIAutoWorkers is the newest decision, served in auto and shadow mode once
+	// one was made. All are nil on a platform older than the setting, which is
+	// "not reported", never "fixed".
+	CIWorkerMode    *string             `json:"ci_worker_mode,omitempty" yaml:"ci_worker_mode,omitempty"`
+	CIWorkerCeiling *int                `json:"ci_worker_ceiling,omitempty" yaml:"ci_worker_ceiling,omitempty"`
+	CIAutoWorkers   *AgentCIAutoWorkers `json:"ci_auto_workers,omitempty" yaml:"ci_auto_workers,omitempty"`
 	// CINodeLocalCache is the cluster's node-local cache mode (off or on):
 	// whether each CI node keeps a read-through cache of pipeline cache
 	// archives that steps restore from before the vault and fill on save.
@@ -165,27 +168,53 @@ type AgentCISettings struct {
 
 // The CI worker modes (AgentCISettings.CIWorkerMode).
 const (
-	AgentCIWorkerModeFixed = "fixed"
-	AgentCIWorkerModeAuto  = "auto"
+	AgentCIWorkerModeFixed  = "fixed"
+	AgentCIWorkerModeShadow = "shadow"
+	AgentCIWorkerModeAuto   = "auto"
 )
 
-// AgentCIAutoWorkers is what an automatic derivation of a cluster's CI worker
-// count was computed from: what one step was taken to request (the mean of
-// the step pods running on the CI nodes when IsStepRequestMeasured), the CPU
-// and memory the steps were divided into (the CI nodes' room plus the nodes
-// the autoscaler may still add), how many nodes were counted, and which bound
-// decided the count (cpu, memory, ceiling or floor).
+// AgentCIWorkerCeilingMaximum is the most workers a ceiling may name, and the
+// ceiling auto and shadow mode use when none is set.
+const AgentCIWorkerCeilingMaximum = 128
+
+// AgentCIAutoWorkers is the newest decision of a cluster's worker count in
+// auto or shadow mode. WorkerCount is the count chosen; AllowedWorkerCount the
+// ci_worker_count stored when it was chosen (in shadow mode the number set for
+// the cluster). RoomSteps is how many steps of StepCPUMillicores and
+// StepMemoryBytes (the mean request of the steps in flight when
+// IsStepRequestMeasured, a checkout's size otherwise) the CI nodes hold, nodes
+// the cluster can still add included; UseBoundSteps how many the measured use
+// of recent steps allows, 0 when too few were measured. FloorWorkerCount and
+// CeilingWorkerCount bound the count. LimitedBy names what decided it (room,
+// use, ceiling, floor or warning), Direction what the decision did, Warnings
+// the signals that backed it off, Reason why in one sentence, and RaiseWhen and
+// LowerWhen what would move it. LastChangedAt is when the count last moved.
 type AgentCIAutoWorkers struct {
-	WorkerCount           int    `json:"worker_count" yaml:"worker_count"`
-	StepCPUMillicores     int64  `json:"step_cpu_millicores" yaml:"step_cpu_millicores"`
-	StepMemoryBytes       int64  `json:"step_memory_bytes" yaml:"step_memory_bytes"`
-	IsStepRequestMeasured bool   `json:"is_step_request_measured" yaml:"is_step_request_measured"`
-	CPUMillicores         int64  `json:"cpu_millicores" yaml:"cpu_millicores"`
-	MemoryBytes           int64  `json:"memory_bytes" yaml:"memory_bytes"`
-	Nodes                 int    `json:"nodes" yaml:"nodes"`
-	GrowthNodes           int    `json:"growth_nodes" yaml:"growth_nodes"`
-	LimitedBy             string `json:"limited_by" yaml:"limited_by"`
-	DerivedAt             string `json:"derived_at" yaml:"derived_at"`
+	Mode                  string   `json:"mode,omitempty" yaml:"mode,omitempty"`
+	WorkerCount           int      `json:"worker_count" yaml:"worker_count"`
+	AllowedWorkerCount    int      `json:"allowed_worker_count" yaml:"allowed_worker_count"`
+	RoomSteps             int      `json:"room_steps" yaml:"room_steps"`
+	UseBoundSteps         int      `json:"use_bound_steps" yaml:"use_bound_steps"`
+	FloorWorkerCount      int      `json:"floor_worker_count" yaml:"floor_worker_count"`
+	CeilingWorkerCount    int      `json:"ceiling_worker_count" yaml:"ceiling_worker_count"`
+	StepCPUMillicores     int64    `json:"step_cpu_millicores" yaml:"step_cpu_millicores"`
+	StepMemoryBytes       int64    `json:"step_memory_bytes" yaml:"step_memory_bytes"`
+	IsStepRequestMeasured bool     `json:"is_step_request_measured" yaml:"is_step_request_measured"`
+	CPUMillicores         int64    `json:"cpu_millicores" yaml:"cpu_millicores"`
+	MemoryBytes           int64    `json:"memory_bytes" yaml:"memory_bytes"`
+	Nodes                 int      `json:"nodes" yaml:"nodes"`
+	GrowthNodes           int      `json:"growth_nodes" yaml:"growth_nodes"`
+	LimitedBy             string   `json:"limited_by" yaml:"limited_by"`
+	Direction             string   `json:"direction,omitempty" yaml:"direction,omitempty"`
+	Warnings              []string `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+	Reason                string   `json:"reason,omitempty" yaml:"reason,omitempty"`
+	RaiseWhen             string   `json:"raise_when,omitempty" yaml:"raise_when,omitempty"`
+	LowerWhen             string   `json:"lower_when,omitempty" yaml:"lower_when,omitempty"`
+	LastChangedAt         string   `json:"last_changed_at,omitempty" yaml:"last_changed_at,omitempty"`
+	LastWarningAt         string   `json:"last_warning_at,omitempty" yaml:"last_warning_at,omitempty"`
+	PinnedBound           string   `json:"pinned_bound,omitempty" yaml:"pinned_bound,omitempty"`
+	PinnedSince           string   `json:"pinned_since,omitempty" yaml:"pinned_since,omitempty"`
+	DerivedAt             string   `json:"derived_at" yaml:"derived_at"`
 }
 
 // The verdicts of ci_node_local_storage: why a new run's workspace is kept
@@ -361,11 +390,13 @@ type AgentCIPlacementToleration struct {
 // pipeline step and no release carries it: an Ankra Workspace reads it at its
 // next use.
 //
-// CIWorkerMode is sent only when named. auto has the platform derive the
-// worker count from the cluster's CI nodes; the platform refuses it beside a
-// worker count, and a write that names only a count stores fixed. It is not
-// rendered into the release: the agent takes each derived count off its job
-// pull.
+// CIWorkerMode is sent only when named. auto has the platform keep the
+// worker count in step with the room the cluster's CI nodes have, and the
+// platform refuses it beside a worker count; shadow keeps the count and
+// records what auto would choose; a write that names only a count stores
+// fixed. CIWorkerCeiling is the most auto or shadow may choose, and a pointer
+// to 0 clears it. Neither is rendered into the release: the agent takes each
+// decided count off its job pull.
 type AgentCISettingsUpdate struct {
 	CIWorkerCount    *int
 	CIStorageClass   *string
@@ -381,6 +412,8 @@ type AgentCISettingsUpdate struct {
 	AnkraWorkspaceStorageClass *string
 	// CIWorkerMode is documented on the type.
 	CIWorkerMode *string
+	// CIWorkerCeiling is documented on the type.
+	CIWorkerCeiling *int
 	// CINodeLocalCache is documented on the type.
 	CINodeLocalCache *string
 	// CIInPlaceCPUResize is documented on the type.
@@ -438,6 +471,9 @@ func (update AgentCISettingsUpdate) MarshalJSON() ([]byte, error) {
 	}
 	if update.CIWorkerMode != nil {
 		body["ci_worker_mode"] = *update.CIWorkerMode
+	}
+	if update.CIWorkerCeiling != nil {
+		body["ci_worker_ceiling"] = *update.CIWorkerCeiling
 	}
 	if update.CINodeLocalCache != nil {
 		body["ci_node_local_cache"] = *update.CINodeLocalCache
