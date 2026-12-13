@@ -16,6 +16,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// pagesShareCmd, pagesUnshareCmd, pagesSharingCmd and the 'pages rules'
+// commands (pages_rules.go) are hidden from help and the command tree until
+// the platform opens Pages sharing (pages_sharing) to customers: until then
+// each can only answer that sharing is not available. They run when typed.
+// The pull request that opens the flag unhides them, names named in 'pages
+// access' help, and carries their CHANGELOG.md line, as ankra-cli#1058 did
+// for 'cluster inventory'.
+
 // The prefixes a share subject is named with; a subject with none is a
 // member.
 const (
@@ -61,6 +69,7 @@ end; 'ankra pages unshare' ends one at any time.
 People outside the organisation, whole domains and SSO groups come with a
 later release of Pages sharing. Sharing needs the permission to deploy the
 site, and Pages sharing for your organisation.`,
+	Hidden: true,
 	Example: `  ankra pages share docs ada@example.com
   ankra pages share docs role:admin project:Marketing
   ankra pages share docs ada@example.com --until 2026-12-31
@@ -83,6 +92,7 @@ lists it; that is the way to remove a grant whose member has left.
 
 The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
+	Hidden: true,
 	Example: `  ankra pages unshare docs ada@example.com
   ankra pages unshare docs role:admin --yes
   ankra pages unshare docs 0b7c4d92-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
@@ -105,6 +115,7 @@ it), and the newest lines of the site's History.
 Reading needs the permission to read the site, and Pages sharing for your
 organisation. Addresses of members are shown to people who may list the
 organisation's members; others see names.`,
+	Hidden: true,
 	Example: `  ankra pages sharing docs
   ankra pages sharing docs --history 0
   ankra pages sharing docs -o json`,

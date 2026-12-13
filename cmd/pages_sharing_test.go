@@ -9,6 +9,8 @@ import (
 
 	"ankra/internal/client"
 	"ankra/internal/pages/pagestest"
+
+	"github.com/spf13/cobra"
 )
 
 const (
@@ -336,5 +338,38 @@ func TestPagesShareSaysWhenWhetherItOpensTheSiteIsNotKnown(t *testing.T) {
 	if !strings.Contains(stdout.String(), "Shared site docs with role Admin, with no end.") ||
 		!strings.Contains(stderr.String(), "whether it opens the site yet could not be read (boom)") {
 		t.Errorf("stdout = %q\nstderr = %q", stdout.String(), stderr.String())
+	}
+}
+
+// TestPagesSharingCommandsAreHiddenUntilSharingOpens pins that the sharing
+// and rules commands stay out of 'ankra pages --help' and the command tree,
+// and named out of 'ankra pages access' help and its refusals, while the
+// platform's pages_sharing is closed to customers, and that they still run
+// when typed. The pull request that opens the flag flips this test.
+func TestPagesSharingCommandsAreHiddenUntilSharingOpens(t *testing.T) {
+	hidden := map[string]bool{"ankra pages share": true, "ankra pages unshare": true, "ankra pages sharing": true,
+		"ankra pages rules": true, "ankra pages rules set": true, "ankra pages rules undo": true}
+	for _, command := range []*cobra.Command{pagesShareCmd, pagesUnshareCmd, pagesSharingCmd, pagesRulesCmd,
+		pagesRulesSetCmd, pagesRulesUndoCmd} {
+		if !command.Hidden {
+			t.Errorf("%s must stay hidden until pages_sharing opens for customers", command.CommandPath())
+		}
+	}
+	for _, path := range runnableCommandPaths(rootCmd) {
+		if hidden[path] {
+			t.Errorf("a hidden command must not be in the command tree: %s", path)
+		}
+	}
+	if strings.Contains(pagesAccessCmd.Use+pagesAccessCmd.Long+pagesAccessCmd.Example, "named") {
+		t.Error("'ankra pages access' help must not name named while sharing is hidden")
+	}
+	_, _, refused := runPages(t, pagestest.New(t), "", "access", "docs", "everyone")
+	if refused == nil || strings.Contains(refused.Error(), "named") {
+		t.Errorf("a mode refusal must list the public modes only: %v", refused)
+	}
+
+	fake := sharingFake(t)
+	if _, _, runError := runPages(t, fake, "", "sharing", "docs", "--history", "0"); runError != nil {
+		t.Fatalf("a hidden command still runs when typed: %v", runError)
 	}
 }

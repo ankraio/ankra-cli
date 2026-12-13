@@ -56,6 +56,7 @@ breaks it is listed here to fix.
 
 Change a rule with 'ankra pages rules set'. Reading needs the permission to
 read the organisation's sites, and Pages sharing for your organisation.`,
+	Hidden: true,
 	Example: `  ankra pages rules
   ankra pages rules -o json`,
 	Args: cobra.NoArgs,
@@ -80,6 +81,7 @@ A tighter rule closes nothing by itself: fix what it lists, for example with
 Changing the rules needs owner or admin, held organisation-wide (a member or
 token held to one project is refused), and Pages sharing for your
 organisation.`,
+	Hidden: true,
 	Example: `  ankra pages rules set public_by admins --dry-run
   ankra pages rules set public_by nobody --yes
   ankra pages rules set guest_longest_days 30
@@ -104,6 +106,7 @@ asks; --yes skips the question, and a run with no terminal needs it.
 
 Needs owner or admin, held organisation-wide, and Pages sharing for your
 organisation.`,
+	Hidden: true,
 	Example: `  ankra pages rules undo 0b7c4d91
   ankra pages rules undo 0b7c4d91-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(1),
