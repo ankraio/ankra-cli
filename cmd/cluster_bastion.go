@@ -418,16 +418,16 @@ func bastionGroupLong(supportsResize, supportsDiagnose bool) string {
 	switch {
 	case supportsResize && supportsDiagnose:
 		return `Inspect, diagnose, and resize the cluster's single bastion/gateway node.
-Find its node ID with 'nodes list'.`
+Find its node ID with 'ankra cluster nodes list'.`
 	case supportsDiagnose:
 		return `Inspect and diagnose the cluster's single bastion/gateway node.
-Find its node ID with 'nodes list'.`
+Find its node ID with 'ankra cluster nodes list'.`
 	case supportsResize:
 		return `Inspect and resize the cluster's single bastion/gateway node.
-Find its node ID with 'nodes list'.`
+Find its node ID with 'ankra cluster nodes list'.`
 	default:
 		return `Inspect the cluster's single bastion/gateway node.
-Find its node ID with 'nodes list'.`
+Find its node ID with 'ankra cluster nodes list'.`
 	}
 }
 

@@ -16,6 +16,14 @@ version; running one prints a warning pointing at the replacement.
 
 ## Upcoming removals
 
+### v0.150.0
+
+| Deprecated | Deprecated in | Replacement | Notes |
+|---|---|---|---|
+| `ankra cluster {hetzner,ovh,upcloud,digitalocean,scaleway,aws,ankracloud,proxmox,morpheus} nodes <list\|get\|restart\|diagnose> ...` | v0.110.0 | `ankra cluster nodes <list\|get\|restart\|diagnose> ...` | The provider is detected automatically from the cluster. A node is named by its Kubernetes node name, its server name or its id. The new list leaves out deleted servers, and the new restart asks first unless `--yes` is passed. `nodes cloud-init-log` has no replacement and is not deprecated. |
+| `ankra cluster ovh nodes console-log <cluster_id> <node_id>` | v0.110.0 | `ankra cluster nodes console <cluster_id> <node>` | Same as above. `--lines` works the same way. |
+| `ankra cluster managed node <list\|restart\|console> <cluster_id> [--node <node>]` | v0.110.0 | `ankra cluster nodes <list\|restart\|console> <cluster_id> [node]` | The node is an argument instead of `--node`, and is always named. |
+
 ### v0.110.0
 
 | Deprecated | Deprecated in | Replacement | Notes |
