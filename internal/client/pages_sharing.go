@@ -390,3 +390,30 @@ func pagesSharingRouteError(requestError error) error {
 	}
 	return requestError
 }
+
+// PagesOrganisationRole is one role of the organisation, built-in or custom,
+// as GET /api/v1/org/organisation/roles answers it. A role grant names a
+// built-in role by its slug and a custom role by its id.
+type PagesOrganisationRole struct {
+	ID        string `json:"id" yaml:"id"`
+	Slug      string `json:"slug" yaml:"slug"`
+	Name      string `json:"name" yaml:"name"`
+	IsBuiltin bool   `json:"builtin" yaml:"builtin"`
+}
+
+const organisationRolesPath = "/api/v1/org/organisation/roles"
+
+// ListOrganisationRoles answers every role of the organisation, built-in and
+// custom. It needs members.read, which a member who may share a site does
+// not always hold: a share falls back to it only when the share candidates
+// may have left a role out.
+func (c *Client) ListOrganisationRoles(ctx context.Context) ([]PagesOrganisationRole, error) {
+	var out struct {
+		Roles []PagesOrganisationRole `json:"roles"`
+	}
+	if requestError := c.doPagesJSON(ctx, http.MethodGet, c.BaseURL+organisationRolesPath, nil,
+		&out); requestError != nil {
+		return nil, requestError
+	}
+	return out.Roles, nil
+}

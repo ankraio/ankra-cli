@@ -213,7 +213,13 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	}
 	out := cmd.OutOrStdout()
 	if preview.Change == nil {
-		if written, renderError := renderStructured(cmd, preview); written || renderError != nil {
+		// Nothing changes. Without --dry-run the answer is the rules as they
+		// stand, not the dry run that found it out.
+		answered := preview
+		if !dryRun {
+			answered = current
+		}
+		if written, renderError := renderStructured(cmd, answered); written || renderError != nil {
 			return renderError
 		}
 		_, _ = fmt.Fprintf(out, "The rule %s is %s already; nothing was changed.\n", request.Key,
@@ -235,7 +241,9 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
 		return confirmError
 	}
-	answer, setError := apiClient.SetPagesRule(ctx, request)
+	writeContext, cancelWrite := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancelWrite()
+	answer, setError := apiClient.SetPagesRule(writeContext, request)
 	if setError != nil {
 		return pagesError(action, "", setError)
 	}

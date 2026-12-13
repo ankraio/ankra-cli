@@ -21,8 +21,10 @@ import (
 // pages_sharing_unavailable until EnableSharing.
 
 const (
-	rulesPath           = "/api/v1/org/pages/rules"
-	shareCandidatesPath = "/api/v1/org/pages/share-candidates"
+	rulesPath             = "/api/v1/org/pages/rules"
+	shareCandidatesPath   = "/api/v1/org/pages/share-candidates"
+	projectsPath          = "/api/v1/org/projects"
+	organisationRolesPath = "/api/v1/org/organisation/roles"
 )
 
 // sharingUnavailableMessage is the platform's sentence while pages_sharing is
@@ -36,7 +38,9 @@ type sharingState struct {
 	enabled      bool
 	lacksRoutes  bool
 	members      []client.PagesShareCandidateMember
-	roles        []client.PagesShareCandidateRole
+	builtinRoles []client.PagesOrganisationRole
+	customRoles  []client.PagesOrganisationRole
+	rolesRefused bool
 	projects     []client.PagesShareCandidateProject
 	grants       map[string][]client.PagesGrant
 	history      map[string][]client.PagesHistoryItem
@@ -71,12 +75,28 @@ func (fake *Server) AddMember(userID string, name string, email string) {
 		Email: email})
 }
 
-// AddRole adds an organisation role that can be shared with.
-func (fake *Server) AddRole(role string, name string, isBuiltin bool) {
+// AddBuiltinRole adds a built-in role, which a grant names by slug.
+func (fake *Server) AddBuiltinRole(slug string, name string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
-	fake.sharing.roles = append(fake.sharing.roles, client.PagesShareCandidateRole{Role: role, Name: name,
-		IsBuiltin: isBuiltin})
+	fake.sharing.builtinRoles = append(fake.sharing.builtinRoles, client.PagesOrganisationRole{Slug: slug, Name: name,
+		IsBuiltin: true})
+}
+
+// AddCustomRole adds a custom role, which a grant names by id.
+func (fake *Server) AddCustomRole(id string, slug string, name string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.customRoles = append(fake.sharing.customRoles, client.PagesOrganisationRole{ID: id, Slug: slug,
+		Name: name})
+}
+
+// RefuseRoleList makes the organisation's role list answer 403, as it does
+// to a member without members.read.
+func (fake *Server) RefuseRoleList() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.rolesRefused = true
 }
 
 // AddProject adds a project that can be shared with.
@@ -141,6 +161,25 @@ func (fake *Server) newIDLocked() string {
 // request to the other routes.
 func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Request) bool {
 	path := request.URL.Path
+	switch {
+	case path == projectsPath && request.Method == http.MethodGet:
+		projects := make([]map[string]any, 0, len(fake.sharing.projects))
+		for _, project := range fake.sharing.projects {
+			projects = append(projects, map[string]any{"id": project.ProjectID, "name": project.Name})
+		}
+		writeJSON(writer, http.StatusOK, map[string]any{"projects": projects})
+		return true
+	case path == organisationRolesPath && request.Method == http.MethodGet:
+		if fake.sharing.rolesRefused {
+			writeJSON(writer, http.StatusForbidden, map[string]any{"code": "permission_denied",
+				"detail": "permission_denied"})
+			return true
+		}
+		roles := append(append([]client.PagesOrganisationRole{}, fake.sharing.builtinRoles...),
+			fake.sharing.customRoles...)
+		writeJSON(writer, http.StatusOK, map[string]any{"roles": roles})
+		return true
+	}
 	isOrganisationRoute := path == rulesPath || path == shareCandidatesPath
 	var siteName string
 	var rest []string
@@ -186,6 +225,12 @@ func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Reque
 	return true
 }
 
+// shareCandidates answers as the platform's share box does
+// (usecase/pagesites ShareCandidates over enginekit/pagesites
+// sharecandidates.go): members whose name or address holds the query, the
+// built-in roles whose name or slug holds it, by slug, then custom roles whose
+// name or slug holds it, by id, and projects whose name holds it, by id; at
+// most five of each kind, in name order. Ids never match.
 func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
 	lowered := strings.ToLower(strings.TrimSpace(query))
 	candidates := client.PagesShareCandidates{Members: []client.PagesShareCandidateMember{},
@@ -198,17 +243,35 @@ func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
 		}
 		return false
 	}
-	for _, member := range fake.sharing.members {
+	members := append([]client.PagesShareCandidateMember(nil), fake.sharing.members...)
+	sort.SliceStable(members, func(left, right int) bool {
+		return strings.ToLower(members[left].Name) < strings.ToLower(members[right].Name)
+	})
+	for _, member := range members {
 		if holds(member.Name, member.Email) && len(candidates.Members) < 5 {
 			candidates.Members = append(candidates.Members, member)
 		}
 	}
-	for _, role := range fake.sharing.roles {
-		if holds(role.Name, role.Role) && len(candidates.Roles) < 5 {
-			candidates.Roles = append(candidates.Roles, role)
+	for _, role := range fake.sharing.builtinRoles {
+		if holds(role.Name, role.Slug) && len(candidates.Roles) < 5 {
+			candidates.Roles = append(candidates.Roles, client.PagesShareCandidateRole{Role: role.Slug, Name: role.Name,
+				IsBuiltin: true})
 		}
 	}
-	for _, project := range fake.sharing.projects {
+	custom := append([]client.PagesOrganisationRole(nil), fake.sharing.customRoles...)
+	sort.SliceStable(custom, func(left, right int) bool {
+		return strings.ToLower(custom[left].Name) < strings.ToLower(custom[right].Name)
+	})
+	for _, role := range custom {
+		if holds(role.Name, role.Slug) && len(candidates.Roles) < 5 {
+			candidates.Roles = append(candidates.Roles, client.PagesShareCandidateRole{Role: role.ID, Name: role.Name})
+		}
+	}
+	projects := append([]client.PagesShareCandidateProject(nil), fake.sharing.projects...)
+	sort.SliceStable(projects, func(left, right int) bool {
+		return strings.ToLower(projects[left].Name) < strings.ToLower(projects[right].Name)
+	})
+	for _, project := range projects {
 		if holds(project.Name) && len(candidates.Projects) < 5 {
 			candidates.Projects = append(candidates.Projects, project)
 		}
@@ -331,8 +394,13 @@ func (fake *Server) subjectNameLocked(subject client.PagesGrantSubject) (string,
 			}
 		}
 	case client.PagesGrantRole:
-		for _, role := range fake.sharing.roles {
-			if role.Role == subject.Role {
+		for _, role := range fake.sharing.builtinRoles {
+			if role.Slug == subject.Role {
+				return role.Name, true
+			}
+		}
+		for _, role := range fake.sharing.customRoles {
+			if role.ID == subject.Role {
 				return role.Name, true
 			}
 		}

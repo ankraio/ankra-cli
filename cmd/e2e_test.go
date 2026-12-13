@@ -1486,6 +1486,10 @@ func (m baseMock) SetPagesRule(ctx context.Context, request client.PagesRuleRequ
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
 	return nil, errors.New("not implemented")
 }

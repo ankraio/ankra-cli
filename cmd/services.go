@@ -337,6 +337,7 @@ type APIClient interface {
 	ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error)
 	GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error)
 	SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
+	ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)

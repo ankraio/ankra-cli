@@ -6844,6 +6844,14 @@ func (m mockClientAdapter) ListOrganisationRestorePoints(a0 client.ListRestorePo
 	}
 	return baseMock{}.ListOrganisationRestorePoints(a0)
 }
+func (m mockClientAdapter) ListOrganisationRoles(a0 context.Context) ([]client.PagesOrganisationRole, error) {
+	if target, ok := m.target.(interface {
+		ListOrganisationRoles(a0 context.Context) ([]client.PagesOrganisationRole, error)
+	}); ok {
+		return target.ListOrganisationRoles(a0)
+	}
+	return baseMock{}.ListOrganisationRoles(a0)
+}
 func (m mockClientAdapter) ListOrganisationUsers(a0 string) ([]client.OrganisationUser, error) {
 	if target, ok := m.target.(interface {
 		ListOrganisationUsers(a0 string) ([]client.OrganisationUser, error)

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,8 @@ func sharingFake(t *testing.T) *pagestest.Server {
 	fake.AddSite("docs")
 	fake.EnableSharing()
 	fake.AddMember(pagesTestMemberID, "Grace Hopper", "grace@example.com")
-	fake.AddRole("admin", "Admin", true)
-	fake.AddRole("viewer", "Viewer", true)
+	fake.AddBuiltinRole("admin", "Admin")
+	fake.AddBuiltinRole("viewer", "Viewer")
 	fake.AddProject(pagesTestProjectID, "Marketing")
 	return fake
 }
@@ -53,7 +54,7 @@ func TestPagesShareResolvesMembersRolesAndProjectsIntoOneShare(t *testing.T) {
 		t.Errorf("ends_at = %v, want null", bodies[0]["ends_at"])
 	}
 	for _, line := range []string{
-		"Shared site docs with grace@example.com, role Admin, project Marketing, with no end.",
+		"Shared site docs with grace@example.com, role admin, project Marketing, with no end.",
 		"They can open it now.",
 	} {
 		if !strings.Contains(stdout, line) {
@@ -105,7 +106,6 @@ func TestPagesShareRefusesBeforeSendingWhatCannotBeShared(t *testing.T) {
 		{"past end", []string{"role:admin", "--until", "2020-01-01"}, exitUsage, "has already passed"},
 		{"bad end", []string{"role:admin", "--until", "next week"}, exitUsage, "--until takes a date"},
 		{"unknown member", []string{"nobody@example.com"}, exitNotFound, "no member of your organisation has the address nobody@example.com"},
-		{"not an address", []string{"grace"}, exitUsage, "is not an address"},
 		{"unknown role", []string{"role:owner-of-everything"}, exitNotFound, "has no role named"},
 		{"unknown project", []string{"project:Sales"}, exitNotFound, "no project named \"Sales\""},
 		{"group", []string{"group:Finance"}, exitUsage, "SSO group is not available yet"},
@@ -133,7 +133,7 @@ func TestPagesShareWithASubjectItHasAlreadyIsAUsageError(t *testing.T) {
 	}
 	_, _, runError := runPages(t, fake, "", "share", "docs", "role:admin")
 	if runError == nil || exitCodeFor(runError) != exitUsage ||
-		!strings.Contains(runError.Error(), "The site could not be shared: The site is already shared with Admin.") ||
+		!strings.Contains(runError.Error(), "nothing was shared:\n  - role admin: The site is already shared with Admin.") ||
 		!strings.Contains(runError.Error(), "'ankra pages sharing docs' lists who it is shared with") {
 		t.Fatalf("error = %v (exit %d)", runError, exitCodeFor(runError))
 	}
@@ -280,8 +280,30 @@ func TestPagesSharingPrintsBothDocumentsAsJSON(t *testing.T) {
 	}
 }
 
-func TestPagesAccessNamedSetsTheModeWithoutAQuestion(t *testing.T) {
+func TestPagesAccessNamedAsksFirstWhenTheSiteIsSharedWithNobody(t *testing.T) {
 	fake := sharingFake(t)
+	_, _, refused := runPages(t, fake, "", "access", "docs", "named")
+	if refused == nil || exitCodeFor(refused) != exitUsage ||
+		!strings.Contains(refused.Error(), "Site docs is shared with nobody, so once it is named nobody can open it") ||
+		!strings.Contains(refused.Error(), "re-run with --yes") {
+		t.Fatalf("named with no grant and no terminal: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	if state := fake.Access("docs"); state.Mode == client.PagesAccessNamed {
+		t.Fatal("an unconfirmed change was made")
+	}
+	if _, _, runError := runPages(t, fake, "", "access", "docs", "named", "--yes"); runError != nil {
+		t.Fatalf("named --yes: %v", runError)
+	}
+	if state := fake.Access("docs"); state.Mode != client.PagesAccessNamed {
+		t.Errorf("mode = %q", state.Mode)
+	}
+}
+
+func TestPagesAccessNamedSetsTheModeWithoutAQuestionWhenSomeoneCanOpenIt(t *testing.T) {
+	fake := sharingFake(t)
+	if _, _, shareError := runPages(t, fake, "", "share", "docs", "role:admin"); shareError != nil {
+		t.Fatal(shareError)
+	}
 	stdout, _, runError := runPages(t, fake, "", "access", "docs", "named")
 	if runError != nil {
 		t.Fatalf("access named: %v", runError)
@@ -299,6 +321,51 @@ func TestPagesAccessNamedSetsTheModeWithoutAQuestion(t *testing.T) {
 	}
 }
 
+func TestPagesShareNamesSubjectsByIDWithoutTheShareBox(t *testing.T) {
+	fake := sharingFake(t)
+	const customRoleID = "0b7c4d93-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	fake.AddCustomRole(customRoleID, "release-managers", "Release managers")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", pagesTestMemberID, "role:"+customRoleID,
+		"project:"+strings.ToUpper(pagesTestProjectID), "role:VIEWER"); runError != nil {
+		t.Fatalf("share by id: %v", runError)
+	}
+	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
+	want := `[{"kind":"member","user_id":"user-grace"},{"kind":"role","role":"` + customRoleID +
+		`"},{"kind":"project","project_id":"` + pagesTestProjectID + `"},{"kind":"role","role":"viewer"}]`
+	if string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+	for _, request := range fake.Requests() {
+		if strings.Contains(request, "share-candidates") {
+			t.Errorf("an id or a built-in slug must not be looked up in the share box: %s", request)
+		}
+	}
+}
+
+func TestPagesShareFindsAnExactNameTheShareBoxLeavesOut(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddProject(fmt.Sprintf("0b7c4d0%d-5f6a-4b8c-9d0e-1f2a3b4c5d6e", index), prefix+" marketing")
+		fake.AddCustomRole(fmt.Sprintf("0b7c4d1%d-5f6a-4b8c-9d0e-1f2a3b4c5d6e", index), prefix+"-release",
+			prefix+" release managers")
+	}
+	const exactRoleID = "0b7c4d20-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	fake.AddCustomRole(exactRoleID, "release-managers", "Release managers")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "project:Marketing", "role:release managers"); runError != nil {
+		t.Fatalf("share by exact name: %v", runError)
+	}
+	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
+	want := `[{"kind":"project","project_id":"` + pagesTestProjectID + `"},{"kind":"role","role":"` + exactRoleID + `"}]`
+	if string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+
+	fake.RefuseRoleList()
+	_, _, refused := runPages(t, fake, "", "share", "docs", "role:release managers")
+	if refused == nil || exitCodeFor(refused) != exitUsage || !strings.Contains(refused.Error(), "name the role by its id") {
+		t.Errorf("a role the share box left out, with the role list refused: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+}
 func TestPagesDeployDoesNotTakeNamed(t *testing.T) {
 	fake := sharingFake(t)
 	root := writePagesSite(t, "docs", map[string]string{"index.html": "<h1>docs</h1>"})
@@ -335,7 +402,7 @@ func TestPagesShareSaysWhenWhetherItOpensTheSiteIsNotKnown(t *testing.T) {
 	if runError := rootCmd.Execute(); runError != nil {
 		t.Fatalf("a share that succeeded must exit 0: %v", runError)
 	}
-	if !strings.Contains(stdout.String(), "Shared site docs with role Admin, with no end.") ||
+	if !strings.Contains(stdout.String(), "Shared site docs with role admin, with no end.") ||
 		!strings.Contains(stderr.String(), "whether it opens the site yet could not be read (boom)") {
 		t.Errorf("stdout = %q\nstderr = %q", stdout.String(), stderr.String())
 	}
@@ -371,5 +438,22 @@ func TestPagesSharingCommandsAreHiddenUntilSharingOpens(t *testing.T) {
 	fake := sharingFake(t)
 	if _, _, runError := runPages(t, fake, "", "sharing", "docs", "--history", "0"); runError != nil {
 		t.Fatalf("a hidden command still runs when typed: %v", runError)
+	}
+}
+
+func TestPagesShareRefusalNamesEachSubjectAsItWasGiven(t *testing.T) {
+	fake := sharingFake(t)
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "role:admin"); runError != nil {
+		t.Fatal(runError)
+	}
+	_, _, refused := runPages(t, fake, "", "share", "docs", "role:admin", "nobody-user")
+	if refused == nil || exitCodeFor(refused) != exitUsage {
+		t.Fatalf("a refused share: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	for _, line := range []string{"  - role admin: The site is already shared with Admin.",
+		"  - member nobody-user: No such member in the organisation."} {
+		if !strings.Contains(refused.Error(), line) {
+			t.Errorf("refusal lacks %q:\n%v", line, refused)
+		}
 	}
 }

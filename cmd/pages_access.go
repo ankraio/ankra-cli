@@ -155,7 +155,16 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 			return confirmError
 		}
 	}
-	change, setError := apiClient.SetPagesSiteAccess(ctx, siteName, client.PagesSiteAccessRequest{
+	if mode == client.PagesAccessNamed && current.Mode != client.PagesAccessNamed {
+		if consequence := pagesNamedClosing(ctx, siteName); consequence != "" {
+			if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
+				return confirmError
+			}
+		}
+	}
+	writeContext, cancelWrite := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancelWrite()
+	change, setError := apiClient.SetPagesSiteAccess(writeContext, siteName, client.PagesSiteAccessRequest{
 		Mode: mode, Password: password, RotatePassword: rotate, PreviewsOrganisationOnly: previewsOrganisationOnly,
 	})
 	if setError != nil {
@@ -181,6 +190,30 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 			siteName, siteName)
 	}
 	return nil
+}
+
+// pagesNamedClosing answers the sentence that asks before a site becomes
+// named while no live grant opens it to anyone, or "" when one does. A named
+// site opens only to the people its grants name, so with none it opens to
+// nobody. When the grants could not be read that is said too, and asked: it
+// is not known that anyone can open the site. A platform or organisation
+// without sharing asks nothing; the change itself is refused.
+func pagesNamedClosing(ctx context.Context, siteName string) string {
+	sharing, sharingError := apiClient.GetPagesSharing(ctx, siteName)
+	if client.IsPagesError(sharingError, client.PagesCodeSharingUnavailable) {
+		return ""
+	}
+	if sharingError != nil {
+		return fmt.Sprintf("Who site %s is shared with could not be read (%v). Set to named, it opens only to the people it is shared with, which may be nobody.",
+			siteName, sharingError)
+	}
+	for _, grant := range sharing.Grants {
+		if !grant.HasEnded {
+			return ""
+		}
+	}
+	return fmt.Sprintf("Site %s is shared with nobody, so once it is named nobody can open it until you share it with 'ankra pages share %s <subject>'.",
+		siteName, siteName)
 }
 
 // pagesAccessOpening answers what a change opens to everyone that was not
@@ -301,6 +334,6 @@ func init() {
 	pagesAccessCmd.Flags().Bool("password-stdin", false, "Read the site's password from stdin (password mode)")
 	pagesAccessCmd.Flags().Bool("rotate", false, "Have Ankra mint a new password (password mode)")
 	pagesAccessCmd.Flags().Bool("reveal", false, "Print the site's password")
-	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone")
+	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone, or naming it while it is shared with nobody")
 	pagesCmd.AddCommand(pagesAccessCmd)
 }

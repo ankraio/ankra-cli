@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -143,23 +144,23 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	action := "share site " + siteName
 	subjects := make([]client.PagesGrantSubject, 0, len(args)-1)
 	labels := make([]string, 0, len(args)-1)
-	seen := map[client.PagesGrantSubject]bool{}
+	labelOf := map[client.PagesGrantSubject]string{}
 	for _, argument := range args[1:] {
 		subject, label, resolveError := resolvePagesShareSubject(ctx, argument)
 		if resolveError != nil {
 			return pagesSubjectError(action, siteName, resolveError)
 		}
-		if seen[subject] {
+		if _, isNamed := labelOf[subject]; isNamed {
 			continue
 		}
-		seen[subject] = true
+		labelOf[subject] = label
 		subjects = append(subjects, subject)
 		labels = append(labels, label)
 	}
 	result, shareError := apiClient.AddPagesGrants(ctx, siteName, client.PagesAddGrantsRequest{Subjects: subjects,
 		EndsAt: endsAt})
 	if shareError != nil {
-		return pagesError(action, siteName, shareError)
+		return pagesError(action, siteName, pagesShareRefusalNamingSubjects(shareError, labelOf))
 	}
 	if written, renderError := renderStructured(cmd, result); written || renderError != nil {
 		return renderError
@@ -172,6 +173,31 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	_, _ = fmt.Fprintf(out, "Shared site %s with %s, %s.\n", siteName, strings.Join(labels, ", "), until)
 	renderPagesShareReach(cmd, siteName)
 	return nil
+}
+
+// pagesShareRefusalNamingSubjects rewrites a refused share so each refusal
+// names the subject it refers to, as this command was given it: the
+// platform echoes the subject's ids, which say nothing to the person who
+// typed an address or a role's name. Any other error is answered as it is.
+func pagesShareRefusalNamingSubjects(shareError error, labelOf map[client.PagesGrantSubject]string) error {
+	refusal, isRefusal := client.AsPagesError(shareError)
+	if !isRefusal || len(refusal.Refusals) == 0 {
+		return shareError
+	}
+	named := *refusal
+	named.Refusals = make([]client.PagesGrantRefusal, 0, len(refusal.Refusals))
+	var builder strings.Builder
+	builder.WriteString("the site could not be shared, and nothing was shared:")
+	for _, subjectRefusal := range refusal.Refusals {
+		label := labelOf[subjectRefusal.Subject]
+		if label == "" {
+			label = strings.TrimSpace(subjectRefusal.Subject.Kind + " " + subjectRefusal.Subject.UserID +
+				subjectRefusal.Subject.Role + subjectRefusal.Subject.ProjectID)
+		}
+		builder.WriteString("\n  - " + label + ": " + subjectRefusal.Message)
+	}
+	named.Message = builder.String()
+	return &named
 }
 
 // renderPagesShareReach says, after a share, whether the grants decide who
@@ -216,7 +242,9 @@ func runPagesUnshare(cmd *cobra.Command, args []string) error {
 		siteName, label)); confirmError != nil {
 		return confirmError
 	}
-	if removeError := apiClient.RemovePagesGrant(ctx, siteName, grant.ID); removeError != nil {
+	writeContext, cancelWrite := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancelWrite()
+	if removeError := apiClient.RemovePagesGrant(writeContext, siteName, grant.ID); removeError != nil {
 		return pagesError(action, siteName, removeError)
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Site %s is no longer shared with %s.\n", siteName, label)
@@ -486,82 +514,146 @@ func splitPagesSubject(argument string) (string, string, error) {
 	return kind, name, nil
 }
 
+// pagesBuiltinRoleSlugs are the platform's built-in organisation roles, which
+// a role grant names by slug.
+var pagesBuiltinRoleSlugs = []string{"owner", "admin", "operator", "member", "viewer"}
+
+// pagesShareCandidateCap is how many of each kind the share candidates answer
+// at most: a full answer may have left the exact match out.
+const pagesShareCandidateCap = 5
+
 // resolvePagesShareSubject turns a subject argument into the subject a share
-// names, through the platform's share candidates, and answers how to name it
-// in a sentence. A member is matched by their whole address or user id, a
-// role and a project by their whole name or id, case aside.
+// names, and answers how to name it in a sentence. An id is sent as it is,
+// and so is a built-in role's slug: the platform checks the subject exists.
+// A name is matched whole, case aside, never as part of a longer one:
+//
+//   - a member by their whole address, through the share candidates (the
+//     share box's lookup, which finds a member by whole address for anyone
+//     who may share), or by their user id;
+//   - a role by its name or slug: the built-in roles by slug or name, a
+//     custom role by name from the share candidates, and from the
+//     organisation's role list when the candidates were full and may have
+//     left it out;
+//   - a project by its name, from the projects the caller can see, or by
+//     its id.
 func resolvePagesShareSubject(ctx context.Context, argument string) (client.PagesGrantSubject, string, error) {
 	kind, name, splitError := splitPagesSubject(argument)
 	if splitError != nil {
 		return client.PagesGrantSubject{}, "", splitError
 	}
+	switch kind {
+	case client.PagesGrantRole:
+		return resolvePagesShareRole(ctx, name)
+	case client.PagesGrantProject:
+		return resolvePagesShareProject(ctx, name)
+	}
+	if !strings.Contains(name, "@") {
+		return client.PagesGrantSubject{Kind: kind, UserID: name}, "member " + name, nil
+	}
 	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, name)
 	if candidatesError != nil {
 		return client.PagesGrantSubject{}, "", candidatesError
 	}
-	switch kind {
-	case client.PagesGrantRole:
-		var matches []client.PagesShareCandidateRole
-		for _, role := range candidates.Roles {
-			if strings.EqualFold(role.Name, name) || strings.EqualFold(role.Role, name) {
-				matches = append(matches, role)
-			}
-		}
-		switch len(matches) {
-		case 0:
-			return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
-				"your organisation has no role named %q; 'ankra org roles' lists them", name)}
-		case 1:
-			return client.PagesGrantSubject{Kind: kind, Role: matches[0].Role}, "role " + matches[0].Name, nil
-		}
-		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-			"more than one role is named %q: name it by its id (%s)", name, pagesRoleIDs(matches))}
-	case client.PagesGrantProject:
-		var matches []client.PagesShareCandidateProject
-		for _, project := range candidates.Projects {
-			if strings.EqualFold(project.Name, name) || strings.EqualFold(project.ProjectID, name) {
-				matches = append(matches, project)
-			}
-		}
-		switch len(matches) {
-		case 0:
-			return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
-				"no project named %q can be shared with by you; 'ankra project list' lists the projects you reach", name)}
-		case 1:
-			return client.PagesGrantSubject{Kind: kind, ProjectID: matches[0].ProjectID}, "project " + matches[0].Name, nil
-		}
-		ids := make([]string, 0, len(matches))
-		for _, project := range matches {
-			ids = append(ids, project.ProjectID)
-		}
-		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-			"more than one project is named %q: name it by its id (%s)", name, strings.Join(ids, ", "))}
-	}
 	for _, member := range candidates.Members {
-		if strings.EqualFold(member.Email, name) || member.UserID == name {
-			label := member.Email
-			if label == "" {
-				label = member.Name
-			}
-			return client.PagesGrantSubject{Kind: kind, UserID: member.UserID}, label, nil
+		if strings.EqualFold(member.Email, name) {
+			return client.PagesGrantSubject{Kind: kind, UserID: member.UserID}, member.Email, nil
 		}
-	}
-	if !strings.Contains(name, "@") {
-		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-			"%q is not an address: name a member by their address, a role with role:<name> or a project with project:<name>", name)}
 	}
 	return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
 		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet", name)}
 }
 
-func pagesRoleIDs(roles []client.PagesShareCandidateRole) string {
-	ids := make([]string, 0, len(roles))
-	for _, role := range roles {
-		ids = append(ids, role.Role)
+func resolvePagesShareRole(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
+	if isPagesUUID(name) {
+		return client.PagesGrantSubject{Kind: client.PagesGrantRole, Role: strings.ToLower(name)}, "role " + name, nil
 	}
-	sort.Strings(ids)
-	return strings.Join(ids, ", ")
+	for _, slug := range pagesBuiltinRoleSlugs {
+		if strings.EqualFold(slug, name) {
+			return client.PagesGrantSubject{Kind: client.PagesGrantRole, Role: slug}, "role " + slug, nil
+		}
+	}
+	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, name)
+	if candidatesError != nil {
+		return client.PagesGrantSubject{}, "", candidatesError
+	}
+	matches := map[string]string{}
+	for _, role := range candidates.Roles {
+		if strings.EqualFold(role.Name, name) {
+			matches[role.Role] = role.Name
+		}
+	}
+	if len(matches) == 0 && len(candidates.Roles) >= pagesShareCandidateCap {
+		roles, rolesError := apiClient.ListOrganisationRoles(ctx)
+		if rolesError != nil {
+			return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+				"more roles than the share box shows match %q, and the organisation's role list could not be read (%v): name the role by its id", name, rolesError)}
+		}
+		for _, role := range roles {
+			if strings.EqualFold(role.Name, name) || strings.EqualFold(role.Slug, name) {
+				identifier := role.ID
+				if role.IsBuiltin {
+					identifier = role.Slug
+				}
+				matches[identifier] = role.Name
+			}
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+			"your organisation has no role named %q; 'ankra org roles' lists the built-in ones", name)}
+	case 1:
+		for identifier, roleName := range matches {
+			return client.PagesGrantSubject{Kind: client.PagesGrantRole, Role: identifier}, "role " + roleName, nil
+		}
+	}
+	identifiers := make([]string, 0, len(matches))
+	for identifier := range matches {
+		identifiers = append(identifiers, identifier)
+	}
+	sort.Strings(identifiers)
+	return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+		"more than one role is named %q: name it by its id (%s)", name, strings.Join(identifiers, ", "))}
 }
+
+func resolvePagesShareProject(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
+	if isPagesUUID(name) {
+		return client.PagesGrantSubject{Kind: client.PagesGrantProject, ProjectID: strings.ToLower(name)},
+			"project " + name, nil
+	}
+	projects, projectsError := apiClient.ListProjects()
+	if projectsError != nil {
+		return client.PagesGrantSubject{}, "", fmt.Errorf("reading your projects to find %q: %w", name, projectsError)
+	}
+	var matches []client.ProjectSummary
+	for _, project := range projects {
+		if strings.EqualFold(project.Name, name) {
+			matches = append(matches, project)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+			"no project named %q can be shared with by you; 'ankra project list' lists the projects you reach", name)}
+	case 1:
+		return client.PagesGrantSubject{Kind: client.PagesGrantProject, ProjectID: matches[0].ID},
+			"project " + matches[0].Name, nil
+	}
+	ids := make([]string, 0, len(matches))
+	for _, project := range matches {
+		ids = append(ids, project.ID)
+	}
+	return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+		"more than one project is named %q: name it by its id (%s)", name, strings.Join(ids, ", "))}
+}
+
+// isPagesUUID reports whether text is a uuid, which names a custom role or a
+// project directly.
+func isPagesUUID(text string) bool {
+	return pagesUUIDPattern.MatchString(text)
+}
+
+var pagesUUIDPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // findPagesGrant finds the site's grant a subject argument names: a grant id,
 // a grant whose subject's id or name is the argument, or, for an address or

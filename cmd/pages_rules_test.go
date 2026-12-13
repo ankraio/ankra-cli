@@ -119,6 +119,11 @@ func TestPagesRulesSetToTheValueItHasChangesNothing(t *testing.T) {
 			t.Errorf("a change to the same value was sent for real: %v", body)
 		}
 	}
+	jsonOut, _, jsonError := runPages(t, fake, "", "rules", "set", "public_by", "publishers", "--yes", "-o", "json")
+	var answer map[string]any
+	if jsonError != nil || json.Unmarshal([]byte(jsonOut), &answer) != nil || answer["dry_run"] != false {
+		t.Errorf("a no-op change without --dry-run must not print a dry run: %v\n%s", jsonError, jsonOut)
+	}
 }
 
 func TestPagesRulesSetRefusesAnUnknownRuleOrValueBeforeSending(t *testing.T) {
