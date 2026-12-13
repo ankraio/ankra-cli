@@ -114,6 +114,16 @@ func (fake *Server) Grants(siteName string) []client.PagesGrant {
 	return append([]client.PagesGrant(nil), fake.sharing.grants[siteName]...)
 }
 
+// LoseGrantSubjects makes the subject of each of the site's grants one the
+// organisation no longer has: a member who left, a deleted role or project.
+func (fake *Server) LoseGrantSubjects(siteName string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	for index := range fake.sharing.grants[siteName] {
+		fake.sharing.grants[siteName][index].SubjectState = client.PagesSubjectGone
+	}
+}
+
 // GrantBodies answers every share request body, decoded as sent.
 func (fake *Server) GrantBodies() []map[string]any {
 	fake.mutex.Lock()

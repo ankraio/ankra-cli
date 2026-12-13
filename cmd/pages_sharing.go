@@ -43,7 +43,7 @@ const pagesSharingHistoryDefault = 10
 const pagesShareSubjectsHelp = `A subject is one of:
 
   <address>          a member of your organisation, by their address
-                     (or their user id)
+                     (or their sign-in user id, such as auth0|...)
   role:<name>        every member who holds the organisation role, by its
                      name or slug (role:admin, role:"Release managers")
   project:<name>     every member who can reach the project, by its name
@@ -531,9 +531,9 @@ const pagesShareCandidateCap = 5
 //     share box's lookup, which finds a member by whole address for anyone
 //     who may share), or by their user id;
 //   - a role by its name or slug: the built-in roles by slug or name, a
-//     custom role by name from the share candidates, and from the
-//     organisation's role list when the candidates were full and may have
-//     left it out;
+//     custom role by name from the share candidates, and by name or slug
+//     from the organisation's role list when roles came back but none has
+//     that name;
 //   - a project by its name, from the projects the caller can see, or by
 //     its id.
 func resolvePagesShareSubject(ctx context.Context, argument string) (client.PagesGrantSubject, string, error) {
@@ -559,6 +559,11 @@ func resolvePagesShareSubject(ctx context.Context, argument string) (client.Page
 			return client.PagesGrantSubject{Kind: kind, UserID: member.UserID}, member.Email, nil
 		}
 	}
+	if len(candidates.Members) >= pagesShareCandidateCap {
+		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+			"the members found for %s may be incomplete (the platform answers at most %d) and none of them has that address: name the member by their sign-in user id (such as auth0|...; not the id 'ankra org members' lists)",
+			name, pagesShareCandidateCap)}
+	}
 	return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
 		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet", name)}
 }
@@ -582,11 +587,20 @@ func resolvePagesShareRole(ctx context.Context, name string) (client.PagesGrantS
 			matches[role.Role] = role.Name
 		}
 	}
-	if len(matches) == 0 && len(candidates.Roles) >= pagesShareCandidateCap {
+	// The share box finds a custom role by its slug too but answers only its
+	// id and name, and keeps five: roles that came back with none of that
+	// name may hold the slug, or have left the exact one out. The role list
+	// carries every role's slug.
+	if len(matches) == 0 && len(candidates.Roles) > 0 {
 		roles, rolesError := apiClient.ListOrganisationRoles(ctx)
 		if rolesError != nil {
+			found := make([]string, 0, len(candidates.Roles))
+			for _, role := range candidates.Roles {
+				found = append(found, role.Name+": "+role.Role)
+			}
 			return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-				"more roles than the share box shows match %q, and the organisation's role list could not be read (%v): name the role by its id", name, rolesError)}
+				"no role found is named %q, and the organisation's role list, which says their slugs, could not be read (%v): name the role by its id (%s)",
+				name, rolesError, strings.Join(found, ", "))}
 		}
 		for _, role := range roles {
 			if strings.EqualFold(role.Name, name) || strings.EqualFold(role.Slug, name) {

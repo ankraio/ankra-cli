@@ -427,8 +427,11 @@ func TestPagesSharingCommandsAreHiddenUntilSharingOpens(t *testing.T) {
 			t.Errorf("a hidden command must not be in the command tree: %s", path)
 		}
 	}
-	if strings.Contains(pagesAccessCmd.Use+pagesAccessCmd.Long+pagesAccessCmd.Example, "named") {
-		t.Error("'ankra pages access' help must not name named while sharing is hidden")
+	help := pagesAccessCmd.Short + pagesAccessCmd.Long + pagesAccessCmd.UsageString()
+	for _, leaked := range []string{"named", "naming", "shared with"} {
+		if strings.Contains(help, leaked) {
+			t.Errorf("'ankra pages access' help must not say %q while sharing is hidden:\n%s", leaked, help)
+		}
 	}
 	_, _, refused := runPages(t, pagestest.New(t), "", "access", "docs", "everyone")
 	if refused == nil || strings.Contains(refused.Error(), "named") {
@@ -455,5 +458,62 @@ func TestPagesShareRefusalNamesEachSubjectAsItWasGiven(t *testing.T) {
 		if !strings.Contains(refused.Error(), line) {
 			t.Errorf("refusal lacks %q:\n%v", line, refused)
 		}
+	}
+}
+
+func TestPagesShareAndUnshareTakeACustomRolesSlug(t *testing.T) {
+	const customRoleID = "0b7c4d93-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	fake := sharingFake(t)
+	fake.AddCustomRole(customRoleID, "release-managers", "Release managers")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "role:Release-Managers"); runError != nil {
+		t.Fatalf("share by slug: %v", runError)
+	}
+	if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].Role != customRoleID {
+		t.Fatalf("grants = %+v", grants)
+	}
+	if _, _, runError := runPages(t, fake, "", "unshare", "docs", "role:release-managers", "--yes"); runError != nil {
+		t.Fatalf("unshare by slug: %v", runError)
+	}
+	if grants := fake.Grants("docs"); len(grants) != 0 {
+		t.Errorf("grants after unshare = %+v", grants)
+	}
+
+	fake.RefuseRoleList()
+	_, _, refused := runPages(t, fake, "", "share", "docs", "role:release-managers")
+	if refused == nil || exitCodeFor(refused) != exitUsage ||
+		!strings.Contains(refused.Error(), "name the role by its id (Release managers: "+customRoleID+")") {
+		t.Errorf("a slug with the role list refused: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+}
+
+func TestPagesAccessNamedAsksFirstWhenEveryGrantsSubjectIsGone(t *testing.T) {
+	fake := sharingFake(t)
+	if _, _, shareError := runPages(t, fake, "", "share", "docs", "role:admin"); shareError != nil {
+		t.Fatal(shareError)
+	}
+	fake.LoseGrantSubjects("docs")
+	_, _, refused := runPages(t, fake, "", "access", "docs", "named")
+	if refused == nil || exitCodeFor(refused) != exitUsage || !strings.Contains(refused.Error(), "nobody can open it") ||
+		!strings.Contains(refused.Error(), "re-run with --yes") {
+		t.Fatalf("named with only gone subjects: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	if state := fake.Access("docs"); state.Mode == client.PagesAccessNamed {
+		t.Error("an unconfirmed change was made")
+	}
+}
+
+func TestPagesShareSaysAFullMemberAnswerMayLeaveTheAddressOut(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	fake.AddMember("user-zoe", "Zoe", "zoe@example.com")
+	_, _, refused := runPages(t, fake, "", "share", "docs", "zoe@example.com")
+	if refused == nil || exitCodeFor(refused) != exitUsage || !strings.Contains(refused.Error(), "may be incomplete") ||
+		!strings.Contains(refused.Error(), "user id") {
+		t.Fatalf("an address the share box left out: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-zoe"); runError != nil {
+		t.Errorf("share by user id: %v", runError)
 	}
 }

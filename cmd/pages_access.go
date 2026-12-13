@@ -193,7 +193,8 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 }
 
 // pagesNamedClosing answers the sentence that asks before a site becomes
-// named while no live grant opens it to anyone, or "" when one does. A named
+// named while no grant opens it to anyone, or "" when one does: one that has
+// not ended and whose subject the organisation still has. A named
 // site opens only to the people its grants name, so with none it opens to
 // nobody. When the grants could not be read that is said too, and asked: it
 // is not known that anyone can open the site. A platform or organisation
@@ -208,9 +209,13 @@ func pagesNamedClosing(ctx context.Context, siteName string) string {
 			siteName, sharingError)
 	}
 	for _, grant := range sharing.Grants {
-		if !grant.HasEnded {
+		if !grant.HasEnded && grant.SubjectState == client.PagesSubjectCurrent {
 			return ""
 		}
+	}
+	if len(sharing.Grants) > 0 {
+		return fmt.Sprintf("Every grant of site %s has ended or names someone or something your organisation no longer has, so once it is named nobody can open it until you share it with 'ankra pages share %s <subject>'.",
+			siteName, siteName)
 	}
 	return fmt.Sprintf("Site %s is shared with nobody, so once it is named nobody can open it until you share it with 'ankra pages share %s <subject>'.",
 		siteName, siteName)
@@ -334,6 +339,6 @@ func init() {
 	pagesAccessCmd.Flags().Bool("password-stdin", false, "Read the site's password from stdin (password mode)")
 	pagesAccessCmd.Flags().Bool("rotate", false, "Have Ankra mint a new password (password mode)")
 	pagesAccessCmd.Flags().Bool("reveal", false, "Print the site's password")
-	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone, or naming it while it is shared with nobody")
+	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone")
 	pagesCmd.AddCommand(pagesAccessCmd)
 }
