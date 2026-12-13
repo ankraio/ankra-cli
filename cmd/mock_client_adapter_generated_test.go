@@ -9578,6 +9578,14 @@ func (m mockClientAdapter) SetPipelineRepositoryCluster(a0 context.Context, a1 s
 	}
 	return baseMock{}.SetPipelineRepositoryCluster(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPipelineRepositoryContinuousFailureFix(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error) {
+	if target, ok := m.target.(interface {
+		SetPipelineRepositoryContinuousFailureFix(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+	}); ok {
+		return target.SetPipelineRepositoryContinuousFailureFix(a0, a1, a2)
+	}
+	return baseMock{}.SetPipelineRepositoryContinuousFailureFix(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPipelineRepositoryWorkspacesOnly(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error) {
 	if target, ok := m.target.(interface {
 		SetPipelineRepositoryWorkspacesOnly(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
@@ -14087,6 +14095,9 @@ var _ interface {
 var _ interface {
 	SetPipelineRepositoryCluster(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
 } = (*pipelineSetClusterMock)(nil)
+var _ interface {
+	SetPipelineRepositoryContinuousFailureFix(a0 context.Context, a1 string, a2 string) (*client.PipelineRepository, error)
+} = (*pipelineSetContinuousFailureFixMock)(nil)
 var _ interface {
 	SetPipelineRepositoryWorkspacesOnly(a0 context.Context, a1 string, a2 bool) (*client.PipelineRepository, error)
 } = (*pipelineSetModeMock)(nil)

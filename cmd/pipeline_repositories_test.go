@@ -160,7 +160,7 @@ func TestPipelineRepositoriesGetHappyPath(t *testing.T) {
 	if mockClient.getRepositoryID != repositoryID {
 		t.Errorf("repository id = %q", mockClient.getRepositoryID)
 	}
-	if !strings.Contains(output, "acme/webapp") {
+	if !strings.Contains(output, "acme/webapp") || !strings.Contains(output, "Fix suggested:  none") {
 		t.Errorf("output = %q", output)
 	}
 }
@@ -1062,5 +1062,135 @@ func TestPipelineRepositoriesGetShowsTheActionCacheAndCarProof(t *testing.T) {
 				t.Errorf("car_proof present in %q, want it left out when unknown", output)
 			}
 		}
+	}
+}
+
+// pipelineSetContinuousFailureFixMock records the continuous-failure fix change.
+type pipelineSetContinuousFailureFixMock struct {
+	called       bool
+	repositoryID string
+	value        string
+	answered     *string
+	isUnreported bool
+	err          error
+}
+
+func (m *pipelineSetContinuousFailureFixMock) SetPipelineRepositoryContinuousFailureFix(ctx context.Context,
+	repositoryID string, value string) (*client.PipelineRepository, error) {
+	m.called, m.repositoryID, m.value = true, repositoryID, value
+	if m.err != nil {
+		return nil, m.err
+	}
+	answered := m.answered
+	if answered == nil && !m.isUnreported {
+		answered = &value
+	}
+	return &client.PipelineRepository{ID: repositoryID, Owner: "ankraio", Name: "cluster",
+		ContinuousFailureFix: answered}, nil
+}
+
+func TestPipelineRepositoriesSetContinuousFailureFixSendsEachValue(t *testing.T) {
+	repositoryID := "7627b292-5193-4a5f-a864-6b51116038be"
+	for _, testCase := range []struct {
+		value string
+		want  string
+	}{
+		{value: "off", want: "off"},
+		{value: "suggest", want: "suggest"},
+		{value: "suggest_and_validate", want: "suggest_and_validate"},
+		{value: " Suggest-And-Validate ", want: "suggest_and_validate"},
+	} {
+		mockClient := &pipelineSetContinuousFailureFixMock{}
+		output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+			repositoryID, testCase.value)
+		if executeError != nil {
+			t.Fatalf("set-continuous-failure-fix %s error = %v", testCase.value, executeError)
+		}
+		if !mockClient.called || mockClient.repositoryID != repositoryID || mockClient.value != testCase.want {
+			t.Errorf("set-continuous-failure-fix %s sent %+v", testCase.value, mockClient)
+		}
+		if !strings.Contains(output, "Failure fix:    "+testCase.want) {
+			t.Errorf("set-continuous-failure-fix %s output = %q", testCase.value, output)
+		}
+	}
+}
+
+func TestPipelineRepositoriesSetContinuousFailureFixRefusesAnUnknownValueOrAnID(t *testing.T) {
+	mockClient := &pipelineSetContinuousFailureFixMock{}
+	_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+		"7627b292-5193-4a5f-a864-6b51116038be", "always")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("unknown value: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+	_, executeError = runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+		"ankraio/cluster", "suggest")
+	if exitCodeFor(executeError) != exitUsage || mockClient.called {
+		t.Errorf("owner/name: error = %v called=%v, want a usage error and no call", executeError, mockClient.called)
+	}
+}
+
+func TestPipelineRepositoriesSetContinuousFailureFixFailsWhenNotStored(t *testing.T) {
+	off := "off"
+	for _, mockClient := range []*pipelineSetContinuousFailureFixMock{{answered: &off}, {isUnreported: true}} {
+		_, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+			"7627b292-5193-4a5f-a864-6b51116038be", "suggest")
+		if executeError == nil || !strings.Contains(executeError.Error(), "without storing the continuous-failure fix") {
+			t.Errorf("error = %v, want the unstored setting reported", executeError)
+		}
+	}
+	failing := &pipelineSetContinuousFailureFixMock{err: errors.New("Pipeline repository not found")}
+	_, executeError := runPipelineCommand(t, failing, "repositories", "set-continuous-failure-fix",
+		"7627b292-5193-4a5f-a864-6b51116038be", "suggest")
+	if executeError == nil || executeError.Error() != "Pipeline repository not found" {
+		t.Errorf("error = %v, want the platform's error verbatim", executeError)
+	}
+}
+
+func TestPipelineRepositoriesSetContinuousFailureFixStructuredOutputCarriesTheField(t *testing.T) {
+	mockClient := &pipelineSetContinuousFailureFixMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+		"7627b292-5193-4a5f-a864-6b51116038be", "suggest", "--output", "json")
+	if executeError != nil {
+		t.Fatalf("error = %v", executeError)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+		t.Fatalf("output %q is not JSON: %v", output, decodeError)
+	}
+	if decoded["continuous_failure_fix"] != "suggest" {
+		t.Errorf("continuous_failure_fix = %v, want suggest", decoded["continuous_failure_fix"])
+	}
+}
+
+func TestPipelineFixSuggestionLineSaysWhatAnkraDid(t *testing.T) {
+	number := int64(9401)
+	for name, testCase := range map[string]struct {
+		repository client.PipelineRepository
+		want       string
+	}{
+		"none": {repository: client.PipelineRepository{}, want: "none"},
+		"unreadable": {repository: client.PipelineRepository{FixSuggestionUnavailable: "could not be read"},
+			want: "unknown (could not be read)"},
+		"opened": {repository: client.PipelineRepository{FixSuggestion: &client.PipelineFixSuggestion{
+			StepKey: "go-test", Branch: "main", PullRequestNumber: &number,
+			PullRequestURL: "https://github.com/ankraio/cluster/pull/9401"}},
+			want: "PR #9401 for go-test on main (https://github.com/ankraio/cluster/pull/9401)"},
+		"held": {repository: client.PipelineRepository{FixSuggestion: &client.PipelineFixSuggestion{
+			StepKey: "lint", Branch: "main", State: "held", Reason: "no application"}},
+			want: "held for lint on main: no application"},
+	} {
+		repository := testCase.repository
+		if line := pipelineFixSuggestionLine(&repository); line != testCase.want {
+			t.Errorf("%s: got %q, want %q", name, line, testCase.want)
+		}
+	}
+}
+
+func TestOnlyTheRepositoryReadPrintsTheFixSuggestionLine(t *testing.T) {
+	mockClient := &pipelineSetContinuousFailureFixMock{}
+	output, executeError := runPipelineCommand(t, mockClient, "repositories", "set-continuous-failure-fix",
+		"7627b292-5193-4a5f-a864-6b51116038be", "suggest")
+	if executeError != nil || strings.Contains(output, "Fix suggested") {
+		t.Fatalf("a PATCH answer carries no suggestion, so no line is printed: %v %q", executeError, output)
 	}
 }

@@ -1441,6 +1441,7 @@ type APIClient interface {
 	SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
 	SetPipelineRepositoryActionCache(ctx context.Context, repositoryID string, isOn bool) (*client.PipelineRepository, error)
 	SetPipelineRepositoryCarProof(ctx context.Context, repositoryID string, carProof string) (*client.PipelineRepository, error)
+	SetPipelineRepositoryContinuousFailureFix(ctx context.Context, repositoryID string, value string) (*client.PipelineRepository, error)
 
 	UpWorkspace(ctx context.Context, request client.WorkspaceUpRequest) (*client.Workspace, bool, error)
 	ListWorkspaces(ctx context.Context, options client.ListWorkspacesOptions) (*client.WorkspaceList, error)
