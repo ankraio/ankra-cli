@@ -20,6 +20,8 @@ type pipelineTrainMock struct {
 	enqueueRequest  *client.EnqueuePipelineMergeTrainRequest
 	dequeuedEntryID string
 	movedEntryID    string
+	frontOptions    client.PipelineMergeTrainFrontOptions
+	front           *client.PipelineMergeTrainFront
 
 	// settingsAnswer, when set, is what a settings write answers, and
 	// settingsError refuses the write after recording it.
@@ -98,10 +100,14 @@ func (mock *pipelineTrainMock) DequeuePipelineMergeTrain(_ context.Context, sele
 }
 
 func (mock *pipelineTrainMock) MovePipelineMergeTrainToFront(_ context.Context, selector client.PipelineSelector,
-	entryID string) (*client.PipelineMergeTrainEntry, error) {
+	entryID string, options client.PipelineMergeTrainFrontOptions) (*client.PipelineMergeTrainFrontMove, error) {
 	mock.lastSelector = selector
 	mock.movedEntryID = entryID
-	return &client.PipelineMergeTrainEntry{ID: entryID, PullRequestNumber: 776, Status: "queued"}, nil
+	mock.frontOptions = options
+	return &client.PipelineMergeTrainFrontMove{
+		PipelineMergeTrainEntry: client.PipelineMergeTrainEntry{ID: entryID, PullRequestNumber: 776, Status: "queued"},
+		Front:                   mock.front,
+	}, nil
 }
 
 func runPipelineTrainCommand(t *testing.T, mock *pipelineTrainMock, arguments ...string) (string, error) {
@@ -377,8 +383,93 @@ func TestPipelineTrainFrontFindsThePullRequestsEntryByNumber(t *testing.T) {
 	if mock.lastSelector.RepositoryID != testPipelineRepositoryID {
 		t.Fatalf("selector = %+v", mock.lastSelector)
 	}
-	if !strings.Contains(output, "Pull request #776 is at the front of the merge train") {
-		t.Fatalf("output = %q", output)
+	if mock.frontOptions != (client.PipelineMergeTrainFrontOptions{}) {
+		t.Fatalf("no flag asks for the default move, got %+v", mock.frontOptions)
+	}
+	for _, sentence := range []string{"Pull request #776 is at the front of the merge train",
+		"does not report what a move costs yet", "ahead of every car still queued, building or testing"} {
+		if !strings.Contains(output, sentence) {
+			t.Fatalf("a platform that answers no cost is named as one that moved ahead of the cars, output = %q", output)
+		}
+	}
+}
+
+func TestPipelineTrainFrontPrintsWhatTheMoveCostAndWhatCancellingWouldCost(t *testing.T) {
+	entries := &client.PipelineMergeTrain{Entries: []client.PipelineMergeTrainEntry{
+		{ID: "entry-776", PullRequestNumber: 776, Status: "queued"}}}
+	aheadOfTheCars := client.PipelineMergeTrainFrontPlan{Place: 1, CarsRebuilt: 15, RunsStopped: 2, PassesLost: 5}
+	cases := []struct {
+		name      string
+		arguments []string
+		front     client.PipelineMergeTrainFront
+		options   client.PipelineMergeTrainFrontOptions
+		want      []string
+		unwanted  string
+	}{
+		{name: "the default move goes behind the cars and takes nothing",
+			front: client.PipelineMergeTrainFront{Moved: true, PlaceBefore: 18,
+				PipelineMergeTrainFrontPlan: client.PipelineMergeTrainFrontPlan{Place: 16}, IfCancelRunning: aheadOfTheCars},
+			want: []string{"Pull request #776 moved from place 18 to place 16 of the merge train, behind the last car",
+				"Cost: nothing rebuilt, no running test stopped, no pass lost.",
+				"With --cancel-running it would stand at place 1, at the cost of 15 cars rebuilt, 2 running tests " +
+					"stopped, 5 passes lost."}},
+		{name: "cancelling what runs says what it took",
+			arguments: []string{"--cancel-running"},
+			options:   client.PipelineMergeTrainFrontOptions{CancelRunning: true},
+			front: client.PipelineMergeTrainFront{CancelRunning: true, Moved: true, PlaceBefore: 18,
+				PipelineMergeTrainFrontPlan: aheadOfTheCars, IfCancelRunning: aheadOfTheCars},
+			want: []string{"moved from place 18 to place 1 of the merge train, ahead of every car still queued, " +
+				"building or testing", "Cost: 15 cars rebuilt, 2 running tests stopped, 5 passes lost."},
+			unwanted: "With --cancel-running"},
+		{name: "a dry run says what would happen and that nothing moved",
+			arguments: []string{"--dry-run", "--cancel-running"},
+			options:   client.PipelineMergeTrainFrontOptions{CancelRunning: true, DryRun: true},
+			front: client.PipelineMergeTrainFront{CancelRunning: true, DryRun: true, PlaceBefore: 18,
+				PipelineMergeTrainFrontPlan: client.PipelineMergeTrainFrontPlan{Place: 1, CarsRebuilt: 1, RunsStopped: 1,
+					PassesLost: 1}, IfCancelRunning: aheadOfTheCars},
+			want: []string{"Dry run, nothing moved. Pull request #776 would go from place 18 to place 1",
+				"It would cost: 1 car rebuilt, 1 running test stopped, 1 pass lost."}},
+		{name: "a dry run of a move that goes nowhere says so",
+			arguments: []string{"--dry-run"},
+			options:   client.PipelineMergeTrainFrontOptions{DryRun: true},
+			front: client.PipelineMergeTrainFront{DryRun: true, PlaceBefore: 3,
+				PipelineMergeTrainFrontPlan: client.PipelineMergeTrainFrontPlan{Place: 3}, IfCancelRunning: aheadOfTheCars},
+			want: []string{"Dry run, nothing moved. Pull request #776 would stay at place 3 of the merge train."}},
+		{name: "a pull request that already stands behind the last car stays",
+			front: client.PipelineMergeTrainFront{PlaceBefore: 3,
+				PipelineMergeTrainFrontPlan: client.PipelineMergeTrainFrontPlan{Place: 3}, IfCancelRunning: aheadOfTheCars},
+			want: []string{"Pull request #776 stays at place 3 of the merge train",
+				"With --cancel-running it would stand at place 1"}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			front := testCase.front
+			mock := &pipelineTrainMock{train: entries, front: &front}
+			arguments := append([]string{"front", "776", "--repository", testPipelineRepositoryID}, testCase.arguments...)
+			output, runError := runPipelineTrainCommand(t, mock, arguments...)
+			if runError != nil || mock.frontOptions != testCase.options {
+				t.Fatalf("front %v sent %+v: %v", testCase.arguments, mock.frontOptions, runError)
+			}
+			for _, sentence := range testCase.want {
+				if !strings.Contains(output, sentence) {
+					t.Fatalf("output lacks %q:\n%s", sentence, output)
+				}
+			}
+			if testCase.unwanted != "" && strings.Contains(output, testCase.unwanted) {
+				t.Fatalf("output must not say %q:\n%s", testCase.unwanted, output)
+			}
+		})
+	}
+}
+
+func TestPipelineTrainFrontPrintsTheMoveAsJSON(t *testing.T) {
+	mock := &pipelineTrainMock{front: &client.PipelineMergeTrainFront{Moved: true, PlaceBefore: 4,
+		PipelineMergeTrainFrontPlan: client.PipelineMergeTrainFrontPlan{Place: 2}}}
+	output, runError := runPipelineTrainCommand(t, mock, "front", "0b7c4d1f-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+		"--repository", testPipelineRepositoryID, "-o", "json")
+	if runError != nil || !strings.Contains(output, `"front"`) || !strings.Contains(output, `"place_before": 4`) ||
+		!strings.Contains(output, `"pull_request_number": 776`) {
+		t.Fatalf("the structured answer carries the entry and the move, got %v:\n%s", runError, output)
 	}
 }
 

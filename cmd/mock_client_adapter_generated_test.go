@@ -7804,13 +7804,13 @@ func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string)
 	}
 	return baseMock{}.MoveCluster(a0, a1, a2)
 }
-func (m mockClientAdapter) MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineMergeTrainEntry, error) {
+func (m mockClientAdapter) MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 client.PipelineMergeTrainFrontOptions) (*client.PipelineMergeTrainFrontMove, error) {
 	if target, ok := m.target.(interface {
-		MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineMergeTrainEntry, error)
+		MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 client.PipelineMergeTrainFrontOptions) (*client.PipelineMergeTrainFrontMove, error)
 	}); ok {
-		return target.MovePipelineMergeTrainToFront(a0, a1, a2)
+		return target.MovePipelineMergeTrainToFront(a0, a1, a2, a3)
 	}
-	return baseMock{}.MovePipelineMergeTrainToFront(a0, a1, a2)
+	return baseMock{}.MovePipelineMergeTrainToFront(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) MoveResourceToProject(a0 client.ProjectMoveRequest) (*client.ProjectMoveResponse, error) {
 	if target, ok := m.target.(interface {
@@ -14127,7 +14127,7 @@ var _ interface {
 	ListPipelineRepositories(a0 context.Context, a1 client.ListPipelineRepositoriesOptions) (*client.PipelineRepositoryList, error)
 } = (*pipelineTrainMock)(nil)
 var _ interface {
-	MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineMergeTrainEntry, error)
+	MovePipelineMergeTrainToFront(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 client.PipelineMergeTrainFrontOptions) (*client.PipelineMergeTrainFrontMove, error)
 } = (*pipelineTrainMock)(nil)
 var _ interface {
 	SetPipelineMergeTrainSettings(a0 context.Context, a1 client.PipelineSelector, a2 client.SetPipelineMergeTrainSettingsRequest) (*client.PipelineMergeTrainSettings, error)

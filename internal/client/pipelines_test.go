@@ -947,7 +947,7 @@ func TestMovePipelineMergeTrainToFrontPostsToTheEntrysFrontPath(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"id":"entry-1","pull_request_number":776,"status":"queued","position":4}`)
 	})
 	entry, err := testClient.MovePipelineMergeTrainToFront(context.Background(),
-		PipelineSelector{RepositoryID: "repo-1"}, "entry-1")
+		PipelineSelector{RepositoryID: "repo-1"}, "entry-1", PipelineMergeTrainFrontOptions{})
 	if err != nil {
 		t.Fatalf("MovePipelineMergeTrainToFront error = %v", err)
 	}
@@ -955,8 +955,39 @@ func TestMovePipelineMergeTrainToFrontPostsToTheEntrysFrontPath(t *testing.T) {
 		capturedPath != "/api/v1/org/pipeline-repositories/repo-1/merge-train/entries/entry-1/front" {
 		t.Errorf("request = %s %s", capturedMethod, capturedPath)
 	}
-	if entry.PullRequestNumber != 776 || entry.Position != 4 {
+	if entry.PullRequestNumber != 776 || entry.Position != 4 || entry.Front != nil {
 		t.Fatalf("entry = %+v", entry)
+	}
+}
+
+func TestMovePipelineMergeTrainToFrontSendsABodyOnlyForAnOption(t *testing.T) {
+	var capturedBodies []string
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		capturedBodies = append(capturedBodies, string(body))
+		_, _ = fmt.Fprint(w, `{"id":"entry-1","pull_request_number":776,"status":"queued","position":4,
+			"front":{"cancel_running":true,"dry_run":true,"moved":false,"place_before":9,"place":1,
+			"cars_rebuilt":6,"runs_stopped":2,"passes_lost":3,
+			"if_cancel_running":{"place":1,"cars_rebuilt":6,"runs_stopped":2,"passes_lost":3}}}`)
+	})
+	selector := PipelineSelector{RepositoryID: "repo-1"}
+	if _, err := testClient.MovePipelineMergeTrainToFront(context.Background(), selector, "entry-1",
+		PipelineMergeTrainFrontOptions{}); err != nil {
+		t.Fatalf("the default move: %v", err)
+	}
+	move, err := testClient.MovePipelineMergeTrainToFront(context.Background(), selector, "entry-1",
+		PipelineMergeTrainFrontOptions{CancelRunning: true, DryRun: true})
+	if err != nil {
+		t.Fatalf("the move with options: %v", err)
+	}
+	if len(capturedBodies) != 2 || capturedBodies[0] != "" ||
+		capturedBodies[1] != `{"cancel_running":true,"dry_run":true}` {
+		t.Fatalf("no option sends no body, as earlier releases did, and options are sent by name, got %q",
+			capturedBodies)
+	}
+	if move.Front == nil || !move.Front.DryRun || move.Front.PlaceBefore != 9 || move.Front.Place != 1 ||
+		move.Front.CarsRebuilt != 6 || move.Front.IfCancelRunning.PassesLost != 3 {
+		t.Fatalf("the move's cost is decoded, got %+v", move.Front)
 	}
 }
 
