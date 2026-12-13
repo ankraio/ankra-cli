@@ -66,6 +66,7 @@ func TestPipelineTrainListSaysNothingOfAStallWhenThereIsNone(t *testing.T) {
 		"a train that is merging":     moving,
 		"a platform that predates it": {train: &client.PipelineMergeTrain{Settings: client.PipelineMergeTrainSettings{Enabled: true, MaxCars: 2}}},
 		"an empty stalled_since":      {train: &client.PipelineMergeTrain{StalledSince: stalledTrainText("")}},
+		"a blank stalled_since":       {train: &client.PipelineMergeTrain{StalledSince: stalledTrainText("  ")}},
 	} {
 		output, runError := runPipelineTrainCommand(t, mock, "list", "--repository", testPipelineRepositoryID)
 		if runError != nil {
