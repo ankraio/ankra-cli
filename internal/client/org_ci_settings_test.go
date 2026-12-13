@@ -290,6 +290,43 @@ func TestGetOrganisationCISettingsDecodesTheAgeingAndTheRunBudgetStart(t *testin
 	}
 }
 
+// How a pool member that drops out is treated decodes as the platform sends
+// it. A platform that predates the setting leaves it empty, and it stays out
+// of the re-encoded record instead of reading as off.
+func TestGetOrganisationCISettingsDecodesThePoolMemberAway(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		body string
+		want string
+	}{
+		"current platform, off":    {body: `{"ci_build_fallback": "none", "ci_pool_member_away": "off"}`, want: CIPoolMemberAwayOff},
+		"current platform, shadow": {body: `{"ci_build_fallback": "none", "ci_pool_member_away": "shadow"}`, want: CIPoolMemberAwayShadow},
+		"current platform, on":     {body: `{"ci_build_fallback": "none", "ci_pool_member_away": "on"}`, want: CIPoolMemberAwayOn},
+		"older platform":           {body: `{"ci_build_fallback": "none"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(testCase.body))
+			})
+			settings, getError := testClient.GetOrganisationCISettings(context.Background())
+			if getError != nil {
+				t.Fatalf("GetOrganisationCISettings error = %v", getError)
+			}
+			if settings.PoolMemberAway != testCase.want {
+				t.Errorf("PoolMemberAway = %q, want %q", settings.PoolMemberAway, testCase.want)
+			}
+			encoded, encodeError := json.Marshal(settings)
+			if encodeError != nil {
+				t.Fatalf("encode: %v", encodeError)
+			}
+			if isPresent := strings.Contains(string(encoded), "ci_pool_member_away"); isPresent != (testCase.want != "") {
+				t.Errorf("ci_pool_member_away present = %v for %q: %s", isPresent, testCase.want, encoded)
+			}
+		})
+	}
+}
+
 // A member changing the settings is refused by the admin gate. That is an RBAC
 // refusal - the caller's identity is fine, their role is not - so it must be
 // the exit-7 PermissionDeniedError, not the exit-6 "re-login" a bare 403

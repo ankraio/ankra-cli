@@ -23,14 +23,20 @@ import (
 // the members of its own priority. It is nil from a platform that predates
 // priorities, which keeps it out of structured output rather than reading as
 // priority 0.
+//
+// Opportunistic says the member is expected to come and go (a laptop, spot
+// capacity): while the organisation's ci_pool_member_away is on it takes only
+// the work no other member has room for, and never default-branch work. It
+// is nil from a platform that predates the flag, which is not "false".
 type OrganisationCIPoolMember struct {
-	ClusterID   string     `json:"cluster_id" yaml:"cluster_id"`
-	ClusterName string     `json:"cluster_name" yaml:"cluster_name"`
-	Weight      int        `json:"weight" yaml:"weight"`
-	Priority    *int       `json:"priority,omitempty" yaml:"priority,omitempty"`
-	IsPrimary   bool       `json:"is_primary" yaml:"is_primary"`
-	IsListed    bool       `json:"is_listed" yaml:"is_listed"`
-	CreatedAt   *time.Time `json:"created_at" yaml:"created_at"`
+	ClusterID     string     `json:"cluster_id" yaml:"cluster_id"`
+	ClusterName   string     `json:"cluster_name" yaml:"cluster_name"`
+	Weight        int        `json:"weight" yaml:"weight"`
+	Priority      *int       `json:"priority,omitempty" yaml:"priority,omitempty"`
+	Opportunistic *bool      `json:"opportunistic,omitempty" yaml:"opportunistic,omitempty"`
+	IsPrimary     bool       `json:"is_primary" yaml:"is_primary"`
+	IsListed      bool       `json:"is_listed" yaml:"is_listed"`
+	CreatedAt     *time.Time `json:"created_at" yaml:"created_at"`
 }
 
 // OrganisationCIPool is the organisation's CI cluster pool: the clusters its
@@ -52,6 +58,12 @@ var ErrCIPoolUnavailable = errors.New("the platform does not support CI cluster 
 var ErrCIPoolPriorityUnsupported = errors.New("the platform does not support CI pool priorities yet: " +
 	"the member was written without the priority")
 
+// ErrCIPoolOpportunisticUnsupported is a platform that answered a member
+// write naming the opportunistic flag with a pool whose members carry none:
+// it predates the flag, so it stored the rest of the write and ignored it.
+var ErrCIPoolOpportunisticUnsupported = errors.New("the platform does not support opportunistic CI pool " +
+	"members yet: the member was written without the flag")
+
 // ciPoolPath is the CI pool's collection path; a member is addressed below it
 // by cluster id.
 const ciPoolPath = "/api/v1/org/ci-settings/pool"
@@ -67,19 +79,26 @@ func (c *Client) GetOrganisationCIPool(ctx context.Context) (*OrganisationCIPool
 }
 
 // SetOrganisationCIPoolMember lists a cluster in the organisation's CI pool,
-// or changes its weight or priority, and answers the pool as stored. A nil
-// weight keeps a listed member's weight and gives a new member the platform's
-// default (100); a nil priority does the same with the priority (default 0).
-// A write naming a priority that the platform answers without one is
-// ErrCIPoolPriorityUnsupported. Requires organisation admin.
+// or changes its weight, priority or opportunistic flag, and answers the pool
+// as stored. A nil weight keeps a listed member's weight and gives a new
+// member the platform's default (100); a nil priority does the same with the
+// priority (default 0), and a nil opportunistic keeps a listed member's flag
+// and makes a new member an ordinary one. Only what is not nil is sent. A
+// write naming a priority that the platform answers without one is
+// ErrCIPoolPriorityUnsupported, and one naming the opportunistic flag that
+// the platform answers without it is ErrCIPoolOpportunisticUnsupported.
+// Requires organisation admin.
 func (c *Client) SetOrganisationCIPoolMember(ctx context.Context, clusterID string,
-	weight *int, priority *int) (*OrganisationCIPool, error) {
-	fields := map[string]int{}
+	weight *int, priority *int, opportunistic *bool) (*OrganisationCIPool, error) {
+	fields := map[string]any{}
 	if weight != nil {
 		fields["weight"] = *weight
 	}
 	if priority != nil {
 		fields["priority"] = *priority
+	}
+	if opportunistic != nil {
+		fields["opportunistic"] = *opportunistic
 	}
 	var encoded []byte
 	if len(fields) > 0 {
@@ -101,6 +120,9 @@ func (c *Client) SetOrganisationCIPoolMember(ctx context.Context, clusterID stri
 	if priority != nil && !pool.carriesPriorities() {
 		return nil, ErrCIPoolPriorityUnsupported
 	}
+	if opportunistic != nil && !pool.carriesOpportunisticFlags() {
+		return nil, ErrCIPoolOpportunisticUnsupported
+	}
 	return pool, nil
 }
 
@@ -109,6 +131,17 @@ func (c *Client) SetOrganisationCIPoolMember(ctx context.Context, clusterID stri
 func (pool *OrganisationCIPool) carriesPriorities() bool {
 	for _, member := range pool.Members {
 		if member.Priority != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// carriesOpportunisticFlags says the platform answered the pool with each
+// member's opportunistic flag, which only a platform that stores it does.
+func (pool *OrganisationCIPool) carriesOpportunisticFlags() bool {
+	for _, member := range pool.Members {
+		if member.Opportunistic != nil {
 			return true
 		}
 	}

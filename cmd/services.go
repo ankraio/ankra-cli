@@ -362,7 +362,8 @@ type APIClient interface {
 	ListOIDCTrustPolicies(ctx context.Context) ([]client.OIDCTrustPolicy, error)
 	CreateOIDCTrustPolicy(ctx context.Context, request client.OIDCTrustPolicyRequest) (*client.OIDCTrustPolicy, error)
 	DeleteOIDCTrustPolicy(ctx context.Context, policyID string) error
-	SetOrganisationCIPoolMember(ctx context.Context, clusterID string, weight *int, priority *int) (*client.OrganisationCIPool, error)
+	SetOrganisationCIPoolMember(ctx context.Context, clusterID string, weight *int, priority *int,
+		opportunistic *bool) (*client.OrganisationCIPool, error)
 	RemoveOrganisationCIPoolMember(ctx context.Context, clusterID string) (*client.OrganisationCIPool, error)
 
 	MCPCatalog(ctx context.Context) (*client.MCPCatalogResult, error)
