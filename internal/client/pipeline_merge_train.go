@@ -289,8 +289,10 @@ type PipelineMergeTrain struct {
 	// LastMergedAt is the train's newest merge in the last seven days.
 	// StalledSince and StallReason are set while the train is stalled: it is
 	// on, holds a pull request and has merged nothing for
-	// StallThresholdMinutes. StalledSince is when it last made progress and
-	// StallReason why it merges nothing, in the platform's sentences. All
+	// StallThresholdMinutes. StalledSince is the moment nothing has merged
+	// since: its newest merge, or its oldest pull request boarding when that
+	// is later. StallReason is why it merges nothing, in the platform's
+	// sentences. All
 	// four are nil from a platform that predates the stall reading; on one
 	// that has it, the first is nil when nothing merged in seven days, the
 	// two stall fields while the train is not stalled, and the threshold
