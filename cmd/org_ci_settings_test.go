@@ -1651,3 +1651,181 @@ func TestRunOrgCISettingsGet_AGPUReadFailureIsReportedOnStderr(t *testing.T) {
 }
 
 func gpuCountPointer(value int) *int { return &value }
+
+// --step-placement is written alone and as typed: a set that also restated
+// another setting would turn "let held steps move" into a second change.
+func TestRunOrgCISettingsSet_WritesTheStepPlacement(t *testing.T) {
+	for _, stepPlacement := range client.CIStepPlacementModes {
+		t.Run(stepPlacement, func(t *testing.T) {
+			stored := defaultCISettings()
+			stored.StepPlacement = stepPlacement
+			mock := &orgCISettingsMock{settings: stored}
+			output, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--step-placement", " "+stepPlacement+" ")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if len(mock.updateSeen) != 1 {
+				t.Fatalf("expected exactly one write, got %d", len(mock.updateSeen))
+			}
+			changes := mock.updateSeen[0]
+			if changes["ci_step_placement"] != stepPlacement {
+				t.Errorf("ci_step_placement = %v, want %s", changes["ci_step_placement"], stepPlacement)
+			}
+			if len(changes) != 1 {
+				t.Errorf("only the step placement may be written, got %v", changes)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_DoesNotWriteTheStepPlacementWhenUntouched(t *testing.T) {
+	stored := defaultCISettings()
+	stored.StepPlacement = client.CIStepPlacementOn
+	mock := &orgCISettingsMock{settings: stored}
+	output, executeError := runOrgCISettings(t, mock,
+		"org", "ci-settings", "set", "--max-parallel-runs", "12")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if _, isPresent := mock.updateSeen[0]["ci_step_placement"]; isPresent {
+		t.Errorf("an untouched --step-placement must not be written, got %v", mock.updateSeen[0])
+	}
+}
+
+// A platform that predates step placement ignores the member when another
+// setting rides along and answers without ci_step_placement: the command
+// prints the answer and fails naming the flag that was not stored.
+func TestRunOrgCISettingsSet_SaysWhenThePlatformDidNotStoreTheStepPlacement(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		outputArgs []string
+		wantOutput string
+	}{
+		"text": {wantOutput: "Max parallel runs:       4"},
+		"json": {outputArgs: []string{"-o", "json"}, wantOutput: `"ci_max_parallel_runs": 4`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			args := append([]string{"org", "ci-settings", "set",
+				"--step-placement", "on", "--max-parallel-runs", "12"}, testCase.outputArgs...)
+			output, executeError := runOrgCISettings(t, mock, args...)
+			if executeError == nil {
+				t.Fatalf("a step placement the platform did not store must fail the command, output: %s", output)
+			}
+			if !strings.Contains(executeError.Error(), "the platform did not store --step-placement on") {
+				t.Errorf("error = %v, want the unstored flag named", executeError)
+			}
+			if !strings.Contains(output, testCase.wantOutput) {
+				t.Errorf("the platform's answer is still printed, want %q in:\n%s", testCase.wantOutput, output)
+			}
+			if strings.Contains(output, "Step placement:") {
+				t.Errorf("a step placement the platform did not store must not be shown:\n%s", output)
+			}
+		})
+	}
+}
+
+func TestRunOrgCISettingsSet_NamesTheVocabularyForAnUnknownStepPlacementValue(t *testing.T) {
+	for _, stepPlacement := range []string{"auto", ""} {
+		t.Run("value "+stepPlacement, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: defaultCISettings()}
+			_, executeError := runOrgCISettings(t, mock,
+				"org", "ci-settings", "set", "--step-placement", stepPlacement)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("expected a usage error, got %v", executeError)
+			}
+			if !strings.Contains(executeError.Error(), "--step-placement must be off, shadow or on") {
+				t.Errorf("error = %v, want the vocabulary named", executeError)
+			}
+			if len(mock.updateSeen) != 0 {
+				t.Errorf("expected no write, got %v", mock.updateSeen)
+			}
+		})
+	}
+}
+
+// `get` says beside each value where a held step goes, and -o json carries
+// the value as the platform returned it.
+func TestRunOrgCISettingsGet_ShowsTheStepPlacement(t *testing.T) {
+	for stepPlacement, wantLine := range map[string]string{
+		client.CIStepPlacementOff: "Step placement:          off (a later step waits for room on its run's " +
+			"CI pool member)",
+		client.CIStepPlacementShadow: "Step placement:          shadow (as off; the member on would choose " +
+			"is recorded)",
+		client.CIStepPlacementOn: "Step placement:          on (a later step with no room on its run's member " +
+			"goes to another CI pool member)",
+		"a-later-value": "Step placement:          a-later-value",
+	} {
+		t.Run(stepPlacement, func(t *testing.T) {
+			settings := defaultCISettings()
+			settings.StepPlacement = stepPlacement
+			mock := &orgCISettingsMock{settings: settings}
+			output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+			}
+			if !strings.Contains(output, wantLine+"\n") {
+				t.Errorf("get output must show %q:\n%s", wantLine, output)
+			}
+
+			jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+			if jsonError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+			}
+			var decoded map[string]any
+			if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+				t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+			}
+			if decoded["ci_step_placement"] != stepPlacement {
+				t.Errorf("ci_step_placement = %v, want %s as the platform returned it",
+					decoded["ci_step_placement"], stepPlacement)
+			}
+		})
+	}
+}
+
+// A platform that predates the setting sends no ci_step_placement: `get`
+// prints no line for it, and -o json leaves the key out.
+func TestRunOrgCISettingsGet_OlderPlatformShowsNoStepPlacementLine(t *testing.T) {
+	mock := &orgCISettingsMock{settings: defaultCISettings()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "Step placement") {
+		t.Errorf("a platform that sends no step placement must not show the line:\n%s", output)
+	}
+
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+	}
+	if _, isPresent := decoded["ci_step_placement"]; isPresent {
+		t.Errorf("an unreported ci_step_placement must be absent, not invented: %s", jsonOutput)
+	}
+}
+
+func TestOrgCISettingsSetHelp_NamesEveryStepPlacementValue(t *testing.T) {
+	registered := orgCISettingsSetCmd.Flags().Lookup("step-placement")
+	if registered == nil {
+		t.Fatalf("--step-placement is not registered")
+	}
+	for _, want := range client.CIStepPlacementModes {
+		if !strings.Contains(registered.Usage, want) {
+			t.Errorf("--step-placement help must name %q, got %q", want, registered.Usage)
+		}
+	}
+	help := orgCISettingsSetCmd.Long
+	for _, want := range []string{
+		"ankra org ci-settings set --step-placement shadow",
+		"shadow\nplaces as off does",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the set help must say %q, got:\n%s", want, help)
+		}
+	}
+}
