@@ -340,6 +340,17 @@ an agent that advertises in-place CPU resize and a Kubernetes that serves pod
 resize; without either, steps get their full request from the start. It
 applies to the next step dispatched, and off (the default) is the way back.
 
+--step-packing off|on decides which CI node a step's pod prefers. off (the
+default) leaves it to the Kubernetes scheduler, which favours the emptiest
+node, so a few steps can hold every node of an autoscaled node group. on has
+each step prefer the node that already runs the most pipeline pods, so the
+others empty and the autoscaler can remove them. It is a preference: a step
+goes to another node when that one has no room and never waits for it. Steps
+that run in parallel on one shared workspace keep choosing the emptiest node,
+because they must all fit beside each other. It needs an agent that advertises
+step packing; it applies to the next step dispatched with no agent restart,
+and off is the way back.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -375,6 +386,7 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
   ankra cluster agent ci set --node-local-cache on --cluster ci-01
   ankra cluster agent ci set --in-place-cpu-resize on --cluster ci-01
+  ankra cluster agent ci set --step-packing on --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
@@ -423,6 +435,9 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("in-place-cpu-resize", "",
 		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
 			"raises it to the full request in place when the step's own work starts")
+	setCommand.Flags().String("step-packing", "",
+		"Step packing: off (default) leaves each step's node to the Kubernetes scheduler, on has each step prefer "+
+			"the CI node that already runs the most pipeline pods, so an autoscaler can remove the emptied nodes")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -693,6 +708,10 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if inPlaceCPUResizeError != nil {
 		return inPlaceCPUResizeError
 	}
+	stepPacking, stepPackingError := agentCIModeFromFlag(command, "step-packing", client.AgentCIStepPackingModes)
+	if stepPackingError != nil {
+		return stepPackingError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
@@ -718,6 +737,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIStepWorkspaces:       stepWorkspaces,
 		CINodeLocalCache:       nodeLocalCache,
 		CIInPlaceCPUResize:     inPlaceCPUResize,
+		CIStepPacking:          stepPacking,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
@@ -736,7 +756,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
 			`--node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
@@ -757,7 +777,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		agentCIWorkerModeNotStored(update, settings), agentCIWorkerCeilingNotStored(update, settings),
 		agentCIModeNotStored("node-local-cache", "node-local cache", update.CINodeLocalCache, settings.CINodeLocalCache),
 		agentCIModeNotStored("in-place-cpu-resize", "in-place CPU resize", update.CIInPlaceCPUResize,
-			settings.CIInPlaceCPUResize))
+			settings.CIInPlaceCPUResize),
+		agentCIModeNotStored("step-packing", "step packing", update.CIStepPacking, settings.CIStepPacking))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -1108,6 +1129,8 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		settings.CINodeLocalCache, settings.SupportsNodeLocalCache)
 	printAgentCIMode(out, "In-place CPU resize:   ", "Resize support:        ",
 		settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize)
+	printAgentCIMode(out, "Step packing:          ", "Packing support:       ",
+		settings.CIStepPacking, settings.SupportsStepPacking)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -1126,6 +1149,9 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCINodeLocalCacheNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIStepPackingNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
@@ -1485,6 +1511,16 @@ func agentCIInPlaceCPUResizeNote(settings *client.AgentCISettings) string {
 	}
 	return "In-place CPU resize is on, but this cluster's agent does not advertise it: steps are scheduled at " +
 		"their full CPU request, as under off, until the agent is upgraded."
+}
+
+// agentCIStepPackingNote says what "on" means when the agent cannot do it: the
+// Kubernetes scheduler keeps choosing each step's node, as under off.
+func agentCIStepPackingNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CIStepPacking, settings.SupportsStepPacking) {
+		return ""
+	}
+	return "Step packing is on, but this cluster's agent does not advertise it: the Kubernetes scheduler keeps " +
+		"choosing each step's node, as under off, until the agent is upgraded."
 }
 
 // printAgentCIRunReservation renders the mode and whether the agent can honour

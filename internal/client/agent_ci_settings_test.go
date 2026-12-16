@@ -90,6 +90,7 @@ func TestAgentCISettingsLaneParity(t *testing.T) {
 	})
 
 	nodeLocalCache, inPlaceCPUResize := AgentCINodeLocalCacheOn, AgentCIInPlaceCPUResizeOff
+	stepPacking := AgentCIStepPackingOn
 	lanes = append(lanes, struct {
 		name       string
 		wantMethod string
@@ -102,6 +103,20 @@ func TestAgentCISettingsLaneParity(t *testing.T) {
 		call: func(testClient *Client) error {
 			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
 				AgentCISettingsUpdate{CINodeLocalCache: &nodeLocalCache, CIInPlaceCPUResize: &inPlaceCPUResize})
+			return updateError
+		},
+	}, struct {
+		name       string
+		wantMethod string
+		wantBody   map[string]any
+		call       func(testClient *Client) error
+	}{
+		name:       "set sends step packing when it alone is named",
+		wantMethod: http.MethodPut,
+		wantBody:   map[string]any{"ci_step_packing": "on"},
+		call: func(testClient *Client) error {
+			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
+				AgentCISettingsUpdate{CIStepPacking: &stepPacking})
 			return updateError
 		},
 	})
