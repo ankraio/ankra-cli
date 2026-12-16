@@ -51,10 +51,15 @@ waits for a pull request's own run to pass, and ready adds it when it is marked
 ready, before that run has passed. 'ankra pipeline train enable --help' has the
 details and the protected paths that keep the green rule at ready.
 
-Auto-admit never adds a pull request that changes an excluded path, carries an
-excluded label, or changes more files than the bound a repository set: add it
-yourself with 'ankra pipeline train add'. 'ankra pipeline train enable --help'
-lists the flags that set them.
+Auto-admit never adds a pull request that changes an excluded path or more
+files than the bound a repository set: add it yourself with
+'ankra pipeline train add'. 'ankra pipeline train enable --help' lists the
+flags that set them.
+
+A pull request carrying ankra:hold, needs-human or an excluded label stays out
+of the train whoever adds it: 'add', the API, MCP, the ankra:merge-train label
+and merge when green are refused, naming the label, and one that gets such a
+label in the train leaves it as hold_label. Remove the label to add it.
 
 The train merges under the Ankra GitHub App's identity, so adding or removing
 a pull request needs pipelines.operate and, on top of it, one of: you are an
@@ -446,7 +451,7 @@ func pipelineTrainExcludedLabelsSentence(settings client.PipelineMergeTrainSetti
 		}
 		return "Excluded labels: none."
 	}
-	return "Excluded labels (auto-admit never adds a pull request that carries one): " + strings.Join(labels, ", ")
+	return "Excluded labels (a pull request that carries one stays out of the train): " + strings.Join(labels, ", ")
 }
 
 // pipelineTrainHasExclusions reports whether the platform's answer carries
@@ -1269,8 +1274,10 @@ values enter at ready too. An empty --auto-admit-protected-paths is refused.
 
 Exclusions are the pull requests auto-admit leaves to a person under every
 criterion. Auto-admit never adds a pull request that changes an excluded path,
-carries an excluded label, or changes more files or lines than a bound; add it
-yourself with 'ankra pipeline train add'. 'ankra pipeline train list' shows it
+carries an excluded label, or changes more files or lines than a bound. Add one
+excluded by a path or a bound yourself with 'ankra pipeline train add'. One
+that carries an excluded label is refused by 'add' too, as for ankra:hold and
+needs-human: remove the label to add it. 'ankra pipeline train list' shows it
 as excluded_path, excluded_label or excluded_size, with the reason. A pull
 request whose list of changes could not be read in full is left out the same
 way while a path or the file bound is set, and one whose line count GitHub did
@@ -1448,7 +1455,11 @@ base branch was fixed since, the runs died on infrastructure), say so with
 
 You must be an organisation administrator, the pull request's author, or have
 write access to the repository on GitHub (through the GitHub identity you
-linked from the Ankra portal), as well as pipelines.operate.`,
+linked from the Ankra portal), as well as pipelines.operate.
+
+A pull request that carries ankra:hold, needs-human or one of the repository's
+excluded labels is refused, naming the label: remove the label, then add it.
+Ankra reads the labels from GitHub; when it cannot, nothing changes.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			selector, selectorError := resolvePipelineTrainSelector(command)

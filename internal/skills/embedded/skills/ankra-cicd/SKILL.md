@@ -419,7 +419,9 @@ ankra pipeline train remove <entry-id> --application <application>
 
 Make the **Ankra merge train** check required on the base branch; on a repository with the train
 on, merge with `train add`, never around it. A failing car leaves the train and the cars behind it
-are retested without it.
+are retested without it. A pull request carrying `ankra:hold`, `needs-human` or one of the
+repository's excluded labels is refused by every route, `train add` included, and leaves the train
+if it gets one there: remove the label first.
 
 **Setting the filters aside** (shipped 2026-10-17):
 
