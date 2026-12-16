@@ -3724,6 +3724,14 @@ func (m mockClientAdapter) GetClusterStackDraft(a0 context.Context, a1 string, a
 	}
 	return baseMock{}.GetClusterStackDraft(a0, a1, a2)
 }
+func (m mockClientAdapter) GetClusterTerminalRecording(a0 string) (*client.ClusterTerminalRecording, error) {
+	if target, ok := m.target.(interface {
+		GetClusterTerminalRecording(a0 string) (*client.ClusterTerminalRecording, error)
+	}); ok {
+		return target.GetClusterTerminalRecording(a0)
+	}
+	return baseMock{}.GetClusterTerminalRecording(a0)
+}
 func (m mockClientAdapter) GetControlPlaneHeal(a0 context.Context, a1 string) (*client.ControlPlaneHeal, error) {
 	if target, ok := m.target.(interface {
 		GetControlPlaneHeal(a0 context.Context, a1 string) (*client.ControlPlaneHeal, error)
@@ -5307,6 +5315,14 @@ func (m mockClientAdapter) GetSupportTicket(a0 context.Context, a1 string) (*cli
 		return target.GetSupportTicket(a0, a1)
 	}
 	return baseMock{}.GetSupportTicket(a0, a1)
+}
+func (m mockClientAdapter) GetTerminalRecordingSettings() (*client.TerminalRecordingSettings, error) {
+	if target, ok := m.target.(interface {
+		GetTerminalRecordingSettings() (*client.TerminalRecordingSettings, error)
+	}); ok {
+		return target.GetTerminalRecordingSettings()
+	}
+	return baseMock{}.GetTerminalRecordingSettings()
 }
 func (m mockClientAdapter) GetTerminalSession(a0 string) (*client.TerminalSession, error) {
 	if target, ok := m.target.(interface {
@@ -10648,6 +10664,14 @@ func (m mockClientAdapter) UpdateCloudflareRecord(a0 context.Context, a1 string,
 	}
 	return baseMock{}.UpdateCloudflareRecord(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) UpdateClusterTerminalRecording(a0 string, a1 client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error) {
+	if target, ok := m.target.(interface {
+		UpdateClusterTerminalRecording(a0 string, a1 client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error)
+	}); ok {
+		return target.UpdateClusterTerminalRecording(a0, a1)
+	}
+	return baseMock{}.UpdateClusterTerminalRecording(a0, a1)
+}
 func (m mockClientAdapter) UpdateClusterVariable(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterVariableResult, error) {
 	if target, ok := m.target.(interface {
 		UpdateClusterVariable(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.ClusterVariableResult, error)
@@ -11215,6 +11239,14 @@ func (m mockClientAdapter) UpdateStackProfileDraft(a0 string, a1 client.UpdateSt
 		return target.UpdateStackProfileDraft(a0, a1)
 	}
 	return baseMock{}.UpdateStackProfileDraft(a0, a1)
+}
+func (m mockClientAdapter) UpdateTerminalRecordingSettings(a0 client.TerminalRecordingSettingsUpdate) (*client.TerminalRecordingSettings, error) {
+	if target, ok := m.target.(interface {
+		UpdateTerminalRecordingSettings(a0 client.TerminalRecordingSettingsUpdate) (*client.TerminalRecordingSettings, error)
+	}); ok {
+		return target.UpdateTerminalRecordingSettings(a0)
+	}
+	return baseMock{}.UpdateTerminalRecordingSettings(a0)
 }
 func (m mockClientAdapter) UpdateTicket(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {

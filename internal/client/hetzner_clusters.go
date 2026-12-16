@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type HetznerLocation struct {
@@ -482,6 +483,19 @@ type NodeGroupAutoscalingResult struct {
 	OperationID *string `json:"operation_id,omitempty"`
 	// Message says in words what will happen to the group.
 	Message string `json:"message,omitempty"`
+	// ScaleDownHold is set by the read while the platform keeps the group's
+	// nodes because the provider has just refused it one; nil otherwise.
+	ScaleDownHold *NodeGroupScaleDownHold `json:"scale_down_hold,omitempty"`
+}
+
+// NodeGroupScaleDownHold is a held group's hold: the provider's refusal, when
+// it last refused, when the hold ends unless it refuses again, and the hold
+// in one sentence.
+type NodeGroupScaleDownHold struct {
+	Reason    string    `json:"reason"`
+	RefusedAt time.Time `json:"refused_at"`
+	Until     time.Time `json:"until"`
+	Message   string    `json:"message"`
 }
 
 // ChangesNodeCount reports whether the write moves the group to another

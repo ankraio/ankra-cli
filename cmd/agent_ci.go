@@ -274,7 +274,14 @@ every taint the group carries, so a dedicated, tainted pool needs nothing
 else. --node-selector and --toleration add to it, or stand alone on a cluster
 without Ankra node groups. --placement required (the default) keeps pods on
 those nodes; preferred favours them and lets pods run elsewhere when they have
-no room, and still carries the tolerations. The placement is replaced whole by
+no room, and still carries the tolerations. --fallback-node-groups names, in
+order, the node groups pipeline pods may also run on when --node-group cannot
+add a node, for example while its provider has no stock of its server type: the
+scheduler prefers the node group first, then each fallback in turn, and the
+cluster autoscaler grows the first one in that order that can grow. A fallback
+may cost more than the node group, so it is off until you name one; it needs
+--node-group, takes up to 4 groups the cluster has, and is replaced with the
+rest of the placement. The placement is replaced whole by
 any placement flag, applies to the next step dispatched with no agent restart,
 and is never held to the organisation's runs_on allow-lists. --clear-placement
 removes it. --workers is optional when only the storage class or the placement
@@ -340,16 +347,15 @@ an agent that advertises in-place CPU resize and a Kubernetes that serves pod
 resize; without either, steps get their full request from the start. It
 applies to the next step dispatched, and off (the default) is the way back.
 
---step-packing off|on decides which CI node a step's pod prefers. off (the
-default) leaves it to the Kubernetes scheduler, which favours the emptiest
-node, so a few steps can hold every node of an autoscaled node group. on has
-each step prefer the node that already runs the most pipeline pods, so the
-others empty and the autoscaler can remove them. It is a preference: a step
+--step-packing off|on decides which CI node a step's pod prefers. on (the
+default) has each step prefer the node that already runs the most pipeline
+pods, so the others empty and the autoscaler can remove them. off leaves it to
+the Kubernetes scheduler, which favours the emptiest node, so a few steps can
+hold every node of an autoscaled node group. It is a preference: a step
 goes to another node when that one has no room and never waits for it. Steps
 that run in parallel on one shared workspace keep choosing the emptiest node,
 because they must all fit beside each other. It needs an agent that advertises
-step packing; it applies to the next step dispatched with no agent restart,
-and off is the way back.
+step packing; it applies to the next step dispatched with no agent restart.
 
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
@@ -379,6 +385,7 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --workers 0 --cluster edge-01
   ankra cluster agent ci set --ankra-workspace-storage-class ankra-ci-disposable --cluster ci-01
   ankra cluster agent ci set --node-group pipelines
+  ankra cluster agent ci set --node-group ci-b3-128 --fallback-node-groups ci-c3-128,ci-b3-64
   ankra cluster agent ci set --node-selector pool=ci --toleration dedicated=ci:NoSchedule --placement preferred
   ankra cluster agent ci set --clear-placement
   ankra cluster agent ci set --run-reservation shadow --cluster ci-01
@@ -412,6 +419,9 @@ go back to the runtime's default.`,
 			"each workspace on next use; pass empty to inherit --storage-class (omit the flag to keep the stored value)")
 	setCommand.Flags().String("node-group", "",
 		"Run every pipeline pod on this Ankra node group: selects its nodes and tolerates its taints")
+	setCommand.Flags().StringSlice("fallback-node-groups", nil,
+		"Node groups, in order, pipeline pods may run on when --node-group cannot add a node "+
+			"(comma-separated, up to 4; needs --node-group)")
 	setCommand.Flags().StringArray("node-selector", nil,
 		"Node label every pipeline pod selects, as key=value (repeatable)")
 	setCommand.Flags().StringArray("toleration", nil,
@@ -436,8 +446,8 @@ go back to the runtime's default.`,
 		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
 			"raises it to the full request in place when the step's own work starts")
 	setCommand.Flags().String("step-packing", "",
-		"Step packing: off (default) leaves each step's node to the Kubernetes scheduler, on has each step prefer "+
-			"the CI node that already runs the most pipeline pods, so an autoscaler can remove the emptied nodes")
+		"Step packing: on (default) has each step prefer the CI node that already runs the most pipeline pods, "+
+			"so an autoscaler can remove the emptied nodes; off leaves each step's node to the Kubernetes scheduler")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -447,7 +457,7 @@ go back to the runtime's default.`,
 }
 
 // agentCIPlacementFlags are the flags that write the placement block.
-var agentCIPlacementFlags = []string{"node-group", "node-selector", "toleration", "placement"}
+var agentCIPlacementFlags = []string{"node-group", "fallback-node-groups", "node-selector", "toleration", "placement"}
 
 // agentCIPlacementFromFlags builds the placement a set names, nil when it
 // names no placement flag. It refuses malformed values as usage errors before
@@ -472,6 +482,16 @@ func agentCIPlacementFromFlags(command *cobra.Command) (*client.AgentCIPlacement
 	placement := &client.AgentCIPlacement{
 		NodeGroup: strings.TrimSpace(mustFlagString(command, "node-group")),
 		Mode:      strings.TrimSpace(mustFlagString(command, "placement")),
+	}
+	fallbackNodeGroups, _ := command.Flags().GetStringSlice("fallback-node-groups")
+	for _, fallbackNodeGroup := range fallbackNodeGroups {
+		if trimmed := strings.TrimSpace(fallbackNodeGroup); trimmed != "" {
+			placement.FallbackNodeGroups = append(placement.FallbackNodeGroups, trimmed)
+		}
+	}
+	if len(placement.FallbackNodeGroups) > 0 && placement.NodeGroup == "" {
+		return nil, false, withExitCode(exitUsage, fmt.Errorf(
+			"--fallback-node-groups names the node groups to use after --node-group; pass --node-group too"))
 	}
 	switch placement.Mode {
 	case "", client.AgentCIPlacementModeRequired, client.AgentCIPlacementModePreferred:
@@ -757,7 +777,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
 			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
-			`--node-selector, --toleration, --placement, --clear-placement)`))
+			`--fallback-node-groups, --node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
 	settings, updateError := apiClient.UpdateAgentCISettings(command.Context(), cluster.ID, update)
@@ -1570,6 +1590,13 @@ func printAgentCIPlacement(out io.Writer, settings *client.AgentCISettings) {
 		mode = client.AgentCIPlacementModeRequired
 	}
 	_, _ = fmt.Fprintf(out, "    Node group:          %s\n", nodeGroup)
+	if len(placement.FallbackNodeGroups) > 0 {
+		_, _ = fmt.Fprintf(out, "    Falls back to:       %s\n", strings.Join(placement.FallbackNodeGroups, ", then "))
+		if settings.SupportsPlacementFallback != nil && !*settings.SupportsPlacementFallback {
+			_, _ = fmt.Fprintln(out, "                         (not used yet: this cluster's agent does not support "+
+				"fallback node groups, so steps stay on the node group until the agent is upgraded)")
+		}
+	}
 	_, _ = fmt.Fprintf(out, "    Node selector:       %s\n", agentCISelectorLabel(placement.NodeSelector))
 	_, _ = fmt.Fprintf(out, "    Tolerations:         %s\n", agentCITolerationsLabel(placement.Tolerations))
 	_, _ = fmt.Fprintf(out, "    Mode:                %s\n", mode)

@@ -925,9 +925,23 @@ var clusterNodeGroupAutoscalingGetCmd = withClusterArgument(clusterMustBeNamed, 
 		fmt.Printf("Node group '%s' autoscaling: %s\n", result.GroupName, state)
 		fmt.Printf("  Min: %d\n", result.MinCount)
 		fmt.Printf("  Max: %d\n", result.MaxCount)
+		printNodeGroupScaleDownHold(result.ScaleDownHold)
 		return nil
 	},
 })
+
+// printNodeGroupScaleDownHold prints the hold the platform keeps on a group
+// whose provider has just refused it a node: the autoscaler removes none of
+// the group's running nodes until it ends. It prints nothing for a group
+// that is not held.
+func printNodeGroupScaleDownHold(hold *client.NodeGroupScaleDownHold) {
+	if hold == nil {
+		return
+	}
+	fmt.Printf("  Scale-down: held until %s\n", hold.Until.UTC().Format("2006-01-02 15:04 UTC"))
+	fmt.Printf("    Provider refused a node at %s: %s\n", hold.RefusedAt.UTC().Format("2006-01-02 15:04 UTC"), hold.Reason)
+	fmt.Println("    The autoscaler keeps the group's running nodes until a node is created again or the hold ends.")
+}
 
 var clusterNodeGroupAutoscalingSetCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "set <cluster_id|name> <group_name>",
