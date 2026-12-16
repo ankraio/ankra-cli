@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.111.0 - 2026-12-16
+
 ### Added
 
 - **`ankra security terminal-recording get|set` and `ankra cluster terminal-recording get|set` choose whether terminal sessions are recorded in full or as metadata only.** `full`, the default, keeps what was typed and printed in a pod-terminal session and in a `kubectl exec` or `attach` through the Ankra kube gateway (up to 4 MiB per session, kept 90 days). `metadata_only` keeps no transcript, only who opened which session, when, and the cluster, namespace, pod, container, shell and command. `security terminal-recording` sets the organisation's mode and lists the clusters that override it; `cluster terminal-recording set <inherit|full|metadata_only>` gives one cluster (`--cluster` or the selected one) its own mode, and `get` shows the mode its sessions get and where it comes from. Port-forwards are never recorded. Changing a mode needs the organisation manage permission and is recorded in the audit log; a value other than these exits 2 before anything is sent. `ankra org terminal-session` now shows how a session was opened and the mode it ran under, and says plainly when a `metadata_only` session kept no transcript, as distinct from a pruned one.
