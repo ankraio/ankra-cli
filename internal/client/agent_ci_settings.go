@@ -295,9 +295,9 @@ const (
 // refusals name them.
 var AgentCIInPlaceCPUResizeModes = []string{AgentCIInPlaceCPUResizeOff, AgentCIInPlaceCPUResizeOn}
 
-// The step packing modes. off leaves each step's node to the Kubernetes
-// scheduler (every cluster's default); on has its pod prefer the CI node that
-// already runs the most pipeline pods.
+// The step packing modes. on (every cluster's default) has a step's pod prefer
+// the CI node that already runs the most pipeline pods; off leaves each step's
+// node to the Kubernetes scheduler.
 const (
 	AgentCIStepPackingOff = "off"
 	AgentCIStepPackingOn  = "on"

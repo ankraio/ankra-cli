@@ -535,3 +535,52 @@ func TestGetOrganisationCISettingsDecodesTheStepPlacement(t *testing.T) {
 		})
 	}
 }
+
+// The members step placement cannot use keep three states through a decode and
+// a re-encode: reported (each member with its reason), reported empty, and not
+// reported by an older platform, which must not come out as an empty list.
+func TestGetOrganisationCISettingsDecodesTheStepPlacementIneligibleMembers(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		body        string
+		wantMembers *[]CIStepPlacementIneligibleMember
+	}{
+		"members reported": {
+			body: `{"ci_step_placement": "on", "ci_step_placement_ineligible_members": ` +
+				`[{"cluster_id": "c1", "cluster_name": "ci-hetzner-fsn1", "reason": "step_workspaces_off"}]}`,
+			wantMembers: &[]CIStepPlacementIneligibleMember{{ClusterID: "c1", ClusterName: "ci-hetzner-fsn1",
+				Reason: CIStepPlacementIneligibleStepWorkspacesOff}},
+		},
+		"none reported": {
+			body:        `{"ci_step_placement": "on", "ci_step_placement_ineligible_members": []}`,
+			wantMembers: &[]CIStepPlacementIneligibleMember{},
+		},
+		"older platform": {body: `{"ci_step_placement": "on"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(testCase.body))
+			})
+			settings, getError := testClient.GetOrganisationCISettings(context.Background())
+			if getError != nil {
+				t.Fatalf("GetOrganisationCISettings error = %v", getError)
+			}
+			if !reflect.DeepEqual(settings.StepPlacementIneligibleMembers, testCase.wantMembers) {
+				t.Fatalf("members = %#v, want %#v", settings.StepPlacementIneligibleMembers, testCase.wantMembers)
+			}
+			encoded, encodeError := json.Marshal(settings)
+			if encodeError != nil {
+				t.Fatalf("encode: %v", encodeError)
+			}
+			var reencoded map[string]any
+			if decodeError := json.Unmarshal(encoded, &reencoded); decodeError != nil {
+				t.Fatalf("decode: %v", decodeError)
+			}
+			if _, isPresent := reencoded["ci_step_placement_ineligible_members"]; isPresent !=
+				(testCase.wantMembers != nil) {
+				t.Errorf("members present = %v, want %v: %s", isPresent, testCase.wantMembers != nil, encoded)
+			}
+		})
+	}
+}

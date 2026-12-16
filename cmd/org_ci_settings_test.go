@@ -1875,3 +1875,191 @@ func TestRunOrgCISettings_AutomaticMemoryRequests(t *testing.T) {
 		t.Errorf("expected no write, got %v", unknown.updateSeen)
 	}
 }
+
+// runOrgCISettingsSplit runs the command with stdout and stderr kept apart,
+// for the lines that must go to one and not the other.
+func runOrgCISettingsSplit(t *testing.T, mock *orgCISettingsMock, args ...string) (string, string, error) {
+	t.Helper()
+	setMockClient(t, mock)
+	resetOrgCISettingsFlags(t)
+	standardOutput := new(bytes.Buffer)
+	standardError := new(bytes.Buffer)
+	rootCmd.SetOut(standardOutput)
+	rootCmd.SetErr(standardError)
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+	})
+	rootCmd.SetArgs(args)
+	executeError := rootCmd.Execute()
+	return standardOutput.String(), standardError.String(), executeError
+}
+
+// stepPlacementSettingsWith answers step placement on with the given members
+// reported as taking no part in it.
+func stepPlacementSettingsWith(members ...client.CIStepPlacementIneligibleMember) client.OrganisationCISettings {
+	settings := defaultCISettings()
+	settings.StepPlacement = client.CIStepPlacementOn
+	reported := append([]client.CIStepPlacementIneligibleMember{}, members...)
+	settings.StepPlacementIneligibleMembers = &reported
+	return settings
+}
+
+const sharedWorkspacesMemberLine = "  ci-hetzner-fsn1: not used by step placement, its step workspaces are off, " +
+	"so runs that start there keep every step there, and no step moves to it. " +
+	"Fix: ankra cluster agent ci set --step-workspaces on --cluster ci-hetzner-fsn1\n"
+
+// The 2026-12-16 ticket: placement on, one pool member with step workspaces
+// off. `get` names that member under the Step placement line, with the fix,
+// and says why for every other reason the platform reports.
+func TestRunOrgCISettingsGet_NamesTheMembersStepPlacementCannotUse(t *testing.T) {
+	mock := &orgCISettingsMock{settings: stepPlacementSettingsWith(
+		client.CIStepPlacementIneligibleMember{ClusterID: "c1", ClusterName: "ci-hetzner-fsn1",
+			Reason: client.CIStepPlacementIneligibleStepWorkspacesOff},
+		client.CIStepPlacementIneligibleMember{ClusterID: "c2", ClusterName: "ci-old",
+			Reason: client.CIStepPlacementIneligibleAgentWithoutStepWorkspaces},
+		client.CIStepPlacementIneligibleMember{ClusterID: "c3", ClusterName: "ci-bare",
+			Reason: client.CIStepPlacementIneligibleNoAgent},
+		client.CIStepPlacementIneligibleMember{ClusterID: "c4", ClusterName: "ci-unread",
+			Reason: client.CIStepPlacementIneligibleUnknown},
+		client.CIStepPlacementIneligibleMember{ClusterID: "c5", ClusterName: "ci-later",
+			Reason: "a_later_reason"},
+	)}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	placementLine := "Step placement:          on (a later step with no room on its run's member " +
+		"goes to another CI pool member)\n"
+	if !strings.Contains(output, placementLine+sharedWorkspacesMemberLine) {
+		t.Errorf("the member with step workspaces off must follow the Step placement line, with its fix:\n%s",
+			output)
+	}
+	for _, wantLine := range []string{
+		"  ci-old: not used by step placement, its agent does not run per-step workspaces, so runs that start " +
+			"there keep every step there, and no step moves to it. Upgrade the agent first\n",
+		"  ci-bare: not used by step placement, it has no agent\n",
+		"  ci-unread: not known to be used by step placement, its step workspaces could not be read\n",
+		"  ci-later: not used by step placement (a_later_reason)\n",
+	} {
+		if !strings.Contains(output, wantLine) {
+			t.Errorf("get output must show %q:\n%s", wantLine, output)
+		}
+	}
+	if strings.Count(output, "--step-workspaces on") != 1 {
+		t.Errorf("only step_workspaces_off has a one-command fix:\n%s", output)
+	}
+
+	jsonOutput, jsonError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", jsonError, jsonOutput)
+	}
+	var decoded struct {
+		Members []client.CIStepPlacementIneligibleMember `json:"ci_step_placement_ineligible_members"`
+	}
+	if decodeError := json.Unmarshal([]byte(jsonOutput), &decoded); decodeError != nil {
+		t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, jsonOutput)
+	}
+	if len(decoded.Members) != 5 || decoded.Members[0].ClusterName != "ci-hetzner-fsn1" ||
+		decoded.Members[0].Reason != client.CIStepPlacementIneligibleStepWorkspacesOff {
+		t.Errorf("-o json must carry the members as the platform returned them: %s", jsonOutput)
+	}
+
+	yamlOutput, yamlError := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "yaml")
+	if yamlError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", yamlError, yamlOutput)
+	}
+	if !strings.Contains(yamlOutput, "ci_step_placement_ineligible_members:") ||
+		!strings.Contains(yamlOutput, "reason: step_workspaces_off") {
+		t.Errorf("-o yaml must carry the members: %s", yamlOutput)
+	}
+}
+
+// Every member taking part prints nothing under the line, and -o json keeps
+// the empty list: the platform said every member takes part.
+func TestRunOrgCISettingsGet_PrintsNothingWhenEveryMemberTakesPart(t *testing.T) {
+	mock := &orgCISettingsMock{settings: stepPlacementSettingsWith()}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "not used by step placement") {
+		t.Errorf("no member is reported, so none may be named:\n%s", output)
+	}
+	jsonOutput, _ := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if !strings.Contains(jsonOutput, `"ci_step_placement_ineligible_members": []`) {
+		t.Errorf("-o json must keep the empty list the platform sent: %s", jsonOutput)
+	}
+}
+
+// A platform that predates the field says nothing about the members: `get`
+// prints nothing extra and -o json leaves the key out, rather than claiming
+// every member takes part.
+func TestRunOrgCISettingsGet_OlderPlatformClaimsNothingAboutTheMembers(t *testing.T) {
+	settings := defaultCISettings()
+	settings.StepPlacement = client.CIStepPlacementOn
+	mock := &orgCISettingsMock{settings: settings}
+	output, executeError := runOrgCISettings(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if strings.Contains(output, "step placement,") || strings.Contains(output, "--step-workspaces") {
+		t.Errorf("an older platform must print no member line:\n%s", output)
+	}
+	jsonOutput, _ := runOrgCISettings(t, mock, "org", "ci-settings", "get", "-o", "json")
+	if strings.Contains(jsonOutput, "ci_step_placement_ineligible_members") {
+		t.Errorf("an unreported list must be absent, not invented: %s", jsonOutput)
+	}
+}
+
+// `set --step-placement on|shadow` names the members it leaves out on stderr
+// after the write, under -o json too, where stdout stays parseable. A write
+// that does not turn placement on, or sets it off, says nothing.
+func TestRunOrgCISettingsSet_WarnsOnStderrAboutTheMembersStepPlacementCannotUse(t *testing.T) {
+	member := client.CIStepPlacementIneligibleMember{ClusterID: "c1", ClusterName: "ci-hetzner-fsn1",
+		Reason: client.CIStepPlacementIneligibleStepWorkspacesOff}
+	for _, placement := range []string{client.CIStepPlacementOn, client.CIStepPlacementShadow} {
+		for name, outputArgs := range map[string][]string{"text": nil, "json": {"-o", "json"}} {
+			t.Run(placement+" "+name, func(t *testing.T) {
+				settings := stepPlacementSettingsWith(member)
+				settings.StepPlacement = placement
+				mock := &orgCISettingsMock{settings: settings}
+				args := append([]string{"org", "ci-settings", "set", "--step-placement", placement}, outputArgs...)
+				standardOutput, standardError, executeError := runOrgCISettingsSplit(t, mock, args...)
+				if executeError != nil {
+					t.Fatalf("execute failed: %v\nstderr: %s", executeError, standardError)
+				}
+				if !strings.Contains(standardError, "Step placement cannot use every CI pool member:\n"+
+					sharedWorkspacesMemberLine) {
+					t.Errorf("stderr must name the member and its fix:\n%s", standardError)
+				}
+				if strings.Contains(standardOutput, "not used by step placement") {
+					t.Errorf("the member must be named once, on stderr, not on stdout:\n%s", standardOutput)
+				}
+				if name == "json" {
+					var decoded map[string]any
+					if decodeError := json.Unmarshal([]byte(standardOutput), &decoded); decodeError != nil {
+						t.Fatalf("-o json must stay parseable: %v\n%s", decodeError, standardOutput)
+					}
+				}
+			})
+		}
+	}
+
+	for name, args := range map[string][]string{
+		"placement off":         {"--step-placement", "off"},
+		"placement not written": {"--max-parallel-runs", "6"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &orgCISettingsMock{settings: stepPlacementSettingsWith(member)}
+			_, standardError, executeError := runOrgCISettingsSplit(t, mock,
+				append([]string{"org", "ci-settings", "set"}, args...)...)
+			if executeError != nil {
+				t.Fatalf("execute failed: %v\nstderr: %s", executeError, standardError)
+			}
+			if strings.Contains(standardError, "Step placement cannot use") {
+				t.Errorf("only a write turning placement on or shadow warns:\n%s", standardError)
+			}
+		})
+	}
+}
