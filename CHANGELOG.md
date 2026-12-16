@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.110.1 - 2026-12-16
+
 ### Fixed
 
 - **`ankra cluster apply` keeps `tenant_id` and `verify_ssl` under `spec.prometheus_metrics`.** They were left out of what the CLI sent, and because the platform replaces the whole metrics block, every apply cleared a Mimir's tenant and the certificate check on the cluster. A `verify_ssl` that is not `true` or `false` is now refused before anything is sent.
