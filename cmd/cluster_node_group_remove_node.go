@@ -31,8 +31,8 @@ group's node count drops by one, so nothing recreates the node.
 
 A scale-down picks the nodes it removes itself; remove-node is the way to
 retire a particular one, such as a node on a failing host. <node> is the
-node's server id (the ID column of 'ankra cluster <provider> nodes list',
-for example 'ankra cluster hetzner nodes list'), its server name, its
+node's server id (the ID column of 'ankra cluster nodes list'), its server
+name, its
 Kubernetes node name (the server name, on every provider but AWS) or the
 providerID its Kubernetes node reports, in any letter case.
 
@@ -72,7 +72,10 @@ for deletion or whose server is stopping, the last node of its group,
 which is not removed on its own (scale the node group to 0 or delete the
 node group instead), a removal that would take an autoscaling group below
 its min count (for both, only nodes that have joined the cluster count, so
-a node still being created does not keep the group), a reference several
+a node still being created does not keep the group; lower the min and
+remove the node in one write with 'ankra cluster node-group autoscaling
+set <cluster> <group> --min <n> --max <n> --remove-nodes <node>'), a
+reference several
 nodes answer to, even nodes already being removed (the reason lists each
 by its node id, which is the server id; the command's lookup lists them
 too and sends the reference as typed), and a change while an identical

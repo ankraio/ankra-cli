@@ -25,11 +25,14 @@ const preserveStateFlagUsage = "Cluster state across the stop: omit to let Ankra
 const restoreStateFlagUsage = "Cluster state on start: omit to restore the newest state snapshot captured at " +
 	"stop when there is one; 'true' to require one (refused otherwise); 'false' to start a fresh cluster."
 
-const stopModeFlagUsage = "How the stop leaves the VMs: 'delete_resources' (default) terminates them (capturing the " +
-	"cluster state first where supported); 'pause' powers the servers off and keeps them with their disks, so " +
-	"etcd, local data and node identities survive and start powers them back on - compute and storage keep " +
-	"billing while paused. Pause is available for k3s clusters on Hetzner, UpCloud and DigitalOcean (a stop on " +
-	"AWS and Scaleway always pauses), cannot be combined with --force, and takes no --preserve-state."
+const stopModeFlagUsage = "How the stop leaves the VMs: 'delete_resources' (the default) terminates them (capturing " +
+	"the cluster state first where supported); 'pause' powers the servers off and keeps them with their disks, so " +
+	"etcd, local data and node identities survive and start powers them back on. Pause is available for k3s " +
+	"clusters on Hetzner, UpCloud and DigitalOcean, which keep billing a powered-off server's compute and storage, " +
+	"cannot be combined with --force, and takes no --preserve-state. A stop on AWS and Scaleway always powers the " +
+	"servers off and keeps them, whatever --mode says: compute stops billing there, while disks, IP addresses and " +
+	"gateways keep billing. On Ankra Cloud a stop keeps the servers unless --mode delete_resources or --force asks " +
+	"to delete them."
 
 // stopModeFlag reads --mode, normalised; anything but delete_resources or
 // pause is refused here so a typo never reaches the API as a teardown.

@@ -95,6 +95,18 @@ type OrganisationCISettings struct {
 	// after it was created. False, Ankra's default, counts from creation. It
 	// is absent from a platform that predates it rather than reading as false.
 	RunBudgetFromFirstDispatch *bool `json:"ci_run_budget_from_first_dispatch,omitempty" yaml:"ci_run_budget_from_first_dispatch,omitempty"`
+	// StepPlacement is whether a later step of a run with per-step workspaces
+	// may go to another CI pool member when the run's own member has no room
+	// for it: off (never, Ankra's default), shadow (never, with the member on
+	// would have chosen recorded) or on. It is absent from a platform that
+	// predates it rather than reading as empty.
+	StepPlacement string `json:"ci_step_placement,omitempty" yaml:"ci_step_placement,omitempty"`
+	// AutomaticMemoryRequests is whether a step's memory request is lowered to
+	// what its recent runs used, with its limit left as declared: off (never,
+	// Ankra's default), shadow (never, with the request on would have made
+	// recorded) or on. It is absent from a platform that predates it rather
+	// than reading as empty.
+	AutomaticMemoryRequests string `json:"ci_automatic_memory_requests,omitempty" yaml:"ci_automatic_memory_requests,omitempty"`
 	// AutoPlayground and PlaygroundIdleMinutes are the CI playground: whether
 	// a run whose largest step no node of the pipeline cluster can hold moves
 	// to a short-lived Ankra Cloud cluster Ankra builds for it (true by
@@ -193,6 +205,43 @@ const (
 	CIPullRequestAgeingMinutesMin = 0
 	CIPullRequestAgeingMinutesMax = 1440
 )
+
+// The step-placement vocabulary, mirroring enginekit/cisettings: where a later
+// step of a run with per-step workspaces goes when the CI pool member the run
+// is on has no room for it.
+const (
+	// CIStepPlacementOff sends every step of a run to the run's own member.
+	// It is Ankra's default.
+	CIStepPlacementOff = "off"
+	// CIStepPlacementShadow places as off and records the member on would
+	// have sent a held step to.
+	CIStepPlacementShadow = "shadow"
+	// CIStepPlacementOn sends a later step whose run's member has no room for
+	// it to another CI pool member that has.
+	CIStepPlacementOn = "on"
+)
+
+// CIStepPlacementModes lists the step-placement values in the order help text
+// and refusals name them.
+var CIStepPlacementModes = []string{CIStepPlacementOff, CIStepPlacementShadow, CIStepPlacementOn}
+
+// The automatic memory request vocabulary, mirroring enginekit/cisettings.
+const (
+	// CIAutomaticMemoryRequestsOff requests the memory a step declares. It is
+	// Ankra's default.
+	CIAutomaticMemoryRequestsOff = "off"
+	// CIAutomaticMemoryRequestsShadow requests as off does and records the
+	// request on would have made.
+	CIAutomaticMemoryRequestsShadow = "shadow"
+	// CIAutomaticMemoryRequestsOn lowers a step's request to what its recent
+	// runs used, with room on top.
+	CIAutomaticMemoryRequestsOn = "on"
+)
+
+// CIAutomaticMemoryRequestsModes lists the values in the order help text and
+// refusals name them.
+var CIAutomaticMemoryRequestsModes = []string{CIAutomaticMemoryRequestsOff, CIAutomaticMemoryRequestsShadow,
+	CIAutomaticMemoryRequestsOn}
 
 // The CI playground idle time, mirroring enginekit/cisettings: how many
 // minutes an idle CI playground on a paid plan is kept before it is torn

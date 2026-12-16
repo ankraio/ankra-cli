@@ -333,6 +333,8 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --run-admission resources
   ankra org ci-settings set --pull-request-ageing-minutes 120
   ankra org ci-settings set --run-budget-from-first-dispatch
+  ankra org ci-settings set --step-placement shadow
+  ankra org ci-settings set --automatic-memory-requests shadow
 
 --always-run-stage, --full-run-on-default-branch and --skip-markers are the
 safety net around path filters. An always-run stage (and every stage it
@@ -385,6 +387,22 @@ run's first dispatched step instead of at its creation, so time spent queued
 spends none of it. A run nothing ever started still ends 24 hours after it
 was created. It is off by default; =false counts from creation again.
 
+--step-placement decides where a later step of a run with per-step
+workspaces goes when the CI pool member the run is on has no room for it.
+off (Ankra's default) keeps every step on the run's own member, where it waits
+for room. on sends it to another member of the CI pool that has room. shadow
+places as off does and records the member on would have sent the step to, so
+you can see how often it would move a step before you turn it on.
+
+--automatic-memory-requests decides how much memory a step holds on its node.
+off (Ankra's default) requests what the step declares, so a step that declares
+32Gi and uses 6Gi keeps 26Gi from every other step. on requests what the
+step's recent runs used, with room on top, and leaves its memory limit as
+declared, so it can still grow to it. It only ever lowers a request, needs a
+few finished runs of the step first, and keeps the declared request for a step
+that recently ran out of memory. shadow requests as off does and records what
+on would have requested.
+
 --allowed-image-prefix and --egress-allowed-cidr replace their whole list
 rather than adding to it, because a list you can only grow is one you cannot
 correct. Passing either once with an empty value clears it: no image
@@ -426,8 +444,8 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 					"--egress-allowed-cidr, --artifact-retention-days, --cache-retention-days, "+
 					"--run-retention-days, --image-gate, --ignore-unfixed, --always-run-stage, "+
 					"--full-run-on-default-branch, --skip-markers, --auto-playground, "+
-					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes "+
-					"or --run-budget-from-first-dispatch"))
+					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes, "+
+					"--run-budget-from-first-dispatch, --step-placement or --automatic-memory-requests"))
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
@@ -465,6 +483,9 @@ func organisationCISettingsNotStored(changes map[string]any, settings *client.Or
 			settings.PullRequestAgeingMinutes != nil},
 		{"ci_run_budget_from_first_dispatch", "run-budget-from-first-dispatch", "run budget",
 			settings.RunBudgetFromFirstDispatch != nil},
+		{"ci_step_placement", "step-placement", "step placement", settings.StepPlacement != ""},
+		{"ci_automatic_memory_requests", "automatic-memory-requests", "automatic memory requests",
+			settings.AutomaticMemoryRequests != ""},
 	}
 	var unstored []error
 	for _, check := range checks {
@@ -644,6 +665,28 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 		changes["ci_run_budget_from_first_dispatch"] = runBudgetFromFirstDispatch
 	}
 
+	if cmd.Flags().Changed("step-placement") {
+		stepPlacement, _ := cmd.Flags().GetString("step-placement")
+		stepPlacement = strings.TrimSpace(stepPlacement)
+		if !slices.Contains(client.CIStepPlacementModes, stepPlacement) {
+			modes := client.CIStepPlacementModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--step-placement must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
+		}
+		changes["ci_step_placement"] = stepPlacement
+	}
+
+	if cmd.Flags().Changed("automatic-memory-requests") {
+		memoryRequests, _ := cmd.Flags().GetString("automatic-memory-requests")
+		memoryRequests = strings.TrimSpace(memoryRequests)
+		if !slices.Contains(client.CIAutomaticMemoryRequestsModes, memoryRequests) {
+			modes := client.CIAutomaticMemoryRequestsModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--automatic-memory-requests must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
+		}
+		changes["ci_automatic_memory_requests"] = memoryRequests
+	}
+
 	if cmd.Flags().Changed("auto-playground") {
 		// Presence from Changed, as for --ignore-unfixed: =false is a write.
 		autoPlayground, _ := cmd.Flags().GetBool("auto-playground")
@@ -763,6 +806,15 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 		_, _ = fmt.Fprintf(out, "Run budget counts from:  %s\n",
 			runBudgetStartLabel(*settings.RunBudgetFromFirstDispatch))
 	}
+	// Absent from a platform that predates the setting, which then prints no
+	// line rather than an empty value.
+	if settings.StepPlacement != "" {
+		_, _ = fmt.Fprintf(out, "Step placement:          %s\n", stepPlacementLabel(settings.StepPlacement))
+	}
+	if settings.AutomaticMemoryRequests != "" {
+		_, _ = fmt.Fprintf(out, "Memory requests:         %s\n",
+			automaticMemoryRequestsLabel(settings.AutomaticMemoryRequests))
+	}
 	if len(settings.AllowedImagePrefixes) == 0 {
 		_, _ = fmt.Fprintln(out, "Allowed image prefixes:  (any)")
 	} else {
@@ -840,6 +892,38 @@ func runBudgetStartLabel(isFromFirstDispatch bool) string {
 		return "first dispatched step (time queued before it spends none of the budget)"
 	}
 	return "run creation (time queued spends the budget)"
+}
+
+// automaticMemoryRequestsLabel says beside a value how much memory a step
+// requests under it. A value this build does not know is printed as the
+// platform sent it.
+func automaticMemoryRequestsLabel(memoryRequests string) string {
+	switch memoryRequests {
+	case client.CIAutomaticMemoryRequestsOff:
+		return "off (a step requests the memory it declares)"
+	case client.CIAutomaticMemoryRequestsShadow:
+		return "shadow (as off; the request on would make is recorded)"
+	case client.CIAutomaticMemoryRequestsOn:
+		return "on (a step requests what its recent runs used, with its limit as declared)"
+	default:
+		return memoryRequests
+	}
+}
+
+// stepPlacementLabel says beside a step-placement value where a later step
+// goes when its run's CI pool member has no room for it. A value this build
+// does not know is printed as the platform sent it.
+func stepPlacementLabel(stepPlacement string) string {
+	switch stepPlacement {
+	case client.CIStepPlacementOff:
+		return "off (a later step waits for room on its run's CI pool member)"
+	case client.CIStepPlacementShadow:
+		return "shadow (as off; the member on would choose is recorded)"
+	case client.CIStepPlacementOn:
+		return "on (a later step with no room on its run's member goes to another CI pool member)"
+	default:
+		return stepPlacement
+	}
 }
 
 // renderPlatformBuildsNote says what platform_builders cannot promise on its
@@ -922,6 +1006,14 @@ func init() {
 	orgCISettingsSetCmd.Flags().Bool("run-budget-from-first-dispatch", false,
 		"Count a run's overall time budget from its first dispatched step instead of its creation, so time "+
 			"queued spends none of it; =false counts from creation")
+	orgCISettingsSetCmd.Flags().String("step-placement", "",
+		"Where a later step of a run with per-step workspaces goes when the run's CI pool member has no room "+
+			"for it: off (default; it waits there), shadow (as off; the member on would choose is recorded) "+
+			"or on (another CI pool member with room)")
+	orgCISettingsSetCmd.Flags().String("automatic-memory-requests", "",
+		"How much memory a step requests on its node: off (default; what it declares), shadow (as off; what on "+
+			"would request is recorded) or on (what its recent runs used, never more than it declares, with its "+
+			"limit unchanged)")
 	// The defaults shown are Ankra's own, as for --ignore-unfixed; neither is
 	// sent unless the flag is passed.
 	orgCISettingsSetCmd.Flags().Bool("auto-playground", true,

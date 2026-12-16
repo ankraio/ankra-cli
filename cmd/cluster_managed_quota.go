@@ -47,9 +47,47 @@ var ankraCloudQuotaRequestFlags = []ankraCloudQuotaRequestFlag{
 	{flag: "private-networks", quotaName: "private_networks", multiplier: 1, help: "Private networks the account may hold"},
 }
 
+// ankraCloudQuotaTree is one place the Ankra Cloud quota request verbs hang:
+// `ankra cluster managed quota` (Ankra Cloud Kubernetes, with --provider) and
+// `ankra cluster ankracloud quota` (self-managed Ankra Cloud clusters,
+// ankra-ujbj6s.30). Both act on the same Ankra Cloud account: the one the
+// organisation's built-in Ankra Cloud credential reaches, or the stored
+// credential --credential-id names. The platform's quota-request routes take
+// no provider, so the verbs are the same code under either tree.
+type ankraCloudQuotaTree struct {
+	// path is the command the verbs hang under, as a user types it.
+	path string
+	// withProvider registers --provider and refuses one other than
+	// ankracloud_k8s (the managed tree, where --provider names a family).
+	withProvider bool
+}
+
+var (
+	managedQuotaTree     = ankraCloudQuotaTree{path: "ankra cluster managed quota", withProvider: true}
+	selfManagedQuotaTree = ankraCloudQuotaTree{path: "ankra cluster ankracloud quota"}
+)
+
 // ankraCloudQuotaDefaultReason is sent when --reason is not given: Ankra
 // Cloud staff need a reason to decide on.
 const ankraCloudQuotaDefaultReason = "Kubernetes clusters from the Ankra platform (requested with ankra cluster managed quota request)"
+
+// defaultReason is the reason sent when --reason is not given, naming the
+// command it was filed with.
+func (tree ankraCloudQuotaTree) defaultReason() string {
+	if tree.withProvider {
+		return ankraCloudQuotaDefaultReason
+	}
+	return "Kubernetes clusters from the Ankra platform (requested with " + tree.path + " request)"
+}
+
+// checkProvider refuses a --provider other than ankracloud_k8s on the tree
+// that has the flag.
+func (tree ankraCloudQuotaTree) checkProvider(cmd *cobra.Command) error {
+	if !tree.withProvider {
+		return nil
+	}
+	return requireAnkraCloudQuotaProvider(cmd)
+}
 
 var managedQuotaCmd = &cobra.Command{
 	Use:   "quota",
@@ -89,140 +127,156 @@ var managedQuotaCmd = &cobra.Command{
 	},
 }
 
-var managedQuotaRequestCmd = &cobra.Command{
-	Use:   "request",
-	Short: "Ask Ankra Cloud staff for higher limits on the Ankra Cloud account",
-	Long: "File a request for higher limits on the Ankra Cloud account managed ankracloud_k8s clusters are built " +
-		"in, and print its status. Each flag is the limit wanted, not an increment: --cores 16 asks for an " +
-		"account that may hold 16 cores. A limit not named stays as it is, and each value must be above today's " +
-		"limit (see `ankra cluster managed quota`).\n\n" +
-		"A request changes no limit by itself: Ankra Cloud staff approve or decline it, and an approval raises " +
-		"each limit to at least the value asked for. An account holds one pending request at a time. Follow it " +
-		"with `ankra cluster managed quota requests`.\n\n" +
-		"Filing a request needs credentials.write for the whole organisation.",
-	Example: `  ankra cluster managed quota request --cores 16 --memory-gb 32
-  ankra cluster managed quota request --servers 12 --reason "staging cluster with 6 workers"
-  ankra cluster managed quota request withdraw <request-id>`,
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
-			return formatError
-		}
-		if providerError := requireAnkraCloudQuotaProvider(cmd); providerError != nil {
-			return providerError
-		}
-		limits, limitsError := ankraCloudQuotaRequestLimits(cmd)
-		if limitsError != nil {
-			return limitsError
-		}
-		reason, _ := cmd.Flags().GetString("reason")
-		reason = strings.TrimSpace(reason)
-		if reason == "" {
-			reason = ankraCloudQuotaDefaultReason
-		}
-		credentialID, _ := cmd.Flags().GetString("credential-id")
-		created, createError := apiClient.CreateAnkraCloudQuotaRequestForAccount(client.CreateAnkraCloudQuotaRequest{
-			CredentialID: strings.TrimSpace(credentialID), Limits: limits, Reason: reason,
-		})
-		if createError != nil {
-			return ankraCloudAccountQuotaError("requesting higher Ankra Cloud limits", createError)
-		}
-		if handled, renderError := renderStructured(cmd, created); renderError != nil {
-			return renderError
-		} else if handled {
+var managedQuotaRequestCmd = newAnkraCloudQuotaRequestCmd(managedQuotaTree)
+
+var managedQuotaRequestWithdrawCmd = newAnkraCloudQuotaRequestWithdrawCmd(managedQuotaTree)
+
+// newAnkraCloudQuotaRequestCmd builds `<tree> request`.
+func newAnkraCloudQuotaRequestCmd(tree ankraCloudQuotaTree) *cobra.Command {
+	return &cobra.Command{
+		Use:   "request",
+		Short: "Ask Ankra Cloud staff for higher limits on the Ankra Cloud account",
+		Long: "File a request for higher limits on the Ankra Cloud account behind the organisation's built-in Ankra " +
+			"Cloud credential (or the stored one --credential-id names), and print its status. Self-managed Ankra " +
+			"Cloud clusters and Ankra Cloud Kubernetes clusters draw on that account alike. Each flag is the limit " +
+			"wanted, not an increment: --cores 16 asks for an account that may hold 16 cores. A limit not named stays " +
+			"as it is, and each value must be above today's limit (see `" + tree.quotaReadCommand() + "`).\n\n" +
+			"A request changes no limit by itself: Ankra Cloud staff approve or decline it, and an approval raises " +
+			"each limit to at least the value asked for. An account holds one pending request at a time. Follow it " +
+			"with `" + tree.path + " requests`.\n\n" +
+			"Filing a request needs credentials.write for the whole organisation.",
+		Example: "  " + tree.path + " request --cores 16 --memory-gb 32\n" +
+			"  " + tree.path + " request --servers 12 --reason \"staging cluster with 6 workers\"\n" +
+			"  " + tree.path + " request withdraw <request-id>",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+				return formatError
+			}
+			if providerError := tree.checkProvider(cmd); providerError != nil {
+				return providerError
+			}
+			limits, limitsError := ankraCloudQuotaRequestLimits(cmd)
+			if limitsError != nil {
+				return limitsError
+			}
+			reason, _ := cmd.Flags().GetString("reason")
+			reason = strings.TrimSpace(reason)
+			if reason == "" {
+				reason = tree.defaultReason()
+			}
+			credentialID, _ := cmd.Flags().GetString("credential-id")
+			created, createError := apiClient.CreateAnkraCloudQuotaRequestForAccount(client.CreateAnkraCloudQuotaRequest{
+				CredentialID: strings.TrimSpace(credentialID), Limits: limits, Reason: reason,
+			})
+			if createError != nil {
+				return ankraCloudAccountQuotaError("requesting higher Ankra Cloud limits", createError)
+			}
+			if handled, renderError := renderStructured(cmd, created); renderError != nil {
+				return renderError
+			} else if handled {
+				return nil
+			}
+			printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *created, tree)
 			return nil
-		}
-		printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *created)
-		return nil
-	},
+		},
+	}
 }
 
-var managedQuotaRequestWithdrawCmd = &cobra.Command{
-	Use:   "withdraw <request-id>",
-	Short: "Withdraw a pending request for higher limits on the Ankra Cloud account",
-	Long: "Withdraw a pending request for higher limits on the Ankra Cloud account managed ankracloud_k8s " +
-		"clusters are built in, so Ankra Cloud staff no longer decide on it and a new request can be filed. " +
-		"Only a pending request can be withdrawn; find its id with `ankra cluster managed quota requests`.\n\n" +
-		"Asks for confirmation first (--yes skips it). Withdrawing needs credentials.write for the whole organisation.",
-	Example: `  ankra cluster managed quota request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e
-  ankra cluster managed quota request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
-	Args: cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
-			return formatError
-		}
-		if providerError := requireAnkraCloudQuotaProvider(cmd); providerError != nil {
-			return providerError
-		}
-		requestID := strings.TrimSpace(args[0])
-		if requestID == "" {
-			return withExitCode(exitUsage, errors.New("name the quota request to withdraw"))
-		}
-		isConfirmed, _ := cmd.Flags().GetBool("yes")
-		if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
-			fmt.Sprintf("Withdraw Ankra Cloud quota request %s? [y/N]: ", requestID), isConfirmed); promptError != nil {
-			return promptError
-		}
-		credentialID, _ := cmd.Flags().GetString("credential-id")
-		withdrawn, withdrawError := apiClient.WithdrawAnkraCloudQuotaRequest(strings.TrimSpace(credentialID), requestID)
-		if withdrawError != nil {
-			return ankraCloudQuotaWithdrawError(requestID, withdrawError)
-		}
-		if handled, renderError := renderStructured(cmd, withdrawn); renderError != nil {
-			return renderError
-		} else if handled {
+// newAnkraCloudQuotaRequestWithdrawCmd builds `<tree> request withdraw`.
+func newAnkraCloudQuotaRequestWithdrawCmd(tree ankraCloudQuotaTree) *cobra.Command {
+	return &cobra.Command{
+		Use:   "withdraw <request-id>",
+		Short: "Withdraw a pending request for higher limits on the Ankra Cloud account",
+		Long: "Withdraw a pending request for higher limits on the Ankra Cloud account, so Ankra Cloud staff no longer " +
+			"decide on it and a new request can be filed. Only a pending request can be withdrawn; find its id with `" +
+			tree.path + " requests`.\n\n" +
+			"Asks for confirmation first (--yes skips it). Withdrawing needs credentials.write for the whole organisation.",
+		Example: "  " + tree.path + " request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e\n" +
+			"  " + tree.path + " request withdraw 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+				return formatError
+			}
+			if providerError := tree.checkProvider(cmd); providerError != nil {
+				return providerError
+			}
+			requestID := strings.TrimSpace(args[0])
+			if requestID == "" {
+				return withExitCode(exitUsage, errors.New("name the quota request to withdraw"))
+			}
+			isConfirmed, _ := cmd.Flags().GetBool("yes")
+			if promptError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+				fmt.Sprintf("Withdraw Ankra Cloud quota request %s? [y/N]: ", requestID), isConfirmed); promptError != nil {
+				return promptError
+			}
+			credentialID, _ := cmd.Flags().GetString("credential-id")
+			withdrawn, withdrawError := apiClient.WithdrawAnkraCloudQuotaRequest(strings.TrimSpace(credentialID), requestID)
+			if withdrawError != nil {
+				return ankraCloudQuotaWithdrawError(requestID, withdrawError, tree)
+			}
+			if handled, renderError := renderStructured(cmd, withdrawn); renderError != nil {
+				return renderError
+			} else if handled {
+				return nil
+			}
+			printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *withdrawn, tree)
 			return nil
-		}
-		printAnkraCloudQuotaRequest(cmd.OutOrStdout(), *withdrawn)
-		return nil
-	},
+		},
+	}
 }
 
 // ankraCloudQuotaWithdrawError explains a failed withdrawal: a request the
 // account does not hold is not found (exit 3), one that is no longer
 // pending keeps the platform's sentence.
-func ankraCloudQuotaWithdrawError(requestID string, withdrawError error) error {
+func ankraCloudQuotaWithdrawError(requestID string, withdrawError error, tree ankraCloudQuotaTree) error {
 	var unexpected *client.UnexpectedResponseError
 	if errors.As(withdrawError, &unexpected) && unexpected.StatusCode == http.StatusNotFound &&
 		unexpected.Detail == "Quota request not found" {
 		return withExitCode(exitNotFound, fmt.Errorf(
-			"withdrawing Ankra Cloud quota request %s: the account holds no such request; list them with `ankra cluster managed quota requests`",
-			requestID))
+			"withdrawing Ankra Cloud quota request %s: the account holds no such request; list them with `%s requests`",
+			requestID, tree.path))
 	}
 	return ankraCloudAccountQuotaError("withdrawing Ankra Cloud quota request "+requestID, withdrawError)
 }
 
-var managedQuotaRequestsCmd = &cobra.Command{
-	Use:   "requests",
-	Short: "List the requests for higher limits on the Ankra Cloud account, newest first",
-	Long: "List the requests for higher limits on the Ankra Cloud account managed ankracloud_k8s clusters are " +
-		"built in, newest first, with each one's state (pending, approved, declined or withdrawn) and the reason " +
-		"Ankra Cloud staff gave for their decision.",
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
-			return formatError
-		}
-		if providerError := requireAnkraCloudQuotaProvider(cmd); providerError != nil {
-			return providerError
-		}
-		limit, _ := cmd.Flags().GetInt("limit")
-		if limit < 1 || limit > 100 {
-			return withExitCode(exitUsage, errors.New("--limit must be from 1 to 100"))
-		}
-		credentialID, _ := cmd.Flags().GetString("credential-id")
-		page, listError := apiClient.ListAnkraCloudQuotaRequests(strings.TrimSpace(credentialID), limit)
-		if listError != nil {
-			return ankraCloudAccountQuotaError("listing the Ankra Cloud quota requests", listError)
-		}
-		if handled, renderError := renderStructured(cmd, page); renderError != nil {
-			return renderError
-		} else if handled {
+var managedQuotaRequestsCmd = newAnkraCloudQuotaRequestsCmd(managedQuotaTree)
+
+// newAnkraCloudQuotaRequestsCmd builds `<tree> requests`.
+func newAnkraCloudQuotaRequestsCmd(tree ankraCloudQuotaTree) *cobra.Command {
+	return &cobra.Command{
+		Use:   "requests",
+		Short: "List the requests for higher limits on the Ankra Cloud account, newest first",
+		Long: "List the requests for higher limits on the Ankra Cloud account behind the organisation's built-in Ankra " +
+			"Cloud credential (or the stored one --credential-id names), newest first, with each one's state (pending, " +
+			"approved, declined or withdrawn) and the reason Ankra Cloud staff gave for their decision.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+				return formatError
+			}
+			if providerError := tree.checkProvider(cmd); providerError != nil {
+				return providerError
+			}
+			limit, _ := cmd.Flags().GetInt("limit")
+			if limit < 1 || limit > 100 {
+				return withExitCode(exitUsage, errors.New("--limit must be from 1 to 100"))
+			}
+			credentialID, _ := cmd.Flags().GetString("credential-id")
+			page, listError := apiClient.ListAnkraCloudQuotaRequests(strings.TrimSpace(credentialID), limit)
+			if listError != nil {
+				return ankraCloudAccountQuotaError("listing the Ankra Cloud quota requests", listError)
+			}
+			if handled, renderError := renderStructured(cmd, page); renderError != nil {
+				return renderError
+			} else if handled {
+				return nil
+			}
+			printAnkraCloudQuotaRequests(cmd.OutOrStdout(), page.Items)
 			return nil
-		}
-		printAnkraCloudQuotaRequests(cmd.OutOrStdout(), page.Items)
-		return nil
-	},
+		},
+	}
 }
 
 // requireAnkraCloudQuotaProvider refuses a provider other than
@@ -320,7 +374,7 @@ func formatAnkraCloudQuotaRequestLimits(limits map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-func printAnkraCloudQuotaRequest(out io.Writer, request client.AnkraCloudQuotaRequest) {
+func printAnkraCloudQuotaRequest(out io.Writer, request client.AnkraCloudQuotaRequest, tree ankraCloudQuotaTree) {
 	_, _ = fmt.Fprintf(out, "Quota request %s is %s.\n", request.ID, request.State)
 	_, _ = fmt.Fprintf(out, "  Limits asked for: %s\n", formatAnkraCloudQuotaRequestLimits(request.Limits))
 	_, _ = fmt.Fprintf(out, "  Reason: %s\n", request.Reason)
@@ -328,7 +382,7 @@ func printAnkraCloudQuotaRequest(out io.Writer, request client.AnkraCloudQuotaRe
 		_, _ = fmt.Fprintf(out, "  Ankra Cloud staff: %s\n", *request.StaffReason)
 	}
 	if request.State == client.AnkraCloudQuotaRequestStatePending {
-		_, _ = fmt.Fprintln(out, "\nAnkra Cloud staff review each request. Follow it with `ankra cluster managed quota requests`.")
+		_, _ = fmt.Fprintf(out, "\nAnkra Cloud staff review each request. Follow it with `%s requests`.\n", tree.path)
 	}
 }
 
@@ -352,26 +406,43 @@ func printAnkraCloudQuotaRequests(out io.Writer, requests []client.AnkraCloudQuo
 	requestTable.Render()
 }
 
-func addAnkraCloudQuotaCommonFlags(command *cobra.Command) {
-	command.Flags().String("provider", string(client.ManagedK8sProviderAnkraCloudK8s),
-		"Managed Kubernetes provider (only ankracloud_k8s has a quota Ankra reads and raises)")
+func addAnkraCloudQuotaCommonFlags(command *cobra.Command, tree ankraCloudQuotaTree) {
+	if tree.withProvider {
+		command.Flags().String("provider", string(client.ManagedK8sProviderAnkraCloudK8s),
+			"Managed Kubernetes provider (only ankracloud_k8s has a quota Ankra reads and raises)")
+	}
 	command.Flags().String("credential-id", "",
 		"Stored Ankra Cloud credential whose account to use (default: the organisation's built-in Ankra Cloud credential)")
 	registerStructuredOutputFlags(command)
 }
 
-func init() {
-	addAnkraCloudQuotaCommonFlags(managedQuotaCmd)
-	addAnkraCloudQuotaCommonFlags(managedQuotaRequestCmd)
-	addAnkraCloudQuotaCommonFlags(managedQuotaRequestsCmd)
-	addAnkraCloudQuotaCommonFlags(managedQuotaRequestWithdrawCmd)
-	managedQuotaRequestWithdrawCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
-	managedQuotaRequestCmd.AddCommand(managedQuotaRequestWithdrawCmd)
-	for _, quotaFlag := range ankraCloudQuotaRequestFlags {
-		managedQuotaRequestCmd.Flags().Int(quotaFlag.flag, 0, quotaFlag.help)
+// quotaReadCommand is the command that shows the account's limits today.
+func (tree ankraCloudQuotaTree) quotaReadCommand() string {
+	if tree.withProvider {
+		return tree.path
 	}
-	managedQuotaRequestCmd.Flags().String("reason", "", "Why the account needs the higher limits, for Ankra Cloud staff to decide on")
-	managedQuotaRequestsCmd.Flags().Int("limit", 20, "Most requests to list (1 to 100)")
-	managedQuotaCmd.AddCommand(managedQuotaRequestCmd, managedQuotaRequestsCmd)
+	return "ankra credentials ankracloud quotas"
+}
+
+// attachAnkraCloudQuotaRequestVerbs registers the flags of request, requests
+// and request withdraw and hangs them under parent.
+func attachAnkraCloudQuotaRequestVerbs(parent, request, requests, withdraw *cobra.Command, tree ankraCloudQuotaTree) {
+	addAnkraCloudQuotaCommonFlags(request, tree)
+	addAnkraCloudQuotaCommonFlags(requests, tree)
+	addAnkraCloudQuotaCommonFlags(withdraw, tree)
+	withdraw.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
+	request.AddCommand(withdraw)
+	for _, quotaFlag := range ankraCloudQuotaRequestFlags {
+		request.Flags().Int(quotaFlag.flag, 0, quotaFlag.help)
+	}
+	request.Flags().String("reason", "", "Why the account needs the higher limits, for Ankra Cloud staff to decide on")
+	requests.Flags().Int("limit", 20, "Most requests to list (1 to 100)")
+	parent.AddCommand(request, requests)
+}
+
+func init() {
+	addAnkraCloudQuotaCommonFlags(managedQuotaCmd, managedQuotaTree)
+	attachAnkraCloudQuotaRequestVerbs(managedQuotaCmd, managedQuotaRequestCmd, managedQuotaRequestsCmd,
+		managedQuotaRequestWithdrawCmd, managedQuotaTree)
 	managedCmd.AddCommand(managedQuotaCmd)
 }
