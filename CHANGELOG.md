@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra org ci-settings get` names the CI pool clusters step placement cannot use, and how to fix each.** Step placement only moves the steps of runs with per-step workspaces, and a run gets them only on a cluster whose step workspaces are on and whose agent runs them; a run that starts anywhere else keeps every step where it started. Under `Step placement:` each such cluster now gets a line with the reason, and a cluster whose step workspaces are off gets the command that turns them on (`ankra cluster agent ci set --step-workspaces on --cluster <name>`). `ankra org ci-settings set --step-placement on` or `shadow` prints the same lines on stderr after the write. `-o json` and `-o yaml` carry `ci_step_placement_ineligible_members`. A platform that does not report the clusters prints nothing extra, which says nothing about them.
+
 ## v0.110.1 - 2026-12-16
 
 ### Fixed

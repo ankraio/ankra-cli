@@ -459,10 +459,17 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 		// setting is named, stores the rest and answers without it. Exiting 0
 		// would say a rule is in force that the platform never stored.
 		unstoredError := organisationCISettingsNotStored(changes, settings)
+		ineligibleMembers := stepPlacementWriteIneligibleMembers(changes, settings)
 		if rendered, renderError := renderStructured(cmd, settings); rendered || renderError != nil {
+			renderStepPlacementWriteWarning(cmd.ErrOrStderr(), ineligibleMembers)
 			return errors.Join(renderError, unstoredError)
 		}
-		renderOrganisationCISettings(cmd, settings)
+		humanSettings := *settings
+		if ineligibleMembers != nil {
+			humanSettings.StepPlacementIneligibleMembers = nil
+		}
+		renderOrganisationCISettings(cmd, &humanSettings)
+		renderStepPlacementWriteWarning(cmd.ErrOrStderr(), ineligibleMembers)
 		return unstoredError
 	},
 }
@@ -810,6 +817,7 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 	// line rather than an empty value.
 	if settings.StepPlacement != "" {
 		_, _ = fmt.Fprintf(out, "Step placement:          %s\n", stepPlacementLabel(settings.StepPlacement))
+		renderStepPlacementIneligibleMembers(out, settings)
 	}
 	if settings.AutomaticMemoryRequests != "" {
 		_, _ = fmt.Fprintf(out, "Memory requests:         %s\n",
@@ -907,6 +915,73 @@ func automaticMemoryRequestsLabel(memoryRequests string) string {
 		return "on (a step requests what its recent runs used, with its limit as declared)"
 	default:
 		return memoryRequests
+	}
+}
+
+// renderStepPlacementIneligibleMembers prints one line per CI pool member
+// that takes no part in step placement, with why and, where one command fixes
+// it, that command. A platform that predates the field prints nothing: it
+// has said nothing about the members, which is not the same as every member
+// taking part.
+func renderStepPlacementIneligibleMembers(out io.Writer, settings *client.OrganisationCISettings) {
+	if settings.StepPlacementIneligibleMembers == nil {
+		return
+	}
+	for _, member := range *settings.StepPlacementIneligibleMembers {
+		_, _ = fmt.Fprintf(out, "  %s\n", stepPlacementIneligibleMemberLine(member))
+	}
+}
+
+// stepPlacementWriteIneligibleMembers answers the members a write that set
+// step placement to on or shadow warns about, after the write, on stderr: nil
+// when the write did not name --step-placement on or shadow, or when the
+// platform's answer does not carry the field.
+func stepPlacementWriteIneligibleMembers(changes map[string]any,
+	settings *client.OrganisationCISettings) []client.CIStepPlacementIneligibleMember {
+	placement, isNamed := changes["ci_step_placement"].(string)
+	if !isNamed || (placement != client.CIStepPlacementOn && placement != client.CIStepPlacementShadow) {
+		return nil
+	}
+	if settings.StepPlacementIneligibleMembers == nil {
+		return nil
+	}
+	return *settings.StepPlacementIneligibleMembers
+}
+
+// renderStepPlacementWriteWarning prints the members a step placement write
+// leaves out, one line each, and nothing when there are none.
+func renderStepPlacementWriteWarning(out io.Writer, members []client.CIStepPlacementIneligibleMember) {
+	if len(members) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nStep placement cannot use every CI pool member:")
+	for _, member := range members {
+		_, _ = fmt.Fprintf(out, "  %s\n", stepPlacementIneligibleMemberLine(member))
+	}
+}
+
+// stepPlacementIneligibleMemberLine says why one CI pool member takes no part
+// in step placement. A reason this build does not know is printed as the
+// platform sent it.
+func stepPlacementIneligibleMemberLine(member client.CIStepPlacementIneligibleMember) string {
+	name := member.ClusterName
+	if name == "" {
+		name = member.ClusterID
+	}
+	const consequence = "runs that start there keep every step there, and no step moves to it"
+	switch member.Reason {
+	case client.CIStepPlacementIneligibleStepWorkspacesOff:
+		return fmt.Sprintf("%s: not used by step placement, its step workspaces are off, so %s. "+
+			"Fix: ankra cluster agent ci set --step-workspaces on --cluster %s", name, consequence, name)
+	case client.CIStepPlacementIneligibleAgentWithoutStepWorkspaces:
+		return fmt.Sprintf("%s: not used by step placement, its agent does not run per-step workspaces, so %s. "+
+			"Upgrade the agent first", name, consequence)
+	case client.CIStepPlacementIneligibleNoAgent:
+		return fmt.Sprintf("%s: not used by step placement, it has no agent", name)
+	case client.CIStepPlacementIneligibleUnknown:
+		return fmt.Sprintf("%s: not known to be used by step placement, its step workspaces could not be read", name)
+	default:
+		return fmt.Sprintf("%s: not used by step placement (%s)", name, member.Reason)
 	}
 }
 
