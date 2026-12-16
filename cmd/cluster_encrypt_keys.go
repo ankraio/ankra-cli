@@ -129,20 +129,36 @@ func canonicalEncryptDocumentPath(path string) string {
 // document says more than the entry's spelling does:
 //
 //   - a key whose own name is exactly the entry ("tls.key" in a TLS Secret,
-//     "opensearch_security.openid.client_secret" in a custom resource), or
+//     "opensearch_security.openid.client_secret" in a custom resource),
+//     together with every key whose full document path is the entry, or
 //   - the keys at the entry's full document path, when one of them has a name
 //     holding dots ("spec.dashboards.additionalConfig.opensearch_security.openid.client_secret",
 //     "data.tls.key"). A key at that path whose name is the entry's last
 //     segment is kept too, so the reading that worked before still holds.
 //
+// A key of exactly the entry's name does not hide the keys at its path: the
+// platform's encrypt route selects both (collectKeysToEncrypt matches the key
+// name and the document path alike), and the push lane's candidates for the
+// entry include the key at its path. Reading only the named key here let an
+// earlier declared entry ("x.a.b", naming the key a.b) stand for a declared
+// "a.b" that also names the key b under a, so "a.b" was not sent, b stayed
+// plaintext under the SOPS metadata, and the push lane refused the document;
+// before the document was read, both entries were sent and b was sealed.
+//
 // nil means the document settles nothing and the entry keeps the reading it
 // had before the document was read: the last segment for a --key, the
 // section-stripped spelling for a declared entry.
 func (keys encryptDocumentKeys) keysNamedBy(entry string) []string {
-	if keys.names[entry] {
-		return []string{entry}
-	}
 	keysAtPath := keys.byPath[canonicalEncryptDocumentPath(entry)]
+	if keys.names[entry] {
+		named := []string{entry}
+		for _, keyName := range keysAtPath {
+			if keyName != entry {
+				named = append(named, keyName)
+			}
+		}
+		return named
+	}
 	for _, keyName := range keysAtPath {
 		if strings.Contains(keyName, ".") {
 			return append([]string(nil), keysAtPath...)

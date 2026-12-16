@@ -148,6 +148,8 @@ against the document before anything is encrypted:
 
   - A key whose own name is exactly the --key value is encrypted by that name,
     dots included: --key tls.key encrypts the "tls.key" key of a TLS Secret.
+    When the value is also the full path of another key (a nested tls: key:),
+    that key is encrypted as well.
   - A full path to a key whose own name holds dots encrypts that key by its
     name: --key spec.dashboards.additionalConfig.opensearch_security.openid.client_secret
     encrypts the key "opensearch_security.openid.client_secret".
@@ -249,10 +251,10 @@ encrypt several keys in a single run; all keys are encrypted in one SOPS pass
 and one write. SOPS matches key names anywhere in the document, not dotted
 paths, so a dotted --key is read against the values before anything is
 encrypted: a key whose own name is exactly the --key value is encrypted by that
-name, dots included; a full path to a key whose own name holds dots encrypts
-that key by its name; any other dotted --key is read as its last segment. A key
-whose own name starts with a dot (such as ".dockerconfigjson") is kept
-literally. The key is recorded in encrypted_paths by its name; an entry
+name, dots included, together with any key whose full path is that value; a
+full path to a key whose own name holds dots encrypts that key by its name; any
+other dotted --key is read as its last segment. A key whose own name starts
+with a dot (such as ".dockerconfigjson") is kept literally. The key is recorded in encrypted_paths by its name; an entry
 already declared for it, as its name or as its full path, is left as written.
 After encrypting, the CLI verifies every value is actually ENC[...] ciphertext
 and fails if any is not.
@@ -362,7 +364,8 @@ func normalizeEncryptKey(rawKey string) (string, error) {
 }
 
 // announceEncryptKeyResolution says which key a --key value was read as when
-// that is not the value as written: a glob is recorded as written, a full path
+// that is not the value as written: a glob is recorded as written, a value
+// that is both a key's name and another key's path encrypts both, a full path
 // is encrypted by the name of the key it ends at, and any other dotted value
 // by its last segment. A value encrypted as written, including a key whose own
 // name holds dots, needs no note.
@@ -375,6 +378,12 @@ func announceEncryptKeyResolution(out io.Writer, rawKey string, resolvedKeys []s
 		return
 	}
 	if len(resolvedKeys) == 1 && resolvedKeys[0] == trimmedKey {
+		return
+	}
+	if resolvedKeys[0] == trimmedKey {
+		_, _ = fmt.Fprintf(out,
+			"Note: --key %q is the name of one key and the path of another in this document; encrypting %s.\n",
+			rawKey, describeEncryptKeys(resolvedKeys))
 		return
 	}
 	for _, resolvedKey := range resolvedKeys {
@@ -770,10 +779,16 @@ func runEncryptManifestFile(cmd *cobra.Command, manifestName string, requestedKe
 	// position the parser reports, so this GitOps source of truth changes by
 	// exactly the line being added; re-encoding the tree would reflow every
 	// sequence of a platform-written file.
+	// A key is compared with the entries added before it in this run as well,
+	// as cluster mode does: a --key that is one key's name and another key's
+	// path seals both, and its one entry records both.
 	newEntries := make([]string, 0, len(leafKeys))
+	recordedEntries := append([]string{}, foundManifest.EncryptedPaths...)
 	for _, leafKey := range leafKeys {
-		if !documentKeys.containsEntry(foundManifest.EncryptedPaths, leafKey) {
-			newEntries = append(newEntries, encryptedPathEntry(foundManifest.EncryptedPaths, leafKey, secretKeySection(manifestContent, leafKey)))
+		if !documentKeys.containsEntry(recordedEntries, leafKey) {
+			newEntry := encryptedPathEntry(foundManifest.EncryptedPaths, leafKey, secretKeySection(manifestContent, leafKey))
+			newEntries = append(newEntries, newEntry)
+			recordedEntries = append(recordedEntries, newEntry)
 		}
 	}
 	if len(newEntries) > 0 {
@@ -895,9 +910,12 @@ func runEncryptAddonFile(cmd *cobra.Command, requestedKeys []string) error {
 	// bytes; see runEncryptManifestFile.
 	encryptedPaths := getEncryptedPathsFromConfig(foundAddon.Configuration)
 	newEntries := make([]string, 0, len(leafKeys))
+	recordedEntries := append([]string{}, encryptedPaths...)
 	for _, leafKey := range leafKeys {
-		if !documentKeys.containsEntry(encryptedPaths, leafKey) {
-			newEntries = append(newEntries, encryptedPathEntry(encryptedPaths, leafKey, ""))
+		if !documentKeys.containsEntry(recordedEntries, leafKey) {
+			newEntry := encryptedPathEntry(encryptedPaths, leafKey, "")
+			newEntries = append(newEntries, newEntry)
+			recordedEntries = append(recordedEntries, newEntry)
 		}
 	}
 	if len(newEntries) > 0 {

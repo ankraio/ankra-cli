@@ -574,3 +574,127 @@ func TestRunEncryptAddon_FileModeSealsADottedKey(t *testing.T) {
 	}
 	assertContainsAll(t, string(writtenCluster), []string{"encrypted_paths:", "- " + dottedKeyName})
 }
+
+// nameAndPathValuesYAML has a key literally named "a.b.c" and, under a.b, a
+// key "c" whose full path is also "a.b.c"; a second "c" sits elsewhere. The
+// platform's encrypt route reads the entry "a.b.c" as both keys
+// (collectKeysToEncrypt matches the key name and the document path alike),
+// and the push lane's candidates for a recorded "a.b.c" include "c".
+const nameAndPathValuesYAML = `a.b.c: one
+a:
+  b:
+    c: two
+other:
+  c: three
+`
+
+const nameAndPathSealedValuesYAML = `a.b.c: ENC[AES256_GCM,data:one,iv:a,tag:b,type:str]
+a:
+  b:
+    c: ENC[AES256_GCM,data:two,iv:a,tag:b,type:str]
+other:
+  c: ENC[AES256_GCM,data:three,iv:a,tag:b,type:str]
+sops:
+  mac: ENC[AES256_GCM,data:mac]
+`
+
+// A value that is one key's own name and another key's full path names both,
+// as the platform reads it, so the CLI verifies and reports every key the
+// encrypt route seals for it.
+func TestResolveEncryptKey_ANameThatIsAlsoAPathNamesBoth(t *testing.T) {
+	keys := indexEncryptDocumentKeys(nameAndPathValuesYAML)
+	if got := mustResolveEncryptKey(t, keys, "a.b.c"); !reflect.DeepEqual(got, []string{"a.b.c", "c"}) {
+		t.Errorf("resolveEncryptKey(a.b.c) = %v, want [a.b.c c]", got)
+	}
+	if got := keys.entryKeys("a.b.c"); !reflect.DeepEqual(got, []string{"a.b.c", "c"}) {
+		t.Errorf("entryKeys(a.b.c) = %v, want [a.b.c c]", got)
+	}
+	// A plain key name with nothing at its path reads as before.
+	tlsSecret := indexEncryptDocumentKeys(tlsSecretManifestYAML)
+	if got := mustResolveEncryptKey(t, tlsSecret, "tls.key"); !reflect.DeepEqual(got, []string{"tls.key"}) {
+		t.Errorf("TLS Secret: resolveEncryptKey(tls.key) = %v, want [tls.key]", got)
+	}
+}
+
+// A declared entry is dropped from what is sent only when the keys it names
+// were all named by an earlier entry. "x.a.b" names the key a.b; "a.b" names
+// a.b and also b under a, so sending "x.a.b" alone would leave b plaintext
+// under the SOPS metadata, which the push lane refuses and master sealed.
+func TestPathsToSealWithDeclared_KeepsADeclaredNameThatIsAlsoAPath(t *testing.T) {
+	keys := indexEncryptDocumentKeys("x:\n  a.b: one\na:\n  b: two\nother: three\n")
+	out := new(bytes.Buffer)
+	got := pathsToSealWithDeclared(out, keys, []string{"other"}, []string{"x.a.b", "a.b"})
+	if want := []string{"other", "x.a.b", "a.b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("paths = %v, want %v", got, want)
+	}
+	// "a.b" names every key "x.a.b" and "b" name, so they add nothing to it:
+	// the route seals each key by its name wherever it stands.
+	out.Reset()
+	got = pathsToSealWithDeclared(out, keys, []string{"a.b", "b"}, []string{"a.b", "x.a.b"})
+	if want := []string{"a.b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("paths = %v, want %v", got, want)
+	}
+	if out.Len() != 0 {
+		t.Errorf("the declaration added nothing, so nothing is announced: %q", out.String())
+	}
+}
+
+func TestRunEncryptManifest_FileModeANameThatIsAlsoAPath(t *testing.T) {
+	t.Run("verifies both, records one entry", func(t *testing.T) {
+		clusterPath, manifestPath := writeEncryptFileModeFixture(t, nameAndPathValuesYAML)
+		mock := &upgradeMock{encryptResult: nameAndPathSealedValuesYAML}
+		output, err := runEncryptCommand(t, mock, "manifest", "my-secret", "--key", "a.b.c", "-f", clusterPath)
+		if err != nil {
+			t.Fatalf("execute failed: %v\noutput: %s", err, output)
+		}
+		// "a.b.c" is sent once: the route resolves it to both key names.
+		if !reflect.DeepEqual(mock.encryptCalls[0].EncryptedPaths, []string{"a.b.c"}) {
+			t.Errorf("encrypted paths = %v, want [a.b.c]", mock.encryptCalls[0].EncryptedPaths)
+		}
+		if !strings.Contains(output, `Note: --key "a.b.c" is the name of one key and the path of another in this document; encrypting keys "a.b.c", "c".`) {
+			t.Errorf("the note must say both keys are encrypted:\n%s", output)
+		}
+		written, readErr := os.ReadFile(manifestPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if string(written) != nameAndPathSealedValuesYAML {
+			t.Errorf("manifest file = %q", written)
+		}
+		writtenCluster, readErr := os.ReadFile(clusterPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		assertContainsAll(t, string(writtenCluster), []string{"encrypted_paths:", "- a.b.c"})
+		if strings.Contains(string(writtenCluster), "- c\n") {
+			t.Errorf("one --key records one entry, as cluster mode does:\n%s", writtenCluster)
+		}
+	})
+	t.Run("a c left plaintext writes nothing", func(t *testing.T) {
+		clusterPath, manifestPath := writeEncryptFileModeFixture(t, nameAndPathValuesYAML)
+		clusterBefore, err := os.ReadFile(clusterPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		halfSealed := strings.Replace(nameAndPathSealedValuesYAML, "ENC[AES256_GCM,data:three,iv:a,tag:b,type:str]", "three", 1)
+		mock := &upgradeMock{encryptResult: halfSealed}
+		output, err := runEncryptCommand(t, mock, "manifest", "my-secret", "--key", "a.b.c", "-f", clusterPath)
+		if err == nil || !strings.Contains(err.Error(), `value under key "c" is still plaintext`) {
+			t.Fatalf("want a verification failure for c, got %v\noutput: %s", err, output)
+		}
+		manifestAfter, readErr := os.ReadFile(manifestPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if string(manifestAfter) != nameAndPathValuesYAML {
+			t.Errorf("the manifest file must be left as it was:\n%s", manifestAfter)
+		}
+		clusterAfter, readErr := os.ReadFile(clusterPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if string(clusterAfter) != string(clusterBefore) {
+			t.Errorf("the cluster file must be left as it was:\n%s", clusterAfter)
+		}
+	})
+}
