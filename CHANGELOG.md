@@ -2,9 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra ai remediation channel set|clear` changes where Ankra AI's approval cards post, and `ankra ai remediation channel` shows it.** `set <destination>` takes a Slack alert destination by id or by the name `ankra alerts destinations list` shows, refuses a name that matches no destination or several and a destination that is not Slack before anything changes, and says which destination and channel the "Ankra AI asked to make a change" cards now post to; `--reason` is recorded with the change. `clear` asks first (`--yes` skips the question) and stops the Slack cards, so approvals wait only in "Needs you" in the portal. Only the channel changes: the autonomy level, the tools and the cluster scope are still changed in the portal. Needs the `ai.manage` permission, an organisation admin, and a platform that serves the change to tokens; an older one says it does not support changing the approval channel yet.
+
 ### Changed
 
 - **Step packing is on by default for every cluster.** Each pipeline step now prefers the CI node that already runs the most pipeline pods, so an autoscaled CI node group can empty whole nodes and remove them. It is a preference, so a step never waits for a busy node. `ankra cluster agent ci set --step-packing off` brings back the Kubernetes scheduler's spreading from the next step, and the help for `--step-packing` now names `on` as the default.
+
+## v0.110.1 - 2026-12-16
+
+### Fixed
+
+- **`ankra cluster apply` keeps `tenant_id` and `verify_ssl` under `spec.prometheus_metrics`.** They were left out of what the CLI sent, and because the platform replaces the whole metrics block, every apply cleared a Mimir's tenant and the certificate check on the cluster. A `verify_ssl` that is not `true` or `false` is now refused before anything is sent.
+- **`ankra cluster encrypt manifest|addon --key` seals a key whose own name holds dots.** A dotted `--key` was cut to its last segment, so `--key opensearch_security.openid.client_secret` looked for a key named `client_secret`, found none, and the key could not be sealed at all, even when `encrypted_paths` already declared its full path. `--key` is now read against the document first: a key whose own name is exactly the `--key` value is sealed by that name (`--key tls.key` seals the `tls.key` key of a TLS Secret), and a full path to such a key, `spec.dashboards.additionalConfig.opensearch_security.openid.client_secret`, seals that key by its name. Any other dotted `--key` still means its last segment, so `--key data.password` still seals `password`. The key is recorded in `encrypted_paths` by its name, and an entry already declared for it, as its name or as its full path, is left as written.
 
 ## v0.110.0 - 2026-12-16
 
