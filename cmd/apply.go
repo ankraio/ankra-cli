@@ -638,6 +638,15 @@ func buildImportRequestFromBytes(data []byte, baseDirectory string) (client.Crea
 				Endpoint:       endpoint,
 				CredentialName: optString(pm, "credential_name"),
 				Flavor:         optString(pm, "flavor"),
+				// A multi-tenant Mimir answers only queries that name a tenant.
+				TenantID: optString(pm, "tenant_id"),
+			}
+			if rawVerifySSL, present := pm["verify_ssl"]; present && rawVerifySSL != nil {
+				verifySSL, isBool := rawVerifySSL.(bool)
+				if !isBool {
+					return client.CreateImportClusterRequest{}, fmt.Errorf("'spec.prometheus_metrics.verify_ssl' must be true or false, not %v", rawVerifySSL)
+				}
+				prometheusMetrics.VerifySSL = &verifySSL
 			}
 		}
 	}
