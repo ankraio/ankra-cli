@@ -496,6 +496,11 @@ type PrometheusMetrics struct {
 	Endpoint       string `json:"endpoint"`
 	CredentialName string `json:"credential_name,omitempty"`
 	Flavor         string `json:"flavor,omitempty"`
+	// VerifySSL and TenantID are sent whenever the file sets them: the
+	// platform replaces the whole prometheus_metrics block on import, so a
+	// member left out is cleared on the cluster, not kept.
+	VerifySSL *bool  `json:"verify_ssl,omitempty"`
+	TenantID  string `json:"tenant_id,omitempty"`
 }
 
 type CreateResourceSpec struct {
