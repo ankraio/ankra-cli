@@ -164,6 +164,14 @@ type AgentCISettings struct {
 	// Both are nil on a platform older than the setting.
 	CIInPlaceCPUResize       *string `json:"ci_in_place_cpu_resize,omitempty" yaml:"ci_in_place_cpu_resize,omitempty"`
 	SupportsInPlaceCPUResize *bool   `json:"supports_in_place_cpu_resize,omitempty" yaml:"supports_in_place_cpu_resize,omitempty"`
+	// CIStepPacking is the cluster's step packing mode (off or on): whether a
+	// step's pod prefers the CI node that already runs the most pipeline pods.
+	// Nil on a platform that predates the setting.
+	//
+	// SupportsStepPacking says whether the cluster's agent advertises the
+	// capability, without which on leaves the choice of node as under off.
+	CIStepPacking       *string `json:"ci_step_packing,omitempty" yaml:"ci_step_packing,omitempty"`
+	SupportsStepPacking *bool   `json:"supports_step_packing,omitempty" yaml:"supports_step_packing,omitempty"`
 }
 
 // The CI worker modes (AgentCISettings.CIWorkerMode).
@@ -283,6 +291,18 @@ const (
 // refusals name them.
 var AgentCIInPlaceCPUResizeModes = []string{AgentCIInPlaceCPUResizeOff, AgentCIInPlaceCPUResizeOn}
 
+// The step packing modes. off leaves each step's node to the Kubernetes
+// scheduler (every cluster's default); on has its pod prefer the CI node that
+// already runs the most pipeline pods.
+const (
+	AgentCIStepPackingOff = "off"
+	AgentCIStepPackingOn  = "on"
+)
+
+// AgentCIStepPackingModes lists the modes in the order help text and refusals
+// name them.
+var AgentCIStepPackingModes = []string{AgentCIStepPackingOff, AgentCIStepPackingOn}
+
 // The step workspaces modes. off runs every pipeline on one shared volume
 // (every cluster's default), shadow still does and records the mode each
 // per_step run would have taken under on, and on gives each step of a per_step
@@ -382,8 +402,8 @@ type AgentCIPlacementToleration struct {
 // run's first step and the agent's release never carries it, so a write naming
 // nothing else re-renders nothing either.
 //
-// CINodeLocalCache and CIInPlaceCPUResize are sent only when named. Both ride
-// the next step's payload, so a write naming nothing else re-renders nothing.
+// CINodeLocalCache, CIInPlaceCPUResize and CIStepPacking are sent only when
+// named. Each rides the next step's payload, so a write naming nothing else re-renders nothing.
 //
 // AnkraWorkspaceStorageClass is sent only when named, and a pointer to ""
 // returns the cluster's Ankra Workspaces to inheriting the CI storage class. No
@@ -418,6 +438,8 @@ type AgentCISettingsUpdate struct {
 	CINodeLocalCache *string
 	// CIInPlaceCPUResize is documented on the type.
 	CIInPlaceCPUResize *string
+	// CIStepPacking is documented on the type.
+	CIStepPacking *string
 }
 
 // NamesChartSetting reports whether the write names a setting rendered into
@@ -435,7 +457,7 @@ func (update AgentCISettingsUpdate) NamesChartSetting() bool {
 func (update AgentCISettingsUpdate) NamesStepPayloadSetting() bool {
 	return update.CIPlacement != nil || update.ClearPlacement || update.CIRunReservation != nil ||
 		update.CIImagePrepull != nil || update.CIBuildAppArmorProfile != nil || update.CIStepWorkspaces != nil ||
-		update.CINodeLocalCache != nil || update.CIInPlaceCPUResize != nil
+		update.CINodeLocalCache != nil || update.CIInPlaceCPUResize != nil || update.CIStepPacking != nil
 }
 
 // MarshalJSON renders the partial body: only the named members, and
@@ -480,6 +502,9 @@ func (update AgentCISettingsUpdate) MarshalJSON() ([]byte, error) {
 	}
 	if update.CIInPlaceCPUResize != nil {
 		body["ci_in_place_cpu_resize"] = *update.CIInPlaceCPUResize
+	}
+	if update.CIStepPacking != nil {
+		body["ci_step_packing"] = *update.CIStepPacking
 	}
 	return json.Marshal(body)
 }

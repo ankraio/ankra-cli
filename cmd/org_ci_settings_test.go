@@ -1829,3 +1829,49 @@ func TestOrgCISettingsSetHelp_NamesEveryStepPlacementValue(t *testing.T) {
 		}
 	}
 }
+
+// --automatic-memory-requests is written alone, shown by `get` with what it
+// means, refused outside its vocabulary before anything is sent, and reported
+// when a platform that predates it did not store it (ankra-jkb3it.4).
+func TestRunOrgCISettings_AutomaticMemoryRequests(t *testing.T) {
+	for memoryRequests, wantLine := range map[string]string{
+		client.CIAutomaticMemoryRequestsOff:    "Memory requests:         off (a step requests the memory it declares)\n",
+		client.CIAutomaticMemoryRequestsShadow: "Memory requests:         shadow (as off; the request on would make is recorded)\n",
+		client.CIAutomaticMemoryRequestsOn: "Memory requests:         on (a step requests what its recent runs used, " +
+			"with its limit as declared)\n",
+	} {
+		stored := defaultCISettings()
+		stored.AutomaticMemoryRequests = memoryRequests
+		mock := &orgCISettingsMock{settings: stored}
+		output, executeError := runOrgCISettings(t, mock,
+			"org", "ci-settings", "set", "--automatic-memory-requests", memoryRequests)
+		if executeError != nil || !strings.Contains(output, wantLine) {
+			t.Errorf("%s: error = %v, want %q in:\n%s", memoryRequests, executeError, wantLine, output)
+		}
+		if len(mock.updateSeen) != 1 || len(mock.updateSeen[0]) != 1 ||
+			mock.updateSeen[0]["ci_automatic_memory_requests"] != memoryRequests {
+			t.Errorf("%s: wrote %v, want the memory requests alone", memoryRequests, mock.updateSeen)
+		}
+	}
+
+	unstored := &orgCISettingsMock{settings: defaultCISettings()}
+	output, unstoredError := runOrgCISettings(t, unstored,
+		"org", "ci-settings", "set", "--automatic-memory-requests", "on", "--max-parallel-runs", "12")
+	if unstoredError == nil ||
+		!strings.Contains(unstoredError.Error(), "the platform did not store --automatic-memory-requests on") {
+		t.Errorf("error = %v, want the unstored flag named", unstoredError)
+	}
+	if strings.Contains(output, "Memory requests:") {
+		t.Errorf("a value the platform did not store must not be shown:\n%s", output)
+	}
+
+	unknown := &orgCISettingsMock{settings: defaultCISettings()}
+	_, usageError := runOrgCISettings(t, unknown, "org", "ci-settings", "set", "--automatic-memory-requests", "auto")
+	if usageError == nil || exitCodeFor(usageError) != exitUsage ||
+		!strings.Contains(usageError.Error(), "--automatic-memory-requests must be off, shadow or on") {
+		t.Errorf("error = %v, want a usage error naming the vocabulary", usageError)
+	}
+	if len(unknown.updateSeen) != 0 {
+		t.Errorf("expected no write, got %v", unknown.updateSeen)
+	}
+}
