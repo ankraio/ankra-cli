@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.110.0 - 2026-12-16
+
 ### Added
 
 - **`ankra org ci-settings set --automatic-memory-requests off|shadow|on` lets pipeline steps reserve the memory they use instead of the memory they declare.** `off`, the default, reserves what each stage declares. `on` lowers a step's memory request to what its recent runs used, with room on top and at least 512 MiB, and leaves its memory limit as declared, so more steps fit on a node. It never raises a request. `shadow` reserves as `off` does and records on each step the request `on` would have made. `ankra org ci-settings get` prints the value on a `Memory requests:` line, and `-o json` carries `ci_automatic_memory_requests`.
