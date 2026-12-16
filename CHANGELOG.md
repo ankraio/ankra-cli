@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Step packing is on by default for every cluster.** Each pipeline step now prefers the CI node that already runs the most pipeline pods, so an autoscaled CI node group can empty whole nodes and remove them. It is a preference, so a step never waits for a busy node. `ankra cluster agent ci set --step-packing off` brings back the Kubernetes scheduler's spreading from the next step, and the help for `--step-packing` now names `on` as the default.
+
 ## v0.110.0 - 2026-12-16
 
 ### Added
