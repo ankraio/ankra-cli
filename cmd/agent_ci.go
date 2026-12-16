@@ -340,16 +340,15 @@ an agent that advertises in-place CPU resize and a Kubernetes that serves pod
 resize; without either, steps get their full request from the start. It
 applies to the next step dispatched, and off (the default) is the way back.
 
---step-packing off|on decides which CI node a step's pod prefers. off (the
-default) leaves it to the Kubernetes scheduler, which favours the emptiest
-node, so a few steps can hold every node of an autoscaled node group. on has
-each step prefer the node that already runs the most pipeline pods, so the
-others empty and the autoscaler can remove them. It is a preference: a step
+--step-packing off|on decides which CI node a step's pod prefers. on (the
+default) has each step prefer the node that already runs the most pipeline
+pods, so the others empty and the autoscaler can remove them. off leaves it to
+the Kubernetes scheduler, which favours the emptiest node, so a few steps can
+hold every node of an autoscaled node group. It is a preference: a step
 goes to another node when that one has no room and never waits for it. Steps
 that run in parallel on one shared workspace keep choosing the emptiest node,
 because they must all fit beside each other. It needs an agent that advertises
-step packing; it applies to the next step dispatched with no agent restart,
-and off is the way back.
+step packing; it applies to the next step dispatched with no agent restart.
 
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
@@ -436,8 +435,8 @@ go back to the runtime's default.`,
 		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
 			"raises it to the full request in place when the step's own work starts")
 	setCommand.Flags().String("step-packing", "",
-		"Step packing: off (default) leaves each step's node to the Kubernetes scheduler, on has each step prefer "+
-			"the CI node that already runs the most pipeline pods, so an autoscaler can remove the emptied nodes")
+		"Step packing: on (default) has each step prefer the CI node that already runs the most pipeline pods, "+
+			"so an autoscaler can remove the emptied nodes; off leaves each step's node to the Kubernetes scheduler")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
