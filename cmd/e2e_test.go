@@ -2060,6 +2060,22 @@ func (m baseMock) UpdateSecuritySettings(client.SecuritySettingsUpdate) (*client
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetTerminalRecordingSettings() (*client.TerminalRecordingSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTerminalRecordingSettings(client.TerminalRecordingSettingsUpdate) (*client.TerminalRecordingSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetClusterTerminalRecording(string) (*client.ClusterTerminalRecording, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateClusterTerminalRecording(string, client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetSecurityReportSchedule(string) (*client.SecurityReportScheduleStatus, error) {
 	return nil, errors.New("not implemented")
 }
