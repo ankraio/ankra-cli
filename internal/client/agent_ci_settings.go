@@ -172,6 +172,10 @@ type AgentCISettings struct {
 	// capability, without which on leaves the choice of node as under off.
 	CIStepPacking       *string `json:"ci_step_packing,omitempty" yaml:"ci_step_packing,omitempty"`
 	SupportsStepPacking *bool   `json:"supports_step_packing,omitempty" yaml:"supports_step_packing,omitempty"`
+	// SupportsPlacementFallback says whether the cluster's agent advertises
+	// fallback node groups. Without it the platform sends the agent the
+	// primary node group alone. Nil on a platform that predates the setting.
+	SupportsPlacementFallback *bool `json:"supports_placement_fallback,omitempty" yaml:"supports_placement_fallback,omitempty"`
 }
 
 // The CI worker modes (AgentCISettings.CIWorkerMode).
@@ -370,6 +374,10 @@ type AgentCIPlacement struct {
 	NodeSelector map[string]string            `json:"node_selector,omitempty" yaml:"node_selector,omitempty"`
 	Tolerations  []AgentCIPlacementToleration `json:"tolerations,omitempty" yaml:"tolerations,omitempty"`
 	Mode         string                       `json:"mode,omitempty" yaml:"mode,omitempty"`
+	// FallbackNodeGroups is the node groups, in order, pipeline pods may run
+	// on when NodeGroup cannot add a node. Empty when the placement names
+	// none, or on a platform that predates the setting.
+	FallbackNodeGroups []string `json:"fallback_node_groups,omitempty" yaml:"fallback_node_groups,omitempty"`
 }
 
 // AgentCIPlacementToleration is one taint every pipeline pod tolerates.
