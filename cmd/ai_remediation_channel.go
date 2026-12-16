@@ -3,10 +3,12 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"ankra/internal/client"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -95,11 +97,11 @@ is changed, and so is a name that matches no destination or more than one.
 
 ` + aiRemediationChannelScopeNote,
 	Example: `  ankra ai remediation channel set ops-slack
-  ankra ai remediation channel set 0b4f1b9e-6c1d-4c8e-9a51-2f7d3e8a1b20 --reason "approvals move to #platform-oncall"
+  ankra ai remediation channel set 0b7c4d94-5f6a-4b8c-9d0e-1f2a3b4c5d6e --reason "approvals move to #platform-oncall"
   ankra ai remediation channel set ops-slack -o json`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		destination, resolveError := resolveAIRemediationChannelDestination(args[0])
+		destination, resolveError := resolveAIRemediationChannelDestination(args[0], cmd.ErrOrStderr())
 		if resolveError != nil {
 			return resolveError
 		}
@@ -221,7 +223,14 @@ func aiRemediationChannelID(policy *client.AIRemediationPolicy) string {
 // posts: the channel the Ankra bot posts to, or, for an incoming webhook, the
 // channel the webhook was made for, which the platform does not record.
 func describeAIRemediationChannel(destination *aiRemediationChannelDestination) string {
-	return fmt.Sprintf("%s (%s)", destination.Name, aiRemediationChannelTarget(destination.ChannelName, destination.ChannelID))
+	if strings.TrimSpace(destination.Name) == "" {
+		return fmt.Sprintf("alert destination %s (not in the list this token can read)", destination.ID)
+	}
+	described := fmt.Sprintf("%s (%s)", destination.Name, aiRemediationChannelTarget(destination.ChannelName, destination.ChannelID))
+	if !destination.Enabled {
+		described += ", which is disabled: no card arrives until it is enabled"
+	}
+	return described
 }
 
 func aiRemediationChannelTarget(channelName *string, channelID *string) string {
@@ -286,21 +295,38 @@ func isSlackAlertDestination(destination client.AlertDestination) bool {
 	return strings.EqualFold(strings.TrimSpace(destination.IntegrationType), "slack")
 }
 
-// resolveAIRemediationChannelDestination turns the set argument into one
-// Slack alert destination: an id first, then an exact name, then a name that
-// differs only in case. No match, several matches and a destination that is
-// not Slack are refused here, before anything is sent.
-func resolveAIRemediationChannelDestination(argument string) (client.AlertDestination, error) {
+// resolveAIRemediationChannelDestination turns the set argument into the
+// alert destination to send: an id first, then an exact name, then a name that
+// differs only in case. No match, several matches and a destination whose type
+// is reported and is not Slack are refused here, before anything is sent.
+//
+// An argument that is an id never depends on the list: when the token cannot
+// list destinations, or the id is not in the list, the id is sent as given and
+// the platform's own check (a 404 for anything that is not one of the
+// organisation's Slack destinations) decides. A destination with no reported
+// type is sent too, for the same check. A disabled destination is accepted,
+// with a warning on warn, because the channel may be set before it is enabled.
+func resolveAIRemediationChannelDestination(argument string, warn io.Writer) (client.AlertDestination, error) {
 	wanted := strings.TrimSpace(argument)
 	if wanted == "" {
 		return client.AlertDestination{}, withExitCode(exitUsage,
 			errors.New("name the alert destination by its id or its name"))
 	}
+	_, idParseError := uuid.Parse(wanted)
+	isID := idParseError == nil
 	destinations, listError := listAllAlertDestinations()
 	if listError != nil {
-		return client.AlertDestination{}, listError
+		if !isID {
+			return client.AlertDestination{}, listError
+		}
+		_, _ = fmt.Fprintf(warn, "Warning: the alert destinations could not be listed (%v); "+
+			"sending %s as given, and the platform checks that it is a Slack destination.\n", listError, wanted)
+		return client.AlertDestination{ID: wanted}, nil
 	}
 	destination, found := alertDestinationWithID(destinations, wanted)
+	if !found && isID {
+		return client.AlertDestination{ID: wanted}, nil
+	}
 	if !found {
 		var exact, folded []client.AlertDestination
 		for _, candidate := range destinations {
@@ -327,14 +353,14 @@ func resolveAIRemediationChannelDestination(argument string) (client.AlertDestin
 				len(matches), wanted, alertDestinationLines(matches)))
 		}
 	}
-	if !isSlackAlertDestination(destination) {
-		kind := strings.TrimSpace(destination.IntegrationType)
-		if kind == "" {
-			kind = "unreported"
-		}
+	if kind := strings.TrimSpace(destination.IntegrationType); kind != "" && !strings.EqualFold(kind, "slack") {
 		return client.AlertDestination{}, withExitCode(exitUsage, fmt.Errorf(
 			"alert destination %q (%s) is not a Slack destination (its type is %s), and approval cards post only to Slack.\n%s",
 			destination.Name, destination.ID, kind, slackAlertDestinationsList(destinations)))
+	}
+	if !destination.Enabled {
+		_, _ = fmt.Fprintf(warn, "Warning: alert destination %q is disabled, so no approval card reaches Slack "+
+			"until it is enabled ('ankra alerts destinations update %s --enabled').\n", destination.Name, destination.ID)
 	}
 	return destination, nil
 }

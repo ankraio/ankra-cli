@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	channelSlackID   = "0b4f1b9e-6c1d-4c8e-9a51-2f7d3e8a1b20"
+	channelSlackID   = "0b7c4d94-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
 	channelWebhookID = "1c5a2caf-7d2e-4d9f-8b62-3a8e4f9b2c31"
 	channelTeamsID   = "2d6b3db0-8e3f-4ea0-9c73-4b9f5a0c3d42"
 )
@@ -453,5 +453,93 @@ func TestAIRemediationChannelShowsTheCurrentChannel(t *testing.T) {
 	}
 	if document.SlackWebhookID == nil || *document.SlackWebhookID != channelSlackID || document.Destination != nil {
 		t.Fatalf("document = %s", stdout)
+	}
+}
+
+// An exact id does not depend on the destination list: a token that cannot
+// list destinations still changes the channel, and the platform checks the id.
+func TestAIRemediationChannelSetByIDSendsTheIDWhenTheListFails(t *testing.T) {
+	mock := &aiRemediationChannelMock{listError: errors.New("status 403: alerts.read is required")}
+
+	stdout, stderr, runError := runAIRemediationChannelCommand(t, mock, "",
+		"ai", "remediation", "channel", "set", channelSlackID)
+	if runError != nil {
+		t.Fatalf("set failed: %v", runError)
+	}
+	if len(mock.writes) != 1 || mock.writes[0].slackWebhookID == nil || *mock.writes[0].slackWebhookID != channelSlackID {
+		t.Fatalf("writes = %+v", mock.writes)
+	}
+	if !strings.Contains(stderr, "could not be listed") {
+		t.Fatalf("stderr lacks the warning:\n%s", stderr)
+	}
+	if !strings.Contains(stdout, "alert destination "+channelSlackID+" (not in the list this token can read)") {
+		t.Fatalf("stdout = %s", stdout)
+	}
+}
+
+// A name still needs the list, so a list that cannot be read stops it.
+func TestAIRemediationChannelSetByNameFailsWhenTheListFails(t *testing.T) {
+	mock := &aiRemediationChannelMock{listError: errors.New("status 403: alerts.read is required")}
+
+	_, _, runError := runAIRemediationChannelCommand(t, mock, "",
+		"ai", "remediation", "channel", "set", "ops-slack")
+	if runError == nil || len(mock.writes) != 0 {
+		t.Fatalf("a name with no list is refused before sending: err=%v writes=%+v", runError, mock.writes)
+	}
+}
+
+// An id the list does not hold is sent as given: the platform answers a 404
+// for anything that is not one of the organisation's Slack destinations.
+func TestAIRemediationChannelSetByAnUnlistedIDLetsThePlatformDecide(t *testing.T) {
+	unlisted := "0b7c4d95-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	mock := &aiRemediationChannelMock{destinations: channelDestinations()}
+
+	_, _, runError := runAIRemediationChannelCommand(t, mock, "",
+		"ai", "remediation", "channel", "set", unlisted)
+	if runError != nil {
+		t.Fatalf("set failed: %v", runError)
+	}
+	if len(mock.writes) != 1 || mock.writes[0].slackWebhookID == nil || *mock.writes[0].slackWebhookID != unlisted {
+		t.Fatalf("writes = %+v", mock.writes)
+	}
+}
+
+// A destination whose type the backend does not report is not refused here:
+// the platform's own Slack check decides.
+func TestAIRemediationChannelSetSendsADestinationWithNoReportedType(t *testing.T) {
+	destinations := append(channelDestinations(), client.AlertDestination{
+		ID: "0b7c4d96-5f6a-4b8c-9d0e-1f2a3b4c5d6e", Name: "old-hook", Enabled: true})
+	mock := &aiRemediationChannelMock{destinations: destinations}
+
+	_, _, runError := runAIRemediationChannelCommand(t, mock, "",
+		"ai", "remediation", "channel", "set", "old-hook")
+	if runError != nil {
+		t.Fatalf("set failed: %v", runError)
+	}
+	if len(mock.writes) != 1 || *mock.writes[0].slackWebhookID != "0b7c4d96-5f6a-4b8c-9d0e-1f2a3b4c5d6e" {
+		t.Fatalf("writes = %+v", mock.writes)
+	}
+}
+
+// A disabled destination is accepted, because the channel may be set before
+// it is enabled, but the user is told no card arrives until then.
+func TestAIRemediationChannelSetWarnsAboutADisabledDestination(t *testing.T) {
+	destinations := channelDestinations()
+	destinations[0].Enabled = false
+	mock := &aiRemediationChannelMock{destinations: destinations}
+
+	stdout, stderr, runError := runAIRemediationChannelCommand(t, mock, "",
+		"ai", "remediation", "channel", "set", "ops-slack")
+	if runError != nil {
+		t.Fatalf("set failed: %v", runError)
+	}
+	if len(mock.writes) != 1 {
+		t.Fatalf("writes = %+v", mock.writes)
+	}
+	if !strings.Contains(stderr, "is disabled") || !strings.Contains(stderr, "--enabled") {
+		t.Fatalf("stderr lacks the disabled warning:\n%s", stderr)
+	}
+	if !strings.Contains(stdout, "which is disabled: no card arrives until it is enabled") {
+		t.Fatalf("stdout = %s", stdout)
 	}
 }

@@ -58,10 +58,6 @@ const (
 	aiRemediationSlackWebhookPath = "/api/v1/org/ai-remediation/policy/slack-webhook"
 )
 
-// aiRemediationSurfaceCLI tells the platform which surface made the change,
-// for its record of who changed the approval channel and from where.
-const aiRemediationSurfaceCLI = "cli"
-
 // ErrAIRemediationChannelRouteMissing is a platform that predates the token
 // route for the approval channel: the route is not registered, which answers
 // a 404 without a handler's detail, or a 405.
@@ -73,11 +69,12 @@ var ErrAIRemediationChannelRouteMissing = errors.New(
 // setAIRemediationSlackWebhookRequest is the PUT body. SlackWebhookID is
 // always sent, and null clears the channel, so it has no omitempty: leaving
 // the key out is not the same request. Reason is optional and stays off the
-// wire when empty.
+// wire when empty. There is no surface: the platform accepts only the portal
+// surfaces (rules, answer, slack, changes) from a client and records the
+// transport, here cli, by itself; sending "cli" is refused with a 422.
 type setAIRemediationSlackWebhookRequest struct {
 	SlackWebhookID *string `json:"slack_webhook_id"`
 	Reason         string  `json:"reason,omitempty"`
-	Surface        string  `json:"surface"`
 }
 
 // GetAIRemediationPolicy reads the organisation's auto-remediation policy.
@@ -103,7 +100,6 @@ func (c *Client) SetAIRemediationSlackWebhook(slackWebhookID *string, reason str
 	request := setAIRemediationSlackWebhookRequest{
 		SlackWebhookID: slackWebhookID,
 		Reason:         reason,
-		Surface:        aiRemediationSurfaceCLI,
 	}
 	var policy AIRemediationPolicy
 	if err := c.sendJSON(http.MethodPut, c.BaseURL+aiRemediationSlackWebhookPath, request, &policy); err != nil {

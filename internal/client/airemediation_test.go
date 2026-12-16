@@ -163,7 +163,7 @@ func savedPolicyDocument(slackWebhookID any) map[string]any {
 	}
 }
 
-func TestSetAIRemediationSlackWebhook_SendsTheIDReasonAndSurface(t *testing.T) {
+func TestSetAIRemediationSlackWebhook_SendsTheIDAndReasonAndNoSurface(t *testing.T) {
 	const webhookID = "0b4f1b9e-0000-4000-8000-000000000001"
 	var seen aiRemediationChannelRequest
 	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -191,8 +191,10 @@ func TestSetAIRemediationSlackWebhook_SendsTheIDReasonAndSurface(t *testing.T) {
 	if got := string(seen.members["reason"]); got != `"move approvals to #platform-oncall"` {
 		t.Errorf("reason = %s", got)
 	}
-	if got := string(seen.members["surface"]); got != `"cli"` {
-		t.Errorf("surface = %s, want \"cli\"", got)
+	// The platform refuses a transport (api, mcp, cli) as a requested surface
+	// with a 422 and records the transport itself, so none is sent.
+	if raw, present := seen.members["surface"]; present {
+		t.Errorf("surface is sent (%s); the platform refuses it", raw)
 	}
 	if policy.SlackWebhookID == nil || *policy.SlackWebhookID != webhookID || !policy.IsConfigured() {
 		t.Fatalf("policy = %+v", policy)
@@ -222,8 +224,10 @@ func TestSetAIRemediationSlackWebhook_ClearsWithAnExplicitNull(t *testing.T) {
 	if _, present := seen.members["reason"]; present {
 		t.Errorf("an empty reason stays off the wire: %v", seen.members)
 	}
-	if got := string(seen.members["surface"]); got != `"cli"` {
-		t.Errorf("surface = %s", got)
+	// The platform refuses a transport (api, mcp, cli) as a requested surface
+	// with a 422 and records the transport itself, so none is sent.
+	if raw, present := seen.members["surface"]; present {
+		t.Errorf("surface is sent (%s); the platform refuses it", raw)
 	}
 	if policy.SlackWebhookID != nil {
 		t.Fatalf("slack_webhook_id = %v, want nil", *policy.SlackWebhookID)
