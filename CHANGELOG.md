@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra cluster encrypt manifest|addon --key` seals a key whose own name holds dots.** A dotted `--key` was cut to its last segment, so `--key opensearch_security.openid.client_secret` looked for a key named `client_secret`, found none, and the key could not be sealed at all, even when `encrypted_paths` already declared its full path. `--key` is now read against the document first: a key whose own name is exactly the `--key` value is sealed by that name (`--key tls.key` seals the `tls.key` key of a TLS Secret), and a full path to such a key, `spec.dashboards.additionalConfig.opensearch_security.openid.client_secret`, seals that key by its name. Any other dotted `--key` still means its last segment, so `--key data.password` still seals `password`. The key is recorded in `encrypted_paths` by its name, and an entry already declared for it, as its name or as its full path, is left as written.
+
 ## v0.110.0 - 2026-12-16
 
 ### Added

@@ -143,11 +143,22 @@ var clusterEncryptManifestCmd = &cobra.Command{
 --key takes the YAML key name whose values should be encrypted (for a Secret's
 data.password, that is "password"). Repeat --key to encrypt several keys in a
 single run; all keys are encrypted in one SOPS pass and one write. SOPS matches
-key names anywhere in the document, not dotted paths; a dotted --key is
-normalised to its last segment. A key whose own name starts with a dot (such as
-".dockerconfigjson" in a kubernetes.io/dockerconfigjson Secret) is kept
-literally. After encrypting, the CLI verifies every value is actually ENC[...]
-ciphertext and fails if any is not.
+key names anywhere in the document, not dotted paths, so a dotted --key is read
+against the document before anything is encrypted:
+
+  - A key whose own name is exactly the --key value is encrypted by that name,
+    dots included: --key tls.key encrypts the "tls.key" key of a TLS Secret.
+  - A full path to a key whose own name holds dots encrypts that key by its
+    name: --key spec.dashboards.additionalConfig.opensearch_security.openid.client_secret
+    encrypts the key "opensearch_security.openid.client_secret".
+  - Any other dotted --key is read as its last segment: --key data.password
+    encrypts "password".
+
+A key whose own name starts with a dot (such as ".dockerconfigjson" in a
+kubernetes.io/dockerconfigjson Secret) is kept literally. The key is recorded in
+encrypted_paths by its name; an entry already declared for it, as its name or
+as its full path, is left as written. After encrypting, the CLI verifies every
+value is actually ENC[...] ciphertext and fails if any is not.
 
 --key glob:<pattern> encrypts every key whose name matches the pattern, now
 and on every later platform re-encrypt - including keys added afterwards.
@@ -173,7 +184,8 @@ Two modes:
     GitOps workflows where the source of truth is on disk. Every key the file
     already declares in encrypted_paths is sealed together with --key, so a
     document decrypted with "ankra cluster decrypt" (which leaves the
-    declaration in place) is sealed whole again.
+    declaration in place) is sealed whole again. A declared entry is read
+    against the document the same way as --key.
 
 In cluster mode, --set applies value edits in-memory BEFORE encrypting, so the
 new secret value and its encryption land in a single commit - the plaintext
@@ -235,10 +247,15 @@ var clusterEncryptAddonCmd = &cobra.Command{
 --key takes the YAML key name whose values should be encrypted. Repeat --key to
 encrypt several keys in a single run; all keys are encrypted in one SOPS pass
 and one write. SOPS matches key names anywhere in the document, not dotted
-paths; a dotted --key is normalised to its last segment. A key whose own name
-starts with a dot (such as ".dockerconfigjson") is kept literally. After
-encrypting, the CLI verifies every value is actually ENC[...] ciphertext and
-fails if any is not.
+paths, so a dotted --key is read against the values before anything is
+encrypted: a key whose own name is exactly the --key value is encrypted by that
+name, dots included; a full path to a key whose own name holds dots encrypts
+that key by its name; any other dotted --key is read as its last segment. A key
+whose own name starts with a dot (such as ".dockerconfigjson") is kept
+literally. The key is recorded in encrypted_paths by its name; an entry
+already declared for it, as its name or as its full path, is left as written.
+After encrypting, the CLI verifies every value is actually ENC[...] ciphertext
+and fails if any is not.
 
 --key glob:<pattern> encrypts every key whose name matches the pattern, now
 and on every later platform re-encrypt - including keys added afterwards.
@@ -278,7 +295,7 @@ Examples:
 
 func init() {
 	clusterEncryptManifestCmd.Flags().StringVarP(&encryptClusterFile, "file", "f", "", "Path to a local cluster YAML (enables file mode)")
-	clusterEncryptManifestCmd.Flags().StringArrayVar(&encryptKeys, "key", nil, "YAML key name to encrypt (repeatable), or glob:<pattern> to encrypt every key whose name matches (only * is a wildcard, e.g. glob:stringData.DB_*); dotted paths are normalised to the last segment, a leading-dot key like .dockerconfigjson is kept literally")
+	clusterEncryptManifestCmd.Flags().StringArrayVar(&encryptKeys, "key", nil, "YAML key name to encrypt (repeatable), or glob:<pattern> to encrypt every key whose name matches (only * is a wildcard, e.g. glob:stringData.DB_*); a dotted value encrypts the key of exactly that name, else the key at that full path when its name holds dots, else the last segment; a leading-dot key like .dockerconfigjson is kept literally")
 	clusterEncryptManifestCmd.Flags().BoolVar(&encryptAllData, "all-data", false, "Encrypt every key under data and stringData of a Secret manifest, skipping values that are already encrypted")
 	clusterEncryptManifestCmd.Flags().StringVar(&encryptClusterFlag, "cluster", "", "Target cluster (name or ID); defaults to the active selection (cluster mode)")
 	clusterEncryptManifestCmd.Flags().StringArrayVar(&encryptSetEntries, "set", nil, "Apply value edits in-memory before encrypting (same syntax as manifests upgrade --set, e.g. --set 'data.password=bmV3'); the plaintext value never reaches git (cluster mode only; repeatable)")
@@ -288,7 +305,7 @@ func init() {
 	clusterEncryptManifestCmd.MarkFlagsMutuallyExclusive("file", "set")
 
 	clusterEncryptAddonCmd.Flags().StringVarP(&encryptClusterFile, "file", "f", "", "Path to a local cluster YAML (enables file mode)")
-	clusterEncryptAddonCmd.Flags().StringArrayVar(&encryptKeys, "key", nil, "YAML key name to encrypt (required; repeatable), or glob:<pattern> to encrypt every key whose name matches (only * is a wildcard, e.g. glob:*Password); dotted paths are normalised to the last segment, a leading-dot key like .dockerconfigjson is kept literally")
+	clusterEncryptAddonCmd.Flags().StringArrayVar(&encryptKeys, "key", nil, "YAML key name to encrypt (required; repeatable), or glob:<pattern> to encrypt every key whose name matches (only * is a wildcard, e.g. glob:*Password); a dotted value encrypts the key of exactly that name, else the key at that full path when its name holds dots, else the last segment; a leading-dot key like .dockerconfigjson is kept literally")
 	clusterEncryptAddonCmd.Flags().StringVar(&encryptAddonName, "name", "", "Name of the addon (required)")
 	clusterEncryptAddonCmd.Flags().StringVar(&encryptClusterFlag, "cluster", "", "Target cluster (name or ID); defaults to the active selection (cluster mode)")
 	clusterEncryptAddonCmd.Flags().StringVar(&encryptStackFlag, "stack", "", "Stack name (cluster mode; required when the addon exists in multiple stacks)")
@@ -303,11 +320,14 @@ func init() {
 	clusterCmd.AddCommand(clusterSopsConfigCmd)
 }
 
-// normalizeEncryptKey maps the user-facing --key value onto the YAML key name
-// SOPS will actually match. SOPS' encrypted_regex is applied to individual key
-// names during tree traversal, never to dotted paths: --key data.password must
-// become "password", otherwise SOPS encrypts nothing while still writing full
-// sops metadata, leaving a file that looks encrypted but is plaintext.
+// normalizeEncryptKey is the reading of a --key value that needs no document:
+// it refuses the values no document can make valid, and it is the answer
+// encryptDocumentKeys.resolveEncryptKey falls back to when the document does
+// not settle which key a dotted value names. SOPS' encrypted_regex is applied
+// to individual key names during tree traversal, never to dotted paths:
+// --key data.password must become "password", otherwise SOPS encrypts nothing
+// while still writing full sops metadata, leaving a file that looks encrypted
+// but is plaintext.
 //
 // A leading dot marks a literal key whose own name contains a dot, such as the
 // ".dockerconfigjson" key in a kubernetes.io/dockerconfigjson Secret. Those are
@@ -341,41 +361,74 @@ func normalizeEncryptKey(rawKey string) (string, error) {
 	return leafKey, nil
 }
 
-func announceEncryptKeyNormalization(cmd *cobra.Command, rawKey, leafKey string) {
-	if isEncryptKeyGlob(leafKey) {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(),
+// announceEncryptKeyResolution says which key a --key value was read as when
+// that is not the value as written: a glob is recorded as written, a full path
+// is encrypted by the name of the key it ends at, and any other dotted value
+// by its last segment. A value encrypted as written, including a key whose own
+// name holds dots, needs no note.
+func announceEncryptKeyResolution(out io.Writer, rawKey string, resolvedKeys []string) {
+	trimmedKey := strings.TrimSpace(rawKey)
+	if len(resolvedKeys) == 1 && isEncryptKeyGlob(resolvedKeys[0]) {
+		_, _ = fmt.Fprintf(out,
 			"Note: %s is recorded in encrypted_paths as written; every key whose name matches it is encrypted now and on every later platform re-encrypt, including keys added afterwards.\n",
-			leafKey)
+			resolvedKeys[0])
 		return
 	}
-	if leafKey == strings.TrimSpace(rawKey) {
+	if len(resolvedKeys) == 1 && resolvedKeys[0] == trimmedKey {
 		return
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(),
-		"Note: SOPS matches YAML key names, not dotted paths; encrypting key %q (derived from --key %q).\n",
-		leafKey, rawKey)
+	for _, resolvedKey := range resolvedKeys {
+		if strings.Contains(resolvedKey, ".") {
+			_, _ = fmt.Fprintf(out,
+				"Note: SOPS matches YAML key names, not dotted paths; encrypting %s, the key at --key %q, by its name.\n",
+				describeEncryptKeys(resolvedKeys), rawKey)
+			return
+		}
+	}
+	_, _ = fmt.Fprintf(out,
+		"Note: SOPS matches YAML key names, not dotted paths, and the document has no key named %q; encrypting %s, the last segment of --key %q.\n",
+		trimmedKey, describeEncryptKeys(resolvedKeys), rawKey)
 }
 
-// normalizeAndAnnounceEncryptKeys runs every --key value through
-// normalizeEncryptKey, announces each normalisation, and drops duplicates after
-// normalisation while preserving first-seen order.
-func normalizeAndAnnounceEncryptKeys(cmd *cobra.Command, rawKeys []string) ([]string, error) {
+// validateEncryptKeys refuses a --key value no document can make valid (an
+// empty value, a trailing dot, a glob outside the platform's grammar) before
+// anything is read or sent. Which key a valid value names is decided later,
+// against the document (resolveAndAnnounceEncryptKeys).
+func validateEncryptKeys(rawKeys []string) error {
 	if len(rawKeys) == 0 {
-		return nil, fmt.Errorf("at least one --key is required")
+		return fmt.Errorf("at least one --key is required")
+	}
+	for _, rawKey := range rawKeys {
+		if _, err := normalizeEncryptKey(rawKey); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resolveAndAnnounceEncryptKeys reads every --key value against the document
+// about to be sealed (encryptDocumentKeys.resolveEncryptKey), announces each
+// value read as something other than written, and drops duplicates while
+// preserving first-seen order.
+func resolveAndAnnounceEncryptKeys(out io.Writer, rawKeys []string, documentKeys encryptDocumentKeys) ([]string, error) {
+	if err := validateEncryptKeys(rawKeys); err != nil {
+		return nil, err
 	}
 	seenLeafKeys := map[string]bool{}
 	leafKeys := make([]string, 0, len(rawKeys))
 	for _, rawKey := range rawKeys {
-		leafKey, err := normalizeEncryptKey(rawKey)
+		resolvedKeys, err := documentKeys.resolveEncryptKey(rawKey)
 		if err != nil {
 			return nil, err
 		}
-		announceEncryptKeyNormalization(cmd, rawKey, leafKey)
-		if seenLeafKeys[leafKey] {
-			continue
+		announceEncryptKeyResolution(out, rawKey, resolvedKeys)
+		for _, leafKey := range resolvedKeys {
+			if seenLeafKeys[leafKey] {
+				continue
+			}
+			seenLeafKeys[leafKey] = true
+			leafKeys = append(leafKeys, leafKey)
 		}
-		seenLeafKeys[leafKey] = true
-		leafKeys = append(leafKeys, leafKey)
 	}
 	return leafKeys, nil
 }
@@ -603,21 +656,22 @@ func isSubtreeEncrypted(node *yaml.Node) bool {
 
 func runEncryptManifest(cmd *cobra.Command, args []string) error {
 	manifestName := args[0]
-	var leafKeys []string
 	if !encryptAllData {
-		normalizedKeys, err := normalizeAndAnnounceEncryptKeys(cmd, encryptKeys)
-		if err != nil {
+		if err := validateEncryptKeys(encryptKeys); err != nil {
 			return err
 		}
-		leafKeys = normalizedKeys
 	}
 	if encryptClusterFile == "" {
-		return runEncryptManifestCluster(cmd, manifestName, leafKeys)
+		return runEncryptManifestCluster(cmd, manifestName, encryptKeys)
 	}
-	return runEncryptManifestFile(cmd, manifestName, leafKeys)
+	return runEncryptManifestFile(cmd, manifestName, encryptKeys)
 }
 
-func runEncryptManifestFile(cmd *cobra.Command, manifestName string, leafKeys []string) error {
+// runEncryptManifestFile seals requestedKeys, the --key values as written,
+// in a manifest's from_file. Which key each value names is decided against
+// that file once it is read; with --all-data the Secret's own keys are used
+// instead.
+func runEncryptManifestFile(cmd *cobra.Command, manifestName string, requestedKeys []string) error {
 	clusterData, err := os.ReadFile(encryptClusterFile)
 	if err != nil {
 		return fmt.Errorf("failed to read cluster file %q: %w", encryptClusterFile, err)
@@ -667,6 +721,8 @@ func runEncryptManifestFile(cmd *cobra.Command, manifestName string, leafKeys []
 		return fmt.Errorf("failed to read manifest file %q: %w", manifestFilePath, err)
 	}
 
+	documentKeys := indexEncryptDocumentKeys(string(manifestContent))
+	var leafKeys []string
 	if encryptAllData {
 		plaintextKeys, alreadyEncryptedKeys, selectErr := selectSecretDataKeys(manifestContent)
 		if selectErr != nil {
@@ -678,11 +734,16 @@ func runEncryptManifestFile(cmd *cobra.Command, manifestName string, leafKeys []
 			return nil
 		}
 		leafKeys = plaintextKeys
+	} else {
+		leafKeys, err = resolveAndAnnounceEncryptKeys(encryptAnnounceWriter(cmd), requestedKeys, documentKeys)
+		if err != nil {
+			return err
+		}
 	}
 
 	fmt.Printf("Encrypting %s in manifest %q...\n", describeEncryptKeys(leafKeys), manifestName)
 
-	pathsToSeal := pathsToSealWithDeclared(encryptAnnounceWriter(cmd), leafKeys, foundManifest.EncryptedPaths)
+	pathsToSeal := pathsToSealWithDeclared(encryptAnnounceWriter(cmd), documentKeys, leafKeys, foundManifest.EncryptedPaths)
 	encryptedContent, err := apiClient.EncryptYAML(string(manifestContent), pathsToSeal)
 	if err != nil {
 		return fmt.Errorf("encryption failed: %w", err)
@@ -702,15 +763,16 @@ func runEncryptManifestFile(cmd *cobra.Command, manifestName string, leafKeys []
 
 	// Update the cluster YAML with encrypted_paths. Entries are matched by
 	// key name however the file spells them - the platform writes
-	// "stringData.PASSWORD", the CLI's grammar is the bare "PASSWORD", and
-	// the platform reads both as one entry - and a new entry follows the
-	// file's spelling. It is spliced into the file's own bytes at the
+	// "stringData.PASSWORD", the CLI's grammar is the bare "PASSWORD", a
+	// declared full path names the key at its end, and the platform reads
+	// all of them as one entry - and a new entry follows the file's
+	// spelling. It is spliced into the file's own bytes at the
 	// position the parser reports, so this GitOps source of truth changes by
 	// exactly the line being added; re-encoding the tree would reflow every
 	// sequence of a platform-written file.
 	newEntries := make([]string, 0, len(leafKeys))
 	for _, leafKey := range leafKeys {
-		if !containsEncryptedPath(foundManifest.EncryptedPaths, leafKey) {
+		if !documentKeys.containsEntry(foundManifest.EncryptedPaths, leafKey) {
 			newEntries = append(newEntries, encryptedPathEntry(foundManifest.EncryptedPaths, leafKey, secretKeySection(manifestContent, leafKey)))
 		}
 	}
@@ -733,17 +795,19 @@ func runEncryptManifestFile(cmd *cobra.Command, manifestName string, leafKeys []
 }
 
 func runEncryptAddon(cmd *cobra.Command, args []string) error {
-	leafKeys, err := normalizeAndAnnounceEncryptKeys(cmd, encryptKeys)
-	if err != nil {
+	if err := validateEncryptKeys(encryptKeys); err != nil {
 		return err
 	}
 	if encryptClusterFile == "" {
-		return runEncryptAddonCluster(cmd, encryptAddonName, leafKeys)
+		return runEncryptAddonCluster(cmd, encryptAddonName, encryptKeys)
 	}
-	return runEncryptAddonFile(cmd, leafKeys)
+	return runEncryptAddonFile(cmd, encryptKeys)
 }
 
-func runEncryptAddonFile(cmd *cobra.Command, leafKeys []string) error {
+// runEncryptAddonFile seals requestedKeys, the --key values as written, in
+// an addon's values file; which key each value names is decided against that
+// file once it is read.
+func runEncryptAddonFile(cmd *cobra.Command, requestedKeys []string) error {
 	clusterData, err := os.ReadFile(encryptClusterFile)
 	if err != nil {
 		return fmt.Errorf("failed to read cluster file %q: %w", encryptClusterFile, err)
@@ -799,9 +863,15 @@ func runEncryptAddonFile(cmd *cobra.Command, leafKeys []string) error {
 		return fmt.Errorf("failed to read addon configuration file %q: %w", addonFilePath, err)
 	}
 
+	documentKeys := indexEncryptDocumentKeys(string(addonContent))
+	leafKeys, err := resolveAndAnnounceEncryptKeys(encryptAnnounceWriter(cmd), requestedKeys, documentKeys)
+	if err != nil {
+		return err
+	}
+
 	fmt.Printf("Encrypting %s in addon %q...\n", describeEncryptKeys(leafKeys), encryptAddonName)
 
-	pathsToSeal := pathsToSealWithDeclared(encryptAnnounceWriter(cmd), leafKeys,
+	pathsToSeal := pathsToSealWithDeclared(encryptAnnounceWriter(cmd), documentKeys, leafKeys,
 		getEncryptedPathsFromConfig(foundAddon.Configuration))
 	encryptedContent, err := apiClient.EncryptYAML(string(addonContent), pathsToSeal)
 	if err != nil {
@@ -826,7 +896,7 @@ func runEncryptAddonFile(cmd *cobra.Command, leafKeys []string) error {
 	encryptedPaths := getEncryptedPathsFromConfig(foundAddon.Configuration)
 	newEntries := make([]string, 0, len(leafKeys))
 	for _, leafKey := range leafKeys {
-		if !containsEncryptedPath(encryptedPaths, leafKey) {
+		if !documentKeys.containsEntry(encryptedPaths, leafKey) {
 			newEntries = append(newEntries, encryptedPathEntry(encryptedPaths, leafKey, ""))
 		}
 	}
@@ -935,22 +1005,12 @@ func sequenceHoldsEncryptedScalar(node *yaml.Node) bool {
 }
 
 // unionEncryptedPaths merges encrypted_paths lists preserving first-seen
-// order. Two entries naming the same key in different spellings
-// ("stringData.PASSWORD" and "PASSWORD") are one entry; the first spelling
-// seen is kept. Globs are compared verbatim.
+// order, without a document to read them against. Two entries naming the same
+// key in different spellings ("stringData.PASSWORD" and "PASSWORD") are one
+// entry; the first spelling seen is kept. Globs are compared verbatim. An
+// encrypt, which holds the document, uses encryptDocumentKeys.unionEntries.
 func unionEncryptedPaths(lists ...[]string) []string {
-	seenKeys := map[string]bool{}
-	var merged []string
-	for _, list := range lists {
-		for _, entry := range list {
-			leaf := encryptedPathLeaf(entry)
-			if !seenKeys[leaf] {
-				seenKeys[leaf] = true
-				merged = append(merged, entry)
-			}
-		}
-	}
-	return merged
+	return encryptDocumentKeys{}.unionEntries(lists...)
 }
 
 // encryptAnnounceWriter is where an encrypt writes its progress lines. File
@@ -968,7 +1028,11 @@ func encryptAnnounceWriter(cmd *cobra.Command) io.Writer {
 // pathsToSealWithDeclared returns the paths an encrypt sends to the
 // platform's encrypt route: the requested keys plus every encrypted_paths
 // entry the resource already declares, deduplicated by key name, requested
-// keys first.
+// keys first. Declared entries are compared by the key they name in the
+// document about to be sealed (encryptDocumentKeys.entryKeys), so a declared
+// full path to the key a --key names is that key and not an extra entry. A
+// declared entry is sent as written: the encrypt route resolves it against the
+// same document.
 //
 // The declaration, not the document, is what the platform judges a save
 // against, and the two can disagree in both modes:
@@ -991,21 +1055,17 @@ func encryptAnnounceWriter(cmd *cobra.Command) io.Writer {
 // declaration in one write. A declared entry that selects no key is
 // accepted by the encrypt route and left for the declaration to be
 // corrected separately; only the requested keys are verified afterwards.
-func pathsToSealWithDeclared(out io.Writer, leafKeys []string, declared []string) []string {
-	merged := unionEncryptedPaths(leafKeys, declared)
+func pathsToSealWithDeclared(out io.Writer, documentKeys encryptDocumentKeys, leafKeys []string, declared []string) []string {
+	merged := documentKeys.unionEntries(leafKeys, declared)
 
 	// What the declaration added is computed by key name, not by slicing off
 	// len(leafKeys): the union deduplicates, so any repetition among the
 	// requested keys would shift that offset and name the wrong entries.
-	// normalizeAndAnnounceEncryptKeys does deduplicate today, but this
+	// resolveAndAnnounceEncryptKeys does deduplicate today, but this
 	// helper is not the place to depend on it.
-	requestedKeys := map[string]bool{}
-	for _, leafKey := range leafKeys {
-		requestedKeys[encryptedPathLeaf(leafKey)] = true
-	}
 	addedByDeclaration := make([]string, 0, len(merged))
 	for _, entry := range merged {
-		if !requestedKeys[encryptedPathLeaf(entry)] {
+		if !documentKeys.containsEntry(leafKeys, entry) {
 			addedByDeclaration = append(addedByDeclaration, entry)
 		}
 	}
@@ -1047,15 +1107,10 @@ func encryptedPathSection(entry string) string {
 }
 
 // containsEncryptedPath reports whether entries already record leafKey,
-// however they spell it.
+// however they spell it, without a document to read them against. An
+// encrypt, which holds the document, uses encryptDocumentKeys.containsEntry.
 func containsEncryptedPath(entries []string, leafKey string) bool {
-	wanted := encryptedPathLeaf(leafKey)
-	for _, entry := range entries {
-		if encryptedPathLeaf(entry) == wanted {
-			return true
-		}
-	}
-	return false
+	return encryptDocumentKeys{}.containsEntry(entries, leafKey)
 }
 
 // encryptedPathEntry spells leafKey the way entries already spell theirs.
@@ -1164,7 +1219,11 @@ func fetchClusterIaCDoc(ctx context.Context, clusterFlag string) (clusterID, clu
 	return clusterID, clusterName, doc, nil
 }
 
-func runEncryptManifestCluster(cmd *cobra.Command, manifestName string, leafKeys []string) error {
+// runEncryptManifestCluster seals requestedKeys, the --key values as
+// written, in a manifest read from the cluster. Which key each value names is
+// decided against the document that is sealed: the stored manifest, after any
+// --set edit.
+func runEncryptManifestCluster(cmd *cobra.Command, manifestName string, requestedKeys []string) error {
 	// The command ends in a partial-stack PATCH, which the backend serves
 	// synchronously (DB transaction + a full GitOps commit/push when the
 	// cluster has a linked repo) rather than enqueuing it - that can
@@ -1212,6 +1271,8 @@ func runEncryptManifestCluster(cmd *cobra.Command, manifestName string, leafKeys
 		return fmt.Errorf("base64-decode manifest content: %w", err)
 	}
 
+	documentKeys := indexEncryptDocumentKeys(string(decoded))
+	var leafKeys []string
 	if encryptAllData {
 		plaintextKeys, alreadyEncryptedKeys, selectErr := selectSecretDataKeys(decoded)
 		if selectErr != nil {
@@ -1223,15 +1284,20 @@ func runEncryptManifestCluster(cmd *cobra.Command, manifestName string, leafKeys
 			return nil
 		}
 		leafKeys = plaintextKeys
+	} else {
+		leafKeys, err = resolveAndAnnounceEncryptKeys(cmd.OutOrStdout(), requestedKeys, documentKeys)
+		if err != nil {
+			return err
+		}
 	}
 	stillPresentSealedKeys, presenceErr := keysPresentInManifest(decoded, previouslySealedKeys)
 	if presenceErr != nil {
 		return presenceErr
 	}
-	leafKeys = unionEncryptedPaths(leafKeys, stillPresentSealedKeys)
+	leafKeys = documentKeys.unionEntries(leafKeys, stillPresentSealedKeys)
 
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Encrypting %s in manifest %q (stack %q)...\n", describeEncryptKeys(leafKeys), manifestName, stack.Name)
-	pathsToSeal := pathsToSealWithDeclared(cmd.OutOrStdout(), leafKeys, manifest.EncryptedPaths)
+	pathsToSeal := pathsToSealWithDeclared(cmd.OutOrStdout(), documentKeys, leafKeys, manifest.EncryptedPaths)
 	encryptedYAML, err := apiClient.EncryptYAML(string(decoded), pathsToSeal)
 	if err != nil {
 		return fmt.Errorf("encryption failed: %w", err)
@@ -1245,7 +1311,7 @@ func runEncryptManifestCluster(cmd *cobra.Command, manifestName string, leafKeys
 
 	newPaths := append([]string{}, manifest.EncryptedPaths...)
 	for _, leafKey := range leafKeys {
-		if !containsEncryptedPath(newPaths, leafKey) {
+		if !documentKeys.containsEntry(newPaths, leafKey) {
 			newPaths = append(newPaths, encryptedPathEntry(newPaths, leafKey, ""))
 		}
 	}
@@ -1363,7 +1429,10 @@ func collectScalarKeyNames(node *yaml.Node, presentKeys map[string]bool) {
 	}
 }
 
-func runEncryptAddonCluster(cmd *cobra.Command, addonName string, leafKeys []string) error {
+// runEncryptAddonCluster seals requestedKeys, the --key values as written,
+// in an addon's values read from the cluster; which key each value names is
+// decided against those values.
+func runEncryptAddonCluster(cmd *cobra.Command, addonName string, requestedKeys []string) error {
 	// The command ends in a partial-stack PATCH, which the backend serves
 	// synchronously (DB transaction + a full GitOps commit/push when the
 	// cluster has a linked repo) rather than enqueuing it - that can
@@ -1391,8 +1460,14 @@ func runEncryptAddonCluster(cmd *cobra.Command, addonName string, leafKeys []str
 		existingPaths = addon.Configuration.EncryptedPaths
 	}
 
+	documentKeys := indexEncryptDocumentKeys(currentValues)
+	leafKeys, err := resolveAndAnnounceEncryptKeys(cmd.OutOrStdout(), requestedKeys, documentKeys)
+	if err != nil {
+		return err
+	}
+
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Encrypting %s in addon %q (stack %q)...\n", describeEncryptKeys(leafKeys), addonName, stack.Name)
-	pathsToSeal := pathsToSealWithDeclared(cmd.OutOrStdout(), leafKeys, existingPaths)
+	pathsToSeal := pathsToSealWithDeclared(cmd.OutOrStdout(), documentKeys, leafKeys, existingPaths)
 	encryptedYAML, err := apiClient.EncryptYAML(currentValues, pathsToSeal)
 	if err != nil {
 		return fmt.Errorf("encryption failed: %w", err)
@@ -1406,7 +1481,7 @@ func runEncryptAddonCluster(cmd *cobra.Command, addonName string, leafKeys []str
 
 	newPaths := append([]string{}, existingPaths...)
 	for _, leafKey := range leafKeys {
-		if !containsEncryptedPath(newPaths, leafKey) {
+		if !documentKeys.containsEntry(newPaths, leafKey) {
 			newPaths = append(newPaths, encryptedPathEntry(newPaths, leafKey, ""))
 		}
 	}

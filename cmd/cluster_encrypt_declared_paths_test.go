@@ -188,7 +188,7 @@ func TestRunEncryptAddon_ClusterModeSealsTheDeclaredPathsWithTheKey(t *testing.T
 
 func TestPathsToSealWithDeclared(t *testing.T) {
 	out := new(bytes.Buffer)
-	got := pathsToSealWithDeclared(out, []string{"password"}, []string{"stringData.password", "glob:DB_*", "token"})
+	got := pathsToSealWithDeclared(out, encryptDocumentKeys{}, []string{"password"}, []string{"stringData.password", "glob:DB_*", "token"})
 	if strings.Join(got, ",") != "password,glob:DB_*,token" {
 		t.Errorf("union = %v, want the requested spelling kept and the rest appended in order", got)
 	}
@@ -197,7 +197,7 @@ func TestPathsToSealWithDeclared(t *testing.T) {
 	}
 
 	out.Reset()
-	got = pathsToSealWithDeclared(out, []string{"password"}, nil)
+	got = pathsToSealWithDeclared(out, encryptDocumentKeys{}, []string{"password"}, nil)
 	if len(got) != 1 || got[0] != "password" || out.Len() != 0 {
 		t.Errorf("no declaration: got %v with output %q", got, out.String())
 	}
@@ -412,11 +412,11 @@ func TestMapPatchError_OnlyAMarkedPushFailureIsCalledOne(t *testing.T) {
 // The announcement names what the declaration added, worked out by key name.
 // Slicing merged[len(leafKeys):] instead would name the wrong entries the
 // moment the requested keys repeat a name, and could not be reasoned about
-// without checking that normalizeAndAnnounceEncryptKeys still deduplicates.
+// without checking that resolveAndAnnounceEncryptKeys still deduplicates.
 func TestPathsToSealWithDeclared_RepeatedRequestedKeysDoNotShiftTheAnnouncement(t *testing.T) {
 	out := new(bytes.Buffer)
 	// "password" and "data.password" are one key; the union collapses them.
-	got := pathsToSealWithDeclared(out, []string{"password", "data.password"}, []string{"OTHER_SECRET", "token"})
+	got := pathsToSealWithDeclared(out, encryptDocumentKeys{}, []string{"password", "data.password"}, []string{"OTHER_SECRET", "token"})
 	if strings.Join(got, ",") != "password,OTHER_SECRET,token" {
 		t.Errorf("union = %v, want the repeated request collapsed and the declaration appended", got)
 	}
