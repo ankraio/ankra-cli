@@ -101,6 +101,14 @@ type OrganisationCISettings struct {
 	// would have chosen recorded) or on. It is absent from a platform that
 	// predates it rather than reading as empty.
 	StepPlacement string `json:"ci_step_placement,omitempty" yaml:"ci_step_placement,omitempty"`
+	// StepPlacementIneligibleMembers names the CI pool members that take no
+	// part in step placement, each with why: a run that starts on one keeps
+	// every step there, and no step is moved to it. The platform derives it
+	// when it is read and sends an empty list while placement is off. Nil
+	// means the platform predates the field, which says nothing about the
+	// members, so it stays out of structured output rather than reading as
+	// "every member takes part".
+	StepPlacementIneligibleMembers *[]CIStepPlacementIneligibleMember `json:"ci_step_placement_ineligible_members,omitempty" yaml:"ci_step_placement_ineligible_members,omitempty"`
 	// AutomaticMemoryRequests is whether a step's memory request is lowered to
 	// what its recent runs used, with its limit left as declared: off (never,
 	// Ankra's default), shadow (never, with the request on would have made
@@ -224,6 +232,31 @@ const (
 // CIStepPlacementModes lists the step-placement values in the order help text
 // and refusals name them.
 var CIStepPlacementModes = []string{CIStepPlacementOff, CIStepPlacementShadow, CIStepPlacementOn}
+
+// CIStepPlacementIneligibleMember is one CI pool member that takes no part in
+// step placement, and why (one of the CIStepPlacementIneligible* reasons).
+type CIStepPlacementIneligibleMember struct {
+	ClusterID   string `json:"cluster_id" yaml:"cluster_id"`
+	ClusterName string `json:"cluster_name" yaml:"cluster_name"`
+	Reason      string `json:"reason" yaml:"reason"`
+}
+
+// The reasons a CI pool member takes no part in step placement, mirroring
+// enginekit/pipelinerun on the platform side.
+const (
+	// CIStepPlacementIneligibleStepWorkspacesOff is a member whose step
+	// workspaces setting is off or shadow, so every run there is pinned to
+	// one shared workspace.
+	CIStepPlacementIneligibleStepWorkspacesOff = "step_workspaces_off"
+	// CIStepPlacementIneligibleAgentWithoutStepWorkspaces is a member whose
+	// agent does not run per-step workspaces and has to be upgraded first.
+	CIStepPlacementIneligibleAgentWithoutStepWorkspaces = "agent_without_step_workspaces"
+	// CIStepPlacementIneligibleNoAgent is a member with no agent.
+	CIStepPlacementIneligibleNoAgent = "no_agent"
+	// CIStepPlacementIneligibleUnknown is a member whose state the platform
+	// could not read: it is not known to take part.
+	CIStepPlacementIneligibleUnknown = "unknown"
+)
 
 // The automatic memory request vocabulary, mirroring enginekit/cisettings.
 const (
