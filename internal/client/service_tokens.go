@@ -37,6 +37,10 @@ type ServiceToken struct {
 	CreatedBy   *string  `json:"created_by" yaml:"created_by"`
 	ProjectID   *string  `json:"project_id" yaml:"project_id"`
 	ProjectName *string  `json:"project_name" yaml:"project_name"`
+	// ApplicationIDs are the applications the token is pinned to: it
+	// reaches only their routes and the reads deploying them needs. Empty
+	// when the token is not pinned.
+	ApplicationIDs []string `json:"application_ids" yaml:"application_ids"`
 }
 
 // CreateServiceTokenRequest mints a token for the service account Name,
@@ -51,6 +55,10 @@ type CreateServiceTokenRequest struct {
 	// ProjectID pins the token to one project of the organisation (ADR
 	// 0022); omitted, the platform pins it to the caller's current project.
 	ProjectID *string `json:"project_id,omitempty"`
+	// ApplicationIDs pins the token to these applications (at most 50, each
+	// an application of the organisation, and of the token's project when it
+	// has one); omitted, the token is not pinned to applications.
+	ApplicationIDs []string `json:"application_ids,omitempty"`
 }
 
 // CreateServiceTokenResponse carries the new token value, shown once.
@@ -63,6 +71,9 @@ type CreateServiceTokenResponse struct {
 	RoleSlug    string `json:"role_slug" yaml:"role_slug"`
 	ExpiresAt   string `json:"expires_at" yaml:"expires_at"`
 	Type        string `json:"type" yaml:"type"`
+	// ApplicationIDs are the applications the token is pinned to; empty
+	// when it is not pinned.
+	ApplicationIDs []string `json:"application_ids" yaml:"application_ids"`
 }
 
 // ListServiceTokens returns the organisation's service tokens, live and
