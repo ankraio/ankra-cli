@@ -14,6 +14,7 @@
 
 ### Changed
 
+- **`ankra pipeline train` help says a held pull request is refused whoever adds it.** The platform now refuses `ankra pipeline train add` for a pull request carrying `ankra:hold`, `needs-human` or one of the repository's excluded labels, naming the label, and takes one that gets such a label out of the train as `hold_label`. `train`, `train add` and `train enable --help` say so, and `train list` prints the excluded labels as labels that keep a pull request out of the train.
 - **Step packing is on by default for every cluster.** Each pipeline step now prefers the CI node that already runs the most pipeline pods, so an autoscaled CI node group can empty whole nodes and remove them. It is a preference, so a step never waits for a busy node. `ankra cluster agent ci set --step-packing off` brings back the Kubernetes scheduler's spreading from the next step, and the help for `--step-packing` now names `on` as the default.
 
 ## v0.110.1 - 2026-12-16
