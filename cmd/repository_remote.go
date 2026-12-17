@@ -96,6 +96,12 @@ func parseRepositoryRemote(remoteURL string) (repositoryRemote, error) {
 	if provider == "" {
 		return repositoryRemote{}, errRemoteHostUnsupported
 	}
+	return repositoryRemoteFromPath(host, provider, repositoryPath)
+}
+
+// repositoryRemoteFromPath reads owner and name off a remote's repository
+// path for a host already known to be provider's.
+func repositoryRemoteFromPath(host string, provider string, repositoryPath string) (repositoryRemote, error) {
 	decodedPath, decodeError := url.PathUnescape(repositoryPath)
 	if decodeError != nil {
 		return repositoryRemote{}, errors.New("remote repository path is invalid")

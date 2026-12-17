@@ -770,6 +770,14 @@ func (m mockClientAdapter) ConvertApplicationPipeline(a0 context.Context, a1 str
 	}
 	return baseMock{}.ConvertApplicationPipeline(a0, a1, a2)
 }
+func (m mockClientAdapter) ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error) {
+	if target, ok := m.target.(interface {
+		ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error)
+	}); ok {
+		return target.ConvertCIConfiguration(a0, a1)
+	}
+	return baseMock{}.ConvertCIConfiguration(a0, a1)
+}
 func (m mockClientAdapter) CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error) {
 	if target, ok := m.target.(interface {
 		CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error)
@@ -3979,6 +3987,14 @@ func (m mockClientAdapter) GetFleetCostTrend(a0 int) (*client.FleetCostTrend, er
 		return target.GetFleetCostTrend(a0)
 	}
 	return baseMock{}.GetFleetCostTrend(a0)
+}
+func (m mockClientAdapter) GetGitHubActionCompatibility(a0 context.Context) (*client.GitHubActionCompatibilityList, error) {
+	if target, ok := m.target.(interface {
+		GetGitHubActionCompatibility(a0 context.Context) (*client.GitHubActionCompatibilityList, error)
+	}); ok {
+		return target.GetGitHubActionCompatibility(a0)
+	}
+	return baseMock{}.GetGitHubActionCompatibility(a0)
 }
 func (m mockClientAdapter) GetHelmAddonCatalogEntry(a0 context.Context, a1 string) (*client.HelmAddonCatalogDetail, error) {
 	if target, ok := m.target.(interface {
@@ -14179,6 +14195,30 @@ var _ interface {
 var _ interface {
 	ListPipelineFindings(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineFindingList, error)
 } = (*pipelineFindingsMock)(nil)
+var _ interface {
+	ApprovePipelineDefinition(a0 context.Context, a1 string) (*client.PipelineDefinitionApproval, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ConnectPipelineRepository(a0 context.Context, a1 client.ConnectPipelineRepositoryRequest) (*client.ConnectPipelineRepositoryResult, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ConvertCIConfiguration(a0 context.Context, a1 client.CIConversionRequest) (*client.CIConversion, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	GetPipelineDefinition(a0 context.Context, a1 client.PipelineSelector) (*client.PipelineDefinition, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	GetPipelineRepository(a0 context.Context, a1 string) (*client.PipelineRepository, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	ListPipelineRepositories(a0 context.Context, a1 client.ListPipelineRepositoriesOptions) (*client.PipelineRepositoryList, error)
+} = (*pipelineImportMock)(nil)
+var _ interface {
+	PutPipelineDefinition(a0 context.Context, a1 client.PipelineSelector, a2 string) (*client.PipelineDefinition, error)
+} = (*pipelineImportMock)(nil)
 var _ interface {
 	ApprovePipelineDefinition(a0 context.Context, a1 string) (*client.PipelineDefinitionApproval, error)
 } = (*pipelineLaneMock)(nil)

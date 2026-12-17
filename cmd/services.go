@@ -592,6 +592,8 @@ type APIClient interface {
 	GetApplicationPlatformBuild(requestContext context.Context, applicationID string, buildID string) (json.RawMessage, error)
 	GetApplicationPlatformBuildRequest(requestContext context.Context, applicationID string, buildRequestID string) (json.RawMessage, error)
 	ConvertApplicationPipeline(requestContext context.Context, applicationID string, keepWorkflows bool) (*client.PipelineConversion, error)
+	ConvertCIConfiguration(requestContext context.Context, request client.CIConversionRequest) (*client.CIConversion, error)
+	GetGitHubActionCompatibility(requestContext context.Context) (*client.GitHubActionCompatibilityList, error)
 	GetApplicationSettings(requestContext context.Context) (json.RawMessage, error)
 	UpdateApplicationSettings(requestContext context.Context, ciRunnerLabel *string) (json.RawMessage, error)
 	GetManifestAddon(requestContext context.Context, addonID string) (json.RawMessage, error)

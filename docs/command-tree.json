@@ -1093,6 +1093,8 @@
     "ankra pipeline environments",
     "ankra pipeline findings",
     "ankra pipeline get",
+    "ankra pipeline github-actions-compatibility",
+    "ankra pipeline import",
     "ankra pipeline list",
     "ankra pipeline logs",
     "ankra pipeline outcomes",

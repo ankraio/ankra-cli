@@ -20,7 +20,8 @@ file, done. That is the case agents have got wrong most often, so it comes first
 
 Golden path 6, **Fast CI** (the canonical list is in `ankra-platform-principles`). An application
 repository starts at `ankra-ship` (`ankra application ship` / `add` write the pipeline); a bare
-repository connects here (§2). Then make it fast (§7b): `affected:` / path filters so a change runs
+repository with CI elsewhere moves with `ankra pipeline import` (§4), one without connects here (§2).
+Then make it fast (§7b): `affected:` / path filters so a change runs
 only the stages it touches, build once and re-tag the tested image on merge (`promote_from`), and
 the merge train. Anti-pattern: a `.github/workflows` file for a repository Ankra can reach, or a
 second build of a commit its pull request already built and tested.
@@ -32,7 +33,7 @@ second build of a commit its pull request already built and tested.
 | **Application repository** (a service with an image to deploy) | `ankra-ship`: `ankra application ship . --cluster <dev-cluster>` (or `ankra application add . --name <name> --wait` to read the setup PR first) — the setup PR carries `.ankra/pipeline.yaml`, and Ankra records it as the definition of record immediately. Confirm with `ankra application get <application-id> -o json` → `pipeline_source: ankra_pipeline`. | Hand-write a workflow; run `ankra application add` and then add a second build |
 | **Bare repository** — no application, tests only, a library, docs, a values repo, a platform monorepo | §2: `ankra pipeline repositories connect …`, author and commit `.ankra/pipeline.yaml` (§3, §4), a human approves the authority once (§5) | Write `.github/workflows/ci.yml` "because there is no application" |
 | **Existing GitHub Actions / GitLab CI on an application** | `ankra application pipeline convert <application-id>` — converts, records, switches the generated workflow off, opens the PR | Keep both running (two builds per commit) |
-| **Existing GitHub Actions / GitLab CI on a bare repository** | Convert by hand into `.ankra/pipeline.yaml` (§4 maps the concepts), connect, commit; then delete or disable the workflow file in the same PR | Leave the workflow as a "fallback" |
+| **Existing GitHub Actions, GitLab CI, Bitbucket Pipelines or CircleCI on a bare repository** | `ankra pipeline import` at the checkout's root (§4) — converts, pushes a branch, connects when exactly one credential matches (else prints the connect command), records the definition, opens the PR/MR; add `--remove-workflows` to delete the old CI in the same commit | Convert by hand when `import` can; leave the workflow as a "fallback" |
 | **GitHub Actions dead, over budget, or queued forever** ("The job was not started because an Actions budget is preventing further use", spending limit, no runners) | The same as the two rows above. This is not a billing problem to escalate — it is the reason Ankra Pipelines exist. Move the repository now. | Wait for the budget to reset; ask for more Actions minutes |
 | **Application on the legacy generated workflow** (`pipeline_source: generated_workflow`) | `ankra application pipeline convert <application-id>` immediately | `ankra application upgrade-workflow` — that patches the legacy lane, it does not leave it |
 | **Repository on a provider Ankra cannot connect** (no GitHub/GitLab/Bitbucket credential in the organisation, self-hosted SCM Ankra has no App on) | The manual GitOps-bump pattern in [reference.md](reference.md) §C — and say why, in the PR | Present the manual pattern as a normal option |
@@ -89,16 +90,22 @@ connect time** and records it as the definition of record when it parses. Conseq
 - **Connect reads once.** Committing the file after connecting does not re-read it: connecting again
   is refused (409, with the existing id in the error). To force a fresh read:
   `ankra pipeline repositories disconnect <repository-id> --yes` then connect again — disconnect is
-  reversible and keeps runs, definitions and findings. The recommended order (§6) is **connect
-  first, then open the PR that adds the file**: the connected row is what lets the PR's
-  `pull_request` webhook plan a run, and the merge push to the default branch brings the committed
-  file in as the definition of record. Connecting after the merge works too (the file is read at
-  connect time). The only order that bites is committing the file after connecting and expecting a
-  second `connect` to pick it up.
+  reversible and keeps runs, definitions and findings. The recommended order (§6) is **connect,
+  store the pipeline as the definition, then open the PR that adds the file**. A trigger plans only
+  against a stored definition: on a connected repository with none, the PR that adds
+  `.ankra/pipeline.yaml` gets **no run and no check**, and `ankra pipeline run` answers "Pipeline
+  definition not found", even with `--spec-file`. `ankra pipeline import` does all three when
+  exactly one organisation Git credential matches the repository; otherwise it prints the connect
+  command. By hand, `ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml`
+  before the PR.
+  The merge push then brings the committed file in as the definition of record. Connecting after
+  the merge works too (the file is read at connect time). What never works is committing the file
+  after connecting and expecting a second `connect` to pick it up.
 - **A committed file wins.** `ankra pipeline definition put --repository <repository-id> <file>`
-  stores a *generated* definition server-side; it is for pipelines Ankra generates, not ones you
-  author. For a hand-authored pipeline, commit the file — the committed `.ankra/pipeline.yaml` at
-  the run's commit is the pipeline of record and overrides a stored one for logic.
+  stores a *generated* definition server-side. Use it once, to give a repository with no
+  definition its first one so the PR that adds the file gets a run; never as the way to change a
+  pipeline. The committed `.ankra/pipeline.yaml` at the run's commit is the pipeline of record and
+  overrides a stored one for logic, and the merge makes it the definition.
 - **The default branch matters.** `--default-branch` is where the file is read from and whose
   definition holds the authority (§5). For a repository whose default branch is `master`, say so.
 - **Every later command is repository-scoped.** A bare repository has no application, so
@@ -231,10 +238,42 @@ application-bound repository it also reports, as `pipeline_build_component:`, a 
 belongs to no component, a `build.component` the application does not record, and two build stages
 that would publish to the same repository.
 
-## 4. Converting an existing workflow by hand (bare repositories)
+## 4. Moving existing CI: `ankra pipeline import`
 
-An application converts in one call (`ankra application pipeline convert <application-id>`); a bare
-repository's workflow you map yourself. The concepts line up one to one:
+An application converts in one call (`ankra application pipeline convert <application-id>`). So does
+a bare repository on GitHub Actions, GitLab CI, Bitbucket Pipelines or CircleCI: run `ankra pipeline
+import` at the checkout's root. In order, it
+
+1. **detects** the CI on origin's default branch (`--base` names another), never in the working
+   tree: the checkout's branch, index and files are left as they are, and a line names CI files
+   the checkout has changed (`.github/workflows/*.yml`, `.gitlab-ci.yml`,
+   `bitbucket-pipelines.yml`, `.circleci/config.yml`; `--format` picks one when there are several);
+2. **converts** it through the platform into `.ankra/pipeline.yaml` and reports what did not carry
+   across; nothing is pushed when the result cannot be planned;
+3. **pushes** one commit on that base to a new branch (`--branch`; never an existing one, never forced,
+   no tags; the checkout's pre-push hook runs; a CI file that is a symbolic link is refused);
+4. **connects** the repository when exactly one organisation Git credential matches it; otherwise it
+   prints the exact `ankra pipeline repositories connect` command. On GitLab it connects only when the
+   credential names the project's GitLab host, and a project in a subgroup cannot be connected yet
+   (a self-managed GitLab without "gitlab" in its host name needs glab configured for it, or
+   `--provider gitlab`);
+5. **records** the converted pipeline as the repository's definition (only when it has none, or a
+   generated one, kept under `.git/ankra-import/` first; a committed one is never replaced), so the PR
+   gets a run. Until the PR merges, a push to a branch with no `.ankra/pipeline.yaml` is planned from
+   that definition too (on GitLab and Bitbucket every push is), and the output names the command that
+   stops it if the PR is closed;
+6. when the pipeline declares protected sections, **names them and the approve command** (§5);
+   `--approve` approves in the same command, on a human administrator's own login, and opens no
+   PR when the approval fails;
+7. **opens** the PR (`gh`) or MR (`glab`), or prints the page to open it on.
+
+A step that fails after the push prints what is left in place (the branch, a connection, a recorded
+definition) and the command that undoes each, in the human output and in `-o json`.
+
+`--dry-run` converts the same files and writes, pushes and records nothing; `--remove-workflows`
+deletes the converted CI files in the same commit. Review the PR against the table below: it is the
+map the converter follows, and the map for converting by hand when `import` cannot. The concepts
+line up one to one:
 
 | GitHub Actions / GitLab CI | `.ankra/pipeline.yaml` |
 |---|---|
@@ -321,19 +360,20 @@ with nothing to approve; add the sidecar in a second PR if the human is not at h
 ## 6. The exact sequence, start to finish
 
 ```bash
-# 0. Tell the human: "after the first merge an org admin has to run `ankra pipeline definitions approve <id>` once"
+# 0. Tell the human: "an org admin has to run `ankra pipeline definitions approve <id>` once" (a protected section, §5)
 ankra org ci-settings get                                                         # CI cluster named? else set it
 ankra cluster agent ci get --cluster <cluster>                                    # workers > 0? else ci set --workers 2
-# 1. author .ankra/pipeline.yaml (§3, reference.md) on a branch, then connect - deliberately BEFORE the file is on the
-#    default branch: connect records no definition yet (nothing to read), but the connected row is what lets the PR's
-#    pull_request webhook plan a run and what `validate --repository` needs; the merge push in step 3 brings the
-#    committed file in as the definition. (Connecting AFTER the merge reads the file at connect time instead - also
-#    fine; what never works is expecting a second connect to re-read, see §2.)
+# 1. author .ankra/pipeline.yaml (§3, reference.md) on a branch, connect, and store it as the definition BEFORE the
+#    PR: on a connected repository with no stored definition the PR that adds the file gets NO run and no check, and a
+#    manual run answers "Pipeline definition not found", even with --spec-file. Existing CI elsewhere? `ankra pipeline
+#    import` (§4) does steps 1 and 2. (Connecting AFTER the merge reads the file at connect time instead - also fine;
+#    what never works is expecting a second connect to re-read, see §2.)
 ankra pipeline repositories connect --provider github --owner <owner> --name <repository> --credential <credential> --default-branch main
 ankra pipeline validate .ankra/pipeline.yaml --repository <repository-id>         # planned steps, skips, network tiers
+ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml   # the definition the PR's run plans against
 # 2. open the PR: adds .ankra/pipeline.yaml, removes/disables the old workflow, repoints branch protection at "Ankra pipeline"
-#    the PR itself gets a run (pull_request trigger) from the branch's file, under the default branch's (empty) authority,
-#    so a sidecar stage skips until §5
+#    the PR gets a run (pull_request trigger) from the branch's file, under the approved authority - none yet - so a
+#    stage that names a service makes the WHOLE run skip (a fatal violation, §5), not only that stage, until approved
 # 3. merge; the default-branch push plans a run from the committed file, which becomes the definition of record
 ankra pipeline get --repository <repository-id> --branch main --latest                # Authority: unapproved → approve_definition_id
 ankra pipeline definitions approve <definition-id>                                    # the HUMAN runs this
@@ -492,6 +532,7 @@ environments".
 | `approve` → 409 | not the current default-branch definition, or already approved | `ankra pipeline get --repository <repository-id> --branch main --latest` for the current id |
 | Merge produced **no run**, no error, nothing anywhere | organisation has no CI cluster, or its agent has `ci_worker_count: 0` / does not advertise pipeline steps | `ankra org ci-settings get` → `ankra org ci-settings set --cluster <cluster>`; `ankra cluster agent ci get --cluster <cluster>` → `ankra cluster agent ci set --workers 2 --cluster <cluster>` (re-read after ~15 s; never `helm upgrade --set ci_worker_count=`); then `ankra pipeline run --repository <repository-id> --wait` |
 | Every webhook says `repository_not_onboarded` | the repository is not connected | `ankra pipeline repositories connect …` (§2) |
+| Connected, but the PR that adds `.ankra/pipeline.yaml` got **no run and no check**; `ankra pipeline run` answers "Pipeline definition not found", even with `--spec-file` | no definition is stored: a trigger on a repository with none plans nothing | `ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml` (or `ankra pipeline import`, which does it), then push to the PR |
 | Connected, file committed after connect, still planned from the old/stored definition | connect reads the default branch once and refuses a second connect | `ankra pipeline repositories disconnect <repository-id> --yes` then connect again; or push to the default branch |
 | No **`Ankra pipeline`** check on the PR, only a comment | the GitHub App installation lacks `checks:write`, or the repository is not in the installation | grant it on the installation / add the repository; the run still happened — `ankra pipeline list --repository <repository-id>` |
 | Branch protection stalls on `build`, `test`, `ci / lint`… | required checks still name the old per-job workflow checks | require `Ankra pipeline` only |
@@ -502,7 +543,8 @@ environments".
 | `Stage "x" has kind "approval", which has no executor on this build yet` | an unexecuted kind | it is skipped, not failed, so it blocks nothing; do not make the check required |
 | Step "running" for minutes with no output | pod Pending: CPU quota, no StorageClass, disk | `ankra pipeline get <run-id>` Queueing says where the wait went ("Pending 5m in the cluster (scheduling 4m30s, volumes 8s, image pull 19s)"); then `ankra cluster events -n ankra-ci --type Warning --cluster <cluster>` |
 | Test cannot reach a private host | `egress-https` is public-only | `ankra org ci-settings set --egress-allowed-cidr <cidr>` |
-| `cargo`/`go mod`/`pnpm install` cannot fetch | `run` stages default to `network: none` | `defaults.network: egress-https` (not protected) |
+| `npm ci`/`pip install`/`cargo`/`go mod`/`pnpm install` cannot resolve or fetch the registry | `run` stages default to `network: none` | `defaults: { network: egress-https }` (not protected) |
+| Stages run in parallel and a checkout fails: `untracked working tree files would be overwritten by checkout` | several checkout stages or matrix legs share the default shared workspace | one checkout stage, and `workspace: { mode: per_step }` so each step has a workspace of its own (as the platform's own pipeline does) |
 | Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; when containerd AppArmor confines it, `ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster <cluster>` lets the agent ship and load Ankra's profile on the nodes and keep builds where it is loaded (needs `Managed AppArmor: advertised` on `ankra cluster agent ci get`, which also shows `Profile loaded on: M of N nodes` and why a node lacks it; `''` turns it off; any other name is a profile you installed on every node yourself); otherwise `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
 | Step log: `UNAUTHORIZED: project <name> not found`, or a 401 on a manifest lookup, from a Harbor registry whose credential is known good | **the project does not exist.** Harbor answers a missing project as unauthorized to a robot that cannot see it; this is not a credential or scope fault, so rotating the robot changes nothing | a hand-written copy or push stage is aiming at a project nobody created: delete the stage and deploy the `image_ref` that `publish` wrote (§3), or declare the registry with `ankra application registry set … --admin-credential …`, which creates the project or refuses |
 | Run and the `Ankra pipeline` check are **green**, but an image, release or bump never arrived | a stage failed under `allow_failure` (or `continue_on_error`): the run's outcome hides it by design | read the steps, not the run: `ankra pipeline get <run-id> --repository <repository-id>` lists each step's own outcome, `ankra pipeline logs <run-id> --repository <repository-id> --step <stage>` shows why; then remove the flag from every stage whose failure means "not shipped" |
@@ -534,8 +576,9 @@ get a fix PR (`ankra-ai-gateway`). `ankra application build start <application-i
   registered application it is never a fallback: it forks the deploy contract away from the scans,
   the gate, the digest publish and the managed registry auth, permanently and silently.
 - **Approval is human.** Warn up front; stop and ask when you reach it; never look for a way around.
-- **Commit the file; do not `definition put` a hand-authored pipeline.** Git is the source of truth
-  and the default-branch file governs authority.
+- **Commit the file.** Git is the source of truth and the default-branch file governs authority.
+  `definition put` (or `ankra pipeline import`) only gives a repository with no definition its
+  first one, so the PR that adds the file gets a run.
 - **Repository-scoped commands take `--repository <id>`.** A bare repository has no application.
 - **One check run: `Ankra pipeline`.** Branch protection requires that and nothing else from CI.
 - **Immutable tags, CI updates Git, Ankra deploys.** No cluster credentials in CI, ever.

@@ -563,6 +563,14 @@ func (m baseMock) ConvertApplicationPipeline(requestContext context.Context, app
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ConvertCIConfiguration(requestContext context.Context, request client.CIConversionRequest) (*client.CIConversion, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetGitHubActionCompatibility(requestContext context.Context) (*client.GitHubActionCompatibilityList, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListApplicationPlatformBuilds(requestContext context.Context, applicationID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

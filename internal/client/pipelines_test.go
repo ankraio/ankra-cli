@@ -1139,3 +1139,48 @@ func TestSetPipelineMergeTrainSettingsSurfacesThePlatformsRefusal(t *testing.T) 
 		}
 	}
 }
+
+// TestPipelineDefinitionNamesTheStoredDefinitionID pins how the definition
+// GET and PUT answers name the stored definition: definition_id (the key the
+// connect response's definition.definition_id uses) first, then id, then
+// nothing for a platform that names neither.
+func TestPipelineDefinitionNamesTheStoredDefinitionID(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"definition_id", `{"definition_id":"def-1","source":"generated","spec_yaml":"","spec_hash":"h","repository":{"id":"repo-1"}}`, "def-1"},
+		{"definition_id wins over id", `{"definition_id":"def-1","id":"def-2","source":"generated","repository":{"id":"repo-1"}}`, "def-1"},
+		{"id", `{"id":"def-2","source":"generated","repository":{"id":"repo-1"}}`, "def-2"},
+		{"neither", `{"source":"generated","repository":{"id":"repo-1"}}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testClient := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, tc.body)
+			})
+			selector := PipelineSelector{RepositoryID: "repo-1"}
+			stored, putError := testClient.PutPipelineDefinition(context.Background(), selector, "kind: Pipeline\n")
+			if putError != nil {
+				t.Fatalf("PutPipelineDefinition error = %v", putError)
+			}
+			current, getError := testClient.GetPipelineDefinition(context.Background(), selector)
+			if getError != nil {
+				t.Fatalf("GetPipelineDefinition error = %v", getError)
+			}
+			for answer, definition := range map[string]*PipelineDefinition{"PUT": stored, "GET": current} {
+				if got := definition.StoredDefinitionID(); got != tc.want {
+					t.Errorf("%s StoredDefinitionID() = %q, want %q", answer, got, tc.want)
+				}
+				if definition.Repository.ID != "repo-1" {
+					t.Errorf("%s repository.id = %q: the nested id must not be read as the definition's", answer, definition.Repository.ID)
+				}
+			}
+		})
+	}
+	var absent *PipelineDefinition
+	if got := absent.StoredDefinitionID(); got != "" {
+		t.Errorf("nil StoredDefinitionID() = %q", got)
+	}
+}
