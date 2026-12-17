@@ -106,7 +106,7 @@ func readErrorFromResponse(statusCode int, status string, body []byte) error {
 			// route the platform does not serve from a handler's 404.
 			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
 		}
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
 		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
@@ -232,7 +232,8 @@ func (c *Client) sendAuthenticated(httpClient *http.Client, request *http.Reques
 
 // errorFromResponse is the error sendJSON answers for a status that is not
 // 2xx, nil for a 2xx: ErrUnauthorized for a 401, the RBAC and billing
-// refusals, the backend's detail sentence, else the redacted body. A caller
+// refusals, the backend's detail sentence, else the redacted body, each of the
+// last two with the body's error_code when it named one. A caller
 // that reads one refusal's body as a document of its own (the Overview
 // layout's 409) answers that one first and hands every other status here.
 func errorFromResponse(statusCode int, body []byte) error {
@@ -248,10 +249,16 @@ func errorFromResponse(statusCode int, body []byte) error {
 	if restricted := BillingRestrictedFromResponse(body); restricted != nil {
 		return restricted
 	}
+	errorCode := ""
+	if decoded, isAPIError := DecodeAPIErrorBody(body); isAPIError {
+		errorCode = decoded.ErrorCode
+	}
 	if detail := detailFromBody(body); detail != "" {
-		return newBackendDetailError(statusCode, detail)
+		// Carries the body's error_code (and its refusal) itself.
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	unexpected := newUnexpectedResponseError("request failed", statusCode, redactedBodyForError(body, 500))
+	unexpected.ErrorCode = errorCode
 	if statusCode == http.StatusConflict {
 		// Kept only for a 409, the one answer a caller reads as a
 		// document (ResolveCloudWasteBatch); every other body is

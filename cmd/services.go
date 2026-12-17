@@ -47,7 +47,7 @@ type APIClient interface {
 	StartZoneMove(ctx context.Context, sourceClusterID string, request client.ZoneMoveRequest) (*client.ZoneMove, error)
 	GetZoneMove(ctx context.Context, sourceClusterID string) (*client.ZoneMove, error)
 	AdvanceZoneMove(ctx context.Context, sourceClusterID string, action client.ZoneMoveAction) (*client.ZoneMove, error)
-	SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string) (*client.ClusterEnvironmentResult, error)
+	SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string, reason string) (*client.ClusterEnvironmentResult, error)
 	RenameCluster(ctx context.Context, clusterID string, newName string) (*client.ClusterRenameResult, error)
 	SetClusterDescription(ctx context.Context, clusterID string, description string) (*client.ClusterDescriptionResult, error)
 	RollToClusterResourceVersion(ctx context.Context, clusterID, versionID string) (*client.RollToClusterResourceVersionResult, error)
@@ -117,6 +117,10 @@ type APIClient interface {
 	GetSecurityFixPerformance(options client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
 	GetSecuritySettings() (*client.SecuritySettings, error)
 	UpdateSecuritySettings(update client.SecuritySettingsUpdate) (*client.SecuritySettings, error)
+	GetTerminalRecordingSettings() (*client.TerminalRecordingSettings, error)
+	UpdateTerminalRecordingSettings(update client.TerminalRecordingSettingsUpdate) (*client.TerminalRecordingSettings, error)
+	GetClusterTerminalRecording(clusterID string) (*client.ClusterTerminalRecording, error)
+	UpdateClusterTerminalRecording(clusterID string, update client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error)
 	GetSecurityReportSchedule(clusterID string) (*client.SecurityReportScheduleStatus, error)
 	SetSecurityReportSchedule(clusterID string, request client.SecurityReportScheduleRequest) (*client.SecurityReportScheduleStatus, error)
 	SendSecurityReportNow(clusterID string) (*client.SecurityReportSendNowResult, error)
@@ -330,6 +334,14 @@ type APIClient interface {
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
+	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
+	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
+	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
+	GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error)
+	ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error)
+	GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error)
+	SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
+	ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error)
 
 	ListCloudflareCredentials(ctx context.Context) (*client.CloudflareCredentialsListResult, error)
 	VerifyCloudflareToken(ctx context.Context, apiToken, accountID string) (*client.CloudflareVerification, error)
@@ -654,6 +666,7 @@ type APIClient interface {
 	GetAIAutonomyState() (*client.AIAutonomyState, error)
 	SetAIAutonomyPause(paused bool, reason string) (*client.AIAutonomyOutcome, error)
 	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
+	SetAIRemediationSlackWebhook(slackWebhookID *string, reason string) (*client.AIRemediationPolicy, error)
 	ListAIMemories(limit int) ([]client.AIMemory, error)
 	ClearAIMemories() (int, error)
 	ListSecurityRemediations(ctx context.Context, options client.SecurityRemediationsOptions) (json.RawMessage, error)
@@ -904,6 +917,14 @@ type APIClient interface {
 	HetznerNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error)
 	// DiagnoseClusterNode is provider-generic: provider is the route segment.
 	DiagnoseClusterNode(ctx context.Context, provider, clusterID, nodeID string) (*client.NodeDiagnoseResult, error)
+	// The node operations of a cluster of any kind: the platform finds the
+	// provider from the cluster.
+	ReadClusterNodeCapabilities(ctx context.Context, clusterID string) (*client.ClusterNodeCapabilitiesResult, error)
+	ReadClusterNodes(ctx context.Context, clusterID string) (*client.ClusterNodeListResult, error)
+	ReadClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeResult, error)
+	RestartClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeRestartResult, error)
+	ReadClusterNodeConsole(ctx context.Context, clusterID string, node string) (*client.ClusterNodeConsoleResult, error)
+	DiagnoseNodeOfCluster(ctx context.Context, clusterID string, node string) (*client.ClusterNodeDiagnosisResult, error)
 	UpdateHetznerBastionInstanceType(ctx context.Context, clusterID, instanceType string, wait bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 	GetHetznerBastionAllowedIPs(ctx context.Context, clusterID string) (*client.BastionAllowedIPsPolicy, error)
 	UpdateHetznerBastionAllowedIPs(ctx context.Context, clusterID string, request client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error)
