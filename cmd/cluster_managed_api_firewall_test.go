@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -239,6 +240,9 @@ func TestManagedCreate_APIFirewallRefusals(t *testing.T) {
 		"an empty network": {
 			[]string{"--provider", "ankracloud_k8s", "--api-firewall", "--api-allowed-network", ""},
 			[]string{"--api-allowed-network", "names no network"}},
+		"more networks than a firewall holds": {
+			[]string{"--provider", "ankracloud_k8s", "--api-firewall", "--api-allowed-network", thirtyThreeAPIFirewallNetworks()},
+			[]string{"--api-allowed-network", "33 networks", "at most 32"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			platform, platformClient := newAPIFirewallPlatform(t, "")
@@ -435,6 +439,9 @@ func TestManagedAPIFirewallSet_Refusals(t *testing.T) {
 		"an empty network": {
 			apiFirewallSetArguments("--enabled=true", "--allowed-network", " , ", "--yes"),
 			[]string{"--allowed-network", "names no network"}},
+		"more networks than a firewall holds": {
+			apiFirewallSetArguments("--enabled=true", "--allowed-network", thirtyThreeAPIFirewallNetworks(), "--yes"),
+			[]string{"--allowed-network", "33 networks", "at most 32"}},
 		"another provider": {
 			apiFirewallSetArguments("--enabled=true", "--provider", "doks", "--yes"),
 			[]string{"ankracloud_k8s", "doks"}},
@@ -758,4 +765,14 @@ func TestManagedStatus_StructuredOutputKeepsTheAPIFirewall(t *testing.T) {
 	if decoded.APIFirewall == nil || !decoded.APIFirewall.Enabled || len(decoded.APIFirewall.AllowedNetworks) != 1 {
 		t.Errorf("decoded = %+v, want the firewall on with one network", decoded.APIFirewall)
 	}
+}
+
+// thirtyThreeAPIFirewallNetworks is one comma-separated flag value with one
+// network more than an API firewall holds.
+func thirtyThreeAPIFirewallNetworks() string {
+	networks := make([]string, 0, maximumAPIFirewallNetworks+1)
+	for index := 0; index <= maximumAPIFirewallNetworks; index++ {
+		networks = append(networks, "198.51.100."+strconv.Itoa(index)+"/32")
+	}
+	return strings.Join(networks, ",")
 }

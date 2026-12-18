@@ -202,10 +202,13 @@ func parseManagedAPIFirewallProviderFlag(cmd *cobra.Command) (client.ManagedK8sP
 	return provider, nil
 }
 
+// maximumAPIFirewallNetworks is how many networks an API firewall holds.
+const maximumAPIFirewallNetworks = 32
+
 // parseAPIFirewallNetworksFlag reads a repeatable, comma-separated flag of
 // allowed networks. Each entry must read as an IPv4 or IPv6 address or
-// CIDR; what the platform makes of it (private ranges, the limit of 32) is
-// left to the platform. A flag that was passed and holds no network (an
+// CIDR, and there are at most maximumAPIFirewallNetworks of them; what the
+// platform makes of an entry (private ranges) is left to the platform. A flag that was passed and holds no network (an
 // empty shell variable) is refused, so a run that meant to list networks
 // does not pass for one that allows none.
 func parseAPIFirewallNetworksFlag(cmd *cobra.Command, flagName string) ([]string, error) {
@@ -221,6 +224,10 @@ func parseAPIFirewallNetworksFlag(cmd *cobra.Command, flagName string) ([]string
 				"invalid --%s %q: must be an IPv4 or IPv6 address or CIDR, such as 203.0.113.7 or 2001:db8::/48", flagName, network))
 		}
 		networks = append(networks, network)
+	}
+	if len(networks) > maximumAPIFirewallNetworks {
+		return nil, withExitCode(exitUsage, fmt.Errorf(
+			"--%s lists %d networks: an API firewall takes at most %d", flagName, len(networks), maximumAPIFirewallNetworks))
 	}
 	if cmd.Flags().Changed(flagName) && len(networks) == 0 {
 		return nil, withExitCode(exitUsage, fmt.Errorf(
