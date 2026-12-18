@@ -1350,6 +1350,7 @@ type APIClient interface {
 	DiscoverManagedClusters(provider client.ManagedK8sProvider, credentialID string) (*client.DiscoverManagedClustersResponse, error)
 	ImportManagedCluster(provider client.ManagedK8sProvider, request client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
 	ChangeManagedControlPlane(provider client.ManagedK8sProvider, clusterID string, request client.ChangeManagedControlPlaneRequest) (*client.ChangeManagedControlPlaneResponse, error)
+	SetManagedAPIFirewall(provider client.ManagedK8sProvider, clusterID string, firewall client.ManagedAPIFirewall) (*client.ManagedAPIFirewallResponse, error)
 	GetManagedClusterStatus(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterStatusResponse, error)
 	GetManagedOptions(provider client.ManagedK8sProvider, credentialID, region string) (*client.ManagedOptionsResponse, error)
 	EnableClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)

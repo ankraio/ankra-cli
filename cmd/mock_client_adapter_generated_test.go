@@ -9611,6 +9611,14 @@ func (m mockClientAdapter) SetMCPServerEnabled(a0 context.Context, a1 string, a2
 	}
 	return baseMock{}.SetMCPServerEnabled(a0, a1, a2)
 }
+func (m mockClientAdapter) SetManagedAPIFirewall(a0 client.ManagedK8sProvider, a1 string, a2 client.ManagedAPIFirewall) (*client.ManagedAPIFirewallResponse, error) {
+	if target, ok := m.target.(interface {
+		SetManagedAPIFirewall(a0 client.ManagedK8sProvider, a1 string, a2 client.ManagedAPIFirewall) (*client.ManagedAPIFirewallResponse, error)
+	}); ok {
+		return target.SetManagedAPIFirewall(a0, a1, a2)
+	}
+	return baseMock{}.SetManagedAPIFirewall(a0, a1, a2)
+}
 func (m mockClientAdapter) SetOSPatchPolicy(a0 context.Context, a1 string, a2 string, a3 client.OSPatchPolicyUpdate) (map[string]any, error) {
 	if target, ok := m.target.(interface {
 		SetOSPatchPolicy(a0 context.Context, a1 string, a2 string, a3 client.OSPatchPolicyUpdate) (map[string]any, error)

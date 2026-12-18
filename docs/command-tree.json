@@ -506,6 +506,8 @@
     "ankra cluster logs-ship disable",
     "ankra cluster logs-ship enable",
     "ankra cluster logs-ship status",
+    "ankra cluster managed api-firewall get",
+    "ankra cluster managed api-firewall set",
     "ankra cluster managed control-plane",
     "ankra cluster managed create",
     "ankra cluster managed delete",
