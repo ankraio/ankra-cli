@@ -113,6 +113,20 @@ ankra cluster managed create --provider ankracloud_k8s --name try \
 Optional network flags: `--private-network-id`, `--network-cidr`, `--public-ipv4=false`. The hub
 and production take the production control plane; development may take the development one.
 
+The API firewall limits who reaches the cluster's Kubernetes API endpoint: with it on, only the
+networks you list, the cluster's own nodes and Ankra. Turn it on at create with `--api-firewall
+--api-allowed-network <ip-or-cidr>` (repeatable or comma-separated, IPv4 and IPv6, public ranges
+only, at most 32; not with `--dev-cluster`), or on a running cluster. Every `set` replaces the whole
+list, and turning it on or removing a network asks first, because a kubeconfig used from any other
+address stops connecting within seconds. The portal and the `ankra` CLI keep working: they go
+through the cluster's agent.
+
+```bash
+ankra cluster managed api-firewall get <cluster>
+ankra cluster managed api-firewall set <cluster> --enabled=true --allowed-network 203.0.113.0/24
+ankra cluster managed api-firewall set <cluster> --enabled=false   # open to every address again
+```
+
 ### TransIP Kubernetes
 
 Closed beta, behind the `transip_provider` feature flag: until it is on for your organisation, the

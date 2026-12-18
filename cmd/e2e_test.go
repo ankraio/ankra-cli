@@ -4387,6 +4387,10 @@ func (m baseMock) ChangeManagedControlPlane(provider client.ManagedK8sProvider, 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetManagedAPIFirewall(provider client.ManagedK8sProvider, clusterID string, firewall client.ManagedAPIFirewall) (*client.ManagedAPIFirewallResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetManagedClusterStatus(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterStatusResponse, error) {
 	return nil, errors.New("not implemented")
 }

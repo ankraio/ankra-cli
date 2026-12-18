@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster managed api-firewall get|set` limits which networks reach an Ankra Cloud managed cluster's Kubernetes API, and `ankra cluster managed create` takes `--api-firewall` and `--api-allowed-network`.** With the API firewall on, the cluster's API endpoint accepts connections only from the networks you list, the cluster's own nodes and Ankra; the portal and the `ankra` CLI keep working, because they reach the cluster through its agent. `api-firewall set <cluster> --enabled=true --allowed-network 203.0.113.0/24` turns it on (`--allowed-network` is repeatable, takes several comma-separated, IPv4 or IPv6 addresses or CIDRs, up to 32, and private ranges are refused), and `--enabled=false` opens the endpoint to every address again. Each `set` replaces the whole list, and `--enabled=true` with no network lets through only the cluster's nodes and Ankra. Turning the firewall on or taking a network off the list asks first, because a kubeconfig used from any other address stops connecting within seconds; `--yes` answers for you, and turning it off or adding a network is not asked about. `api-firewall get <cluster>` and `ankra cluster managed status` show the setting, and `-o json` carries it as `api_firewall`. On create, `--api-allowed-network` without `--api-firewall` is refused (exit 2), and so is either flag with `--dev-cluster` or another provider. It needs a platform with the API firewall route: an older one answers `api-firewall set` with an error and reports no firewall.
+
 ## v0.112.0 - 2026-12-17
 
 ### Added
