@@ -139,12 +139,13 @@ func (firewall ManagedAPIFirewall) MarshalJSON() ([]byte, error) {
 
 // ManagedAPIFirewallResponse is the platform's answer to an API firewall
 // change: the setting as it now stands, its networks in canonical CIDR form.
-// The change is applied before the platform answers. -o json prints the
-// platform's whole answer.
+// The change is applied before the platform answers. APIFirewall is nil when
+// the answer carries no setting, which says nothing about the firewall: it
+// is not read as off. -o json prints the platform's whole answer.
 type ManagedAPIFirewallResponse struct {
 	RawDocument `json:"-" yaml:"-"`
-	ClusterID   string             `json:"cluster_id"`
-	APIFirewall ManagedAPIFirewall `json:"api_firewall"`
+	ClusterID   string              `json:"cluster_id"`
+	APIFirewall *ManagedAPIFirewall `json:"api_firewall"`
 }
 
 type CreateManagedClusterRequest struct {

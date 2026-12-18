@@ -34,6 +34,7 @@ type apiFirewallRequest struct {
 // apiFirewallPlatform answers the managed status read, the API firewall
 // change and the managed create like the platform. currentFirewall is the
 // JSON of the api_firewall the status carries; empty leaves the field out.
+// changeAnswer, when set, is the whole body a change is answered with.
 type apiFirewallPlatform struct {
 	mutex           sync.Mutex
 	requests        []apiFirewallRequest
@@ -41,6 +42,7 @@ type apiFirewallPlatform struct {
 	statusCode      int
 	changeCode      int
 	changeDetail    string
+	changeAnswer    string
 }
 
 func newAPIFirewallPlatform(t *testing.T, currentFirewall string) (*apiFirewallPlatform, *client.Client) {
@@ -74,6 +76,10 @@ func newAPIFirewallPlatform(t *testing.T, currentFirewall string) (*apiFirewallP
 			if platform.changeCode != 0 {
 				writer.WriteHeader(platform.changeCode)
 				_ = json.NewEncoder(writer).Encode(map[string]string{"detail": platform.changeDetail})
+				return
+			}
+			if platform.changeAnswer != "" {
+				_, _ = writer.Write([]byte(platform.changeAnswer))
 				return
 			}
 			_ = json.NewEncoder(writer).Encode(map[string]any{
@@ -509,6 +515,72 @@ func TestManagedAPIFirewallSet_CarriesThePlatformsRefusal(t *testing.T) {
 	}
 	if strings.Contains(stdout, "API firewall of managed cluster") {
 		t.Errorf("a refused change printed a result:\n%s", stdout)
+	}
+}
+
+func TestManagedAPIFirewallSet_PrintsTheSettingOnlyWhenTheAnswerCarriesIt(t *testing.T) {
+	notKnown := "API firewall of managed cluster " + testClusterID +
+		": not known (the change was sent, but the platform's answer reported no setting). " +
+		"Check it with 'ankra cluster managed api-firewall get " + testClusterID + "'.\n"
+	for name, testCase := range map[string]struct {
+		answer string
+		want   string
+	}{
+		"with the setting": {
+			`{"cluster_id":"` + testClusterID + `","api_firewall":{"enabled":true,"allowed_networks":["203.0.113.0/24"]}}`,
+			"API firewall of managed cluster " + testClusterID + ": on (allowed: 203.0.113.0/24, the cluster's own nodes and Ankra)\n"},
+		"without the setting":      {`{"cluster_id":"` + testClusterID + `"}`, notKnown},
+		"with the setting as null": {`{"cluster_id":"` + testClusterID + `","api_firewall":null}`, notKnown},
+		"without the cluster":      {`{}`, notKnown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			platform, platformClient := newAPIFirewallPlatform(t, "")
+			platform.changeAnswer = testCase.answer
+			stdout, combined, runError := runAPIFirewall(t, platformClient, "",
+				apiFirewallSetArguments("--enabled=true", "--allowed-network", "203.0.113.0/24", "--yes")...)
+			if runError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", runError, combined)
+			}
+			if stdout != testCase.want {
+				t.Errorf("output = %q, want %q", stdout, testCase.want)
+			}
+			if strings.Contains(stdout, ": off") {
+				t.Errorf("a firewall that was just turned on is reported off:\n%s", stdout)
+			}
+			if changes := platform.sent(http.MethodPut); len(changes) != 1 {
+				t.Errorf("changes = %d, want 1", len(changes))
+			}
+		})
+	}
+}
+
+func TestManagedAPIFirewallSet_StructuredOutputOfAnAnswerWithoutTheSettingIsTheAnswer(t *testing.T) {
+	for name, answer := range map[string]string{
+		"absent": `{"cluster_id":"` + testClusterID + `","note":"accepted"}`,
+		"null":   `{"cluster_id":"` + testClusterID + `","api_firewall":null,"note":"accepted"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			platform, platformClient := newAPIFirewallPlatform(t, "")
+			platform.changeAnswer = answer
+			stdout, combined, runError := runAPIFirewall(t, platformClient, "",
+				apiFirewallSetArguments("--enabled=true", "--yes", "-o", "json")...)
+			if runError != nil {
+				t.Fatalf("execute failed: %v\noutput: %s", runError, combined)
+			}
+			var printed, sent map[string]any
+			if decodeError := json.Unmarshal([]byte(combined), &printed); decodeError != nil {
+				t.Fatalf("-o json is not JSON: %v\n%s", decodeError, combined)
+			}
+			_ = json.Unmarshal([]byte(answer), &sent)
+			printedKeys, _ := json.Marshal(printed)
+			sentKeys, _ := json.Marshal(sent)
+			if string(printedKeys) != string(sentKeys) {
+				t.Errorf("-o json = %s, want the platform's answer as it came: %s", printedKeys, sentKeys)
+			}
+			if strings.TrimSpace(stdout) != "" {
+				t.Errorf("-o json also printed the human line:\n%s", stdout)
+			}
+		})
 	}
 }
 

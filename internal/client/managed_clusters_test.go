@@ -678,8 +678,8 @@ func TestSetManagedAPIFirewall_PutsTheWholeSettingAndDecodesTheAnswer(t *testing
 	if len(receivedBody) != 2 {
 		t.Errorf("request body = %v, want only enabled and allowed_networks", receivedBody)
 	}
-	if result.ClusterID != "cluster-1" || !result.APIFirewall.Enabled {
-		t.Errorf("result = %+v, want cluster-1 with the firewall on", result)
+	if result.ClusterID != "cluster-1" || result.APIFirewall == nil || !result.APIFirewall.Enabled {
+		t.Fatalf("result = %+v, want cluster-1 with the firewall on", result)
 	}
 	if len(result.APIFirewall.AllowedNetworks) != 2 || result.APIFirewall.AllowedNetworks[0] != "203.0.113.0/24" {
 		t.Errorf("allowed networks = %v, want the platform's canonical form", result.APIFirewall.AllowedNetworks)
@@ -702,7 +702,7 @@ func TestSetManagedAPIFirewall_SendsAnEmptyListNotNull(t *testing.T) {
 					t.Fatalf("decode request body: %v", err)
 				}
 				rawBody = string(decoded)
-				jsonResponse(t, w, http.StatusOK, ManagedAPIFirewallResponse{ClusterID: "cluster-1", APIFirewall: firewall})
+				jsonResponse(t, w, http.StatusOK, ManagedAPIFirewallResponse{ClusterID: "cluster-1", APIFirewall: &firewall})
 			}
 			testClient := newTestClient(t, handler)
 
@@ -714,6 +714,32 @@ func TestSetManagedAPIFirewall_SendsAnEmptyListNotNull(t *testing.T) {
 			}
 			if firewall.Enabled != strings.Contains(rawBody, `"enabled":true`) {
 				t.Errorf("request body = %s, want enabled %v", rawBody, firewall.Enabled)
+			}
+		})
+	}
+}
+
+func TestSetManagedAPIFirewall_AnAnswerWithoutTheSettingIsNotReadAsOff(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent":        `{"cluster_id":"cluster-1"}`,
+		"null":          `{"cluster_id":"cluster-1","api_firewall":null}`,
+		"an empty body": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}
+			testClient := newTestClient(t, handler)
+
+			result, err := testClient.SetManagedAPIFirewall(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ManagedAPIFirewall{
+				Enabled: true, AllowedNetworks: []string{"203.0.113.0/24"},
+			})
+			if err != nil {
+				t.Fatalf("SetManagedAPIFirewall: %v", err)
+			}
+			if result.APIFirewall != nil {
+				t.Errorf("APIFirewall = %+v, want nil when the answer carries no setting", result.APIFirewall)
 			}
 		})
 	}

@@ -97,7 +97,11 @@ because they go through the cluster's Ankra agent.
 The change applies at once. Turning the firewall on, or taking a network off
 the list, cuts off every kubeconfig used from an address that is no longer
 listed, so the command asks first; --yes answers for you. Turning it off, or
-adding networks to the list, is not asked about.`,
+adding networks to the list, is not asked about.
+
+The command prints the setting the platform answered with. When the answer
+carries none it says the setting is not known, not that the firewall is off:
+read it with 'api-firewall get'.`,
 	Example: `  ankra cluster managed api-firewall set prod --enabled=true --allowed-network 203.0.113.0/24
   ankra cluster managed api-firewall set prod --enabled=true \
     --allowed-network 203.0.113.0/24,2001:db8::/48 --allowed-network 198.51.100.7 --yes
@@ -150,7 +154,12 @@ adding networks to the list, is not asked about.`,
 		if appliedClusterID == "" {
 			appliedClusterID = clusterID
 		}
-		fmt.Printf("API firewall of managed cluster %s: %s\n", appliedClusterID, managedAPIFirewallSummary(result.APIFirewall))
+		if result.APIFirewall == nil {
+			fmt.Printf("API firewall of managed cluster %s: not known (the change was sent, but the platform's answer reported no setting). "+
+				"Check it with 'ankra cluster managed api-firewall get %s'.\n", appliedClusterID, appliedClusterID)
+			return nil
+		}
+		fmt.Printf("API firewall of managed cluster %s: %s\n", appliedClusterID, managedAPIFirewallSummary(*result.APIFirewall))
 		return nil
 	},
 })
