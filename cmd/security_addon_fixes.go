@@ -110,8 +110,14 @@ func addonFixIntFlag(cmd *cobra.Command, name string, minimum int, maximum int) 
 	return value, nil
 }
 
-// parseAddonFixWindowDays reads --window-days as the platform does: day
-// names short (sat) or in full (Saturday), any case, each once, Monday first.
+// addonFixFullDayNames are the English day names --window-days takes
+// beside their three-letter forms, Sunday first like AddonFixWeekdays.
+var addonFixFullDayNames = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
+
+// parseAddonFixWindowDays reads --window-days: day names short (sat) or in
+// full (Saturday), any case, each once, Monday first as the platform stores
+// them. Only a real day name is taken: the platform would read any word
+// that starts with one ("satan") as that day.
 func parseAddonFixWindowDays(raw []string) ([]string, error) {
 	days := []string{}
 	for _, entry := range raw {
@@ -119,8 +125,8 @@ func parseAddonFixWindowDays(raw []string) ([]string, error) {
 		if short == "" {
 			continue
 		}
-		if len(short) > 3 && slices.Contains(client.AddonFixWeekdays, short[:3]) {
-			short = short[:3]
+		if full := slices.Index(addonFixFullDayNames, short); full >= 0 {
+			short = client.AddonFixWeekdays[full]
 		}
 		if !slices.Contains(client.AddonFixWeekdays, short) {
 			return nil, withExitCode(exitUsage, fmt.Errorf("--window-days: %q is not a day: use %s",
@@ -597,12 +603,15 @@ A cluster with no override is left as it is.
 	Example: `  ankra security addon-fixes cluster clear --cluster prod --reason "Back to the column"`,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		name, _ := cmd.Flags().GetString("cluster")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return withExitCode(exitUsage, errors.New("--cluster is required (a name or an id)"))
+		}
 		reason, reasonError := addonFixReasonFlag(cmd, true, "the override is removed")
 		if reasonError != nil {
 			return reasonError
 		}
-		name, _ := cmd.Flags().GetString("cluster")
-		name = strings.TrimSpace(name)
 		if confirmError := addonFixRequireConfirmable(cmd, "removing the override of cluster "+name); confirmError != nil {
 			return confirmError
 		}
@@ -834,11 +843,15 @@ the upgrades it would have started and the ones it would have left, with the
 rule that held each. --day is the last day (YYYY-MM-DD, UTC; today by
 default) and --days how many days up to it (1 to 31).
 
-A wait is listed only while the lane still holds it: one it recorded before
-it last finished judging the organisation is one it no longer holds. Before
-the lane has judged the organisation once, nothing says what waits. A
-cluster the lane does not judge (its column is not ankra_runs_it) shows no
-records; that does not mean nothing waits there.
+Each move (an add-on on a cluster, to one release) shows once, as the lane
+last recorded it in the window. A wait is listed only while the lane still
+holds it: a move whose last record is older than the lane's last judging of
+the organisation is one it no longer holds. Before the lane has judged the
+organisation once, nothing says what waits. A --day before today shows what
+the trial recorded it would have done on those days, each move as last
+recorded then, not what waits now. A cluster the lane does not judge (its
+column is not ankra_runs_it) shows no records; that does not mean nothing
+waits there.
 
 Needs security.read. -o json prints the platform's answer as it is.`,
 	Example: `  ankra security addon-fixes trial --days 7
@@ -869,7 +882,11 @@ Needs security.read. -o json prints the platform's answer as it is.`,
 		if rendered, renderError := renderStructured(cmd, trial); rendered || renderError != nil {
 			return renderError
 		}
-		renderAddonFixTrial(cmd.OutOrStdout(), trial)
+		// A window that ended before today is a record of those days, not of
+		// what waits now; one that ends today (the default) is judged against
+		// the lane's last judging.
+		isPast := options.Day != "" && trial.ToDay < time.Now().UTC().Format(time.DateOnly)
+		renderAddonFixTrial(cmd.OutOrStdout(), trial, isPast)
 		return nil
 	},
 }
@@ -880,64 +897,149 @@ func addonFixInstant(value string) (time.Time, bool) {
 	return instant, parseError == nil
 }
 
-// addonFixHeldWaits keeps the waits the lane still holds: the platform's
-// rule is that each carries an evaluated_at at or after last_judged_at,
-// compared as instants. With no judging on record, none is said.
-func addonFixHeldWaits(trial *client.AddonFixTrial) (held []client.AddonFixTrialRecord, isJudged bool) {
-	held = []client.AddonFixTrialRecord{}
-	if trial.LastJudgedAt == nil {
-		return held, false
-	}
-	judgedAt, isParsed := addonFixInstant(*trial.LastJudgedAt)
-	if !isParsed {
-		return held, false
-	}
-	for _, record := range trial.WouldWait {
-		if evaluatedAt, isEvaluated := addonFixInstant(record.EvaluatedAt); isEvaluated && !evaluatedAt.Before(judgedAt) {
-			held = append(held, record)
-		}
-	}
-	return held, true
+// addonFixTrialMove is a move (an add-on on a cluster, to one release) as the
+// lane last recorded it in the window: its newest record, and whether that
+// record came from the waits.
+type addonFixTrialMove struct {
+	record client.AddonFixTrialRecord
+	isWait bool
 }
 
-func renderAddonFixTrial(out io.Writer, trial *client.AddonFixTrial) {
+// addonFixTrialMoveKey names a move, as the web app keys it.
+func addonFixTrialMoveKey(record client.AddonFixTrialRecord) string {
+	return record.ClusterID + "|" + record.AddonResourceID + "|" + record.ToChartVersion
+}
+
+// addonFixTrialMoment is when the lane decided or last judged a record.
+func addonFixTrialMoment(record client.AddonFixTrialRecord) time.Time {
+	moment := record.EvaluatedAt
+	if record.DecidedAt != nil && *record.DecidedAt != "" {
+		moment = *record.DecidedAt
+	}
+	instant, _ := addonFixInstant(moment)
+	return instant
+}
+
+// addonFixTrialMoves folds the records to one per move, its newest in the
+// window (the later day, then the later moment), in the order the moves
+// first appear. The lane writes a wait again every day it still holds it,
+// so without the fold a move that waited all week would read as seven.
+func addonFixTrialMoves(trial *client.AddonFixTrial) []addonFixTrialMove {
+	moves := []addonFixTrialMove{}
+	index := map[string]int{}
+	for _, list := range []struct {
+		records []client.AddonFixTrialRecord
+		isWait  bool
+	}{{trial.WouldUpgrade, false}, {trial.WouldWait, true}} {
+		for _, record := range list.records {
+			move := addonFixTrialMove{record: record, isWait: list.isWait}
+			key := addonFixTrialMoveKey(record)
+			at, isSeen := index[key]
+			switch {
+			case !isSeen:
+				index[key] = len(moves)
+				moves = append(moves, move)
+			case record.Day > moves[at].record.Day ||
+				(record.Day == moves[at].record.Day && addonFixTrialMoment(record).After(addonFixTrialMoment(moves[at].record))):
+				moves[at] = move
+			}
+		}
+	}
+	return moves
+}
+
+// addonFixLastJudged is when the lane last finished judging the
+// organisation, false when it never has (or the time cannot be read).
+func addonFixLastJudged(trial *client.AddonFixTrial) (time.Time, bool) {
+	if trial.LastJudgedAt == nil {
+		return time.Time{}, false
+	}
+	return addonFixInstant(*trial.LastJudgedAt)
+}
+
+// addonFixIsHeld reports a wait the lane still holds: the platform's rule
+// is that its record carries an evaluated_at at or after last_judged_at,
+// compared as instants.
+func addonFixIsHeld(record client.AddonFixTrialRecord, judgedAt time.Time) bool {
+	evaluatedAt, isEvaluated := addonFixInstant(record.EvaluatedAt)
+	return isEvaluated && !evaluatedAt.Before(judgedAt)
+}
+
+// renderAddonFixTrial says what the lane would have done. Each move shows
+// once, as the lane last recorded it in the window. For a window that ends
+// today an upgrade is shown as recorded and a wait only while the lane still
+// holds it; with no judging on record, no wait is said. A window that ended
+// before today (isPast, --day in the past) is what the trial recorded it
+// would have done on those days, so every move's last record is shown and
+// none is judged against now.
+func renderAddonFixTrial(out io.Writer, trial *client.AddonFixTrial, isPast bool) {
+	const capped = "The list is cut at the platform's cap; narrow it with --days or --cluster."
 	_, _ = fmt.Fprintf(out, "What Ankra would have done, %s to %s (a trial: nothing was changed).\n", trial.FromDay, trial.ToDay)
 	if trial.RecordingSince == nil {
 		_, _ = fmt.Fprintln(out, "The trial has recorded nothing here yet.")
 	}
-	held, isJudged := addonFixHeldWaits(trial)
-	if isJudged {
+	judgedAt, isJudged := addonFixLastJudged(trial)
+	switch {
+	case isPast:
+		_, _ = fmt.Fprintf(out, "%s is a past day: this is what the trial recorded it would have done then, each move "+
+			"as last recorded, not what waits now.\n", trial.ToDay)
+	case isJudged:
 		_, _ = fmt.Fprintf(out, "Last judged %s.\n", formatTimeAgo(*trial.LastJudgedAt))
-	} else {
+	default:
 		_, _ = fmt.Fprintln(out, "Ankra has not judged the organisation yet, so this cannot say what waits: "+
 			"an empty list does not mean nothing is waiting.")
 	}
-	if len(trial.TrialClusterIDs) == 0 {
+	if !isPast && len(trial.TrialClusterIDs) == 0 {
 		_, _ = fmt.Fprintln(out, "Ankra judges none of the clusters this covers: no column they read is ankra_runs_it, "+
 			"so an empty list does not mean nothing waits there.")
 	}
 
-	_, _ = fmt.Fprintf(out, "\nWould have upgraded: %d\n", len(trial.WouldUpgrade))
-	renderAddonFixTrialRecords(out, trial.WouldUpgrade)
-	if trial.WouldUpgradeIsCapped {
-		_, _ = fmt.Fprintln(out, "The list is cut at the platform's cap; narrow it with --days or --cluster.")
+	upgrades, waits, released := []client.AddonFixTrialRecord{}, []client.AddonFixTrialRecord{}, 0
+	for _, move := range addonFixTrialMoves(trial) {
+		switch {
+		case !move.isWait:
+			upgrades = append(upgrades, move.record)
+		case isPast || (isJudged && addonFixIsHeld(move.record, judgedAt)):
+			waits = append(waits, move.record)
+		default:
+			released++
+		}
 	}
 
-	if !isJudged {
+	_, _ = fmt.Fprintf(out, "\nWould have upgraded: %d\n", len(upgrades))
+	renderAddonFixTrialRecords(out, upgrades)
+	if trial.WouldUpgradeIsCapped {
+		_, _ = fmt.Fprintln(out, capped)
+	}
+
+	if !isPast && !isJudged {
 		_, _ = fmt.Fprintln(out, "\nWould have waited: not known until Ankra has judged the organisation")
 		return
 	}
-	_, _ = fmt.Fprintf(out, "\nWould have waited: %d\n", len(held))
-	renderAddonFixTrialRecords(out, held)
-	if dropped := len(trial.WouldWait) - len(held); dropped > 0 {
-		_, _ = fmt.Fprintf(out, "%d %s from before the last judging %s no longer held and left out.\n", dropped,
-			pluralise(dropped, "wait", "waits"), pluralise(dropped, "is", "are"))
+	_, _ = fmt.Fprintf(out, "\nWould have waited: %d\n", len(waits))
+	renderAddonFixTrialRecords(out, waits)
+	if isPast {
+		if trial.WouldWaitIsCapped {
+			_, _ = fmt.Fprintln(out, capped)
+		}
+		return
+	}
+	if released > 0 {
+		_, _ = fmt.Fprintf(out, "%d %s that waited before the last judging %s no longer held and left out.\n", released,
+			pluralise(released, "move", "moves"), pluralise(released, "is", "are"))
 	}
 	// The platform keeps the newest waits, and a wait is written again every
 	// day, so the list is cut short of what the lane holds now only when the
-	// oldest wait it kept is still held, which is when every wait it kept is.
-	if trial.WouldWaitIsCapped && len(held) > 0 && len(held) == len(trial.WouldWait) {
-		_, _ = fmt.Fprintln(out, "The list is cut at the platform's cap; narrow it with --days or --cluster.")
+	// oldest wait it kept is still held.
+	var oldestAt time.Time
+	hasOldest := false
+	for _, record := range trial.WouldWait {
+		if evaluatedAt, isRead := addonFixInstant(record.EvaluatedAt); isRead && (!hasOldest || evaluatedAt.Before(oldestAt)) {
+			oldestAt, hasOldest = evaluatedAt, true
+		}
+	}
+	if trial.WouldWaitIsCapped && hasOldest && !oldestAt.Before(judgedAt) {
+		_, _ = fmt.Fprintln(out, capped)
 	}
 }
 

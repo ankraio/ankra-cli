@@ -202,6 +202,8 @@ func TestSecurityAddonFixesRefusesBadFlagsBeforeSending(t *testing.T) {
 		{"security", "addon-fixes", "set", "--max-upgrades-per-day", "0"},
 		{"security", "addon-fixes", "set", "--max-upgrades-per-day", "11"},
 		{"security", "addon-fixes", "set", "--window-days", "funday", "--window-start-hour", "2", "--window-hours", "4"},
+		{"security", "addon-fixes", "set", "--window-days", "satan", "--window-start-hour", "2", "--window-hours", "4"},
+		{"security", "addon-fixes", "set", "--window-days", "mond", "--window-start-hour", "2", "--window-hours", "4"},
 		{"security", "addon-fixes", "set", "--window-days", "sat", "--window-start-hour", "24", "--window-hours", "4"},
 		{"security", "addon-fixes", "set", "--window-days", "sat", "--window-start-hour", "2", "--window-hours", "0"},
 		{"security", "addon-fixes", "set", "--window-days", "sat", "--window-start-hour", "2", "--window-hours", "13"},
@@ -224,6 +226,23 @@ func TestSecurityAddonFixesRefusesBadFlagsBeforeSending(t *testing.T) {
 	}
 	if requests := recorder.seen(); len(requests) != 0 {
 		t.Fatalf("a refused command sent %d requests: %+v", len(requests), requests)
+	}
+}
+
+func TestSecurityAddonFixesClusterClearNamesAMissingClusterFirst(t *testing.T) {
+	recorder := newOrganisationParityServer(t, map[string]string{})
+	for _, arguments := range [][]string{
+		{"security", "addon-fixes", "cluster", "clear", "--reason", "Back to the column"},
+		{"security", "addon-fixes", "cluster", "clear"},
+	} {
+		_, _, runError := runOrganisationParityCommand(t, "", arguments...)
+		if runError == nil || exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--cluster is required") {
+			t.Fatalf("%q with no terminal must say --cluster is required first (exit %d), got %v (exit %d)", arguments,
+				exitUsage, runError, exitCodeFor(runError))
+		}
+	}
+	if requests := recorder.seen(); len(requests) != 0 {
+		t.Fatalf("a refused clear sent %d requests", len(requests))
 	}
 }
 
@@ -482,34 +501,76 @@ func TestSecurityAddonFixesJSONPrintsThePlatformsAnswerAsItIs(t *testing.T) {
 	}
 }
 
-func TestSecurityAddonFixesTrialListsOnlyTheWaitsTheLaneStillHolds(t *testing.T) {
+// addonFixTrialRecord is one trial record of a move on the test cluster:
+// the add-on (its resource id and name), the release, the day and when the
+// lane judged it.
+func addonFixTrialRecord(addon string, version string, day string, evaluatedAt string, reason string) string {
+	return `{"day": "` + day + `", "cluster_id": "` + testClusterID + `", "cluster_name": "staging",
+        "addon_resource_id": "res-` + addon + `", "addon_name": "` + addon + `", "chart_name": "` + addon + `",
+        "to_chart_version": "` + version + `", "reason": "` + reason + `", "evaluated_at": "` + evaluatedAt + `"}`
+}
+
+func TestSecurityAddonFixesTrialShowsEachMoveOnceAndAWaitWhileItIsHeld(t *testing.T) {
+	// cert-manager waited every day and still does (today's record is at the
+	// last judging, written with an offset); loki last waited on the 17th, so
+	// the lane let it go; traefik waited on the 17th and was upgraded on the
+	// 18th.
 	recorder := newOrganisationParityServer(t, map[string]string{"GET " + addonFixTrialPath: `{
         "from_day": "2026-12-13", "to_day": "2026-12-19", "cluster_id": null, "recording_since": "2026-12-14",
         "last_judged_at": "2026-12-19T09:50:00Z", "trial_cluster_ids": ["` + testClusterID + `"],
-        "would_upgrade": [{"day": "2026-12-19", "cluster_name": "staging", "addon_name": "traefik",
-            "to_chart_version": "39.0.1", "reason": "Every check was clear.", "evaluated_at": "2026-12-19T09:50:00Z"}],
+        "would_upgrade": [` + addonFixTrialRecord("traefik", "39.0.1", "2026-12-18", "2026-12-18T09:50:00Z", "Every check was clear.") + `],
         "would_upgrade_is_capped": false,
         "would_wait": [
-            {"day": "2026-12-19", "cluster_name": "staging", "addon_name": "cert-manager", "to_chart_version": "1.16.2",
-             "reason": "Outside the maintenance window.", "evaluated_at": "2026-12-19T10:50:00+01:00"},
-            {"day": "2026-12-17", "cluster_name": "staging", "addon_name": "loki", "to_chart_version": "6.1.0",
-             "reason": "Waits for a person.", "evaluated_at": "2026-12-17T09:50:00Z"}],
+            ` + addonFixTrialRecord("cert-manager", "1.16.2", "2026-12-19", "2026-12-19T10:50:00+01:00", "Outside the window today.") + `,
+            ` + addonFixTrialRecord("cert-manager", "1.16.2", "2026-12-18", "2026-12-18T09:50:00Z", "Outside the window yesterday.") + `,
+            ` + addonFixTrialRecord("cert-manager", "1.16.2", "2026-12-17", "2026-12-17T09:50:00Z", "Outside the window before.") + `,
+            ` + addonFixTrialRecord("loki", "6.1.0", "2026-12-17", "2026-12-17T09:50:00Z", "Waits for a person.") + `,
+            ` + addonFixTrialRecord("traefik", "39.0.1", "2026-12-17", "2026-12-17T09:50:00Z", "Rehearsal pending.") + `],
         "would_wait_is_capped": true}`})
-	stdout, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "trial", "--days", "7",
-		"--day", "2026-12-19")
+	stdout, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "trial", "--days", "7")
 	if runError != nil {
 		t.Fatalf("trial failed: %v", runError)
 	}
-	if request := recorder.last(t); request.query != "day=2026-12-19&days=7" {
+	if request := recorder.last(t); request.query != "days=7" {
 		t.Fatalf("request = %+v", request)
 	}
 	assertContainsAll(t, stdout, []string{"2026-12-13 to 2026-12-19 (a trial: nothing was changed)",
 		"Would have upgraded: 1", "traefik", "39.0.1", "Every check was clear.",
-		"Would have waited: 1", "cert-manager", "Outside the maintenance window.",
-		"1 wait from before the last judging is no longer held"})
-	for _, unwanted := range []string{"loki", "Waits for a person.", "judges none", "not judged", "cut at the platform's cap"} {
+		"Would have waited: 1", "cert-manager", "Outside the window today.",
+		"1 move that waited before the last judging is no longer held"})
+	for _, unwanted := range []string{"Outside the window yesterday.", "Outside the window before.", "loki",
+		"Waits for a person.", "Rehearsal pending.", "judges none", "not judged", "cut at the platform's cap", "past day"} {
 		if strings.Contains(stdout, unwanted) {
 			t.Fatalf("the trial said %q:\n%s", unwanted, stdout)
+		}
+	}
+}
+
+func TestSecurityAddonFixesTrialOfAPastDayShowsWhatItRecordedThen(t *testing.T) {
+	recorder := newOrganisationParityServer(t, map[string]string{"GET " + addonFixTrialPath: `{
+        "from_day": "2026-11-30", "to_day": "2026-12-01", "cluster_id": null, "recording_since": "2026-11-20",
+        "last_judged_at": "2026-12-19T09:50:00Z", "trial_cluster_ids": [],
+        "would_upgrade": [], "would_upgrade_is_capped": false,
+        "would_wait": [
+            ` + addonFixTrialRecord("cert-manager", "1.16.2", "2026-12-01", "2026-12-01T09:50:00Z", "Outside the window on the 1st.") + `,
+            ` + addonFixTrialRecord("cert-manager", "1.16.2", "2026-11-30", "2026-11-30T09:50:00Z", "Outside the window on the 30th.") + `,
+            ` + addonFixTrialRecord("loki", "6.1.0", "2026-11-30", "2026-11-30T09:50:00Z", "Waits for a person.") + `],
+        "would_wait_is_capped": true}`})
+	stdout, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "trial", "--day", "2026-12-01",
+		"--days", "2")
+	if runError != nil {
+		t.Fatalf("trial failed: %v", runError)
+	}
+	if request := recorder.last(t); request.query != "day=2026-12-01&days=2" {
+		t.Fatalf("request = %+v", request)
+	}
+	assertContainsAll(t, stdout, []string{"2026-12-01 is a past day: this is what the trial recorded it would have done then",
+		"Would have upgraded: 0", "Would have waited: 2", "cert-manager", "Outside the window on the 1st.", "loki",
+		"Waits for a person.", "The list is cut at the platform's cap"})
+	for _, unwanted := range []string{"Outside the window on the 30th.", "no longer held", "judges none", "not judged",
+		"Last judged"} {
+		if strings.Contains(stdout, unwanted) {
+			t.Fatalf("the trial of a past day said %q:\n%s", unwanted, stdout)
 		}
 	}
 }
