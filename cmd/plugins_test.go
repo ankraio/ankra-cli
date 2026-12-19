@@ -131,3 +131,75 @@ func TestPluginsListsWhatWouldRun(t *testing.T) {
 		t.Errorf("a plugin behind a built-in must be called out:\n%s", stderr.String())
 	}
 }
+
+func TestDispatchExternalPluginRefusesWhatEveryUserCanReplace(t *testing.T) {
+	testCases := map[string]func(t *testing.T, binDir string) string{
+		"writable file": func(t *testing.T, binDir string) string {
+			path := filepath.Join(binDir, "ankra-hello")
+			if err := os.Chmod(path, 0o757); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		},
+		"writable directory": func(t *testing.T, binDir string) string {
+			if err := os.Chmod(binDir, 0o777|os.ModeSticky); err != nil {
+				t.Fatal(err)
+			}
+			return binDir
+		},
+		"link into a writable directory": func(t *testing.T, binDir string) string {
+			targetDir := t.TempDir()
+			if err := os.Rename(filepath.Join(binDir, "ankra-hello"), filepath.Join(targetDir, "hello")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(targetDir, "hello"), filepath.Join(binDir, "ankra-hello")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(targetDir, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			return targetDir
+		},
+	}
+	for name, loosen := range testCases {
+		t.Run(name, func(t *testing.T) {
+			binDir, log := pluginTestEnvironment(t)
+			writePluginScript(t, binDir, "ankra-hello", "untrusted")
+			loosened := loosen(t, binDir)
+
+			if handled, exitCode := dispatchExternalPlugin([]string{"hello"}); !handled || exitCode != 1 {
+				t.Errorf("handled=%v exit=%d, want a refusal exiting 1", handled, exitCode)
+			}
+			if content, _ := os.ReadFile(log); len(content) != 0 {
+				t.Errorf("the plugin must not run, got %q", content)
+			}
+			trustError := pluginTrustError(filepath.Join(binDir, "ankra-hello"))
+			if trustError == nil || !strings.Contains(trustError.Error(), filepath.Base(loosened)) {
+				t.Errorf("the refusal must name %s, got %v", loosened, trustError)
+			}
+		})
+	}
+}
+
+func TestAnkraDirectoryIsCreatedPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no mode bits")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := saveSelectedOrganisation(SelectedOrganisation{}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{
+		filepath.Join(home, ".ankra"):                      0o700,
+		filepath.Join(home, ".ankra", "organisation.json"): 0o600,
+	} {
+		info, statError := os.Stat(path)
+		if statError != nil {
+			t.Fatal(statError)
+		}
+		if mode := info.Mode().Perm(); mode != want {
+			t.Errorf("%s has mode %o, want %o", path, mode, want)
+		}
+	}
+}

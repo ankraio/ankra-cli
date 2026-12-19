@@ -48,6 +48,10 @@ func dispatchExternalPlugin(arguments []string) (bool, int) {
 	if path == "" {
 		return false, 0
 	}
+	if trustError := pluginTrustError(path); trustError != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "not running %s: %v\n", path, trustError)
+		return true, 1
+	}
 	command := exec.Command(path, arguments[consumed:]...)
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
@@ -159,6 +163,30 @@ func isExecutableFile(path string) bool {
 	return info.Mode()&0o111 != 0
 }
 
+// pluginTrustError says why a plugin must not run: its file, or the directory
+// it is found in or links to, can be written by every user of the machine, so
+// another user could have put it there or replaced it. Windows has no such
+// mode bits and is not checked.
+func pluginTrustError(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	resolvedPath, resolveError := filepath.EvalSymlinks(path)
+	if resolveError != nil {
+		return resolveError
+	}
+	for _, candidate := range []string{filepath.Dir(path), filepath.Dir(resolvedPath), resolvedPath} {
+		info, statError := os.Stat(candidate)
+		if statError != nil {
+			return statError
+		}
+		if info.Mode().Perm()&0o002 != 0 {
+			return fmt.Errorf("every user of this machine can write to %s; run 'chmod o-w %s' if you trust the plugin", candidate, shellQuote(candidate))
+		}
+	}
+	return nil
+}
+
 // discoveredPlugin is one plugin as `ankra plugins` reports it.
 type discoveredPlugin struct {
 	Name    string `json:"name" yaml:"name"`
@@ -181,7 +209,9 @@ ANKRA_CLI_VERSION in its environment; its exit code is the CLI's. Built-in
 commands always win, and multi-word names resolve longest first, so
 'ankra foo bar' prefers ankra-foo-bar over ankra-foo.
 
-Plugins run with your permissions; install only ones you trust. Executables
+Plugins run with your permissions; install only ones you trust. A plugin
+that every user of the machine can write to, or whose directory they can, is
+not run (exit 1), because any of them could have replaced it. Executables
 named ankra-module-<name> are migrate modules, a separate mechanism listed
 by 'ankra migrate modules', and ankra-cli - the CLI's own release binary -
 is never a plugin.`,
@@ -218,6 +248,8 @@ func runPlugins(cmd *cobra.Command, _ []string) error {
 	for _, plugin := range plugins {
 		if plugin.Shadowed {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is shadowed by the built-in command %q and will never run\n", plugin.Path, plugin.Command)
+		} else if trustError := pluginTrustError(plugin.Path); trustError != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s will not run: %v\n", plugin.Path, trustError)
 		}
 	}
 	return nil

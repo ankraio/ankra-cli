@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- **The CLI no longer runs a plugin that every user of the machine can replace.** When an `ankra-<command>` executable, or the directory it is found in or links to, is writable by everyone, `ankra <command>` names the path and the `chmod` that fixes it and exits 1, and `ankra plugins` warns about it. Windows is not checked.
+- **`~/.ankra` is created readable by you alone.** Some commands created it, and the selected organisation in `organisation.json`, readable by other users of the machine when they ran first. Tokens were already in files only you can read. A directory that already exists keeps its mode: `chmod 700 ~/.ankra` tightens it.
+
 ## v0.113.0 - 2026-12-18
 
 ### Added
