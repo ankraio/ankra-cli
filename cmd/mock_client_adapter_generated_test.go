@@ -810,6 +810,14 @@ func (m mockClientAdapter) CreateAPIToken(a0 client.CreateAPITokenRequest) (*cli
 	}
 	return baseMock{}.CreateAPIToken(a0)
 }
+func (m mockClientAdapter) CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
+	if target, ok := m.target.(interface {
+		CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error)
+	}); ok {
+		return target.CreateAddonFixHold(a0)
+	}
+	return baseMock{}.CreateAddonFixHold(a0)
+}
 func (m mockClientAdapter) CreateAlertDestination(a0 client.CreateAlertDestinationRequest) (*client.AlertDestination, error) {
 	if target, ok := m.target.(interface {
 		CreateAlertDestination(a0 client.CreateAlertDestinationRequest) (*client.AlertDestination, error)
@@ -2819,6 +2827,30 @@ func (m mockClientAdapter) GetAddonByName(a0 string, a1 string) (*client.Cluster
 		return target.GetAddonByName(a0, a1)
 	}
 	return baseMock{}.GetAddonByName(a0, a1)
+}
+func (m mockClientAdapter) GetAddonFixCluster(a0 string) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixCluster(a0 string) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.GetAddonFixCluster(a0)
+	}
+	return baseMock{}.GetAddonFixCluster(a0)
+}
+func (m mockClientAdapter) GetAddonFixSetting() (*client.AddonFixSetting, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixSetting() (*client.AddonFixSetting, error)
+	}); ok {
+		return target.GetAddonFixSetting()
+	}
+	return baseMock{}.GetAddonFixSetting()
+}
+func (m mockClientAdapter) GetAddonFixTrial(a0 client.AddonFixTrialOptions) (*client.AddonFixTrial, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixTrial(a0 client.AddonFixTrialOptions) (*client.AddonFixTrial, error)
+	}); ok {
+		return target.GetAddonFixTrial(a0)
+	}
+	return baseMock{}.GetAddonFixTrial(a0)
 }
 func (m mockClientAdapter) GetAddonSettings(a0 string, a1 string) (*client.GetAddonSettingsResponse, error) {
 	if target, ok := m.target.(interface {
@@ -5804,6 +5836,14 @@ func (m mockClientAdapter) ListAPITokens() ([]client.APIToken, error) {
 	}
 	return baseMock{}.ListAPITokens()
 }
+func (m mockClientAdapter) ListAddonFixHolds(a0 string) (*client.AddonFixHoldsResponse, error) {
+	if target, ok := m.target.(interface {
+		ListAddonFixHolds(a0 string) (*client.AddonFixHoldsResponse, error)
+	}); ok {
+		return target.ListAddonFixHolds(a0)
+	}
+	return baseMock{}.ListAddonFixHolds(a0)
+}
 func (m mockClientAdapter) ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error)
@@ -7946,6 +7986,14 @@ func (m mockClientAdapter) OvhNodeConsoleLog(a0 context.Context, a1 string, a2 s
 	}
 	return baseMock{}.OvhNodeConsoleLog(a0, a1, a2)
 }
+func (m mockClientAdapter) PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
+	if target, ok := m.target.(interface {
+		PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error)
+	}); ok {
+		return target.PatchAddonFixSetting(a0)
+	}
+	return baseMock{}.PatchAddonFixSetting(a0)
+}
 func (m mockClientAdapter) PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error) {
 	if target, ok := m.target.(interface {
 		PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error)
@@ -8429,6 +8477,22 @@ func (m mockClientAdapter) ReleasePipelineTestQuarantine(a0 context.Context, a1 
 		return target.ReleasePipelineTestQuarantine(a0, a1, a2, a3)
 	}
 	return baseMock{}.ReleasePipelineTestQuarantine(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) RemoveAddonFixClusterOverride(a0 string, a1 string) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		RemoveAddonFixClusterOverride(a0 string, a1 string) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.RemoveAddonFixClusterOverride(a0, a1)
+	}
+	return baseMock{}.RemoveAddonFixClusterOverride(a0, a1)
+}
+func (m mockClientAdapter) RemoveAddonFixHold(a0 string, a1 string) (*client.AddonFixHold, error) {
+	if target, ok := m.target.(interface {
+		RemoveAddonFixHold(a0 string, a1 string) (*client.AddonFixHold, error)
+	}); ok {
+		return target.RemoveAddonFixHold(a0, a1)
+	}
+	return baseMock{}.RemoveAddonFixHold(a0, a1)
 }
 func (m mockClientAdapter) RemoveApplicationDeployment(a0 context.Context, a1 string, a2 client.RemoveApplicationDeploymentRequest) (*client.RemoveApplicationDeploymentResult, error) {
 	if target, ok := m.target.(interface {
@@ -9435,6 +9499,14 @@ func (m mockClientAdapter) SetAIRemediationSlackWebhook(a0 *string, a1 string) (
 		return target.SetAIRemediationSlackWebhook(a0, a1)
 	}
 	return baseMock{}.SetAIRemediationSlackWebhook(a0, a1)
+}
+func (m mockClientAdapter) SetAddonFixClusterOverride(a0 string, a1 client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		SetAddonFixClusterOverride(a0 string, a1 client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.SetAddonFixClusterOverride(a0, a1)
+	}
+	return baseMock{}.SetAddonFixClusterOverride(a0, a1)
 }
 func (m mockClientAdapter) SetAlertRuleEnabled(a0 string, a1 bool) (*client.AlertRule, error) {
 	if target, ok := m.target.(interface {
