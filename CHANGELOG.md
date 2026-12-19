@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster inventory <cluster> --namespace <namespace>` shows every object in up to 20 namespaces and how each would become part of a Stack.** It is listed in help now that Namespaces to a Stack is open to every organisation. Each object gets one verdict, `managed`, `other_owner`, `data`, `part_of_release`, `generated`, `secret`, `shared` or `loose`, with the evidence for it. The counts per verdict come first, then the objects grouped by verdict, the namespaces' Helm releases, and under `Not read` every type that could not be read, with the reason: none of its objects is listed, so its absence does not mean the namespace has none. Secrets are shown by key name only, from the platform's synced copy; their values are never read. The command reads every page into one answer (`--page-size` sets the page size, `-o json` prints the whole answer) and changes nothing on the cluster. Name the namespaces with `--namespace`, repeated or comma-separated; none, or more than 20, exits 2. It needs `kubernetes.read` on the cluster, and a platform that does not offer Namespaces to a Stack to your organisation answers not found (exit 3).
+
 ## v0.113.0 - 2026-12-18
 
 ### Added
