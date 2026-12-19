@@ -405,22 +405,31 @@ const shortCommitLength = 12
 // stackVersionSource renders where a stack member's version came from, as the
 // platform recorded it: the channel the write arrived on and, where the write
 // carries a reason, the reason and what it refers to. A version with no
-// provenance record prints "-".
+// provenance record prints "-", and a record that names a reason but no
+// channel prints the reason alone.
 func stackVersionSource(provenance map[string]any) string {
 	channel := getNestedString(provenance, "channel")
 	reasonKind := getNestedString(provenance, "reason", "kind")
 	reference := getNestedString(provenance, "reason", "reference")
-	source := channel
-	switch {
-	case reasonKind == "git_commit" && reference != "":
+	if reasonKind == "" {
+		return valueOrDashString(channel)
+	}
+	isCommit := reasonKind == "git_commit" && reference != ""
+	if isCommit {
+		reasonKind = "commit"
 		if len(reference) > shortCommitLength {
 			reference = reference[:shortCommitLength]
 		}
-		source = strings.TrimSpace(channel + " commit " + reference)
-	case reasonKind != "":
-		source = strings.TrimSpace(fmt.Sprintf("%s (%s)", channel, strings.TrimSpace(reasonKind+" "+reference)))
 	}
-	return valueOrDashString(source)
+	reason := strings.TrimSpace(reasonKind + " " + reference)
+	switch {
+	case channel == "":
+		return reason
+	case isCommit:
+		return channel + " " + reason
+	default:
+		return fmt.Sprintf("%s (%s)", channel, reason)
+	}
 }
 
 // resolveClusterID resolves a cluster name or ID to a cluster ID.

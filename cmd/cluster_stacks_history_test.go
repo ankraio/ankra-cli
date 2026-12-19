@@ -129,6 +129,19 @@ func TestStackVersionSource(t *testing.T) {
 			provenance: map[string]any{"channel": "cli", "reason": map[string]any{"kind": "rollback"}},
 			want:       "cli (rollback)",
 		},
+		{name: "empty_record", provenance: map[string]any{}, want: "-"},
+		{
+			name:       "reason_without_a_channel",
+			provenance: map[string]any{"reason": map[string]any{"kind": "rollback"}},
+			want:       "rollback",
+		},
+		{
+			name: "commit_without_a_channel",
+			provenance: map[string]any{
+				"reason": map[string]any{"kind": "git_commit", "reference": stackHistoryCommit},
+			},
+			want: "commit 4f2a9c1e7b3d",
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
