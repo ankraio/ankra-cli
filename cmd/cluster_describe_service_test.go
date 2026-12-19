@@ -141,6 +141,35 @@ func TestGetKindWithoutAListingPointsAtGetResources(t *testing.T) {
 	}
 }
 
+func TestGetSubcommandFlagErrorsAreTheRootCommandsOwn(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	mock := newDebugVerbsMock()
+	setMockClient(t, mock)
+
+	for _, arguments := range [][]string{
+		{"cluster", "get", "pods", "--bogus"},
+		{"cluster", "get", "services", "--bogus"},
+		{"cluster", "get", "endpoints", "--bogus"},
+		{"cluster", "get", "resources", "pvc", "--bogus"},
+	} {
+		t.Run(strings.Join(arguments, " "), func(t *testing.T) {
+			_, executeError := executeCommand(arguments...)
+			if executeError == nil {
+				t.Fatal("an unknown flag must fail")
+			}
+			if got := exitCodeFor(executeError); got != exitUsage {
+				t.Errorf("exit code = %d, want %d", got, exitUsage)
+			}
+			if got := executeError.Error(); got != "unknown flag: --bogus" {
+				t.Errorf("error = %q, want cobra's own text with nothing added", got)
+			}
+		})
+	}
+	if len(mock.requests) != 0 {
+		t.Errorf("nothing should be read, got %d requests", len(mock.requests))
+	}
+}
+
 func TestDescribeServiceShowsPortsSelectorAndEndpoints(t *testing.T) {
 	writeSelectedClusterJSON(t)
 	resetCommandFlags(t, clusterDescribeCmd)
