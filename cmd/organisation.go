@@ -356,12 +356,12 @@ func saveSelectedOrganisation(org SelectedOrganisation) error {
 	if err != nil {
 		return err
 	}
-	if writeError := os.WriteFile(path, data, 0o600); writeError != nil {
-		return writeError
-	}
 	// WriteFile keeps the mode of a file that exists, and earlier versions
-	// wrote this one 0644.
-	return os.Chmod(path, 0o600)
+	// wrote this one 0644: tighten it before the new contents go in.
+	if chmodError := os.Chmod(path, 0o600); chmodError != nil && !os.IsNotExist(chmodError) {
+		return chmodError
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func loadSelectedOrganisation() (SelectedOrganisation, error) {

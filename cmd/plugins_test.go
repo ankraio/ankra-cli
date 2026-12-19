@@ -147,6 +147,20 @@ func TestDispatchExternalPluginRefusesWhatEveryUserCanReplace(t *testing.T) {
 			}
 			return binDir
 		},
+		"writable parent directory": func(t *testing.T, binDir string) string {
+			parent := t.TempDir()
+			nested := filepath.Join(parent, "bin")
+			if err := os.Rename(binDir, nested); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(nested, binDir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(parent, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			return parent
+		},
 		"link into a writable directory": func(t *testing.T, binDir string) string {
 			targetDir := t.TempDir()
 			if err := os.Rename(filepath.Join(binDir, "ankra-hello"), filepath.Join(targetDir, "hello")); err != nil {
@@ -225,5 +239,23 @@ func TestSavingTheOrganisationTightensAnExistingFile(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0o600 {
 		t.Errorf("an existing organisation.json has mode %o after a save, want 600", mode)
+	}
+}
+
+func TestPluginTrustAcceptsAStickyParentDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no mode bits")
+	}
+	parent := t.TempDir()
+	binDir := filepath.Join(parent, "bin")
+	if err := os.Mkdir(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePluginScript(t, binDir, "ankra-hello", "trusted")
+	if err := os.Chmod(parent, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if trustError := pluginTrustError(filepath.Join(binDir, "ankra-hello")); trustError != nil {
+		t.Errorf("a sticky parent such as /tmp stops other users renaming the directory, got %v", trustError)
 	}
 }
