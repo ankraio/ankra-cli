@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra security addon-fixes` reads and changes "Security fixes for add-ons": who upgrades an installed add-on to the release that clears its vulnerabilities.** `get` shows each column's level (`you_run_it`, `together` or `ankra_runs_it`; the production column also covers every cluster not confirmed as non-production) and the limits: the maintenance window, the severity floor, the rehearsal hours on a non-production cluster before production, and the daily cap per cluster. `set` changes only the flags you give (`--production-level`, `--non-production-level`, `--severity-floor`, `--rehearsal-hours`, `--max-upgrades-per-day`, `--window-days` with `--window-start-hour` and `--window-hours`, or `--clear-window`) and keeps the rest. Raising a column to `ankra_runs_it` lets Ankra upgrade add-ons on its own, so it asks first (`--yes` answers for you, and with no terminal it exits 2 unless `--yes` is given), and the platform takes it only from an organisation owner or admin. `cluster get|set|clear --cluster <name|id>` shows and changes one cluster's level, which can only be stricter than its column. `clear` needs `--reason`, and so does a `set` that leaves the cluster at `ankra_runs_it` where it was not. `holds list|add|remove` keeps a chart from being upgraded automatically across the organisation or on one cluster (`remove` needs `--reason`). `trial` shows what the automatic lane would have done while it runs as a trial, which changes nothing (`--day`, `--days`, `--cluster`). Reasons are kept in the audit log, and a missing `--reason` exits 2 before anything is sent. `-o json` prints the platform's answers as they are. Reading needs security.read and changing needs security.manage; a platform without the setting says it does not serve it yet.
+
 ## v0.113.0 - 2026-12-18
 
 ### Added
