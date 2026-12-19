@@ -131,10 +131,11 @@ var securityAddonFixesSetCmd = &cobra.Command{
 ` + addonFixLevelsHelp + `
 
 Raising a column to ankra_runs_it lets Ankra upgrade add-ons on its own on
-every cluster that column covers, so it asks first (--yes answers for you).
+every cluster that column covers, so it needs --reason (kept in the audit
+log) and asks first (--yes answers for you).
 
 ` + addonFixPermissionHelp,
-	Example: `  ankra security addon-fixes set --non-production-level ankra_runs_it
+	Example: `  ankra security addon-fixes set --non-production-level ankra_runs_it --reason "Staging may patch itself"
   ankra security addon-fixes set --window-days sat,sun --window-start-hour 2 --window-hours 4
   ankra security addon-fixes set --clear-window --max-upgrades-per-day 1`,
 	Args: cobra.NoArgs,
@@ -211,7 +212,13 @@ func runSecurityAddonFixesSet(cmd *cobra.Command, args []string) error {
 		policy.MaintenanceWindow = &client.AddonFixMaintenanceWindow{Days: days, StartHourUTC: startHour, DurationHours: duration}
 	}
 
+	reason, _ := flags.GetString("reason")
 	if raised := addonFixRaisedColumns(current.AddonFixPolicy, policy); len(raised) > 0 {
+		if strings.TrimSpace(reason) == "" {
+			return withExitCode(exitUsage, fmt.Errorf(
+				"raising %s to ankra_runs_it needs --reason: say in one line why; it is kept in the audit log",
+				strings.Join(raised, " and ")))
+		}
 		yes, _ := flags.GetBool("yes")
 		if !yes && !promptIsInteractive(cmd.InOrStdin()) {
 			return withExitCode(exitUsage, fmt.Errorf(
@@ -231,7 +238,7 @@ func runSecurityAddonFixesSet(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	saved, updateError := apiClient.UpdateAddonFixSetting(policy)
+	saved, updateError := apiClient.UpdateAddonFixSetting(policy, reason)
 	if updateError != nil {
 		return addonFixRouteError("changing the add-on fix setting", updateError)
 	}
@@ -642,6 +649,7 @@ func init() {
 	setFlags.Int("window-hours", 0, "Maintenance window length in hours")
 	setFlags.Bool("clear-window", false, "Remove the maintenance window: any hour")
 	setFlags.BoolP("yes", "y", false, "Skip the confirmation prompt when raising a column to ankra_runs_it")
+	setFlags.String("reason", "", "Why, in one line, kept in the audit log; required when a column is raised to ankra_runs_it")
 
 	for _, command := range []*cobra.Command{securityAddonFixesClusterGetCmd, securityAddonFixesClusterSetCmd,
 		securityAddonFixesClusterClearCmd} {

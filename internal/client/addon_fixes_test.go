@@ -36,12 +36,18 @@ func TestUpdateAddonFixSettingSendsTheWholeSettingWithANullWindow(t *testing.T) 
 	apiClient := newTerminalRecordingTestServer(t, http.StatusOK, addonFixSettingFixture, &recorded)
 	if _, requestError := apiClient.UpdateAddonFixSetting(AddonFixPolicy{ProductionLevel: "together",
 		NonProductionLevel: "ankra_runs_it", SeverityFloor: "high", ProductionRehearsalHours: 24,
-		MaxUpgradesPerClusterPerDay: 2}); requestError != nil {
+		MaxUpgradesPerClusterPerDay: 2}, ""); requestError != nil {
 		t.Fatalf("unexpected error: %v", requestError)
 	}
 	window, hasWindow := recorded.body["maintenance_window"]
 	if recorded.method != http.MethodPut || !hasWindow || window != nil || len(recorded.body) != 6 {
-		t.Fatalf("request = %+v; want a PUT of all six fields with the window as null", recorded)
+		t.Fatalf("request = %+v; want a PUT of all six fields with the window as null and no reason", recorded)
+	}
+	if _, requestError := apiClient.UpdateAddonFixSetting(AddonFixPolicy{}, "Staging may patch itself"); requestError != nil {
+		t.Fatalf("unexpected error: %v", requestError)
+	}
+	if recorded.body["reason"] != "Staging may patch itself" {
+		t.Fatalf("request = %+v; want the reason in the body", recorded)
 	}
 }
 

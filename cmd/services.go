@@ -122,7 +122,7 @@ type APIClient interface {
 	GetClusterTerminalRecording(clusterID string) (*client.ClusterTerminalRecording, error)
 	UpdateClusterTerminalRecording(clusterID string, update client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error)
 	GetAddonFixSetting() (*client.AddonFixSetting, error)
-	UpdateAddonFixSetting(policy client.AddonFixPolicy) (*client.AddonFixSetting, error)
+	UpdateAddonFixSetting(policy client.AddonFixPolicy, reason string) (*client.AddonFixSetting, error)
 	GetAddonFixCluster(clusterID string) (*client.AddonFixCluster, error)
 	SetAddonFixClusterOverride(clusterID string, update client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error)
 	RemoveAddonFixClusterOverride(clusterID string, reason string) (*client.AddonFixCluster, error)

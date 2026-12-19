@@ -201,13 +201,22 @@ func (c *Client) GetAddonFixSetting() (*AddonFixSetting, error) {
 	return &setting, nil
 }
 
+// addonFixSettingUpdate is the PUT body: the whole setting and the person's
+// reason, sent when not empty.
+type addonFixSettingUpdate struct {
+	AddonFixPolicy
+	Reason string `json:"reason,omitempty"`
+}
+
 // UpdateAddonFixSetting replaces the organisation's setting
 // (security.manage; raising a column to ankra_runs_it, or loosening a limit
-// while Ankra runs it, also needs an organisation owner or admin).
-func (c *Client) UpdateAddonFixSetting(policy AddonFixPolicy) (*AddonFixSetting, error) {
+// while Ankra runs it, also needs an organisation owner or admin). The
+// reason is kept in the audit log; the platform requires one when a column
+// is raised to ankra_runs_it (AddonAutofixReasonRequiredErrorCode).
+func (c *Client) UpdateAddonFixSetting(policy AddonFixPolicy, reason string) (*AddonFixSetting, error) {
 	var setting AddonFixSetting
-	if requestError := c.sendJSON(http.MethodPut, securityURL(c.BaseURL, addonFixPolicyPath, neturl.Values{}), policy,
-		&setting); requestError != nil {
+	if requestError := c.sendJSON(http.MethodPut, securityURL(c.BaseURL, addonFixPolicyPath, neturl.Values{}),
+		addonFixSettingUpdate{AddonFixPolicy: policy, Reason: strings.TrimSpace(reason)}, &setting); requestError != nil {
 		return nil, requestError
 	}
 	return &setting, nil

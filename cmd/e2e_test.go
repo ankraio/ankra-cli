@@ -2088,7 +2088,7 @@ func (m baseMock) GetAddonFixSetting() (*client.AddonFixSetting, error) {
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) UpdateAddonFixSetting(client.AddonFixPolicy) (*client.AddonFixSetting, error) {
+func (m baseMock) UpdateAddonFixSetting(client.AddonFixPolicy, string) (*client.AddonFixSetting, error) {
 	return nil, errors.New("not implemented")
 }
 

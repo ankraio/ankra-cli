@@ -71,7 +71,13 @@ func TestSecurityAddonFixesRaisingAColumnNeedsConfirmation(t *testing.T) {
 	recorder := newOrganisationParityServer(t, map[string]string{
 		"GET " + addonFixPolicyPath: addonFixSettingFixture, "PUT " + addonFixPolicyPath: addonFixSettingFixture})
 	_, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "set",
-		"--non-production-level", "ankra_runs_it")
+		"--non-production-level", "ankra_runs_it", "--yes")
+	if runError == nil || exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--reason") {
+		t.Fatalf("a raise without --reason must exit %d naming --reason, got %v (exit %d)", exitUsage, runError,
+			exitCodeFor(runError))
+	}
+	_, _, runError = runOrganisationParityCommand(t, "", "security", "addon-fixes", "set",
+		"--non-production-level", "ankra_runs_it", "--reason", "Staging may patch itself")
 	if runError == nil || exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--yes") {
 		t.Fatalf("raising without a terminal or --yes must exit %d naming --yes, got %v (exit %d)", exitUsage, runError,
 			exitCodeFor(runError))
@@ -82,10 +88,11 @@ func TestSecurityAddonFixesRaisingAColumnNeedsConfirmation(t *testing.T) {
 		}
 	}
 	if _, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "set",
-		"--non-production-level", "ankra_runs_it", "--yes"); runError != nil {
+		"--non-production-level", "ankra_runs_it", "--reason", "Staging may patch itself", "--yes"); runError != nil {
 		t.Fatalf("a confirmed raise failed: %v", runError)
 	}
-	if request := recorder.last(t); request.method != http.MethodPut || request.body["non_production_level"] != "ankra_runs_it" {
+	if request := recorder.last(t); request.method != http.MethodPut || request.body["non_production_level"] != "ankra_runs_it" ||
+		request.body["reason"] != "Staging may patch itself" {
 		t.Fatalf("the confirmed raise = %+v", request)
 	}
 }

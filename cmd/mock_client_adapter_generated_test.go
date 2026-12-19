@@ -10512,13 +10512,13 @@ func (m mockClientAdapter) UpdateAITask(a0 context.Context, a1 string, a2 map[st
 	}
 	return baseMock{}.UpdateAITask(a0, a1, a2)
 }
-func (m mockClientAdapter) UpdateAddonFixSetting(a0 client.AddonFixPolicy) (*client.AddonFixSetting, error) {
+func (m mockClientAdapter) UpdateAddonFixSetting(a0 client.AddonFixPolicy, a1 string) (*client.AddonFixSetting, error) {
 	if target, ok := m.target.(interface {
-		UpdateAddonFixSetting(a0 client.AddonFixPolicy) (*client.AddonFixSetting, error)
+		UpdateAddonFixSetting(a0 client.AddonFixPolicy, a1 string) (*client.AddonFixSetting, error)
 	}); ok {
-		return target.UpdateAddonFixSetting(a0)
+		return target.UpdateAddonFixSetting(a0, a1)
 	}
-	return baseMock{}.UpdateAddonFixSetting(a0)
+	return baseMock{}.UpdateAddonFixSetting(a0, a1)
 }
 func (m mockClientAdapter) UpdateAddonSettings(a0 context.Context, a1 string, a2 string, a3 client.AddonSettings) (*client.UpdateAddonSettingsResult, error) {
 	if target, ok := m.target.(interface {
