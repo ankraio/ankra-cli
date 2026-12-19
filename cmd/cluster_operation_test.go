@@ -547,3 +547,122 @@ func TestPrintExecutionsReadCapNoticeOnlySpeaksForACappedWalk(t *testing.T) {
 		t.Errorf("notice = %q, want the filter named in the advice", notice.String())
 	}
 }
+
+const longExecutionError = `Deployment.apps "sample" is invalid: spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy ` + "`type`" + ` is 'Recreate'`
+
+// TestClusterOperationsListPrintsTheWholeErrorUnderTheTable pins that the
+// Error column stays cut short while the text it cut is readable below it,
+// once for every row that failed the same way.
+func TestClusterOperationsListPrintsTheWholeErrorUnderTheTable(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	resetExecutionsListFlags(t)
+	failing := func(id string, errorText string) client.ExecutionSummary {
+		execution := executionSummaryFixture(id, "Deploy stack sample", "failed", "2026-12-18T10:00:00Z")
+		execution.ErrorExcerpt = &errorText
+		return execution
+	}
+	mock := &executionsPageMock{pages: [][]client.ExecutionSummary{{
+		failing("execution-3", longExecutionError),
+		failing("execution-2", longExecutionError),
+		failing("execution-1", "timed out"),
+	}}}
+	setMockClient(t, mock)
+
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list")
+	})
+
+	_, belowTable, hasNotice := strings.Cut(output, "Errors the table cut short, in full:")
+	if !hasNotice {
+		t.Fatalf("output = %q, want the cut errors printed in full under the table", output)
+	}
+	if strings.Count(belowTable, longExecutionError) != 1 {
+		t.Errorf("below the table = %q, want the whole error printed once for both rows", belowTable)
+	}
+	if !strings.Contains(belowTable, "execution-3") || !strings.Contains(belowTable, "execution-2") {
+		t.Errorf("below the table = %q, want both failed executions named", belowTable)
+	}
+	if strings.Contains(belowTable, "timed out") {
+		t.Errorf("below the table = %q, want an error the table showed whole left out", belowTable)
+	}
+}
+
+func TestPrintErrorsCutShortSaysNothingWhenNothingWasCut(t *testing.T) {
+	notice := new(bytes.Buffer)
+
+	printErrorsCutShort(notice, nil)
+
+	if notice.Len() != 0 {
+		t.Errorf("notice = %q, want nothing when the table showed every error whole", notice.String())
+	}
+}
+
+func TestPrintErrorsCutShortNamesWhereTheRestOfAPlatformCutErrorIs(t *testing.T) {
+	notice := new(bytes.Buffer)
+
+	printErrorsCutShort(notice, []errorCutShort{{subject: "step-1  apply", text: strings.Repeat("x", 479) + "…"}})
+
+	if !strings.Contains(notice.String(), "operations steps <execution id> --results") {
+		t.Errorf("notice = %q, want the command that prints what each step recorded", notice.String())
+	}
+}
+
+type failedStepsDetailMock struct{}
+
+func (failedStepsDetailMock) GetExecution(executionID string) (client.ExecutionDetail, error) {
+	firstError := longExecutionError
+	secondError := "Service \"sample\" is invalid: spec.ports[0].targetPort: Invalid value"
+	execution := executionSummaryFixture(executionID, "Deploy stack sample", "failed", "2026-12-18T10:00:00Z")
+	execution.ErrorExcerpt = &firstError
+	return client.ExecutionDetail{
+		Execution: execution,
+		Steps: []client.ExecutionStep{
+			{ID: "step-1", Name: "apply_deployment", Status: "failed", ErrorExcerpt: &firstError},
+			{ID: "step-2", Name: "apply_service", Status: "failed", ErrorExcerpt: &secondError},
+			{ID: "step-3", Name: "apply_configmap", Status: "success"},
+		},
+	}, nil
+}
+
+func (failedStepsDetailMock) EnrichExecutionDetailWithDrift(_ *client.ExecutionDetail) error {
+	return nil
+}
+
+// TestClusterOperationsListOneExecutionNamesEveryFailedStepsError pins that
+// the single-execution view carries each failed step's whole error, not only
+// the execution's own, which is the first failing step's.
+func TestClusterOperationsListOneExecutionNamesEveryFailedStepsError(t *testing.T) {
+	resetExecutionsListFlags(t)
+	setMockClient(t, failedStepsDetailMock{})
+
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "list", "aaaaaaaa-1111-4222-8333-444444444444")
+	})
+
+	_, stepErrors, hasStepErrors := strings.Cut(output, "Step errors:")
+	if !hasStepErrors {
+		t.Fatalf("output = %q, want the failed steps' errors", output)
+	}
+	for _, expected := range []string{"apply_deployment", longExecutionError, "apply_service", "spec.ports[0].targetPort"} {
+		if !strings.Contains(stepErrors, expected) {
+			t.Errorf("step errors = %q, want %q", stepErrors, expected)
+		}
+	}
+	if strings.Contains(stepErrors, "apply_configmap") {
+		t.Errorf("step errors = %q, want a step with no error left out", stepErrors)
+	}
+}
+
+func TestOperationsStepsPrintsTheWholeStepErrorUnderTheTable(t *testing.T) {
+	resetConfirmFlag(t, clusterOperationsStepsCmd)
+	setMockClient(t, failedStepsDetailMock{})
+
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "operations", "steps", "aaaaaaaa-1111-4222-8333-444444444444")
+	})
+
+	_, belowTable, hasNotice := strings.Cut(output, "Errors the table cut short, in full:")
+	if !hasNotice || !strings.Contains(belowTable, longExecutionError) || !strings.Contains(belowTable, "step-1  apply_deployment") {
+		t.Errorf("output = %q, want the step error the table cut printed in full with its step", output)
+	}
+}

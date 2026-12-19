@@ -443,6 +443,7 @@
     "ankra cluster get cronjobs",
     "ankra cluster get daemonsets",
     "ankra cluster get deployments",
+    "ankra cluster get endpoints",
     "ankra cluster get events",
     "ankra cluster get ingresses",
     "ankra cluster get k8s-jobs",

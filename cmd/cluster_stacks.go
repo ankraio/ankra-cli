@@ -317,7 +317,20 @@ var clusterStacksRenameCmd = &cobra.Command{
 var clusterStacksHistoryCmd = &cobra.Command{
 	Use:   "history <name>",
 	Short: "Show history of changes for a stack",
-	Args:  cobra.ExactArgs(1),
+	Long: `Show the stored versions of each member of a stack, newest first.
+
+Version is the id the platform keeps the version under. Source is how the
+write that made it arrived (such as web, cli, api, mcp, chat or gitops_sync)
+and, where the platform recorded a reason, the reason: a GitOps sync names the
+commit it applied. A version written before the platform recorded this shows
+"-", which means not recorded.
+
+Change Type is "metadata" or "configuration" on an addon's versions: the
+addon itself changed, or its values did. The platform sends no change type for
+a manifest's versions, so those show "-".
+
+-o json|yaml carry each version's delta and its whole provenance record.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		stackName := args[0]
 
@@ -345,13 +358,13 @@ var clusterStacksHistoryCmd = &cobra.Command{
 		t := table.NewWriter()
 		t.SetOutputMirror(os.Stdout)
 		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{"Resource", "Type", "Change Type", "Created At", "Created By"})
+		t.AppendHeader(table.Row{"Resource", "Type", "Change Type", "Version", "Source", "Created At", "Created By"})
 		t.SetColumnConfigs([]table.ColumnConfig{
 			{Number: 1, WidthMin: 20},
 			{Number: 2, WidthMin: 10},
 			{Number: 3, WidthMin: 12},
-			{Number: 4, WidthMin: 15},
-			{Number: 5, WidthMin: 20},
+			{Number: 6, WidthMin: 15},
+			{Number: 7, WidthMin: 20},
 		})
 
 		for _, item := range history.History {
@@ -373,6 +386,8 @@ var clusterStacksHistoryCmd = &cobra.Command{
 					item.ResourceName,
 					item.ResourceType,
 					changeType,
+					valueOrDashString(entry.VersionID),
+					stackVersionSource(entry.Provenance),
 					formatOptionalTimeAgo(entry.CreatedAt),
 					createdBy,
 				})
@@ -381,6 +396,31 @@ var clusterStacksHistoryCmd = &cobra.Command{
 		t.Render()
 		return nil
 	},
+}
+
+// shortCommitLength is how much of a commit SHA the history table prints,
+// enough to name the commit to git; -o json carries the whole SHA.
+const shortCommitLength = 12
+
+// stackVersionSource renders where a stack member's version came from, as the
+// platform recorded it: the channel the write arrived on and, where the write
+// carries a reason, the reason and what it refers to. A version with no
+// provenance record prints "-".
+func stackVersionSource(provenance map[string]any) string {
+	channel := getNestedString(provenance, "channel")
+	reasonKind := getNestedString(provenance, "reason", "kind")
+	reference := getNestedString(provenance, "reason", "reference")
+	source := channel
+	switch {
+	case reasonKind == "git_commit" && reference != "":
+		if len(reference) > shortCommitLength {
+			reference = reference[:shortCommitLength]
+		}
+		source = strings.TrimSpace(channel + " commit " + reference)
+	case reasonKind != "":
+		source = strings.TrimSpace(fmt.Sprintf("%s (%s)", channel, strings.TrimSpace(reasonKind+" "+reference)))
+	}
+	return valueOrDashString(source)
 }
 
 // resolveClusterID resolves a cluster name or ID to a cluster ID.
