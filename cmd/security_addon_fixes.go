@@ -301,18 +301,22 @@ Every value is checked before anything is sent: --severity-floor high,
 func addonFixSetFlags(cmd *cobra.Command) (client.AddonFixSettingPatch, error) {
 	flags := cmd.Flags()
 	patch := client.AddonFixSettingPatch{}
-	for name, target := range map[string]**string{
-		"production-level": &patch.ProductionLevel, "non-production-level": &patch.NonProductionLevel,
+	for _, column := range []struct {
+		name   string
+		target **string
+	}{
+		{"production-level", &patch.ProductionLevel},
+		{"non-production-level", &patch.NonProductionLevel},
 	} {
-		if !flags.Changed(name) {
+		if !flags.Changed(column.name) {
 			continue
 		}
-		raw, _ := flags.GetString(name)
-		level, parseError := parseAddonFixLevel("--"+name, raw)
+		raw, _ := flags.GetString(column.name)
+		level, parseError := parseAddonFixLevel("--"+column.name, raw)
 		if parseError != nil {
 			return patch, parseError
 		}
-		*target = &level
+		*column.target = &level
 	}
 	if flags.Changed("severity-floor") {
 		raw, _ := flags.GetString("severity-floor")

@@ -246,6 +246,17 @@ func TestSecurityAddonFixesClusterClearNamesAMissingClusterFirst(t *testing.T) {
 	}
 }
 
+func TestSecurityAddonFixesSetNamesTheProductionLevelFirstWhenBothAreWrong(t *testing.T) {
+	newOrganisationParityServer(t, map[string]string{})
+	for range 20 {
+		_, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "set",
+			"--non-production-level", "sometimes", "--production-level", "always")
+		if runError == nil || !strings.Contains(runError.Error(), "--production-level") {
+			t.Fatalf("two wrong levels must name --production-level first, every time, got %v", runError)
+		}
+	}
+}
+
 func TestSecurityAddonFixesHoldsRemoveOfANonIDPointsToTheList(t *testing.T) {
 	newOrganisationParityServer(t, map[string]string{})
 	_, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "holds", "remove", "cert-manager",
