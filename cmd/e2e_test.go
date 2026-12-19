@@ -2088,7 +2088,7 @@ func (m baseMock) GetAddonFixSetting() (*client.AddonFixSetting, error) {
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) UpdateAddonFixSetting(client.AddonFixPolicy, string) (*client.AddonFixSetting, error) {
+func (m baseMock) PatchAddonFixSetting(client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -2108,7 +2108,7 @@ func (m baseMock) ListAddonFixHolds(string) (*client.AddonFixHoldsResponse, erro
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CreateAddonFixHold(client.AddonFixHoldCreate) (*client.AddonFixHold, error) {
+func (m baseMock) CreateAddonFixHold(client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
 	return nil, errors.New("not implemented")
 }
 

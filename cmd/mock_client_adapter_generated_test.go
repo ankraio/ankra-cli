@@ -810,9 +810,9 @@ func (m mockClientAdapter) CreateAPIToken(a0 client.CreateAPITokenRequest) (*cli
 	}
 	return baseMock{}.CreateAPIToken(a0)
 }
-func (m mockClientAdapter) CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHold, error) {
+func (m mockClientAdapter) CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
 	if target, ok := m.target.(interface {
-		CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHold, error)
+		CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error)
 	}); ok {
 		return target.CreateAddonFixHold(a0)
 	}
@@ -7986,6 +7986,14 @@ func (m mockClientAdapter) OvhNodeConsoleLog(a0 context.Context, a1 string, a2 s
 	}
 	return baseMock{}.OvhNodeConsoleLog(a0, a1, a2)
 }
+func (m mockClientAdapter) PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
+	if target, ok := m.target.(interface {
+		PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error)
+	}); ok {
+		return target.PatchAddonFixSetting(a0)
+	}
+	return baseMock{}.PatchAddonFixSetting(a0)
+}
 func (m mockClientAdapter) PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error) {
 	if target, ok := m.target.(interface {
 		PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error)
@@ -10511,14 +10519,6 @@ func (m mockClientAdapter) UpdateAITask(a0 context.Context, a1 string, a2 map[st
 		return target.UpdateAITask(a0, a1, a2)
 	}
 	return baseMock{}.UpdateAITask(a0, a1, a2)
-}
-func (m mockClientAdapter) UpdateAddonFixSetting(a0 client.AddonFixPolicy, a1 string) (*client.AddonFixSetting, error) {
-	if target, ok := m.target.(interface {
-		UpdateAddonFixSetting(a0 client.AddonFixPolicy, a1 string) (*client.AddonFixSetting, error)
-	}); ok {
-		return target.UpdateAddonFixSetting(a0, a1)
-	}
-	return baseMock{}.UpdateAddonFixSetting(a0, a1)
 }
 func (m mockClientAdapter) UpdateAddonSettings(a0 context.Context, a1 string, a2 string, a3 client.AddonSettings) (*client.UpdateAddonSettingsResult, error) {
 	if target, ok := m.target.(interface {
