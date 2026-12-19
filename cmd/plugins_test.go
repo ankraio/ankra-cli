@@ -203,3 +203,27 @@ func TestAnkraDirectoryIsCreatedPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestSavingTheOrganisationTightensAnExistingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no mode bits")
+	}
+	t.Setenv("HOME", t.TempDir())
+	path, pathError := selectedOrganisationFile()
+	if pathError != nil {
+		t.Fatal(pathError)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSelectedOrganisation(SelectedOrganisation{}); err != nil {
+		t.Fatal(err)
+	}
+	info, statError := os.Stat(path)
+	if statError != nil {
+		t.Fatal(statError)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("an existing organisation.json has mode %o after a save, want 600", mode)
+	}
+}
