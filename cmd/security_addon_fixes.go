@@ -288,9 +288,6 @@ Every value is checked before anything is sent: --severity-floor high,
 --window-days (sun to sat, or the full names), --window-start-hour 0 to 23
 (UTC) and --window-hours 1 to 12, given together.
 
-Needs a platform that changes only the named fields (an HTTP PATCH); an
-older one says it does not take it yet, changes nothing and exits 1.
-
 ` + addonFixPermissionHelp,
 	Example: `  ankra security addon-fixes set --non-production-level ankra_runs_it --reason "Staging may patch itself"
   ankra security addon-fixes set --window-days sat,sun --window-start-hour 2 --window-hours 4
