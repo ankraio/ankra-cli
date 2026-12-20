@@ -1426,6 +1426,14 @@ func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias stri
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ReleasePagesDeployment(ctx context.Context, siteName string, deploymentID string, request client.PagesReleaseRequest) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ErasePagesDeployment(ctx context.Context, siteName string, deploymentID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error) {
 	return nil, errors.New("not implemented")
 }
