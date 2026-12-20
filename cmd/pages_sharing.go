@@ -42,8 +42,9 @@ const pagesSharingHistoryDefault = 10
 
 const pagesShareSubjectsHelp = `A subject is one of:
 
-  <address>          a member of your organisation, by their address
-                     (or their sign-in user id, such as auth0|...)
+  <address>          a member of your organisation, by their address, by
+                     the id 'ankra org members -o json' lists, or by their
+                     sign-in user id (such as auth0|...)
   role:<name>        every member who holds the organisation role, by its
                      name or slug (role:admin, role:"Release managers")
   project:<name>     every member who can reach the project, by its name
@@ -467,8 +468,13 @@ func pagesUntilFlag(cmd *cobra.Command, now time.Time) (*time.Time, error) {
 	return &endsAt, nil
 }
 
-// errPagesSubjectNotFound is a subject the organisation has no match for.
-type pagesSubjectNotFoundError struct{ message string }
+// pagesSubjectNotFoundError is a subject the organisation has no match for.
+// inactiveMemberStatus is set when it is a member who is no longer active,
+// whose grants unshare names by grant id.
+type pagesSubjectNotFoundError struct {
+	message              string
+	inactiveMemberStatus string
+}
 
 func (notFound *pagesSubjectNotFoundError) Error() string { return notFound.message }
 
@@ -529,7 +535,8 @@ const pagesShareCandidateCap = 5
 //
 //   - a member by their whole address, through the share candidates (the
 //     share box's lookup, which finds a member by whole address for anyone
-//     who may share), or by their user id;
+//     who may share), by the id the organisation's member list gives them,
+//     or by their sign-in user id (resolvePagesShareMember);
 //   - a role by its name or slug: the built-in roles by slug or name, a
 //     custom role by name from the share candidates, and by name or slug
 //     from the organisation's role list when roles came back but none has
@@ -547,25 +554,208 @@ func resolvePagesShareSubject(ctx context.Context, argument string) (client.Page
 	case client.PagesGrantProject:
 		return resolvePagesShareProject(ctx, name)
 	}
-	if !strings.Contains(name, "@") {
-		return client.PagesGrantSubject{Kind: kind, UserID: name}, "member " + name, nil
+	return resolvePagesShareMember(ctx, name)
+}
+
+// resolvePagesShareMember resolves a member subject: an address, the member
+// id 'ankra org members -o json' lists, or a sign-in user id (such as
+// auth0|...), which is sent as it is.
+//
+// A grant names a member by their sign-in user id, which only the share
+// candidates answer; the organisation's member list names them by another
+// id. A member id is therefore looked up in the member list for the member's
+// address, and the address in the share candidates. An id the member list
+// does not have is sent as it is: a sign-in user id may look like one, and
+// the platform checks the subject exists.
+func resolvePagesShareMember(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
+	members := &pagesMemberList{}
+	if strings.Contains(name, "@") {
+		return resolvePagesShareMemberAddress(ctx, name, members)
 	}
-	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, name)
-	if candidatesError != nil {
-		return client.PagesGrantSubject{}, "", candidatesError
+	asSent := client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: name}
+	if !isPagesUUID(name) {
+		return asSent, "member " + name, nil
 	}
-	for _, member := range candidates.Members {
-		if strings.EqualFold(member.Email, name) {
-			return client.PagesGrantSubject{Kind: kind, UserID: member.UserID}, member.Email, nil
+	listed, readError := members.read()
+	if readError != nil {
+		return client.PagesGrantSubject{}, "", fmt.Errorf("reading your organisation's members to find member %s: %w",
+			name, readError)
+	}
+	var member *client.OrganisationMember
+	for index := range listed {
+		if strings.EqualFold(trimmedOptional(listed[index].ID), name) {
+			member = &listed[index]
+			break
 		}
 	}
-	if len(candidates.Members) >= pagesShareCandidateCap {
-		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-			"the members found for %s may be incomplete (the platform answers at most %d) and none of them has that address: name the member by their sign-in user id (such as auth0|...; not the id 'ankra org members' lists)",
-			name, pagesShareCandidateCap)}
+	if member == nil {
+		return asSent, "member " + name, nil
 	}
-	return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
-		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet", name)}
+	if status := trimmedOptional(member.Status); status != "active" {
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
+			"member %s is not an active member of your organisation (%s), so a site cannot be shared with them",
+			name, pagesMemberStatusWord(status)), inactiveMemberStatus: pagesMemberStatusWord(status)}
+	}
+	address := trimmedOptional(member.Email)
+	if address == "" {
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
+			"member %s has no address: a site is shared with people, not with service accounts", name)}
+	}
+	return resolvePagesShareMemberAddress(ctx, address, members)
+}
+
+// pagesMemberList reads the organisation's member list once, when it is
+// first needed.
+type pagesMemberList struct {
+	members  []client.OrganisationMember
+	readErr  error
+	haveRead bool
+}
+
+func (list *pagesMemberList) read() ([]client.OrganisationMember, error) {
+	if !list.haveRead {
+		list.haveRead = true
+		list.members, list.readErr = readPagesOrganisationMembers()
+	}
+	return list.members, list.readErr
+}
+
+// resolvePagesShareMemberAddress finds the member with the address in the
+// share candidates, compared without case. The platform keeps addresses
+// with their case, so two accounts can hold one address in two cases: a
+// share then names neither, and asks for the sign-in user id.
+//
+// The candidates answer at most five members, by part of the name or the
+// address. An answer with fewer is complete: every member with the address
+// is in it. A full one may have left some out, so the organisation's member
+// list says how many active members hold the address, and when one does and
+// the search left them out, their name from the member list is asked too.
+func resolvePagesShareMemberAddress(ctx context.Context, address string,
+	members *pagesMemberList) (client.PagesGrantSubject, string, error) {
+	found, isFull, lookupError := pagesShareCandidatesWithAddress(ctx, address, address)
+	if lookupError != nil {
+		return client.PagesGrantSubject{}, "", lookupError
+	}
+	switch {
+	case len(found) > 1:
+		return client.PagesGrantSubject{}, "", pagesMemberAddressAmbiguous(address, found, nil)
+	case len(found) == 1 && !isFull:
+		return pagesShareMemberSubject(found[0])
+	case len(found) == 0 && !isFull:
+		return client.PagesGrantSubject{}, "", pagesMemberAddressNotFound(address)
+	}
+	listed, readError := members.read()
+	if readError != nil {
+		return client.PagesGrantSubject{}, "", fmt.Errorf(
+			"the platform's member search answers at most %d members, so your organisation's members were read to find %s: %w",
+			pagesShareCandidateCap, address, readError)
+	}
+	var holders []client.OrganisationMember
+	for _, member := range listed {
+		if strings.EqualFold(trimmedOptional(member.Email), address) && trimmedOptional(member.Status) == "active" {
+			holders = append(holders, member)
+		}
+	}
+	switch {
+	case len(holders) == 0:
+		return client.PagesGrantSubject{}, "", pagesMemberAddressNotFound(address)
+	case len(holders) > 1:
+		return client.PagesGrantSubject{}, "", pagesMemberAddressAmbiguous(address, found, holders)
+	case len(found) == 1:
+		return pagesShareMemberSubject(found[0])
+	}
+	if displayName := holders[0].DisplayName(); displayName != "" && !strings.EqualFold(displayName, address) {
+		byName, _, nameError := pagesShareCandidatesWithAddress(ctx, displayName, address)
+		if nameError != nil {
+			return client.PagesGrantSubject{}, "", nameError
+		}
+		switch len(byName) {
+		case 1:
+			return pagesShareMemberSubject(byName[0])
+		case 0:
+		default:
+			return client.PagesGrantSubject{}, "", pagesMemberAddressAmbiguous(address, byName, holders)
+		}
+	}
+	return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+		"the platform's member search answers at most %d members and left %s out, by address and by name: share with a role or project that holds them, or name them by their sign-in user id (such as auth0|...)",
+		pagesShareCandidateCap, address)}
+}
+
+// pagesShareCandidatesWithAddress asks the share candidates for the query
+// and answers every member among them whose address is the address,
+// compared without case. isFull is true when the answer held as many
+// members as the platform answers at most.
+func pagesShareCandidatesWithAddress(ctx context.Context, query string,
+	address string) ([]client.PagesShareCandidateMember, bool, error) {
+	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, query)
+	if candidatesError != nil {
+		return nil, false, candidatesError
+	}
+	var found []client.PagesShareCandidateMember
+	for _, candidate := range candidates.Members {
+		if strings.EqualFold(strings.TrimSpace(candidate.Email), address) {
+			found = append(found, candidate)
+		}
+	}
+	return found, len(candidates.Members) >= pagesShareCandidateCap, nil
+}
+
+func pagesShareMemberSubject(member client.PagesShareCandidateMember) (client.PagesGrantSubject, string, error) {
+	return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: member.UserID}, member.Email, nil
+}
+
+// pagesMemberAddressAmbiguous refuses an address more than one member holds,
+// in different cases. It names the sign-in user ids the share candidates
+// answered, and the addresses of the members the member list has when the
+// search did not answer every one of them.
+func pagesMemberAddressAmbiguous(address string, found []client.PagesShareCandidateMember,
+	holders []client.OrganisationMember) error {
+	userIDs := make([]string, 0, len(found))
+	for _, member := range found {
+		userIDs = append(userIDs, member.UserID)
+	}
+	sort.Strings(userIDs)
+	message := fmt.Sprintf("more than one member has the address %s: name them by their sign-in user id", address)
+	if len(userIDs) > 0 {
+		message += " (" + strings.Join(userIDs, ", ") + ")"
+	}
+	if len(holders) > len(found) {
+		addresses := make([]string, 0, len(holders))
+		for _, holder := range holders {
+			addresses = append(addresses, trimmedOptional(holder.Email))
+		}
+		sort.Strings(addresses)
+		message += fmt.Sprintf("; the member list has %d of them (%s)", len(holders), strings.Join(addresses, ", "))
+	}
+	return &pagesSubjectUsageError{message}
+}
+
+func pagesMemberAddressNotFound(address string) error {
+	return &pagesSubjectNotFoundError{message: fmt.Sprintf(
+		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet",
+		address)}
+}
+
+// readPagesOrganisationMembers reads the member list of the organisation
+// this invocation acts in.
+func readPagesOrganisationMembers() ([]client.OrganisationMember, error) {
+	organisationID, resolveError := resolveOrganisationID()
+	if resolveError != nil {
+		return nil, resolveError
+	}
+	organisation, readError := apiClient.GetOrganisation(organisationID)
+	if readError != nil {
+		return nil, readError
+	}
+	return organisation.Members, nil
+}
+
+func pagesMemberStatusWord(status string) string {
+	if status == "" {
+		return "no status"
+	}
+	return status
 }
 
 func resolvePagesShareRole(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
@@ -614,7 +804,7 @@ func resolvePagesShareRole(ctx context.Context, name string) (client.PagesGrantS
 	}
 	switch len(matches) {
 	case 0:
-		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
 			"your organisation has no role named %q; 'ankra org roles' lists the built-in ones", name)}
 	case 1:
 		for identifier, roleName := range matches {
@@ -647,7 +837,7 @@ func resolvePagesShareProject(ctx context.Context, name string) (client.PagesGra
 	}
 	switch len(matches) {
 	case 0:
-		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
 			"no project named %q can be shared with by you; 'ankra project list' lists the projects you reach", name)}
 	case 1:
 		return client.PagesGrantSubject{Kind: client.PagesGrantProject, ProjectID: matches[0].ID},
@@ -668,6 +858,24 @@ func isPagesUUID(text string) bool {
 }
 
 var pagesUUIDPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// pagesGrantSubjectMatches reports whether a grant's subject id or name is
+// the name an argument gives. A member's sign-in user id and address are
+// compared with their case: the platform keeps both as they are, and two
+// accounts can hold one address in two cases. Anything else is compared
+// without case.
+func pagesGrantSubjectMatches(kind string, subjectID string, grantName string, name string) bool {
+	if kind == client.PagesGrantMember {
+		if subjectID == name {
+			return true
+		}
+		if strings.Contains(name, "@") {
+			return grantName != "" && grantName == name
+		}
+		return grantName != "" && strings.EqualFold(grantName, name)
+	}
+	return strings.EqualFold(subjectID, name) || (grantName != "" && strings.EqualFold(grantName, name))
+}
 
 // findPagesGrant finds the site's grant a subject argument names: a grant id,
 // a grant whose subject's id or name is the argument, or, for an address or
@@ -690,7 +898,7 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 		}
 		subjectID := map[string]string{client.PagesGrantMember: grant.UserID, client.PagesGrantRole: grant.Role,
 			client.PagesGrantProject: grant.ProjectID}[kind]
-		if strings.EqualFold(subjectID, name) || (grant.Name != "" && strings.EqualFold(grant.Name, name)) {
+		if pagesGrantSubjectMatches(kind, subjectID, grant.Name, name) {
 			matches = append(matches, grant)
 		}
 	}
@@ -703,8 +911,13 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 	}
 	subject, _, resolveError := resolvePagesShareSubject(ctx, argument)
 	var notFound *pagesSubjectNotFoundError
+	if errors.As(resolveError, &notFound) && notFound.inactiveMemberStatus != "" {
+		return client.PagesGrant{}, &pagesSubjectNotFoundError{message: fmt.Sprintf(
+			"member %s is no longer an active member of your organisation (%s), so their grant is not found by member: remove it by its grant id, as 'ankra pages sharing <site> -o json' lists it",
+			name, notFound.inactiveMemberStatus)}
+	}
 	if errors.As(resolveError, &notFound) {
-		return client.PagesGrant{}, &pagesSubjectNotFoundError{fmt.Sprintf(
+		return client.PagesGrant{}, &pagesSubjectNotFoundError{message: fmt.Sprintf(
 			"the site is not shared with %s; 'ankra pages sharing <site>' lists its grants", name)}
 	}
 	if resolveError != nil {
@@ -716,7 +929,7 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 			return grant, nil
 		}
 	}
-	return client.PagesGrant{}, &pagesSubjectNotFoundError{fmt.Sprintf(
+	return client.PagesGrant{}, &pagesSubjectNotFoundError{message: fmt.Sprintf(
 		"the site is not shared with %s; 'ankra pages sharing <site>' lists its grants", name)}
 }
 

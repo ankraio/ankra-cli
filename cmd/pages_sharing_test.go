@@ -508,12 +508,252 @@ func TestPagesShareSaysAFullMemberAnswerMayLeaveTheAddressOut(t *testing.T) {
 		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
 	}
 	fake.AddMember("user-zoe", "Zoe", "zoe@example.com")
-	_, _, refused := runPages(t, fake, "", "share", "docs", "zoe@example.com")
-	if refused == nil || exitCodeFor(refused) != exitUsage || !strings.Contains(refused.Error(), "may be incomplete") ||
-		!strings.Contains(refused.Error(), "user id") {
-		t.Fatalf("an address the share box left out: %v (exit %d)", refused, exitCodeFor(refused))
+	for _, subject := range []string{"zoe@example.com", fake.OrganisationMemberID("user-zoe")} {
+		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
+		if refused == nil || exitCodeFor(refused) != exitUsage ||
+			!strings.Contains(refused.Error(), "left zoe@example.com out, by address and by name") ||
+			!strings.Contains(refused.Error(), "sign-in user id") {
+			t.Fatalf("%s, which the member search leaves out by address and by name: %v (exit %d)", subject, refused,
+				exitCodeFor(refused))
+		}
 	}
 	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-zoe"); runError != nil {
 		t.Errorf("share by user id: %v", runError)
+	}
+}
+
+// TestPagesShareAndUnshareTakeTheIDOrgMembersLists pins that a member can be
+// named by the id 'ankra org members -o json' prints, which is not the id a
+// grant names them by: the share sends the sign-in user id the platform
+// checks, and unshare finds the grant by the same id.
+func TestPagesShareAndUnshareTakeTheIDOrgMembersLists(t *testing.T) {
+	fake := sharingFake(t)
+	fake.SetAccess("docs", client.PagesAccessNamed, false, "")
+	memberID := fake.OrganisationMemberID(pagesTestMemberID)
+	if memberID == "" || memberID == pagesTestMemberID {
+		t.Fatalf("the fake must list members by another id than the grant's, got %q", memberID)
+	}
+	stdout, stderr, runError := runPages(t, fake, "", "share", "docs", strings.ToUpper(memberID))
+	if runError != nil {
+		t.Fatalf("share by the member list's id: %v\n%s%s", runError, stdout, stderr)
+	}
+	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
+	if want := `[{"kind":"member","user_id":"` + pagesTestMemberID + `"}]`; string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+	if !strings.Contains(stdout, "Shared site docs with grace@example.com, with no end.") {
+		t.Errorf("stdout = %s", stdout)
+	}
+
+	stdout, _, runError = runPages(t, fake, "", "unshare", "docs", memberID, "--yes")
+	if runError != nil {
+		t.Fatalf("unshare by the member list's id: %v", runError)
+	}
+	if !strings.Contains(stdout, "Site docs is no longer shared with") || len(fake.Grants("docs")) != 0 {
+		t.Errorf("stdout = %s, grants = %v", stdout, fake.Grants("docs"))
+	}
+}
+
+// TestPagesShareFindsByNameAMemberTheAddressSearchLeavesOut pins the second
+// lookup: when five other members hold the address, the member is asked for
+// by their name from the organisation's member list.
+func TestPagesShareFindsByNameAMemberTheAddressSearchLeavesOut(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	fake.AddMember("user-zoe", "Zoe Ward", "zoe@example.com")
+	for _, subject := range []string{"ZOE@example.com", fake.OrganisationMemberID("user-zoe")} {
+		before := len(fake.GrantBodies())
+		if _, _, runError := runPages(t, fake, "", "share", "docs", subject); runError != nil {
+			t.Fatalf("share %s: %v", subject, runError)
+		}
+		bodies := fake.GrantBodies()
+		if len(bodies) != before+1 {
+			t.Fatalf("share %s sent %d requests", subject, len(bodies)-before)
+		}
+		subjects, _ := json.Marshal(bodies[before]["subjects"])
+		if want := `[{"kind":"member","user_id":"user-zoe"}]`; string(subjects) != want {
+			t.Errorf("share %s: subjects = %s, want %s", subject, subjects, want)
+		}
+		if grants := fake.Grants("docs"); len(grants) == 1 {
+			if _, _, unshareError := runPages(t, fake, "", "unshare", "docs", grants[0].ID, "--yes"); unshareError != nil {
+				t.Fatal(unshareError)
+			}
+		}
+	}
+}
+
+func TestPagesShareSaysAnAddressNoMemberHasIsNotFoundWhenTheSearchIsFull(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	_, _, refused := runPages(t, fake, "", "share", "docs", "zoe@example.com")
+	if refused == nil || exitCodeFor(refused) != exitNotFound ||
+		!strings.Contains(refused.Error(), "no member of your organisation has the address zoe@example.com") {
+		t.Fatalf("an address the member list does not have: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+}
+
+func TestPagesShareSendsAnIDTheMemberListDoesNotHaveAsItIs(t *testing.T) {
+	fake := sharingFake(t)
+	const unlisted = "0b7c4d99-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	_, _, runError := runPages(t, fake, "", "share", "docs", unlisted)
+	if runError == nil || !strings.Contains(runError.Error(), "member "+unlisted) {
+		t.Fatalf("an id the member list does not have is the platform's to refuse: %v", runError)
+	}
+	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
+	if want := `[{"kind":"member","user_id":"` + unlisted + `"}]`; string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+}
+
+// TestPagesShareAndUnshareRefuseAnAddressTwoAccountsHoldInTwoCases pins that
+// an address two accounts hold in two cases (the platform keeps an address's
+// case, and its unique index is on the address as written) names neither:
+// sharing or unsharing by it, or by either member's id, exits 2, naming both
+// sign-in user ids, and sends nothing.
+func TestPagesShareAndUnshareRefuseAnAddressTwoAccountsHoldInTwoCases(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
+	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
+	for _, subject := range []string{fake.OrganisationMemberID("user-b"), fake.OrganisationMemberID("user-a"),
+		"zoe@example.com", "ZOE@example.com"} {
+		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
+		if refused == nil || exitCodeFor(refused) != exitUsage ||
+			!strings.Contains(refused.Error(), "more than one member has the address") ||
+			!strings.Contains(refused.Error(), "(user-a, user-b)") {
+			t.Errorf("share %s: %v (exit %d)", subject, refused, exitCodeFor(refused))
+		}
+	}
+	if bodies := fake.GrantBodies(); len(bodies) != 0 {
+		t.Fatalf("an ambiguous address sent a share: %v", bodies)
+	}
+
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-a"); runError != nil {
+		t.Fatalf("share by sign-in user id: %v", runError)
+	}
+	for _, subject := range []string{fake.OrganisationMemberID("user-b"), "zoe@example.com", "ZOE@example.com"} {
+		_, _, refused := runPages(t, fake, "", "unshare", "docs", subject, "--yes")
+		if refused == nil || exitCodeFor(refused) != exitUsage ||
+			!strings.Contains(refused.Error(), "more than one member has the address") {
+			t.Errorf("unshare %s: %v (exit %d)", subject, refused, exitCodeFor(refused))
+		}
+		if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-a" {
+			t.Fatalf("unshare %s removed a grant: %v", subject, grants)
+		}
+	}
+	if _, _, runError := runPages(t, fake, "", "unshare", "docs", "Zoe@example.com", "--yes"); runError != nil ||
+		len(fake.Grants("docs")) != 0 {
+		t.Errorf("unshare by the grant's address as written: %v, grants %v", runError, fake.Grants("docs"))
+	}
+}
+
+// TestPagesShareRefusesACaseTwinTheFullSearchLeftOut pins that a full member
+// search is not taken as complete: the member list says two accounts hold
+// the address, though the search answered neither.
+func TestPagesShareRefusesACaseTwinTheFullSearchLeftOut(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
+	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
+	for _, subject := range []string{"zoe@example.com", fake.OrganisationMemberID("user-b")} {
+		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
+		if refused == nil || exitCodeFor(refused) != exitUsage ||
+			!strings.Contains(refused.Error(), "the member list has 2 of them (Zoe@example.com, zoe@example.com)") {
+			t.Errorf("share %s: %v (exit %d)", subject, refused, exitCodeFor(refused))
+		}
+	}
+	if bodies := fake.GrantBodies(); len(bodies) != 0 {
+		t.Fatalf("an ambiguous address sent a share: %v", bodies)
+	}
+}
+
+// TestPagesShareByNameTakesOnlyTheMemberWithTheAddress pins the second
+// lookup against another member of the same name: only the address decides.
+func TestPagesShareByNameTakesOnlyTheMemberWithTheAddress(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	fake.AddMember("user-other", "Zoe Ward", "zoe.ward@other.example")
+	fake.AddMember("user-zoe", "Zoe Ward", "zoe@example.com")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("user-zoe")); runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
+	if want := `[{"kind":"member","user_id":"user-zoe"}]`; string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+}
+
+func TestPagesShareAndUnshareByTheIDOfAMemberWhoIsNoLongerActive(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("user-left", "Lee", "lee@example.com")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-left"); runError != nil {
+		t.Fatal(runError)
+	}
+	fake.SetMemberStatus("user-left", "left")
+	memberID := fake.OrganisationMemberID("user-left")
+	_, _, refused := runPages(t, fake, "", "share", "docs", memberID)
+	if refused == nil || exitCodeFor(refused) != exitNotFound || !strings.Contains(refused.Error(), "not an active member") {
+		t.Errorf("share an inactive member: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	_, _, refused = runPages(t, fake, "", "unshare", "docs", memberID, "--yes")
+	if refused == nil || exitCodeFor(refused) != exitNotFound ||
+		!strings.Contains(refused.Error(), "no longer an active member of your organisation (left)") ||
+		!strings.Contains(refused.Error(), "remove it by its grant id") ||
+		strings.Contains(refused.Error(), "not shared with") {
+		t.Errorf("unshare an inactive member: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	if len(fake.Grants("docs")) != 1 {
+		t.Error("the inactive member's grant was removed")
+	}
+}
+
+func TestPagesShareByTheIDOfAMemberWithNoAddress(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("svc-1", "Board agent", "")
+	_, _, refused := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("svc-1"))
+	if refused == nil || exitCodeFor(refused) != exitNotFound || !strings.Contains(refused.Error(), "has no address") {
+		t.Errorf("a member with no address: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+}
+
+func TestPagesShareTakesAPlusTagAddress(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("user-plus", "Ada Plus", "ada+pages@example.com")
+	for _, subject := range []string{"ada+pages@example.com", fake.OrganisationMemberID("user-plus")} {
+		before := len(fake.GrantBodies())
+		if _, _, runError := runPages(t, fake, "", "share", "docs", subject); runError != nil {
+			t.Fatalf("share %s: %v", subject, runError)
+		}
+		subjects, _ := json.Marshal(fake.GrantBodies()[before]["subjects"])
+		if want := `[{"kind":"member","user_id":"user-plus"}]`; string(subjects) != want {
+			t.Errorf("share %s: subjects = %s, want %s", subject, subjects, want)
+		}
+		if _, _, runError := runPages(t, fake, "", "unshare", "docs", subject, "--yes"); runError != nil {
+			t.Fatalf("unshare %s: %v", subject, runError)
+		}
+	}
+}
+
+func TestPagesShareReportsAFailedMemberListRead(t *testing.T) {
+	fake := sharingFake(t)
+	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
+		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
+	}
+	fake.AddMember("user-zoe", "Zoe Ward", "zoe@example.com")
+	fake.RefuseMemberList()
+	_, _, refused := runPages(t, fake, "", "share", "docs", "zoe@example.com")
+	if refused == nil || !strings.Contains(refused.Error(), "your organisation's members were read to find zoe@example.com") ||
+		strings.Contains(refused.Error(), "left zoe@example.com out") {
+		t.Errorf("a failed member list read: %v", refused)
+	}
+	if bodies := fake.GrantBodies(); len(bodies) != 0 {
+		t.Errorf("sent a share: %v", bodies)
 	}
 }

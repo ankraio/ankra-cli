@@ -1,7 +1,9 @@
 package client
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -199,5 +201,30 @@ func TestCreateOrganisation(t *testing.T) {
 	}
 	if got.OrganisationID != "new-org-id" {
 		t.Errorf("CreateOrganisation() got.OrganisationID = %v, want new-org-id", got.OrganisationID)
+	}
+}
+
+// TestOrganisationMemberReadsDisplayNameWithoutPrintingIt pins that a
+// member's display_name is read for 'ankra pages share' while the member's
+// printed document keeps the fields 'ankra org members -o json' has shown.
+func TestOrganisationMemberReadsDisplayNameWithoutPrintingIt(t *testing.T) {
+	var member OrganisationMember
+	if decodeError := json.Unmarshal([]byte(
+		`{"id":"m-1","invite_id":null,"email":"zoe@example.com","status":"active","role":"member","user_current":false,"display_name":" Zoe Ward "}`),
+		&member); decodeError != nil {
+		t.Fatal(decodeError)
+	}
+	if member.DisplayName() != "Zoe Ward" || member.ID == nil || *member.ID != "m-1" || member.Email == nil ||
+		*member.Email != "zoe@example.com" || member.Status == nil || *member.Status != "active" {
+		t.Fatalf("member = %+v, display name %q", member, member.DisplayName())
+	}
+	encoded, _ := json.Marshal(member)
+	if strings.Contains(string(encoded), "display_name") || strings.Contains(string(encoded), "Zoe Ward") {
+		t.Errorf("the printed member gained the display name: %s", encoded)
+	}
+	var unnamed OrganisationMember
+	if decodeError := json.Unmarshal([]byte(`{"id":"m-2","display_name":null}`), &unnamed); decodeError != nil ||
+		unnamed.DisplayName() != "" {
+		t.Errorf("a member with no display name: %q, %v", unnamed.DisplayName(), decodeError)
 	}
 }
