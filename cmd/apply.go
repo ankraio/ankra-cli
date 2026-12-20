@@ -465,7 +465,7 @@ func applyDeclaredEnvironment(cmd *cobra.Command, change *declaredEnvironmentCha
 	if isEnvironmentReasonRequired(updateError) {
 		// In this command's words: the platform's sentence ends "Nothing was
 		// changed.", which is not so once the configuration is applied.
-		return withExitCode(exitUsage, fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): after that change Ankra upgrades the cluster's add-ons on its own, so it needs a reason, and a cluster file carries none\nTo make the change: ankra cluster update %s --environment %s --reason \"<one line>\"",
+		return withExitCode(exitUsage, fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): that change would let Ankra upgrade the cluster's add-ons on its own once automatic upgrades start, so it needs a reason, and a cluster file carries none\nTo make the change: ankra cluster update %s --environment %s --reason \"<one line>\"",
 			change.clusterName, describeEnvironmentLabel(change.from), change.to,
 			shellWordOrQuoted(change.clusterName), shellWordOrQuoted(change.to)))
 	}

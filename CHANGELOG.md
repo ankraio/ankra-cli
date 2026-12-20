@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra security addon-fixes` no longer says Ankra upgrades add-ons on its own today.** At `ankra_runs_it` the clusters are in a trial: Ankra records what it would have done (`trial`) and changes nothing. The help, the level `get` prints, and the questions `set`, `cluster set`, `cluster clear` and `holds remove` ask now say what the level lets Ankra do once automatic upgrades start, and that today it changes nothing. `ankra cluster update --reason` and the refusal `ankra cluster apply` prints for an environment change say the same.
+
 ## v0.114.0 - 2026-12-20
 
 ### Added
