@@ -42,8 +42,9 @@ const pagesSharingHistoryDefault = 10
 
 const pagesShareSubjectsHelp = `A subject is one of:
 
-  <address>          a member of your organisation, by their address
-                     (or their sign-in user id, such as auth0|...)
+  <address>          a member of your organisation, by their address, by
+                     the id 'ankra org members -o json' lists, or by their
+                     sign-in user id (such as auth0|...)
   role:<name>        every member who holds the organisation role, by its
                      name or slug (role:admin, role:"Release managers")
   project:<name>     every member who can reach the project, by its name
@@ -529,7 +530,8 @@ const pagesShareCandidateCap = 5
 //
 //   - a member by their whole address, through the share candidates (the
 //     share box's lookup, which finds a member by whole address for anyone
-//     who may share), or by their user id;
+//     who may share), by the id the organisation's member list gives them,
+//     or by their sign-in user id (resolvePagesShareMember);
 //   - a role by its name or slug: the built-in roles by slug or name, a
 //     custom role by name from the share candidates, and by name or slug
 //     from the organisation's role list when roles came back but none has
@@ -547,25 +549,137 @@ func resolvePagesShareSubject(ctx context.Context, argument string) (client.Page
 	case client.PagesGrantProject:
 		return resolvePagesShareProject(ctx, name)
 	}
-	if !strings.Contains(name, "@") {
-		return client.PagesGrantSubject{Kind: kind, UserID: name}, "member " + name, nil
+	return resolvePagesShareMember(ctx, name)
+}
+
+// resolvePagesShareMember resolves a member subject: an address, the member
+// id 'ankra org members -o json' lists, or a sign-in user id (such as
+// auth0|...), which is sent as it is.
+//
+// A grant names a member by their sign-in user id, which only the share
+// candidates answer; the organisation's member list names them by another
+// id. A member id is therefore looked up in the member list for the member's
+// address, and the address in the share candidates. An id the member list
+// does not have is sent as it is: a sign-in user id may look like one, and
+// the platform checks the subject exists.
+func resolvePagesShareMember(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
+	if strings.Contains(name, "@") {
+		return resolvePagesShareMemberAddress(ctx, name, nil)
 	}
-	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, name)
-	if candidatesError != nil {
-		return client.PagesGrantSubject{}, "", candidatesError
+	asSent := client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: name}
+	if !isPagesUUID(name) {
+		return asSent, "member " + name, nil
 	}
-	for _, member := range candidates.Members {
-		if strings.EqualFold(member.Email, name) {
-			return client.PagesGrantSubject{Kind: kind, UserID: member.UserID}, member.Email, nil
+	member, found, readError := findPagesOrganisationMember(func(member client.OrganisationMember) bool {
+		return strings.EqualFold(trimmedOptional(member.ID), name)
+	})
+	if readError != nil {
+		return client.PagesGrantSubject{}, "", fmt.Errorf("reading your organisation's members to find member %s: %w",
+			name, readError)
+	}
+	if !found {
+		return asSent, "member " + name, nil
+	}
+	if status := trimmedOptional(member.Status); status != "active" {
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+			"member %s is not an active member of your organisation (%s), so a site cannot be shared with them",
+			name, pagesMemberStatusWord(status))}
+	}
+	address := trimmedOptional(member.Email)
+	if address == "" {
+		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
+			"member %s has no address: a site is shared with people, not with service accounts", name)}
+	}
+	return resolvePagesShareMemberAddress(ctx, address, &member)
+}
+
+// resolvePagesShareMemberAddress finds the member with the address in the
+// share candidates. The candidates answer at most five members, by part of
+// the name or the address, so a full answer may have left the address out;
+// the member's name from the organisation's member list is then asked too.
+// member is that member when the caller already read it, nil otherwise.
+func resolvePagesShareMemberAddress(ctx context.Context, address string,
+	member *client.OrganisationMember) (client.PagesGrantSubject, string, error) {
+	subject, label, found, isFull, lookupError := pagesShareCandidateWithAddress(ctx, address, address)
+	if lookupError != nil || found {
+		return subject, label, lookupError
+	}
+	if !isFull {
+		return client.PagesGrantSubject{}, "", pagesMemberAddressNotFound(address)
+	}
+	if member == nil {
+		listed, isListed, readError := findPagesOrganisationMember(func(candidate client.OrganisationMember) bool {
+			return strings.EqualFold(trimmedOptional(candidate.Email), address) &&
+				trimmedOptional(candidate.Status) == "active"
+		})
+		if readError == nil && !isListed {
+			return client.PagesGrantSubject{}, "", pagesMemberAddressNotFound(address)
+		}
+		if readError == nil {
+			member = &listed
 		}
 	}
-	if len(candidates.Members) >= pagesShareCandidateCap {
-		return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-			"the members found for %s may be incomplete (the platform answers at most %d) and none of them has that address: name the member by their sign-in user id (such as auth0|...; not the id 'ankra org members' lists)",
-			name, pagesShareCandidateCap)}
+	if member != nil {
+		if displayName := member.DisplayName(); displayName != "" && !strings.EqualFold(displayName, address) {
+			subject, label, found, _, lookupError = pagesShareCandidateWithAddress(ctx, displayName, address)
+			if lookupError != nil || found {
+				return subject, label, lookupError
+			}
+		}
 	}
-	return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{fmt.Sprintf(
-		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet", name)}
+	return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
+		"the platform's member search answers at most %d members and left %s out, by address and by name: share with a role or project that holds them, or name them by their sign-in user id (such as auth0|...)",
+		pagesShareCandidateCap, address)}
+}
+
+// pagesShareCandidateWithAddress asks the share candidates for the query
+// and answers the member among them with the address. isFull is true when
+// the answer held as many members as the platform answers at most.
+func pagesShareCandidateWithAddress(ctx context.Context, query string,
+	address string) (client.PagesGrantSubject, string, bool, bool, error) {
+	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, query)
+	if candidatesError != nil {
+		return client.PagesGrantSubject{}, "", false, false, candidatesError
+	}
+	for _, candidate := range candidates.Members {
+		if strings.EqualFold(candidate.Email, address) {
+			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: candidate.UserID}, candidate.Email,
+				true, true, nil
+		}
+	}
+	return client.PagesGrantSubject{}, "", false, len(candidates.Members) >= pagesShareCandidateCap, nil
+}
+
+func pagesMemberAddressNotFound(address string) error {
+	return &pagesSubjectNotFoundError{fmt.Sprintf(
+		"no member of your organisation has the address %s; sharing with people outside the organisation is not available yet",
+		address)}
+}
+
+// findPagesOrganisationMember answers the first member of the organisation
+// this invocation acts in that matches.
+func findPagesOrganisationMember(matches func(client.OrganisationMember) bool) (client.OrganisationMember, bool, error) {
+	organisationID, resolveError := resolveOrganisationID()
+	if resolveError != nil {
+		return client.OrganisationMember{}, false, resolveError
+	}
+	organisation, readError := apiClient.GetOrganisation(organisationID)
+	if readError != nil {
+		return client.OrganisationMember{}, false, readError
+	}
+	for _, member := range organisation.Members {
+		if matches(member) {
+			return member, true, nil
+		}
+	}
+	return client.OrganisationMember{}, false, nil
+}
+
+func pagesMemberStatusWord(status string) string {
+	if status == "" {
+		return "no status"
+	}
+	return status
 }
 
 func resolvePagesShareRole(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {

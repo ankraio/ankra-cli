@@ -25,7 +25,12 @@ const (
 	shareCandidatesPath   = "/api/v1/org/pages/share-candidates"
 	projectsPath          = "/api/v1/org/projects"
 	organisationRolesPath = "/api/v1/org/organisation/roles"
+	organisationsPath     = "/api/v1/org/organisation"
 )
+
+// OrganisationID is the id of the fake's organisation, the one the caller
+// acts in.
+const OrganisationID = "0f0f0f0f-0000-4000-8000-000000000001"
 
 // sharingUnavailableMessage is the platform's sentence while pages_sharing is
 // off.
@@ -35,9 +40,13 @@ const sharingUnavailableMessage = "Sharing a site with named people is not avail
 const Actor = "ada@example.com"
 
 type sharingState struct {
-	enabled      bool
-	lacksRoutes  bool
-	members      []client.PagesShareCandidateMember
+	enabled     bool
+	lacksRoutes bool
+	members     []client.PagesShareCandidateMember
+	// memberIDs is each member's id in the organisation's member list, by
+	// their sign-in user id: the platform lists members by another id than
+	// the one a grant names them by.
+	memberIDs    map[string]string
 	builtinRoles []client.PagesOrganisationRole
 	customRoles  []client.PagesOrganisationRole
 	rolesRefused bool
@@ -73,6 +82,18 @@ func (fake *Server) AddMember(userID string, name string, email string) {
 	defer fake.mutex.Unlock()
 	fake.sharing.members = append(fake.sharing.members, client.PagesShareCandidateMember{UserID: userID, Name: name,
 		Email: email})
+	if fake.sharing.memberIDs == nil {
+		fake.sharing.memberIDs = map[string]string{}
+	}
+	fake.sharing.memberIDs[userID] = fmt.Sprintf("0e0e0e0e-0000-4000-8000-%012d", len(fake.sharing.members))
+}
+
+// OrganisationMemberID answers the id the organisation's member list
+// ('ankra org members -o json') gives the member with the sign-in user id.
+func (fake *Server) OrganisationMemberID(userID string) string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return fake.sharing.memberIDs[userID]
 }
 
 // AddBuiltinRole adds a built-in role, which a grant names by slug.
@@ -189,6 +210,14 @@ func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Reque
 			fake.sharing.customRoles...)
 		writeJSON(writer, http.StatusOK, map[string]any{"roles": roles})
 		return true
+	case path == organisationsPath && request.Method == http.MethodGet:
+		writeJSON(writer, http.StatusOK, []map[string]any{{"organisation_id": OrganisationID, "name": "Example",
+			"user_current": true, "status": "active", "role": "admin"}})
+		return true
+	case strings.HasPrefix(path, organisationsPath+"/") && request.Method == http.MethodGet &&
+		!strings.Contains(strings.TrimPrefix(path, organisationsPath+"/"), "/"):
+		fake.organisation(writer)
+		return true
 	}
 	isOrganisationRoute := path == rulesPath || path == shareCandidatesPath
 	var siteName string
@@ -233,6 +262,24 @@ func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Reque
 		http.NotFound(writer, request)
 	}
 	return true
+}
+
+// organisation answers the organisation with its member list as the platform
+// does (usecase/organisation OrganisationFull): each member under users, by
+// their id in the organisation, never by the sign-in user id a grant names.
+func (fake *Server) organisation(writer http.ResponseWriter) {
+	users := make([]map[string]any, 0, len(fake.sharing.members))
+	for _, member := range fake.sharing.members {
+		var displayName any
+		if member.Name != "" {
+			displayName = member.Name
+		}
+		users = append(users, map[string]any{"id": fake.sharing.memberIDs[member.UserID], "invite_id": nil,
+			"email": member.Email, "status": "active", "role": "member", "user_current": false,
+			"display_name": displayName})
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"organisation_id": OrganisationID, "name": "Example",
+		"slug": "example", "users": users, "created_at": "2026-01-01T00:00:00"})
 }
 
 // shareCandidates answers as the platform's share box does
