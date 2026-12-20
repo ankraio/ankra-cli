@@ -46,19 +46,24 @@ type sharingState struct {
 	// memberIDs is each member's id in the organisation's member list, by
 	// their sign-in user id: the platform lists members by another id than
 	// the one a grant names them by.
-	memberIDs    map[string]string
+	memberIDs map[string]string
+	// memberStatus is a member's status in the member list, by sign-in user
+	// id, when it is not active; such a member is no share candidate.
+	memberStatus map[string]string
 	builtinRoles []client.PagesOrganisationRole
 	customRoles  []client.PagesOrganisationRole
 	rolesRefused bool
-	projects     []client.PagesShareCandidateProject
-	grants       map[string][]client.PagesGrant
-	history      map[string][]client.PagesHistoryItem
-	grantBodies  []map[string]any
-	rules        client.PagesRules
-	rulesVersion int
-	changes      []client.PagesRuleChange
-	ruleBodies   []map[string]any
-	nextID       int
+	// membersRefused makes the organisation's member list answer 500.
+	membersRefused bool
+	projects       []client.PagesShareCandidateProject
+	grants         map[string][]client.PagesGrant
+	history        map[string][]client.PagesHistoryItem
+	grantBodies    []map[string]any
+	rules          client.PagesRules
+	rulesVersion   int
+	changes        []client.PagesRuleChange
+	ruleBodies     []map[string]any
+	nextID         int
 }
 
 // EnableSharing turns the organisation's pages_sharing flag on.
@@ -86,6 +91,25 @@ func (fake *Server) AddMember(userID string, name string, email string) {
 		fake.sharing.memberIDs = map[string]string{}
 	}
 	fake.sharing.memberIDs[userID] = fmt.Sprintf("0e0e0e0e-0000-4000-8000-%012d", len(fake.sharing.members))
+}
+
+// RefuseMemberList makes the organisation's member list answer 500.
+func (fake *Server) RefuseMemberList() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.membersRefused = true
+}
+
+// SetMemberStatus sets a member's status in the organisation's member list,
+// such as "left" or "pending"; a member who is not active is no share
+// candidate.
+func (fake *Server) SetMemberStatus(userID string, status string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	if fake.sharing.memberStatus == nil {
+		fake.sharing.memberStatus = map[string]string{}
+	}
+	fake.sharing.memberStatus[userID] = status
 }
 
 // OrganisationMemberID answers the id the organisation's member list
@@ -268,14 +292,25 @@ func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Reque
 // does (usecase/organisation OrganisationFull): each member under users, by
 // their id in the organisation, never by the sign-in user id a grant names.
 func (fake *Server) organisation(writer http.ResponseWriter) {
+	if fake.sharing.membersRefused {
+		writeJSON(writer, http.StatusInternalServerError, map[string]any{"detail": "the member list is unavailable"})
+		return
+	}
 	users := make([]map[string]any, 0, len(fake.sharing.members))
 	for _, member := range fake.sharing.members {
-		var displayName any
+		var displayName, email any
 		if member.Name != "" {
 			displayName = member.Name
 		}
+		if member.Email != "" {
+			email = member.Email
+		}
+		status := "active"
+		if recorded, isSet := fake.sharing.memberStatus[member.UserID]; isSet {
+			status = recorded
+		}
 		users = append(users, map[string]any{"id": fake.sharing.memberIDs[member.UserID], "invite_id": nil,
-			"email": member.Email, "status": "active", "role": "member", "user_current": false,
+			"email": email, "status": status, "role": "member", "user_current": false,
 			"display_name": displayName})
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"organisation_id": OrganisationID, "name": "Example",
@@ -305,6 +340,9 @@ func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
 		return strings.ToLower(members[left].Name) < strings.ToLower(members[right].Name)
 	})
 	for _, member := range members {
+		if _, isInactive := fake.sharing.memberStatus[member.UserID]; isInactive || member.Email == "" {
+			continue
+		}
 		if holds(member.Name, member.Email) && len(candidates.Members) < 5 {
 			candidates.Members = append(candidates.Members, member)
 		}
