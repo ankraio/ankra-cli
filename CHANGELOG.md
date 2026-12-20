@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pages release <site> <deployment>` puts a held version live, and `ankra pages erase <site> <deployment>` deletes one version for good.** Ankra Pages holds a deploy whose files carry what looks like a credential: it is stored and served nowhere until an organisation owner or admin releases it. `release` prints each finding (its kind, file and line) and asks before it publishes; `--no-publish` stores the version without going live, and when the alias has moved to a newer version since, the release is refused until `--replace` names the deployment it replaces. `erase` asks first too and cannot be undone; a version an alias still serves is refused with exit code 8. `--yes` answers the question for you.
+
+### Changed
+
+- **`ankra pages deploy` says when a deploy was held, and exits with code 9.** It printed the deploy as done although nothing was live. It now prints the reason and each finding's file and line on stderr, prints no address, and names the command that releases the version; `-o json` still prints the deployment, with the findings under `hold`.
+
 ## v0.114.0 - 2026-12-20
 
 ### Added

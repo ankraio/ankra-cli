@@ -1,0 +1,135 @@
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"ankra/internal/client"
+	"ankra/internal/pages/pagestest"
+)
+
+func TestPagesDeployPrintsWhyItWasHeldAndExitsNonZero(t *testing.T) {
+	root := writePagesSite(t, "dist", map[string]string{"index.html": "<h1>hi</h1>", "config.js": "const token = 'x'"})
+	for _, args := range [][]string{{"deploy", root, "--site", "docs"}, {"deploy", root, "--site", "docs", "-o", "json"}} {
+		fake := pagestest.New(t)
+		fake.AddSite("docs")
+		live := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+		fake.PointAlias("docs", "production", live)
+		fake.HoldDeploys(client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 1})
+
+		stdout, stderr, runError := runPages(t, fake, "", args...)
+		if exitCodeFor(runError) != exitWaiting || !strings.Contains(runError.Error(), "ankra pages release docs ") {
+			t.Fatalf("%v: error = %v (exit %d)", args, runError, exitCodeFor(runError))
+		}
+		if !strings.Contains(stderr, pagestest.HoldMessage) || !strings.Contains(stderr, "github_token in config.js line 1") {
+			t.Errorf("%v: stderr = %q", args, stderr)
+		}
+		if fake.AliasTarget("docs", "production") != live {
+			t.Errorf("%v: production moved to a held deployment", args)
+		}
+		if len(args) == 4 {
+			if stdout != "" {
+				t.Errorf("a held deploy has no address to print, got %q", stdout)
+			}
+			continue
+		}
+		var document client.PagesDeployment
+		if decodeError := json.Unmarshal([]byte(stdout), &document); decodeError != nil ||
+			document.Status != client.PagesDeploymentHeld || document.Hold == nil || len(document.Hold.Findings) != 1 {
+			t.Errorf("-o json = %q (%v)", stdout, decodeError)
+		}
+	}
+}
+
+func TestPagesReleaseShowsTheFindingsAndConfirmsFirst(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+
+	_, stderr, declinedError := runPages(t, fake, "n\n", "release", "docs", held)
+	if exitCodeFor(declinedError) != exitCancelled || fake.AliasTarget("docs", "production") != "" {
+		t.Fatalf("declined: %v (exit %d)", declinedError, exitCodeFor(declinedError))
+	}
+	if !strings.Contains(stderr, "github_token in config.js line 3") {
+		t.Errorf("the findings belong before the question: %q", stderr)
+	}
+	stdout, stderr, runError := runPages(t, fake, "y\n", "release", "docs", held)
+	if runError != nil || fake.AliasTarget("docs", "production") != held ||
+		lastLine(stdout) != "https://docs."+pagestest.Domain {
+		t.Fatalf("release: %v\n%s%s", runError, stdout, stderr)
+	}
+	_, _, againError := runPages(t, fake, "", "release", "docs", held, "--yes")
+	if againError == nil || !strings.Contains(againError.Error(), "not held") {
+		t.Errorf("a second release = %v", againError)
+	}
+}
+
+func TestPagesReleaseWithNoPublishMovesNoAlias(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+
+	stdout, _, runError := runPages(t, fake, "", "release", "docs", held, "--no-publish", "--yes")
+	if runError != nil || fake.AliasTarget("docs", "production") != "" || !strings.Contains(stdout, "No alias serves it.") ||
+		strings.Contains(stdout, "https://") {
+		t.Fatalf("release --no-publish: %v\n%s", runError, stdout)
+	}
+	if _, _, usageError := runPages(t, fake, "", "release", "docs", held, "--no-publish", "--replace", held,
+		"--yes"); exitCodeFor(usageError) != exitUsage {
+		t.Errorf("--no-publish with --replace = %v", usageError)
+	}
+}
+
+func TestPagesReleaseOverANewerVersionNeedsItNamed(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+	newer := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", newer)
+
+	_, _, refusal := runPages(t, fake, "", "release", "docs", held, "--yes")
+	if refusal == nil || !strings.Contains(refusal.Error(), "--replace") || fake.AliasTarget("docs", "production") != newer {
+		t.Fatalf("release over a newer version = %v", refusal)
+	}
+	if _, _, runError := runPages(t, fake, "", "release", "docs", held, "--replace", newer, "--yes"); runError != nil ||
+		fake.AliasTarget("docs", "production") != held {
+		t.Fatalf("release --replace: %v", runError)
+	}
+}
+
+func TestPagesEraseConfirmsFirstAndRefusesALiveDeployment(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	old := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	live := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	fake.PointAlias("docs", "production", live)
+
+	_, stderr, declinedError := runPages(t, fake, "\n", "erase", "docs", old)
+	if exitCodeFor(declinedError) != exitCancelled || !fake.HasDeployment("docs", old) ||
+		!strings.Contains(stderr, "cannot be brought back") {
+		t.Fatalf("declined: %v (exit %d), stderr %q", declinedError, exitCodeFor(declinedError), stderr)
+	}
+	stdout, _, runError := runPages(t, fake, "", "erase", "docs", old, "--yes")
+	if runError != nil || fake.HasDeployment("docs", old) || !strings.Contains(stdout, "erased") {
+		t.Fatalf("erase --yes: %v, stdout %q", runError, stdout)
+	}
+	_, _, liveError := runPages(t, fake, "", "erase", "docs", live, "--yes")
+	if exitCodeFor(liveError) != exitBlocked || !fake.HasDeployment("docs", live) ||
+		!strings.Contains(liveError.Error(), "ankra pages rollback docs") {
+		t.Errorf("erasing a live deployment = %v (exit %d)", liveError, exitCodeFor(liveError))
+	}
+	_, _, missingError := runPages(t, fake, "", "erase", "docs", old, "--yes")
+	if exitCodeFor(missingError) != exitNotFound {
+		t.Errorf("erasing it again = %v (exit %d)", missingError, exitCodeFor(missingError))
+	}
+}
+
+func TestPagesHeldDeploymentBehindAnAliasNamesTheRelease(t *testing.T) {
+	refusal := pagesError("roll back", "docs", &client.PagesError{Code: client.PagesCodeDeploymentHeld})
+	if exitCodeFor(refusal) != exitBlocked || !strings.Contains(refusal.Error(), "ankra pages release docs") ||
+		errors.Is(refusal, errCancelled) {
+		t.Errorf("refusal = %v", refusal)
+	}
+}

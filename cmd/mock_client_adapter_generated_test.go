@@ -2612,6 +2612,14 @@ func (m mockClientAdapter) EnsureProxmoxCredentialInfrastructure(a0 context.Cont
 	}
 	return baseMock{}.EnsureProxmoxCredentialInfrastructure(a0, a1)
 }
+func (m mockClientAdapter) ErasePagesDeployment(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		ErasePagesDeployment(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.ErasePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.ErasePagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
@@ -8469,6 +8477,14 @@ func (m mockClientAdapter) ReleaseDecision(a0 string, a1 *string) (*client.Decis
 		return target.ReleaseDecision(a0, a1)
 	}
 	return baseMock{}.ReleaseDecision(a0, a1)
+}
+func (m mockClientAdapter) ReleasePagesDeployment(a0 context.Context, a1 string, a2 string, a3 client.PagesReleaseRequest) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		ReleasePagesDeployment(a0 context.Context, a1 string, a2 string, a3 client.PagesReleaseRequest) (*client.PagesDeployment, error)
+	}); ok {
+		return target.ReleasePagesDeployment(a0, a1, a2, a3)
+	}
+	return baseMock{}.ReleasePagesDeployment(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ReleasePipelineTestQuarantine(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (*client.PipelineTestQuarantine, error) {
 	if target, ok := m.target.(interface {

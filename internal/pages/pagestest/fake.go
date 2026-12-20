@@ -112,6 +112,8 @@ type Server struct {
 	// sharing is the organisation's sharing state: grants, members, roles,
 	// projects and the Pages rules (sharing.go).
 	sharing sharingState
+	// deployFindings, while set, holds every deploy over them.
+	deployFindings []client.PagesFinding
 }
 
 // fakeDomain is one hostname a site claims.
@@ -208,6 +210,10 @@ type fakeDeployment struct {
 	files    []client.PagesManifestFile
 	missing  map[string]int64
 	created  time.Time
+	// findings are what the deployment is, or was, held over.
+	findings []client.PagesFinding
+	// isStoredOnly is a deployment released without going live.
+	isStoredOnly bool
 }
 
 // New starts a fake, closed when the test ends.
@@ -650,11 +656,19 @@ func (fake *Server) deploymentView(deployment *fakeDeployment, alias string) map
 		"status": deployment.status, "alias": deployment.alias, "source": deployment.source,
 		"file_count": len(deployment.files), "total_bytes": totalBytes, "url": "", "created_at": deployment.created,
 		"ready_at": nil, "upload_expires_at": nil}
-	if deployment.status == client.PagesDeploymentReady {
+	switch deployment.status {
+	case client.PagesDeploymentReady:
 		view["url"] = siteURL(deployment.siteName, alias)
 		view["ready_at"] = deployment.created
-	} else {
+	case client.PagesDeploymentHeld:
+	default:
 		view["upload_expires_at"] = deployment.created.Add(time.Hour)
+	}
+	if len(deployment.findings) > 0 {
+		view["hold"] = client.PagesHold{Reason: "secrets", Message: HoldMessage, Findings: deployment.findings}
+	}
+	if deployment.isStoredOnly {
+		view["unpublished_expires_at"] = deployment.created.Add(24 * time.Hour)
 	}
 	return view
 }
@@ -731,6 +745,11 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
 		request.Method == http.MethodPost:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "release" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.release(writer, request, site, segments[2]) })
+	case len(segments) == 3 && segments[1] == "deployments" && request.Method == http.MethodDelete:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.erase(writer, site, segments[2]) })
 	case len(segments) >= 2 && segments[1] == "domains" && fake.lacksDomainRoutes:
 		http.NotFound(writer, request)
 	case len(segments) >= 2 && len(segments) <= 4 && segments[1] == "domains":
@@ -1065,6 +1084,10 @@ func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Requ
 	alias := aliasOf(request, "")
 	deployment := fake.insertDeploymentLocked(site.name, alias, client.PagesDeploymentReady,
 		request.URL.Query().Get("source"), files)
+	if fake.holdLocked(deployment) {
+		writeJSON(writer, http.StatusCreated, fake.deploymentView(deployment, alias))
+		return
+	}
 	site.moveAlias(alias, deployment.id)
 	writeJSON(writer, http.StatusCreated, fake.liveView(site, deployment, alias, accessFile))
 }
@@ -1102,7 +1125,11 @@ func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.R
 			"url": fake.URL + "/storage/" + hash + "?signature=made-up"})
 	}
 	view := fake.deploymentView(deployment, alias)
-	if len(missing) == 0 {
+	switch {
+	case len(missing) > 0:
+	case fake.holdLocked(deployment):
+		view = fake.deploymentView(deployment, alias)
+	default:
 		site.moveAlias(alias, deployment.id)
 		view = fake.liveView(site, deployment, alias, "")
 	}
@@ -1133,6 +1160,10 @@ func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploym
 		writeProblem(writer, http.StatusConflict, client.PagesCodeUploadsMissing, message, stillMissing)
 		return
 	}
+	if fake.holdLocked(deployment) {
+		writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
+		return
+	}
 	deployment.status = client.PagesDeploymentReady
 	site.moveAlias(deployment.alias, deployment.id)
 	writeJSON(writer, http.StatusOK, fake.liveView(site, deployment, deployment.alias, ""))
@@ -1149,6 +1180,10 @@ func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, 
 	deployment := fake.findDeploymentLocked(site.name, body.DeploymentID)
 	if deployment == nil {
 		writeProblem(writer, http.StatusNotFound, client.PagesCodeDeploymentNotFound, "Deployment not found.", nil)
+		return
+	}
+	if deployment.status == client.PagesDeploymentHeld {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeDeploymentHeld, HoldMessage, nil)
 		return
 	}
 	if deployment.status != client.PagesDeploymentReady {

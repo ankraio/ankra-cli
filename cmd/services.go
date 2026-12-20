@@ -333,6 +333,8 @@ type APIClient interface {
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error)
+	ReleasePagesDeployment(ctx context.Context, siteName string, deploymentID string, request client.PagesReleaseRequest) (*client.PagesDeployment, error)
+	ErasePagesDeployment(ctx context.Context, siteName string, deploymentID string) error
 	GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error)
 	ConnectPagesGitSource(ctx context.Context, siteName string, request client.PagesGitSourceRequest) (*client.PagesGitSource, error)
 	DisconnectPagesGitSource(ctx context.Context, siteName string) error
