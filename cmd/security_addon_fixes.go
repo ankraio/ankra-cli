@@ -8,7 +8,7 @@ package cmd
 // have done. The twin of /api/v1/org/security/addon-autofix-policy and
 // /addon-autofix-shadow, and of the portal's Security settings.
 //
-// Every change that can leave a cluster or a chart where Ankra upgrades
+// Every change that can leave a cluster or a chart where Ankra is to upgrade
 // add-ons on its own (a column raised to ankra_runs_it, a cluster set to it
 // over a stricter override, a cluster's override or a hold removed) says
 // what it changes and asks first: --yes answers for the person, a run with
@@ -36,9 +36,11 @@ import (
 // quotes it so the help cannot drift.
 const addonFixLevelsHelp = `  you_run_it     Ankra tells you about the fix; you upgrade.
   together       Ankra prepares the upgrade and asks you to approve it.
-  ankra_runs_it  Ankra upgrades the add-on on its own, inside the limits
-                 (maintenance window, severity floor, rehearsal on a
+  ankra_runs_it  Ankra is to upgrade the add-on on its own, inside the
+                 limits (maintenance window, severity floor, rehearsal on a
                  non-production cluster first, a daily cap per cluster).
+                 Today it runs as a trial: Ankra records what it would have
+                 done and changes nothing (see 'trial').
 
 The production column also covers every cluster not confirmed as
 non-production.`
@@ -172,8 +174,8 @@ func isAddonFixReasonRequired(apiError error) bool {
 // read and the write, so the same change now raises it. Running it again
 // reads the setting as it is and asks for what the raise needs.
 func addonFixChangedSinceReadError(operation string, apiError error) error {
-	return withExitCode(exitError, fmt.Errorf("%s: the setting changed since it was read, so this change now lets "+
-		"Ankra upgrade add-ons on its own; nothing was changed. Run it again (%w)", operation, apiError))
+	return withExitCode(exitError, fmt.Errorf("%s: the setting changed since it was read, so this change now raises "+
+		"a level to ankra_runs_it; nothing was changed. Run it again (%w)", operation, apiError))
 }
 
 // addonFixConfirm says what a change does and asks before it is sent, on
@@ -216,7 +218,7 @@ func addonFixLevelSentence(level string) string {
 	case client.AddonFixLevelTogether:
 		return "Ankra prepares the upgrade and asks you to approve it"
 	case client.AddonFixLevelAnkraRunsIt:
-		return "Ankra upgrades add-ons on its own, inside the limits"
+		return "Ankra is to upgrade add-ons on its own; today it records what it would have done and changes nothing"
 	default:
 		return "a level this version of the CLI does not know"
 	}
@@ -280,7 +282,8 @@ only those, so a field someone else changed in the meantime keeps their value.
 ` + addonFixLevelsHelp + `
 
 Raising a column to ankra_runs_it lets Ankra upgrade add-ons on its own on
-every cluster that column covers, so it needs --reason (one line, kept in the
+every cluster that column covers once automatic upgrades start (today it
+records what it would have done and changes nothing), so it needs --reason (one line, kept in the
 audit log); without one it exits 2 before the change is sent. ` + addonFixConfirmHelp + `
 
 Every value is checked before anything is sent: --severity-floor high,
@@ -407,8 +410,9 @@ func runSecurityAddonFixesSet(cmd *cobra.Command, args []string) error {
 				strings.Join(raised, " and ")))
 		}
 		if confirmError := addonFixConfirm(cmd, "raising "+strings.Join(raised, " and ")+" to ankra_runs_it",
-			fmt.Sprintf("After this, Ankra upgrades add-ons on its own (ankra_runs_it) on %s, inside the limits, "+
-				"without asking first. This needs an organisation owner or admin.", strings.Join(raised, " and ")),
+			fmt.Sprintf("This lets Ankra upgrade add-ons on its own (ankra_runs_it) on %s, inside the limits and "+
+				"without asking first, once automatic upgrades start; today it records what it would have done and changes nothing. This needs an "+
+				"organisation owner or admin.", strings.Join(raised, " and ")),
 			"Let Ankra upgrade add-ons on its own?"); confirmError != nil {
 			return confirmError
 		}
@@ -530,7 +534,9 @@ var securityAddonFixesClusterSetCmd = &cobra.Command{
 	Short: "Set a cluster's level (needs security.manage)",
 	Long: `Set one cluster's level. A level that leaves the cluster at ankra_runs_it where
 it was not (ankra_runs_it over a stricter override, on a cluster whose column
-gives ankra_runs_it) lets Ankra upgrade that cluster's add-ons on its own: it
+gives ankra_runs_it) lets Ankra upgrade that cluster's add-ons on its own once
+automatic upgrades start (today it records what it would have done and
+changes nothing): it
 needs an organisation owner or admin and --reason (one line, kept in the
 audit log), and without one it exits 2 before the change is sent. ` + addonFixConfirmHelp + `
 
@@ -564,12 +570,13 @@ audit log), and without one it exits 2 before the change is sent. ` + addonFixCo
 			name, _ := cmd.Flags().GetString("cluster")
 			if reason == "" {
 				return withExitCode(exitUsage, fmt.Errorf("setting cluster %s to ankra_runs_it lets Ankra upgrade its "+
-					"add-ons on its own and needs --reason: say in one line why; it is kept in the audit log", name))
+					"add-ons on its own once automatic upgrades start, and needs --reason: say in one line why; it is kept in the audit log", name))
 			}
 			if confirmError := addonFixConfirm(cmd, "setting cluster "+name+" to ankra_runs_it",
-				fmt.Sprintf("After this, Ankra upgrades the add-ons of cluster %s on its own (ankra_runs_it), inside the "+
-					"limits, without asking first: its column gives ankra_runs_it and this replaces the stricter "+
-					"override. This needs an organisation owner or admin.", name),
+				fmt.Sprintf("This lets Ankra upgrade the add-ons of cluster %s on its own (ankra_runs_it), inside the "+
+					"limits and without asking first, once automatic upgrades start; today it records what it would have done and changes nothing. Its column "+
+					"gives ankra_runs_it and this replaces the stricter override. This needs an organisation owner "+
+					"or admin.", name),
 				"Let Ankra upgrade this cluster's add-ons on its own?"); confirmError != nil {
 				return confirmError
 			}
@@ -596,8 +603,9 @@ var securityAddonFixesClusterClearCmd = &cobra.Command{
 	Short: "Remove a cluster's override, so it follows its column again (needs --reason)",
 	Long: `Remove one cluster's override, so the cluster follows its column again. The
 reason is required (one line, kept in the audit log). While the cluster then
-resolves to ankra_runs_it, Ankra upgrades its add-ons on its own and only an
-organisation owner or admin may remove it. ` + addonFixConfirmHelp + `
+resolves to ankra_runs_it, which lets Ankra upgrade its add-ons on its own once
+automatic upgrades start (today it records what it would have done and
+changes nothing), only an organisation owner or admin may remove it. ` + addonFixConfirmHelp + `
 A cluster with no override is left as it is.
 
 ` + addonFixPermissionHelp,
@@ -636,7 +644,8 @@ A cluster with no override is left as it is.
 			name, current.Override.Level, addonFixColumnName(current.Effective.Class), current.Effective.ClassLevel,
 			addonFixLevelSentence(current.Effective.ClassLevel))
 		if current.Effective.ClassLevel == client.AddonFixLevelAnkraRunsIt {
-			what += " Ankra then upgrades this cluster's add-ons on its own, without asking first. This needs an organisation owner or admin."
+			what += " That lets Ankra upgrade this cluster's add-ons on its own, without asking first, once automatic " +
+				"upgrades start; today it records what it would have done and changes nothing. This needs an organisation owner or admin."
 		}
 		if confirmError := addonFixConfirm(cmd, "removing the override of cluster "+name, what,
 			"Remove the override?"); confirmError != nil {
@@ -762,10 +771,11 @@ var securityAddonFixesHoldsRemoveCmd = &cobra.Command{
 	Use:   "remove <hold-id>",
 	Short: "Remove a hold (needs --reason)",
 	Long: `Remove a hold, so the chart can be upgraded automatically again: on a cluster
-whose level is ankra_runs_it, Ankra then upgrades it on its own, and only an
-organisation owner or admin may remove it. The hold id is the one
-'holds list' shows. The reason is required (one line, kept in the audit
-log). ` + addonFixConfirmHelp,
+whose level is ankra_runs_it, Ankra may then upgrade it on its own once
+automatic upgrades start (today it records what it would have done and
+changes nothing), and only an organisation owner or admin may remove it. The
+hold id is the one 'holds list' shows. The reason is required (one line, kept
+in the audit log). ` + addonFixConfirmHelp,
 	Example: `  ankra security addon-fixes holds remove <hold-id> --reason "Let it be patched"`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -793,7 +803,8 @@ log). ` + addonFixConfirmHelp,
 		held := holds.Holds[index]
 		if confirmError := addonFixConfirm(cmd, "removing hold "+holdID,
 			fmt.Sprintf("This removes the hold on chart %s %s, so it can be upgraded automatically again: on a cluster "+
-				"whose level is ankra_runs_it, Ankra then upgrades it on its own, without asking first.",
+				"whose level is ankra_runs_it, Ankra may then upgrade it on its own, without asking first, once "+
+				"automatic upgrades start; today it records what it would have done and changes nothing.",
 				held.ChartName, addonFixHoldScope(held)),
 			"Remove the hold?"); confirmError != nil {
 			return confirmError

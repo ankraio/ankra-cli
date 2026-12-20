@@ -53,6 +53,48 @@ func addonFixPromptsInteractive(t *testing.T, isInteractive bool) {
 	t.Cleanup(func() { promptIsInteractive = previous })
 }
 
+// requireNoClaimThatAnkraUpgradesToday fails when output says Ankra
+// upgrades add-ons on its own now: at ankra_runs_it the clusters are in a
+// trial that records what Ankra would have done and changes nothing, so the
+// CLI may say what the level lets Ankra do once automatic upgrades start,
+// never that it does it today.
+func requireNoClaimThatAnkraUpgradesToday(t *testing.T, output string) {
+	t.Helper()
+	for _, claim := range []string{"Ankra upgrades", "Ankra then upgrades", "After this, Ankra"} {
+		if strings.Contains(output, claim) {
+			t.Fatalf("the output says %q, but Ankra upgrades no add-on on its own yet:\n%s", claim, output)
+		}
+	}
+}
+
+func TestSecurityAddonFixesSaysAnkraRunsItIsATrialToday(t *testing.T) {
+	recorder := newOrganisationParityServer(t, map[string]string{"GET " + addonFixPolicyPath: strings.Replace(
+		addonFixSettingFixture, `"non_production_level": "together"`, `"non_production_level": "ankra_runs_it"`, 1)})
+	stdout, _, runError := runOrganisationParityCommand(t, "", "security", "addon-fixes", "get")
+	if runError != nil {
+		t.Fatalf("get failed: %v", runError)
+	}
+	assertContainsAll(t, stdout, []string{"Non-production clusters: ankra_runs_it - Ankra is to upgrade add-ons on its own; " +
+		"today it records what it would have done and changes nothing"})
+	requireNoClaimThatAnkraUpgradesToday(t, stdout)
+	if len(recorder.seen()) != 1 {
+		t.Fatalf("get sent %d requests", len(recorder.seen()))
+	}
+	for _, path := range [][]string{{"security", "addon-fixes"}, {"security", "addon-fixes", "set"},
+		{"security", "addon-fixes", "cluster", "set"}, {"security", "addon-fixes", "cluster", "clear"},
+		{"security", "addon-fixes", "holds", "remove"}} {
+		command, _, findError := rootCmd.Find(path)
+		if findError != nil {
+			t.Fatalf("%q: %v", path, findError)
+		}
+		help := strings.Join(strings.Fields(command.Long), " ")
+		requireNoClaimThatAnkraUpgradesToday(t, help)
+		if !strings.Contains(help, "changes nothing") {
+			t.Errorf("%q --help does not say ankra_runs_it changes nothing today:\n%s", path, help)
+		}
+	}
+}
+
 // requireNoWrite fails when any request but a GET was sent.
 func requireNoWrite(t *testing.T, recorder *organisationParityServer, what string) {
 	t.Helper()
@@ -143,8 +185,10 @@ func TestSecurityAddonFixesRaisingAColumnNeedsAReasonAndConfirmation(t *testing.
 	if exitCodeFor(runError) != exitCancelled {
 		t.Fatalf("a declined raise must exit %d, got %v (exit %d)", exitCancelled, runError, exitCodeFor(runError))
 	}
-	assertContainsAll(t, stderr, []string{"Ankra upgrades add-ons on its own (ankra_runs_it) on non-production clusters",
+	assertContainsAll(t, stderr, []string{"lets Ankra upgrade add-ons on its own (ankra_runs_it) on non-production clusters",
+		"once automatic upgrades start; today it records what it would have done and changes nothing",
 		"Let Ankra upgrade add-ons on its own? [y/N]"})
+	requireNoClaimThatAnkraUpgradesToday(t, stderr)
 	requireNoWrite(t, recorder, "a declined raise")
 
 	if _, _, runError := runOrganisationParityCommand(t, "y\n", "security", "addon-fixes", "set",
@@ -292,14 +336,17 @@ func TestSecurityAddonFixesRemovalsConfirmAndSendTheirReason(t *testing.T) {
 		t.Fatalf("a declined clear must exit %d, got %v (exit %d)", exitCancelled, runError, exitCodeFor(runError))
 	}
 	assertContainsAll(t, stderr, []string{"removes the override of cluster " + testClusterID + " (together)",
-		"non-production gives ankra_runs_it", "Ankra then upgrades this cluster's add-ons on its own", "Remove the override? [y/N]"})
+		"non-production gives ankra_runs_it", "That lets Ankra upgrade this cluster's add-ons on its own",
+		"once automatic upgrades start; today it records what it would have done and changes nothing", "Remove the override? [y/N]"})
+	requireNoClaimThatAnkraUpgradesToday(t, stderr)
 	_, stderr, runError = runOrganisationParityCommand(t, "n\n", "security", "addon-fixes", "holds", "remove",
 		addonFixHoldID, "--reason", "Let it be patched")
 	if exitCodeFor(runError) != exitCancelled {
 		t.Fatalf("a declined hold removal must exit %d, got %v (exit %d)", exitCancelled, runError, exitCodeFor(runError))
 	}
 	assertContainsAll(t, stderr, []string{"removes the hold on chart cert-manager across the organisation",
-		"Ankra then upgrades it on its own", "Remove the hold? [y/N]"})
+		"Ankra may then upgrade it on its own", "once automatic upgrades start", "Remove the hold? [y/N]"})
+	requireNoClaimThatAnkraUpgradesToday(t, stderr)
 	requireNoWrite(t, recorder, "a declined removal")
 
 	stdout, _, runError := runOrganisationParityCommand(t, "y\n", "security", "addon-fixes", "cluster", "clear",
@@ -310,7 +357,10 @@ func TestSecurityAddonFixesRemovalsConfirmAndSendTheirReason(t *testing.T) {
 	if request := recorder.last(t); request.method != http.MethodDelete || request.body["reason"] != "Back to the column" {
 		t.Fatalf("the override removal = %+v", request)
 	}
-	assertContainsAll(t, stdout, []string{"Override:  none", "Ankra upgrades add-ons on its own", "No chart is held."})
+	assertContainsAll(t, stdout, []string{"Override:  none",
+		"ankra_runs_it - Ankra is to upgrade add-ons on its own; today it records what it would have done and changes nothing",
+		"No chart is held."})
+	requireNoClaimThatAnkraUpgradesToday(t, stdout)
 	stdout, _, runError = runOrganisationParityCommand(t, "", "security", "addon-fixes", "holds", "remove", addonFixHoldID,
 		"--reason", "Let it be patched", "--yes")
 	if runError != nil {
@@ -366,8 +416,10 @@ func TestSecurityAddonFixesClusterSetToAnkraRunsItNeedsAReasonAndConfirmation(t 
 	if exitCodeFor(runError) != exitCancelled {
 		t.Fatalf("a declined raise must exit %d, got %v (exit %d)", exitCancelled, runError, exitCodeFor(runError))
 	}
-	assertContainsAll(t, stderr, []string{"Ankra upgrades the add-ons of cluster " + testClusterID + " on its own",
+	assertContainsAll(t, stderr, []string{"lets Ankra upgrade the add-ons of cluster " + testClusterID + " on its own",
+		"once automatic upgrades start; today it records what it would have done and changes nothing",
 		"Let Ankra upgrade this cluster's add-ons on its own? [y/N]"})
+	requireNoClaimThatAnkraUpgradesToday(t, stderr)
 	requireNoWrite(t, recorder, "an unconfirmed raise of a cluster")
 
 	if _, _, runError := runOrganisationParityCommand(t, "y\n", "security", "addon-fixes", "cluster", "set",
