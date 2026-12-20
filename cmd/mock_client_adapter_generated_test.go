@@ -13533,6 +13533,12 @@ var _ interface {
 	ListExecutions(a0 client.ListExecutionsOptions) (client.ExecutionListResponse, error)
 } = (*executionsPageMock)(nil)
 var _ interface {
+	EnrichExecutionDetailWithDrift(a0 *client.ExecutionDetail) error
+} = (*failedStepsDetailMock)(nil)
+var _ interface {
+	GetExecution(a0 string) (client.ExecutionDetail, error)
+} = (*failedStepsDetailMock)(nil)
+var _ interface {
 	RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error)
 } = (*failingRetryExecutionMock)(nil)
 var _ interface {
@@ -15198,6 +15204,9 @@ var _ interface {
 var _ interface {
 	ListSSHKeyCredentials() ([]client.HetznerCredentialListItem, error)
 } = (*sshKeyCredentialsListMock)(nil)
+var _ interface {
+	GetStackHistory(a0 string, a1 string) (*client.GetStackHistoryResponse, error)
+} = (*stackHistoryMock)(nil)
 var _ interface {
 	GetStackProfileVersion(a0 context.Context, a1 string, a2 int) (json.RawMessage, error)
 } = (*stackProfileContentsMock)(nil)
