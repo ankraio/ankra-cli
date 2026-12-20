@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"ankra/internal/client"
 )
@@ -89,7 +90,7 @@ func (fake *Server) erase(writer http.ResponseWriter, site *fakeSite, deployment
 		return
 	}
 	for _, served := range site.aliases {
-		if served == deploymentID {
+		if strings.EqualFold(served, deploymentID) {
 			writeProblem(writer, http.StatusConflict, client.PagesCodeDeploymentLive,
 				"An alias serves this deployment, so it cannot be erased.", nil)
 			return

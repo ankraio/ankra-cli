@@ -565,7 +565,7 @@ func (fake *Server) insertDeploymentLocked(siteName string, alias string, status
 
 func (fake *Server) findDeploymentLocked(siteName string, deploymentID string) *fakeDeployment {
 	for _, deployment := range fake.deployments {
-		if deployment.id == deploymentID && deployment.siteName == siteName {
+		if strings.EqualFold(deployment.id, deploymentID) && deployment.siteName == siteName {
 			return deployment
 		}
 	}

@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -43,7 +44,16 @@ func TestPagesDeployPrintsWhyItWasHeldAndExitsNonZero(t *testing.T) {
 	}
 }
 
+// pagesPromptOnTerminal answers the terminal check yes for the test, so the
+// question is asked on its stdin.
+func pagesPromptOnTerminal(t *testing.T) {
+	previous := promptIsInteractive
+	promptIsInteractive = func(io.Reader) bool { return true }
+	t.Cleanup(func() { promptIsInteractive = previous })
+}
+
 func TestPagesReleaseShowsTheFindingsAndConfirmsFirst(t *testing.T) {
+	pagesPromptOnTerminal(t)
 	fake := pagestest.New(t)
 	fake.AddSite("docs")
 	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
@@ -63,6 +73,40 @@ func TestPagesReleaseShowsTheFindingsAndConfirmsFirst(t *testing.T) {
 	_, _, againError := runPages(t, fake, "", "release", "docs", held, "--yes")
 	if againError == nil || !strings.Contains(againError.Error(), "not held") {
 		t.Errorf("a second release = %v", againError)
+	}
+}
+
+// TestPagesReleaseMatchesTheDeploymentWhateverItsCase: a deployment id typed in
+// upper case is the same deployment, so its findings are shown and it releases.
+func TestPagesReleaseMatchesTheDeploymentWhateverItsCase(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+	_, stderr, runError := runPages(t, fake, "", "release", "docs", strings.ToUpper(held), "--yes")
+	if runError != nil || !strings.Contains(stderr, "github_token in config.js line 3") ||
+		strings.Contains(stderr, "cannot be shown here") || fake.AliasTarget("docs", "production") != held {
+		t.Fatalf("release of an upper-case id: %v, stderr %q", runError, stderr)
+	}
+}
+
+// TestPagesVersionCommandsNeedYesWithoutATerminal: with no terminal to ask on,
+// release and erase exit 2, name --yes and change nothing.
+func TestPagesVersionCommandsNeedYesWithoutATerminal(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+	old := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)
+	previous := promptIsInteractive
+	promptIsInteractive = func(io.Reader) bool { return false }
+	t.Cleanup(func() { promptIsInteractive = previous })
+	for _, arguments := range [][]string{{"release", "docs", held}, {"erase", "docs", old}} {
+		_, _, runError := runPages(t, fake, "", arguments...)
+		if exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "--yes") {
+			t.Errorf("%v with no terminal = %v (exit %d), want exit %d naming --yes", arguments, runError, exitCodeFor(runError), exitUsage)
+		}
+	}
+	if fake.AliasTarget("docs", "production") != "" || !fake.HasDeployment("docs", old) {
+		t.Error("a refused command must change nothing")
 	}
 }
 
@@ -100,6 +144,7 @@ func TestPagesReleaseOverANewerVersionNeedsItNamed(t *testing.T) {
 }
 
 func TestPagesEraseConfirmsFirstAndRefusesALiveDeployment(t *testing.T) {
+	pagesPromptOnTerminal(t)
 	fake := pagestest.New(t)
 	fake.AddSite("docs")
 	old := fake.AddDeployment("docs", "production", client.PagesDeploymentReady)

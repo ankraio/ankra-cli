@@ -94,9 +94,9 @@ unless --criticality is given.
 
 The environment also decides who upgrades the cluster's add-ons when a newer
 chart fixes a vulnerability (the organisation's Security fixes for add-ons
-setting, for production and for the rest). A change that would let Ankra
-upgrade them on its own, where it did not before, takes an organisation owner
-or admin and --reason, one line kept in the audit log; without it the
+setting, for production and for the rest). A change that lets Ankra upgrade
+them on its own once automatic upgrades start, where it did not before, takes
+an organisation owner or admin and --reason, one line kept in the audit log; without it the
 platform changes nothing and says so.
 
 An ImportCluster file can declare the environment too, as metadata.environment:
@@ -287,7 +287,7 @@ func init() {
 	clusterUpdateCmd.Flags().String("criticality", "",
 		"Reporting level: production, staging, development or disposable (default: the preset environment's own level; unchanged for a name of your own)")
 	clusterUpdateCmd.Flags().String("reason", "",
-		"Why the environment changes, in one line of at most 500 characters, kept in the audit log; needed only when the change would let Ankra upgrade the cluster's add-ons on its own")
+		"Why the environment changes, in one line of at most 500 characters, kept in the audit log; needed only when the change would let Ankra upgrade the cluster's add-ons on its own, once automatic upgrades start")
 	clusterUpdateCmd.Flags().String("description", "",
 		"Cluster description, at most 1000 characters once surrounding whitespace is dropped; --description \"\" clears it")
 	registerStructuredOutputFlags(clusterUpdateCmd)

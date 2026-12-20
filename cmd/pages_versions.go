@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"ankra/internal/client"
 	"ankra/internal/pages"
@@ -24,7 +25,8 @@ open the site. When the credential is real, revoke it, take it out of the
 files and deploy again instead, then remove the held deployment with 'ankra
 pages erase'.
 
-The command names the findings and asks before it releases. The deployment goes
+The command names the findings and asks before it releases; with no terminal to
+ask on it needs --yes. The deployment goes
 live under the alias it was made for; --no-publish stores it without going
 live, and 'ankra pages rollback <site> --to <deployment>' can put it in
 production later.
@@ -44,7 +46,8 @@ var pagesEraseCmd = &cobra.Command{
 	Long: `Delete one deployment's files for good. It cannot be brought back, and no
 rollback can return to it. The rest of the site is untouched.
 
-A deployment an alias serves is refused: move the alias first, with 'ankra
+The command asks first; with no terminal to ask on it needs --yes. A
+deployment an alias serves is refused: move the alias first, with 'ankra
 pages rollback' or a new deploy.`,
 	Example: `  ankra pages erase docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e
   ankra pages erase docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
@@ -70,9 +73,8 @@ func runPagesRelease(cmd *cobra.Command, args []string) error {
 	if isStoredOnly {
 		consequence = "It is stored without going live."
 	}
-	if confirmError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
-		fmt.Sprintf("Release deployment %s of site %q? %s [y/N]: ", deploymentID, siteName, consequence),
-		yes); confirmError != nil {
+	if confirmError := confirmPagesVersion(cmd, yes, "releasing a held deployment",
+		fmt.Sprintf("Release deployment %s of site %q? %s [y/N]: ", deploymentID, siteName, consequence)); confirmError != nil {
 		return confirmError
 	}
 	request := client.PagesReleaseRequest{ExpectedDeploymentID: replacedID}
@@ -118,7 +120,7 @@ func reviewHeldPagesDeployment(cmd *cobra.Command, siteName string, deploymentID
 		return pagesError("release deployment", siteName, listError)
 	}
 	for _, deployment := range list.Items {
-		if deployment.ID != deploymentID {
+		if !strings.EqualFold(deployment.ID, deploymentID) {
 			continue
 		}
 		if deployment.Status != client.PagesDeploymentHeld {
@@ -135,9 +137,9 @@ func reviewHeldPagesDeployment(cmd *cobra.Command, siteName string, deploymentID
 func runPagesErase(cmd *cobra.Command, args []string) error {
 	siteName, deploymentID := args[0], args[1]
 	yes, _ := cmd.Flags().GetBool("yes")
-	if confirmError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+	if confirmError := confirmPagesVersion(cmd, yes, "erasing a deployment",
 		fmt.Sprintf("Erase deployment %s of site %q? Its files are deleted and it cannot be brought back. [y/N]: ",
-			deploymentID, siteName), yes); confirmError != nil {
+			deploymentID, siteName)); confirmError != nil {
 		return confirmError
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
@@ -147,6 +149,19 @@ func runPagesErase(cmd *cobra.Command, args []string) error {
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Deployment %s of %s erased.\n", deploymentID, siteName)
 	return nil
+}
+
+// confirmPagesVersion asks the question unless --yes answered it. With no
+// terminal to ask on it exits 2 and names --yes, so a script that forgot it
+// fails instead of reading an empty answer as a no.
+func confirmPagesVersion(cmd *cobra.Command, yes bool, action string, question string) error {
+	if yes {
+		return nil
+	}
+	if !promptIsInteractive(cmd.InOrStdin()) {
+		return withExitCode(exitUsage, fmt.Errorf("%s needs confirmation, but there is no terminal to ask on; nothing was changed. Re-run with --yes to confirm", action))
+	}
+	return confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(), question, false)
 }
 
 // printPagesFindings prints a finding a line: its kind, file and line, which

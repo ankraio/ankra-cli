@@ -388,6 +388,7 @@ func TestApplyNamesTheCommandForAChangeThatNeedsAReason(t *testing.T) {
 		t.Fatal("a refused environment change must fail the command")
 	}
 	for _, want := range []string{"the configuration was applied", "kept its environment 'production'",
+		"would let Ankra upgrade the cluster's add-ons on its own once automatic upgrades start",
 		`ankra cluster update eu-edge --environment staging --reason "<one line>"`} {
 		if !strings.Contains(executeError.Error(), want) {
 			t.Errorf("the refusal should say %q: %v", want, executeError)
