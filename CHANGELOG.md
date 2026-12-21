@@ -101,6 +101,10 @@
 
 - **`ankra cluster <provider> nodes list|get|restart|diagnose`, `ankra cluster ovh nodes console-log` and `ankra cluster managed node list|restart|console` are replaced by `ankra cluster nodes`.** They work as before until v0.150.0 and print the replacement on stderr. `nodes cloud-init-log` stays.
 
+### Added
+
+- **`ankra pipeline train enable --cancel-pr-run-when-car-tests on|off` stands down a pull request's own run while a merge train car run tests it at the same head.** The run, queued or running, is cancelled as superseded by the car run and its `Ankra pipeline` check concludes neutral; a run at another head is never touched, and a pull request that leaves the train without merging gets the run re-run. Off by default, and a service account token may switch it off but not on. `ankra pipeline train list` shows the setting, marks a testing entry whose own run was stood down, and counts the runs stood down in the last 24 hours. A platform that predates it says it did not store the flag.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
