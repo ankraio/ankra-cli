@@ -1426,6 +1426,14 @@ func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias stri
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ReleasePagesDeployment(ctx context.Context, siteName string, deploymentID string, request client.PagesReleaseRequest) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ErasePagesDeployment(ctx context.Context, siteName string, deploymentID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2081,6 +2089,42 @@ func (m baseMock) GetClusterTerminalRecording(string) (*client.ClusterTerminalRe
 }
 
 func (m baseMock) UpdateClusterTerminalRecording(string, client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixSetting() (*client.AddonFixSetting, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PatchAddonFixSetting(client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixCluster(string) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetAddonFixClusterOverride(string, client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveAddonFixClusterOverride(string, string) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAddonFixHolds(string) (*client.AddonFixHoldsResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAddonFixHold(client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveAddonFixHold(string, string) (*client.AddonFixHold, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixTrial(client.AddonFixTrialOptions) (*client.AddonFixTrial, error) {
 	return nil, errors.New("not implemented")
 }
 

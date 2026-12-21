@@ -206,6 +206,12 @@ type PagesDeployment struct {
 	// Notices are sentences the platform has for the person deploying, such
 	// as an _access file it ignored because the site has its own setting.
 	Notices []string `json:"notices,omitempty" yaml:"notices,omitempty"`
+	// UnpublishedExpiresAt is until when a deployment stored without going
+	// live can be put behind an alias; empty on any other.
+	UnpublishedExpiresAt string `json:"unpublished_expires_at,omitempty" yaml:"unpublished_expires_at,omitempty"`
+	// Hold is why the deployment is held (PagesDeploymentHeld), or was before
+	// it was released; nil on one never held.
+	Hold *PagesHold `json:"hold,omitempty" yaml:"hold,omitempty"`
 }
 
 // PagesDeploymentList is a site's newest deployments, newest first.
