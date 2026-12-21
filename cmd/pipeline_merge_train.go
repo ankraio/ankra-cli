@@ -1529,16 +1529,73 @@ pipelines.operate.`,
 	return removeCommand
 }
 
+// pipelineTrainFrontReport says what a move forward did: where the pull
+// request stood and stands, what the move took from the cars it passed, and,
+// for the default move, what going ahead of the running cars would take. A platform that predates
+// the cost report answers the entry alone, and made the move ahead of the
+// running cars whatever was asked.
+func pipelineTrainFrontReport(move client.PipelineMergeTrainFrontMove) string {
+	entry := move.PipelineMergeTrainEntry
+	front := move.Front
+	if front == nil {
+		return fmt.Sprintf("Pull request #%d is at the front of the merge train (%s, entry %s).\n"+
+			"This platform does not report what a move costs yet: it put the pull request ahead of every car "+
+			"still queued, building or testing, and those cars are rebuilt.\n",
+			entry.PullRequestNumber, pipelineTrainStatusLabel(entry), entry.ID)
+	}
+	where := "behind the last car and ahead of every pull request with no car yet"
+	if front.CancelRunning {
+		where = "ahead of every car still queued, building or testing"
+	}
+	var report strings.Builder
+	if front.Moved {
+		fmt.Fprintf(&report, "Pull request #%d moved from place %d to place %d of the merge train, %s (%s, entry %s).\n",
+			entry.PullRequestNumber, front.PlaceBefore, front.Place, where, pipelineTrainStatusLabel(entry), entry.ID)
+	} else {
+		fmt.Fprintf(&report, "Pull request #%d stays at place %d of the merge train (%s, entry %s): it already "+
+			"stands %s.\n", entry.PullRequestNumber, front.PlaceBefore, pipelineTrainStatusLabel(entry), entry.ID,
+			where)
+	}
+	fmt.Fprintf(&report, "Cost: %s.\n", pipelineTrainFrontCost(front.PipelineMergeTrainFrontPlan))
+	if !front.CancelRunning {
+		fmt.Fprintf(&report, "With --cancel-running it would stand at place %d, at the cost of %s.\n",
+			front.IfCancelRunning.Place, pipelineTrainFrontCost(front.IfCancelRunning))
+	}
+	return report.String()
+}
+
+// pipelineTrainFrontCost words one plan's cost: the cars rebuilt, the running
+// tests stopped and the passes lost, or that nothing is taken.
+func pipelineTrainFrontCost(plan client.PipelineMergeTrainFrontPlan) string {
+	if plan.CarsRebuilt == 0 && plan.RunsStopped == 0 && plan.PassesLost == 0 {
+		return "nothing rebuilt, no running test stopped, no pass lost"
+	}
+	return fmt.Sprintf("%s rebuilt, %s stopped, %s lost", pluralize(plan.CarsRebuilt, "car", "cars"),
+		pluralize(plan.RunsStopped, "running test", "running tests"),
+		pluralize(plan.PassesLost, "pass", "passes"))
+}
+
 func newPipelineTrainFrontCommand() *cobra.Command {
 	frontCommand := &cobra.Command{
 		Use:   "front <pull request number | entry id>",
-		Short: "Move a pull request to the front of the merge train",
-		Long: `Move a pull request to the front of the merge train.
+		Short: "Move a pull request forward in the merge train",
+		Long: `Move a pull request forward in the merge train.
 
-The pull request goes ahead of every car that is still queued, building or
-testing. Cars that already passed or are being merged stay ahead of it. Every
-car it passes is built again on top of it and its running test is stopped, so
-those pull requests wait longer.
+The pull request goes behind the last car - one being built, being tested,
+passed or being merged - and ahead of every pull request that has no car yet.
+It is the next car built. No car is rebuilt for it, no running test is stopped
+and no pass is lost. A pull request that already has a car stays where it is.
+
+--cancel-running puts it ahead of every car still queued, building or testing
+instead. Cars that passed or are being merged at the very front stay ahead.
+Every car from that place on is built again behind it: their running tests are
+stopped, and the cars that had passed behind a car still being tested lose
+that pass. Use it for a fix that cannot wait for the cars already running.
+
+Either way the command prints what the move took: the cars rebuilt, the
+running tests stopped and the passes lost. The default move takes nothing, and
+its output says what --cancel-running would take, so run it first to see the
+price.
 
 Name the pull request by its number, as 'ankra pipeline train list' shows it,
 or by its entry id. Only a pull request that is queued, building or testing
@@ -1546,8 +1603,9 @@ can move.
 
 You must be an organisation administrator, as well as hold pipelines.operate.
 Being the pull request's author or having write access is not enough, because
-moving it delays pull requests other people added.`,
+moving it puts it ahead of pull requests other people added.`,
 		Example: `  ankra pipeline train front 776
+  ankra pipeline train front 776 --cancel-running
   ankra pipeline train front 0b7c4d1f-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -1559,19 +1617,21 @@ moving it delays pull requests other people added.`,
 			if resolveError != nil {
 				return resolveError
 			}
-			entry, moveError := apiClient.MovePipelineMergeTrainToFront(command.Context(), selector, entryID)
+			isCancellingRunning, _ := command.Flags().GetBool("cancel-running")
+			move, moveError := apiClient.MovePipelineMergeTrainToFront(command.Context(), selector, entryID,
+				client.PipelineMergeTrainFrontOptions{CancelRunning: isCancellingRunning})
 			if moveError != nil {
 				return moveError
 			}
-			if isStructured, renderError := renderStructured(command, entry); isStructured || renderError != nil {
+			if isStructured, renderError := renderStructured(command, move); isStructured || renderError != nil {
 				return renderError
 			}
-			_, _ = fmt.Fprintf(command.OutOrStdout(),
-				"Pull request #%d is at the front of the merge train (%s, entry %s).\n",
-				entry.PullRequestNumber, pipelineTrainStatusLabel(*entry), entry.ID)
+			_, _ = fmt.Fprint(command.OutOrStdout(), pipelineTrainFrontReport(*move))
 			return nil
 		},
 	}
+	frontCommand.Flags().Bool("cancel-running", false,
+		"Go ahead of every car still queued, building or testing; those cars are rebuilt and their running tests stopped")
 	registerPipelineSelectorFlags(frontCommand)
 	registerStructuredOutputFlags(frontCommand)
 	return frontCommand

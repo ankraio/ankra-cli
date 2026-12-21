@@ -476,19 +476,67 @@ func (c *Client) DequeuePipelineMergeTrain(ctx context.Context, selector Pipelin
 	return &result, nil
 }
 
-// MovePipelineMergeTrainToFront puts an entry ahead of every car in the train
-// that is still queued, building or testing, and answers it. The platform
-// allows it to organisation administrators only.
+// PipelineMergeTrainFrontOptions says how a pull request moves forward in the
+// merge train. The zero value is the move that costs nothing: behind the last
+// car and ahead of every entry with none.
+type PipelineMergeTrainFrontOptions struct {
+	// CancelRunning moves it ahead of every car still queued, building or
+	// testing: each of those cars and every car behind them is rebuilt.
+	CancelRunning bool `json:"cancel_running,omitempty"`
+}
+
+// PipelineMergeTrainFrontPlan is one way of moving a pull request forward:
+// the place it takes, counted from 1 as the train list counts, the cars
+// rebuilt behind it, the car runs stopped among them and the pull requests
+// whose pass is lost.
+type PipelineMergeTrainFrontPlan struct {
+	Place       int `json:"place"`
+	CarsRebuilt int `json:"cars_rebuilt"`
+	RunsStopped int `json:"runs_stopped"`
+	PassesLost  int `json:"passes_lost"`
+}
+
+// PipelineMergeTrainFront is what a move forward did, and under
+// IfCancelRunning what the move ahead of the running cars costs, counted on
+// the train as it stood before the call.
+type PipelineMergeTrainFront struct {
+	CancelRunning bool `json:"cancel_running"`
+	Moved         bool `json:"moved"`
+	PlaceBefore   int  `json:"place_before"`
+	PipelineMergeTrainFrontPlan
+	IfCancelRunning PipelineMergeTrainFrontPlan `json:"if_cancel_running"`
+}
+
+// PipelineMergeTrainFrontMove is the answer of a move forward: the entry as
+// it stands after the call, and Front, what the move did. Front is nil on a
+// platform that predates the cost report. Such a platform reads no options:
+// it made the move ahead of the running cars whatever was asked. That is why
+// the options hold no dry run: there, asking only to look would move the
+// pull request.
+type PipelineMergeTrainFrontMove struct {
+	PipelineMergeTrainEntry
+	Front *PipelineMergeTrainFront `json:"front"`
+}
+
+// MovePipelineMergeTrainToFront moves an entry forward in the train and
+// answers it with what the move did. With no option it goes behind the last
+// car, which rebuilds nothing; see PipelineMergeTrainFrontOptions. The
+// platform allows it to organisation administrators only. A move with no
+// option sends no body, as every earlier release did.
 func (c *Client) MovePipelineMergeTrainToFront(ctx context.Context, selector PipelineSelector,
-	entryID string) (*PipelineMergeTrainEntry, error) {
+	entryID string, options PipelineMergeTrainFrontOptions) (*PipelineMergeTrainFrontMove, error) {
 	base, selectorError := selector.basePath()
 	if selectorError != nil {
 		return nil, selectorError
 	}
-	var result PipelineMergeTrainEntry
+	var payload any
+	if options != (PipelineMergeTrainFrontOptions{}) {
+		payload = options
+	}
+	var result PipelineMergeTrainFrontMove
 	if requestError := c.doPipelineRequest(ctx, http.MethodPost,
 		fmt.Sprintf("%s%s/merge-train/entries/%s/front", c.BaseURL, base, neturl.PathEscape(entryID)),
-		nil, &result); requestError != nil {
+		payload, &result); requestError != nil {
 		return nil, requestError
 	}
 	return &result, nil
