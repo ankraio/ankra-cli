@@ -83,6 +83,31 @@ type sharingState struct {
 	actsOnUnholdBy bool
 	releaseHolders []ReleaseHolder
 	callerIsAdmin  bool
+	// savedReleasers and dryRunReleasers are how a saved change's answer and
+	// a dry run's give their releasers: "" as a list, "null" or "absent"
+	// (AnswerReleasers).
+	savedReleasers  string
+	dryRunReleasers string
+	// releasersShown caps a change's releasers list, with releasers_total
+	// counting them all; 0 lists every one (CapReleasers).
+	releasersShown int
+}
+
+// AnswerReleasers makes a saved change's answer (saved) and a dry run's
+// (dryRun) give their releasers as null ("null") or leave them out
+// ("absent"), as a platform that could not read them does; "" lists them.
+func (fake *Server) AnswerReleasers(saved string, dryRun string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.savedReleasers, fake.sharing.dryRunReleasers = saved, dryRun
+}
+
+// CapReleasers makes a change's answer list at most shown releasers, with
+// releasers_total counting them all.
+func (fake *Server) CapReleasers(shown int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.releasersShown = shown
 }
 
 // ReleaseHolder is a member who holds security.manage, the permission a
@@ -126,7 +151,10 @@ func isReleaseAllowed(rules client.PagesRules, isInForce bool, isAdmin bool) boo
 // rule does not let the caller make; empty when it lets them.
 func (fake *Server) releaseRefusalLocked() string {
 	rules := fake.rulesLocked()
-	if !fake.sharing.actsOnUnholdBy || isReleaseAllowed(rules, fake.sharing.rulesVersion > 0, fake.sharing.callerIsAdmin) {
+	// The platform holds a release to the rules only while the organisation's
+	// pages_sharing flag is on.
+	if !fake.sharing.actsOnUnholdBy || !fake.sharing.enabled ||
+		isReleaseAllowed(rules, fake.sharing.rulesVersion > 0, fake.sharing.callerIsAdmin) {
 		return ""
 	}
 	who := "Your organisation's Pages rules let nobody put a held version live."
@@ -818,7 +846,23 @@ func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun boo
 		if releasers == nil {
 			releasers = []client.PagesBreakingReleaser{}
 		}
+		if shown := fake.sharing.releasersShown; shown > 0 && len(releasers) > shown {
+			breaking["releasers_total"] = len(releasers)
+			releasers = releasers[:shown]
+		}
 		breaking["releasers"] = releasers
+		how := fake.sharing.savedReleasers
+		if dryRun {
+			how = fake.sharing.dryRunReleasers
+		}
+		if change != nil && how != "" {
+			delete(breaking, "releasers_total")
+			if how == "null" {
+				breaking["releasers"] = nil
+			} else {
+				delete(breaking, "releasers")
+			}
+		}
 	}
 	return map[string]any{"rules": rules, "version": fake.sharing.rulesVersion, "in_force": fake.sharing.rulesVersion > 0,
 		"updated_at": updatedAt, "breaking": breaking, "change": change, "dry_run": dryRun, "changes": changes}

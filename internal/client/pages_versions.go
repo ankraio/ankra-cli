@@ -8,7 +8,8 @@ import (
 
 // PagesDeploymentHeld is a deployment the platform stored and serves nowhere,
 // because a check found what looks like a credential in its files. Hold says
-// what it found; an owner or admin can release it.
+// what it found. Releasing it needs security.manage and whatever the
+// organisation's unhold_by Pages rule asks.
 const PagesDeploymentHeld = "held"
 
 // The refusals of releasing and erasing a deployment, and of putting a held

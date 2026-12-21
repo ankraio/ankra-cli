@@ -296,8 +296,13 @@ type PagesRulesBreaking struct {
 	// putting a held version live. Saving the first rule of any key puts the
 	// default unhold_by (admins) in force, so that change lists them too. A
 	// read lists none, and a platform that does not hold a release to
-	// unhold_by leaves the field out.
+	// unhold_by leaves the field out. A change's answer may leave it out or
+	// send null too, when the platform could not read them: nil either way,
+	// while a read's empty list decodes as an empty, non-nil slice.
 	Releasers []PagesBreakingReleaser `json:"releasers,omitempty" yaml:"releasers,omitempty"`
+	// ReleasersTotal is how many members there are when the platform cut
+	// Releasers short; nil when it did not say, and then the list is all.
+	ReleasersTotal *int `json:"releasers_total,omitempty" yaml:"releasers_total,omitempty"`
 }
 
 // PagesRuleChange is one saved rule change.

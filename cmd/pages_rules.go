@@ -215,6 +215,14 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 		return pagesError(action, "", previewError)
 	}
 	out := cmd.OutOrStdout()
+	// A platform that holds releasing to unhold_by lists who a change stops
+	// (an empty list on a read); its change answers may still leave the list
+	// out, or send null, when it could not read them. Only a change of
+	// unhold_by, or the first rule saved, can stop anybody.
+	actsOnUnholdBy := current.Breaking.Releasers != nil || preview.Breaking.Releasers != nil
+	canStopReleasing := request.Key == client.PagesRuleUnholdBy || !current.InForce
+	isPreviewUnread := actsOnUnholdBy && canStopReleasing && preview.Breaking.Releasers == nil &&
+		preview.Breaking.ReleasersTotal == nil
 	if preview.Change == nil {
 		// Nothing changes. Without --dry-run the answer is the rules as they
 		// stand, not the dry run that found it out.
@@ -234,15 +242,17 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 			return renderError
 		}
 		_, _ = fmt.Fprintf(out, "Dry run, nothing was changed. %s.\n", pagesRuleChangeSentence(*preview.Change))
-		renderPagesBreaking(out, preview.Breaking, "With this change, these would break the rules:")
+		renderPagesBreaking(out, preview.Breaking, "With this change, these would break the rules:", isPreviewUnread)
 		return nil
 	}
 	consequence := pagesRuleChangeSentence(*preview.Change) + " for every site of the organisation."
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
 		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
 	}
-	if releasers := pagesReleasersSentence(preview.Breaking.Releasers, "could no longer"); releasers != "" {
+	if releasers := pagesReleasersSentence(preview.Breaking, "could no longer"); releasers != "" {
 		consequence += " " + releasers
+	} else if isPreviewUnread {
+		consequence += " " + pagesReleasersUnread
 	}
 	if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
 		return confirmError
@@ -265,7 +275,12 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if answer.Change.ID != "" {
 		_, _ = fmt.Fprintf(out, "Undo it with: ankra pages rules undo %s\n", answer.Change.ID)
 	}
-	renderPagesBreaking(out, answer.Breaking, "These break the rules now; fix them, the rules close nothing by themselves:")
+	// A saved change's answer may leave out whom it stopped, after the
+	// question named them: that is said, never "nothing breaks".
+	isSavedUnread := actsOnUnholdBy && answer.Breaking.Releasers == nil && answer.Breaking.ReleasersTotal == nil &&
+		(canStopReleasing || pagesReleasersCount(preview.Breaking) > 0)
+	renderPagesBreaking(out, answer.Breaking, "These break the rules now; fix them, the rules close nothing by themselves:",
+		isSavedUnread)
 	return nil
 }
 
@@ -346,10 +361,25 @@ func pagesReleaserName(releaser client.PagesBreakingReleaser) string {
 	return "a member Ankra does not name to you"
 }
 
+// pagesReleasersCount is how many members a change stops from putting a held
+// version live: the platform's own total when it sends one, which may count
+// more than the list it cut.
+func pagesReleasersCount(breaking client.PagesRulesBreaking) int {
+	if breaking.ReleasersTotal != nil && *breaking.ReleasersTotal > len(breaking.Releasers) {
+		return *breaking.ReleasersTotal
+	}
+	return len(breaking.Releasers)
+}
+
+// pagesReleasersUnread says that the platform, which holds releasing to
+// unhold_by, did not say whom the change stops.
+const pagesReleasersUnread = "Ankra could not read which members this change stops from putting a held version live."
+
 // pagesReleasersSentence says how many members a change stops from putting
 // a held version live, and names them; empty when it stops none.
-func pagesReleasersSentence(releasers []client.PagesBreakingReleaser, verb string) string {
-	if len(releasers) == 0 {
+func pagesReleasersSentence(breaking client.PagesRulesBreaking, verb string) string {
+	releasers, total := breaking.Releasers, pagesReleasersCount(breaking)
+	if total == 0 {
 		return ""
 	}
 	names := make([]string, 0, pagesReleasersShown)
@@ -359,18 +389,27 @@ func pagesReleasersSentence(releasers []client.PagesBreakingReleaser, verb strin
 		}
 		names = append(names, pagesReleaserName(releaser))
 	}
-	if more := len(releasers) - len(names); more > 0 {
+	if more := total - len(names); more > 0 {
 		names = append(names, fmt.Sprintf("and %d more", more))
 	}
-	return fmt.Sprintf("%d member(s) %s put a held version live: %s.", len(releasers), verb, strings.Join(names, ", "))
+	return fmt.Sprintf("%d member(s) %s put a held version live: %s.", total, verb, strings.Join(names, ", "))
 }
 
-func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string) {
-	if pagesBreakingCount(breaking) == 0 && len(breaking.Releasers) == 0 {
+// renderPagesBreaking lists what breaks the rules under heading, then the
+// members a change stops from releasing; releasersUnread says the platform
+// did not say whom, which is said in place of "nothing breaks".
+func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string, releasersUnread bool) {
+	if pagesBreakingCount(breaking) == 0 && pagesReleasersCount(breaking) == 0 && !releasersUnread {
 		_, _ = fmt.Fprintln(out, "Nothing breaks the rules.")
 		return
 	}
-	defer renderPagesReleasers(out, breaking.Releasers)
+	defer func() {
+		if releasersUnread {
+			_, _ = fmt.Fprintln(out, pagesReleasersUnread)
+			return
+		}
+		renderPagesReleasers(out, breaking)
+	}()
 	if pagesBreakingCount(breaking) == 0 {
 		return
 	}
@@ -390,12 +429,18 @@ func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, head
 
 // renderPagesReleasers lists the members a change stops from putting a held
 // version live, with how many there are.
-func renderPagesReleasers(out io.Writer, releasers []client.PagesBreakingReleaser) {
-	if len(releasers) == 0 {
+func renderPagesReleasers(out io.Writer, breaking client.PagesRulesBreaking) {
+	total := pagesReleasersCount(breaking)
+	if total == 0 {
 		return
 	}
-	_, _ = fmt.Fprintf(out, "%d member(s) could no longer put a held version live:\n", len(releasers))
-	for _, releaser := range releasers {
+	_, _ = fmt.Fprintf(out, "%d member(s) could no longer put a held version live:\n", total)
+	defer func() {
+		if more := total - len(breaking.Releasers); more > 0 {
+			_, _ = fmt.Fprintf(out, "  - and %d more\n", more)
+		}
+	}()
+	for _, releaser := range breaking.Releasers {
 		why := releaser.Why
 		if why == "" {
 			why = "the rules would refuse them"
@@ -481,7 +526,7 @@ func renderPagesRules(out io.Writer, answer *client.PagesRulesAnswer) {
 	}
 	writer.Render()
 	_, _ = fmt.Fprintln(out)
-	renderPagesBreaking(out, answer.Breaking, "These break the rules; fix them, the rules close nothing by themselves:")
+	renderPagesBreaking(out, answer.Breaking, "These break the rules; fix them, the rules close nothing by themselves:", false)
 	if len(answer.Changes) == 0 {
 		return
 	}

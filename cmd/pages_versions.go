@@ -191,7 +191,7 @@ func heldPagesDeployError(notes io.Writer, siteName string, deployment client.Pa
 		_, _ = fmt.Fprintln(notes, deployment.Hold.Message)
 	}
 	printPagesFindings(notes, deployment.Hold)
-	return withExitCode(exitWaiting, fmt.Errorf("deployment %s of %s is held and not live; take the credential out of the files and deploy again, or have an owner or admin run 'ankra pages release %s %s'",
+	return withExitCode(exitWaiting, fmt.Errorf("deployment %s of %s is held and not live; take the credential out of the files and deploy again, or have someone whose role manages security, and whom the organisation's Pages rules (unhold_by) let, run 'ankra pages release %s %s'",
 		deployment.ID, siteName, siteName, deployment.ID))
 }
 

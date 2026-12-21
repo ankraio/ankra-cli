@@ -119,6 +119,8 @@ func TestPagesReleaseTheUnholdByRuleRefusesSaysWhoMay(t *testing.T) {
 	fake.ActOnUnholdBy(false)
 	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
 	fake.ChangeRuleBehindTheCLI(client.PagesRuleUnholdBy, "admins")
+	// The platform holds a release to the rules only while pages_sharing is on.
+	fake.EnableSharing()
 
 	_, _, refusal := runPages(t, fake, "", "release", "docs", held, "--yes")
 	if exitCodeFor(refusal) != exitForbidden || fake.AliasTarget("docs", "production") != "" ||
@@ -130,6 +132,20 @@ func TestPagesReleaseTheUnholdByRuleRefusesSaysWhoMay(t *testing.T) {
 	if _, _, runError := runPages(t, fake, "", "release", "docs", held, "--yes"); runError != nil ||
 		fake.AliasTarget("docs", "production") != held {
 		t.Fatalf("release under publishers: %v", runError)
+	}
+}
+
+// TestPagesReleaseIsNotHeldToTheRulesWhileSharingIsOff: the platform reads
+// unhold_by only while the organisation's pages_sharing flag is on.
+func TestPagesReleaseIsNotHeldToTheRulesWhileSharingIsOff(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.ActOnUnholdBy(false)
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+	fake.ChangeRuleBehindTheCLI(client.PagesRuleUnholdBy, "nobody")
+	if _, _, runError := runPages(t, fake, "", "release", "docs", held, "--yes"); runError != nil ||
+		fake.AliasTarget("docs", "production") != held {
+		t.Fatalf("release with sharing off: %v", runError)
 	}
 }
 

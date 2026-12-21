@@ -312,13 +312,70 @@ func TestPagesReleasersSentenceNamesTenAndCountsTheRest(t *testing.T) {
 		releasers[index].Member = client.PagesPublisher{Kind: "member", Name: fmt.Sprintf("M%d", index)}
 	}
 	releasers[0].Member.Name = ""
-	said := pagesReleasersSentence(releasers, "could no longer")
+	said := pagesReleasersSentence(client.PagesRulesBreaking{Releasers: releasers}, "could no longer")
 	if !strings.HasPrefix(said, "12 member(s) could no longer put a held version live: a member Ankra does not name to you, M1,") ||
 		!strings.HasSuffix(said, "M9, and 2 more.") {
 		t.Errorf("sentence = %q", said)
 	}
-	if pagesReleasersSentence(nil, "could no longer") != "" {
+	// The platform's own total counts the members past a list it cut.
+	total := 40
+	capped := pagesReleasersSentence(client.PagesRulesBreaking{Releasers: releasers, ReleasersTotal: &total}, "could no longer")
+	if !strings.HasPrefix(capped, "40 member(s) could no longer") || !strings.HasSuffix(capped, "M9, and 30 more.") {
+		t.Errorf("capped sentence = %q", capped)
+	}
+	if pagesReleasersSentence(client.PagesRulesBreaking{}, "could no longer") != "" {
 		t.Error("no releaser is no sentence")
+	}
+}
+
+func TestPagesRulesCountsReleasersByThePlatformsTotal(t *testing.T) {
+	fake := releaseHoldersFake(t)
+	fake.CapReleasers(1)
+	stdout, _, runError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--dry-run")
+	if runError != nil || !strings.Contains(stdout, "2 member(s) could no longer put a held version live:\n") ||
+		!strings.Contains(stdout, "  - and 1 more\n") {
+		t.Fatalf("capped dry run: %v\n%s", runError, stdout)
+	}
+	_, _, declined := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody")
+	if declined == nil || !strings.Contains(declined.Error(), "2 member(s) could no longer put a held version live: Robin Berg, and 1 more.") {
+		t.Fatalf("capped question: %v", declined)
+	}
+}
+
+// TestPagesRulesSaysWhenWhoLosesReleasingCouldNotBeRead: a change's answer
+// that leaves the releasers out, or sends null, says so, never "nothing
+// breaks the rules".
+func TestPagesRulesSaysWhenWhoLosesReleasingCouldNotBeRead(t *testing.T) {
+	for _, how := range []string{"absent", "null"} {
+		fake := releaseHoldersFake(t)
+		fake.AnswerReleasers(how, "")
+		stdout, _, runError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--yes")
+		if runError != nil || !strings.Contains(stdout, pagesReleasersUnread) ||
+			strings.Contains(stdout, "Nothing breaks the rules.") {
+			t.Fatalf("%s saved answer: %v\n%s", how, runError, stdout)
+		}
+		// Once in force, a change of another rule cannot stop anybody, so a
+		// missing list there says nothing of it.
+		stdout, _, otherError := runPages(t, fake, "", "rules", "set", "guest_longest_days", "30", "--yes")
+		if otherError != nil || strings.Contains(stdout, pagesReleasersUnread) {
+			t.Errorf("%s, another rule: %v\n%s", how, otherError, stdout)
+		}
+
+		fake = releaseHoldersFake(t)
+		fake.AnswerReleasers("", how)
+		stdout, _, dryError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--dry-run")
+		if dryError != nil || !strings.Contains(stdout, pagesReleasersUnread) || strings.Contains(stdout, "Nothing breaks") {
+			t.Errorf("%s dry run: %v\n%s", how, dryError, stdout)
+		}
+		_, _, declined := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody")
+		if declined == nil || !strings.Contains(declined.Error(), pagesReleasersUnread) {
+			t.Errorf("%s question: %v", how, declined)
+		}
+	}
+	// A platform from before cluster#8183 lists nobody, and says nothing of it.
+	stdout, _, runError := runPages(t, sharingFake(t), "", "rules", "set", "unhold_by", "nobody", "--yes")
+	if runError != nil || strings.Contains(stdout, pagesReleasersUnread) || !strings.Contains(stdout, "Nothing breaks the rules.") {
+		t.Errorf("before cluster#8183: %v\n%s", runError, stdout)
 	}
 }
 
