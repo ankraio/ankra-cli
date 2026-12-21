@@ -890,7 +890,7 @@ func TestPagesShareSaysAGuestAddressAMemberHoldsWasSharedWithAsTheMember(t *test
 	if runError != nil {
 		t.Fatalf("share: %v", runError)
 	}
-	if !strings.Contains(stdout, "grace@example.com (a member of your organisation, so shared with as that member)") ||
+	if !strings.Contains(stdout, "grace@example.com (an address a member of your organisation holds, so shared with as that member)") ||
 		strings.Contains(stdout, "The guests can open it now") ||
 		!strings.Contains(stdout, "so the grants change nothing yet") {
 		t.Errorf("stdout = %s", stdout)
@@ -913,7 +913,28 @@ func TestPagesShareRefusalsOfGuestsSayWhatToDo(t *testing.T) {
 				"Your organisation's rules let only owners and admins add guests.")
 		}, []string{"guest:pat@partner.example"}, exitForbidden,
 			[]string{"guest pat@partner.example: Your organisation's rules let only owners and admins add guests.",
-				"'ankra pages rules set guests_by'"}},
+				"The guests_by rule decides that, and an owner or admin can change it with 'ankra pages rules set guests_by'."}},
+		{"no guests at all", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestsNotAllowed,
+				"Your organisation's rules allow no guests.")
+		}, []string{"guest:pat@partner.example"}, exitForbidden,
+			[]string{"Your organisation's rules allow no guests. The guests_by rule decides that"}},
+		{"two refused by one rule", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestsNotAllowed,
+				"Your organisation's rules allow no guests.")
+		}, []string{"guest:pat@partner.example", "@partner.example"}, exitForbidden,
+			[]string{"guest pat@partner.example: Your organisation's rules allow no guests.",
+				"everyone at partner.example: Your organisation's rules allow no guests."}},
+		{"two refused by the two guest rules", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestsNotAllowed,
+				"Your organisation's rules allow no guests.")
+			fake.RefuseGuestsAt("acme.example", client.PagesCodeGuestDomainNotAllowed,
+				"Your organisation's rules allow guests from partner.example only.")
+		}, []string{"guest:pat@partner.example", "@acme.example"}, exitForbidden,
+			[]string{"'ankra pages rules set guest_domains'"}},
+		{"two sites with a password", func(fake *pagestest.Server) {
+			fake.SetAccess("docs", client.PagesAccessPassword, false, "")
+		}, []string{"guest:pat@partner.example", "@partner.example"}, exitBlocked, []string{"takes no guests yet"}},
 		{"domain not allowed", func(fake *pagestest.Server) {
 			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestDomainNotAllowed,
 				"Your organisation's rules allow guests from acme.example only.")
@@ -954,6 +975,9 @@ func TestPagesShareRefusalsOfGuestsSayWhatToDo(t *testing.T) {
 				if !strings.Contains(runError.Error(), says) {
 					t.Errorf("error lacks %q:\n%v", says, runError)
 				}
+			}
+			if strings.Contains(runError.Error(), "An owner or admin can add them") {
+				t.Errorf("an owner or admin cannot add guests the rules refuse:\n%v", runError)
 			}
 			if grants := fake.Grants("docs"); len(grants) != 0 {
 				t.Errorf("a refused share made grants: %v", grants)
@@ -1044,5 +1068,154 @@ func TestPagesUnshareFindsGuestsDomainsAndGroups(t *testing.T) {
 	if runError == nil || exitCodeFor(runError) != exitNotFound ||
 		!strings.Contains(runError.Error(), "the site is not shared with pat@partner.example") {
 		t.Errorf("unshare of a guest already removed: %v (exit %d)", runError, exitCodeFor(runError))
+	}
+}
+
+func TestPagesGuestRefusalNextStepOfAMissingEndAsksForOne(t *testing.T) {
+	if next := pagesGuestRefusalNextStep(client.PagesCodeGrantEndRequired, "docs"); next != "Give the share an end with --until." {
+		t.Errorf("next step = %q", next)
+	}
+}
+
+// TestPagesShareNeverCallsAGuestWhoseAddressIsHiddenAMember pins that a
+// guest is said to have been shared with as a member only from the kinds of
+// the grants made, never from an address the platform left out: it shows
+// guests' addresses only to people who may share sites across the
+// organisation.
+func TestPagesShareNeverCallsAGuestWhoseAddressIsHiddenAMember(t *testing.T) {
+	fake := sharingFake(t)
+	fake.HideGuestAddresses()
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "--until",
+		pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "Shared site docs with guest pat@partner.example,") || strings.Contains(stdout, "member") {
+		t.Errorf("stdout = %s", stdout)
+	}
+	if !strings.Contains(stdout, "Ankra emails a guest whose address Ankra does not show you (grant ") {
+		t.Errorf("the email line names the guest by a name Ankra hid: %s", stdout)
+	}
+
+	stdout, _, runError = runPages(t, fake, "", "share", "docs", "guest:grace@example.com", "guest:lee@partner.example",
+		"--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if strings.Contains(stdout, "(an address a member") ||
+		!strings.Contains(stdout, "1 of the 2 addresses named as guests belong to members of your organisation") ||
+		!strings.Contains(stdout, "which ones cannot be told here") {
+		t.Errorf("stdout = %s", stdout)
+	}
+}
+
+// TestPagesShareSaysWhichGuestsBecameMembersWithoutRelyingOnOrder pins that
+// the guests shared with as members are told apart by the addresses of the
+// guest grants, whatever order the grants come back in.
+func TestPagesShareSaysWhichGuestsBecameMembersWithoutRelyingOnOrder(t *testing.T) {
+	fake := sharingFake(t)
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:lee@partner.example", "guest:grace@example.com",
+		"role:admin", "--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "guest lee@partner.example, grace@example.com (an address a member of your organisation holds, so shared with as that member), role admin") {
+		t.Errorf("stdout = %s", stdout)
+	}
+}
+
+func TestPagesShareOfAPublicSiteWithGuestsOnlyNamesNoGrantsForTheOrganisation(t *testing.T) {
+	fake := sharingFake(t)
+	fake.SetAccess("docs", client.PagesAccessPublic, false, "")
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "@partner.example", "--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if strings.Contains(stdout, "people in your organisation") ||
+		!strings.Contains(stdout, "Site docs is open to everyone with the address, so the grants change nothing while it is; set to organisation or named, it opens to the guests") {
+		t.Errorf("stdout = %s", stdout)
+	}
+}
+
+// TestPagesUnshareOfAGuestWhoseAddressIsHiddenSaysItCannotBeTold pins that
+// unshare never answers "not shared" when the platform did not show the
+// guests' addresses, and removes nothing.
+func TestPagesUnshareOfAGuestWhoseAddressIsHiddenSaysItCannotBeTold(t *testing.T) {
+	fake := sharingFake(t)
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "--until",
+		pagesShareDay(3), "--yes"); runError != nil {
+		t.Fatal(runError)
+	}
+	grantID := fake.Grants("docs")[0].ID
+	fake.HideGuestAddresses()
+	for _, argument := range []string{"guest:pat@partner.example", "pat@partner.example"} {
+		_, _, runError := runPages(t, fake, "", "unshare", "docs", argument, "--yes")
+		if runError == nil || exitCodeFor(runError) != exitBlocked || strings.Contains(runError.Error(), "not shared") ||
+			!strings.Contains(runError.Error(), "whether one is theirs cannot be told here") ||
+			!strings.Contains(runError.Error(), grantID) {
+			t.Errorf("unshare %s: %v (exit %d)", argument, runError, exitCodeFor(runError))
+		}
+	}
+	if len(fake.Grants("docs")) != 1 {
+		t.Error("an unshare that could not tell removed a grant")
+	}
+	if _, _, runError := runPages(t, fake, "", "unshare", "docs", grantID, "--yes"); runError != nil {
+		t.Errorf("unshare by the grant's id: %v", runError)
+	}
+}
+
+// TestPagesUnshareOfAPersonRemovesEveryGrantThatNamesThem pins that
+// unsharing someone by address removes their member grant and their guest
+// grant, and says what may still let them in.
+func TestPagesUnshareOfAPersonRemovesEveryGrantThatNamesThem(t *testing.T) {
+	fake := sharingFake(t)
+	fake.SetAccess("docs", client.PagesAccessNamed, false, "")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "grace@example.com", "role:admin"); runError != nil {
+		t.Fatal(runError)
+	}
+	ends := time.Now().Add(72 * time.Hour)
+	fake.PutGrant("docs", client.PagesGrant{Kind: client.PagesGrantGuest, Email: "grace@example.com",
+		Name: "grace@example.com", EndsAt: &ends})
+	fake.PutGrant("docs", client.PagesGrant{Kind: client.PagesGrantDomain, Domain: "example.com", Name: "example.com",
+		EndsAt: &ends})
+
+	for _, argument := range []string{"guest:grace@example.com", "grace@example.com"} {
+		stdout, _, runError := runPages(t, fake, "", "unshare", "docs", argument, "--yes")
+		if runError != nil {
+			t.Fatalf("unshare %s: %v", argument, runError)
+		}
+		for _, line := range []string{
+			"Site docs is no longer shared with grace@example.com (their guest grant and their member grant).",
+			"They may still open it through:",
+			"everyone at example.com; 'ankra pages unshare docs @example.com' ends that",
+			"role Admin, if they hold it",
+		} {
+			if !strings.Contains(stdout, line) {
+				t.Errorf("unshare %s: stdout lacks %q:\n%s", argument, line, stdout)
+			}
+		}
+		left := fake.Grants("docs")
+		if len(left) != 2 || left[0].Kind != client.PagesGrantRole || left[1].Kind != client.PagesGrantDomain {
+			t.Errorf("unshare %s: grants left %v", argument, left)
+		}
+		fake.PutGrant("docs", client.PagesGrant{Kind: client.PagesGrantGuest, Email: "grace@example.com",
+			Name: "grace@example.com", EndsAt: &ends})
+		fake.PutGrant("docs", client.PagesGrant{Kind: client.PagesGrantMember, UserID: pagesTestMemberID,
+			Name: "Grace Hopper"})
+	}
+}
+
+func TestPagesUnshareOfADomainSaysWhichGuestsThereKeepAGrant(t *testing.T) {
+	fake := sharingFake(t)
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "@partner.example", "guest:pat@partner.example",
+		"--until", pagesShareDay(3), "--yes"); runError != nil {
+		t.Fatal(runError)
+	}
+	stdout, _, runError := runPages(t, fake, "", "unshare", "docs", "@partner.example", "--yes")
+	if runError != nil {
+		t.Fatalf("unshare: %v", runError)
+	}
+	if !strings.Contains(stdout, "They may still open it through:\n  - guest pat@partner.example, by a grant of their own") {
+		t.Errorf("stdout = %s", stdout)
 	}
 }

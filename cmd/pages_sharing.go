@@ -114,8 +114,15 @@ them in. The site's History keeps the removed grant.
 ` + pagesShareSubjectsHelp + `
 
 A grant can also be named by its id, as 'ankra pages sharing <site> -o json'
-lists it; that is the way to remove a grant whose member has left. A guest's
-address finds their grant with or without guest: in front.
+lists it; that is the way to remove a grant whose member has left.
+
+An address names a person, with or without guest: in front: every grant that
+names them is removed, their member grant and their guest grant, and the
+command lists what may still let them in (a domain grant, a group, role or
+project they may hold, or the site's audience). Ankra shows guests'
+addresses only to people who may share sites across the organisation; when
+it shows you none, whether a guest grant is the person's cannot be told, so
+nothing is removed (exit 8) and the grants are named by id.
 
 The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
@@ -210,36 +217,71 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	if written, renderError := renderStructured(cmd, result); written || renderError != nil {
 		return renderError
 	}
-	labels := pagesSharedLabels(subjects, labelOf, result.Grants)
+	labels, labelsNote := pagesSharedLabels(subjects, labelOf, result.Grants)
 	out := cmd.OutOrStdout()
 	_, _ = fmt.Fprintf(out, "Shared site %s with %s, %s.\n", siteName, strings.Join(labels, ", "), until)
+	if labelsNote != "" {
+		_, _ = fmt.Fprintln(out, labelsNote)
+	}
 	renderPagesShareEmails(out, result)
 	renderPagesShareReach(cmd, siteName, result.Grants)
 	return nil
 }
 
 // pagesSharedLabels names what a share shared with, as the command was
-// given it. A guest whose address a member of the organisation holds was
-// shared with as that member (the platform answers a member grant for them,
-// and no guest grant with their address), which is said.
+// given it, and answers a sentence to add when that cannot be told for
+// every subject. A guest whose address a member of the organisation holds is
+// shared with as that member: the platform makes a member grant for them
+// instead of a guest grant (design D10). Which guests that happened to is read
+// from the kinds of the grants the platform made, never from an address it
+// left out: it shows guests' addresses only to callers who may share sites
+// at the organisation itself, and makes no promise about the order of the
+// grants it answers. Every subject makes one grant, so the member grants
+// beyond the members named are the guests that became members.
 func pagesSharedLabels(subjects []client.PagesGrantSubject, labelOf map[client.PagesGrantSubject]string,
-	grants []client.PagesGrant) []string {
-	guestAddresses := map[string]bool{}
-	for _, grant := range grants {
-		if grant.Kind == client.PagesGrantGuest {
-			guestAddresses[strings.ToLower(grant.Email)] = true
+	grants []client.PagesGrant) ([]string, string) {
+	guestSubjects, memberSubjects, memberGrants, hiddenGuestGrants := 0, 0, 0, 0
+	shownGuestAddresses := map[string]bool{}
+	for _, subject := range subjects {
+		switch subject.Kind {
+		case client.PagesGrantGuest:
+			guestSubjects++
+		case client.PagesGrantMember:
+			memberSubjects++
 		}
 	}
+	for _, grant := range grants {
+		switch {
+		case grant.Kind == client.PagesGrantMember:
+			memberGrants++
+		case grant.Kind == client.PagesGrantGuest && grant.Email == "":
+			hiddenGuestGrants++
+		case grant.Kind == client.PagesGrantGuest:
+			shownGuestAddresses[strings.ToLower(grant.Email)] = true
+		}
+	}
+	becameMembers := memberGrants - memberSubjects
 	labels := make([]string, 0, len(subjects))
+	notKnown := 0
 	for _, subject := range subjects {
-		if subject.Kind == client.PagesGrantGuest && len(grants) == len(subjects) &&
-			!guestAddresses[strings.ToLower(subject.Email)] {
-			labels = append(labels, subject.Email+" (a member of your organisation, so shared with as that member)")
+		if subject.Kind != client.PagesGrantGuest || becameMembers <= 0 ||
+			shownGuestAddresses[strings.ToLower(subject.Email)] {
+			labels = append(labels, labelOf[subject])
 			continue
 		}
-		labels = append(labels, labelOf[subject])
+		if becameMembers >= guestSubjects || hiddenGuestGrants == 0 {
+			labels = append(labels, subject.Email+" (an address a member of your organisation holds, so shared with as that member)")
+			continue
+		}
+		notKnown++
+		labels = append(labels, subject.Email)
 	}
-	return labels
+	if notKnown == 0 {
+		return labels, ""
+	}
+	return labels, fmt.Sprintf(
+		"%d of the %d addresses named as guests belong to members of your organisation, and were shared with as those members. Ankra shows guests' addresses only to people who may share sites across the organisation, so which ones cannot be told here.",
+		becameMembers, guestSubjects)
 }
 
 // renderPagesShareEmails says which share emails went and which did not:
@@ -277,7 +319,9 @@ func pagesShareRefusalNamingSubjects(shareError error, siteName string,
 	if !isRefusal || len(refusal.Refusals) == 0 {
 		return shareError
 	}
-	named := *refusal
+	// The rewritten refusal carries no subject list, which its message now
+	// holds, so it takes the code their common reason gives first.
+	named := *pagesRefusalByItsSubjects(refusal)
 	named.Refusals = make([]client.PagesGrantRefusal, 0, len(refusal.Refusals))
 	var builder strings.Builder
 	builder.WriteString("the site could not be shared, and nothing was shared:")
@@ -302,12 +346,14 @@ func pagesShareRefusalNamingSubjects(shareError error, siteName string,
 func pagesGuestRefusalNextStep(code string, siteName string) string {
 	switch code {
 	case client.PagesCodeGuestsNotAllowed:
-		return "An owner or admin can add them, or change who may with 'ankra pages rules set guests_by'."
+		return "The guests_by rule decides that, and an owner or admin can change it with 'ankra pages rules set guests_by'."
 	case client.PagesCodeGuestDomainNotAllowed:
 		return "An owner or admin can change where guests come from with 'ankra pages rules set guest_domains'."
 	case client.PagesCodeOpenMailDomain:
 		return "Name each person as guest:<address> instead."
-	case client.PagesCodeGrantEndRequired, client.PagesCodeGrantEndTooLate:
+	case client.PagesCodeGrantEndRequired:
+		return "Give the share an end with --until."
+	case client.PagesCodeGrantEndTooLate:
 		return "Give an earlier --until."
 	case client.PagesCodeGuestsNeedAudience:
 		return fmt.Sprintf("'ankra pages access %s organisation' or 'ankra pages access %s named' does that.",
@@ -359,12 +405,18 @@ func renderPagesShareReach(cmd *cobra.Command, siteName string, grants []client.
 			return
 		}
 	}
-	which := "the grants"
-	if hasOutside {
-		which = "the grants for people in your organisation"
+	audience := pages.DescribeAudience(sharing.Access.Mode)
+	switch {
+	case sharing.Access.Mode == client.PagesAccessOrganisation && hasOutside:
+		_, _ = fmt.Fprintf(out, "Site %s is open to %s, so the grants for people in your organisation change nothing yet; 'ankra pages access %s named' opens it only to the people it is shared with.\n",
+			siteName, audience, siteName)
+	case !hasInside:
+		_, _ = fmt.Fprintf(out, "Site %s is open to %s, so the grants change nothing while it is; set to organisation or named, it opens to the guests with a one-time code.\n",
+			siteName, audience)
+	default:
+		_, _ = fmt.Fprintf(out, "Site %s is open to %s, so the grants change nothing yet; 'ankra pages access %s named' opens it only to the people it is shared with.\n",
+			siteName, audience, siteName)
 	}
-	_, _ = fmt.Fprintf(out, "Site %s is open to %s, so %s change nothing yet; 'ankra pages access %s named' opens it only to the people it is shared with.\n",
-		siteName, pages.DescribeAudience(sharing.Access.Mode), which, siteName)
 }
 
 func runPagesUnshare(cmd *cobra.Command, args []string) error {
@@ -376,11 +428,21 @@ func runPagesUnshare(cmd *cobra.Command, args []string) error {
 	if sharingError != nil {
 		return pagesError(action, siteName, sharingError)
 	}
-	grant, findError := findPagesGrant(ctx, sharing.Grants, argument)
-	if findError != nil {
-		return pagesSubjectError(action, siteName, findError)
+	var removing []client.PagesGrant
+	label, memberUserID := "", ""
+	if address, isAddress := pagesUnshareAddress(sharing.Grants, argument); isAddress {
+		found, userID, findError := findPagesPersonGrants(ctx, sharing.Grants, address)
+		if findError != nil {
+			return pagesSubjectError(action, siteName, findError)
+		}
+		removing, memberUserID, label = found, userID, pagesPersonGrantsLabel(address, found)
+	} else {
+		grant, findError := findPagesGrant(ctx, sharing.Grants, argument)
+		if findError != nil {
+			return pagesSubjectError(action, siteName, findError)
+		}
+		removing, label = []client.PagesGrant{grant}, pagesGrantLabel(grant)
 	}
-	label := pagesGrantLabel(grant)
 	if confirmError := confirmOrganisationChange(cmd, fmt.Sprintf(
 		"Site %s will no longer be shared with %s; the people it named lose access on their next request unless something else lets them in.",
 		siteName, label)); confirmError != nil {
@@ -388,11 +450,231 @@ func runPagesUnshare(cmd *cobra.Command, args []string) error {
 	}
 	writeContext, cancelWrite := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
 	defer cancelWrite()
-	if removeError := apiClient.RemovePagesGrant(writeContext, siteName, grant.ID); removeError != nil {
-		return pagesError(action, siteName, removeError)
+	removed := map[string]bool{}
+	for _, grant := range removing {
+		if removeError := apiClient.RemovePagesGrant(writeContext, siteName, grant.ID); removeError != nil {
+			if len(removed) > 0 {
+				return pagesError(action+" (the other grants of "+label+" were removed)", siteName, removeError)
+			}
+			return pagesError(action, siteName, removeError)
+		}
+		removed[grant.ID] = true
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Site %s is no longer shared with %s.\n", siteName, label)
+	out := cmd.OutOrStdout()
+	_, _ = fmt.Fprintf(out, "Site %s is no longer shared with %s.\n", siteName, label)
+	var still []string
+	switch {
+	case len(removing) == 1 && removing[0].Kind == client.PagesGrantDomain:
+		still = pagesDomainStillOpens(sharing, removed, removing[0].Domain)
+	case memberUserID != "" || pagesIsPersonGrant(removing):
+		address := pagesPersonAddress(argument)
+		isMember := memberUserID != ""
+		for _, grant := range removing {
+			if address == "" && grant.Kind == client.PagesGrantGuest {
+				address = grant.Email
+			}
+			isMember = isMember || grant.Kind == client.PagesGrantMember
+		}
+		still = pagesPersonStillOpens(siteName, sharing, removed, address, isMember)
+	}
+	if len(still) > 0 {
+		_, _ = fmt.Fprintln(out, "They may still open it through:")
+		for _, line := range still {
+			_, _ = fmt.Fprintln(out, "  - "+line)
+		}
+	}
 	return nil
+}
+
+// pagesUnshareAddress answers the address an unshare argument names a
+// person by: a plain address, or guest:<address>. A grant's id is not one.
+func pagesUnshareAddress(grants []client.PagesGrant, argument string) (string, bool) {
+	for _, grant := range grants {
+		if strings.EqualFold(grant.ID, argument) {
+			return "", false
+		}
+	}
+	kind, name, splitError := splitPagesSubject(argument)
+	if splitError != nil {
+		return "", false
+	}
+	if kind == client.PagesGrantGuest || (kind == client.PagesGrantMember && strings.Contains(name, "@")) {
+		return name, true
+	}
+	return "", false
+}
+
+// pagesPersonAddress is the address an argument names, or "" for none.
+func pagesPersonAddress(argument string) string {
+	_, name, splitError := splitPagesSubject(argument)
+	if splitError != nil || !strings.Contains(name, "@") {
+		return ""
+	}
+	return name
+}
+
+func pagesIsPersonGrant(grants []client.PagesGrant) bool {
+	for _, grant := range grants {
+		if grant.Kind == client.PagesGrantMember || grant.Kind == client.PagesGrantGuest {
+			return true
+		}
+	}
+	return false
+}
+
+// findPagesPersonGrants finds every grant of the site that names the person
+// with the address: their guest grant, and their member grant when a member
+// of the organisation holds the address. Both can exist (a guest who joined
+// later, or one shared with by address before), and the person keeps access
+// while either does, so unsharing a person removes both. memberUserID is the
+// member's sign-in user id, empty when no active member holds the address.
+//
+// The platform shows guests' addresses only to people who may share sites at
+// the organisation itself: when it showed none and nothing else names the
+// person, whether the site is shared with them cannot be told, which is said,
+// with the grants that might be theirs, rather than "not shared".
+func findPagesPersonGrants(ctx context.Context, grants []client.PagesGrant,
+	address string) (found []client.PagesGrant, memberUserID string, findError error) {
+	isFound := map[string]bool{}
+	add := func(grant client.PagesGrant) {
+		if !isFound[grant.ID] {
+			isFound[grant.ID] = true
+			found = append(found, grant)
+		}
+	}
+	for _, grant := range grants {
+		if grant.Kind == client.PagesGrantGuest && grant.Email != "" && strings.EqualFold(grant.Email, address) {
+			add(grant)
+		}
+	}
+	subject, _, resolveError := resolvePagesShareMember(ctx, address)
+	var notFound *pagesSubjectNotFoundError
+	var ambiguous *pagesSubjectUsageError
+	switch {
+	case resolveError == nil:
+		memberUserID = subject.UserID
+	case errors.As(resolveError, &notFound):
+	case errors.As(resolveError, &ambiguous):
+		// Two accounts hold the address in two cases: only a grant that names
+		// it as written is theirs.
+	default:
+		return nil, "", resolveError
+	}
+	namedMember := ""
+	for _, grant := range grants {
+		if grant.Kind != client.PagesGrantMember {
+			continue
+		}
+		isNamed := pagesGrantSubjectMatches(client.PagesGrantMember, grant.UserID, grant.Name, address)
+		if (memberUserID != "" && grant.UserID == memberUserID) || isNamed {
+			add(grant)
+		}
+		if isNamed {
+			namedMember = grant.UserID
+		}
+	}
+	if ambiguous != nil {
+		if namedMember == "" {
+			return nil, "", resolveError
+		}
+		memberUserID = namedMember
+	}
+	if len(found) > 0 {
+		return found, memberUserID, nil
+	}
+	if hidden := pagesHiddenGuestGrantIDs(grants, nil); len(hidden) > 0 {
+		return nil, "", &pagesSubjectBlockedError{fmt.Sprintf(
+			"no grant you are shown names %s, but Ankra shows guests' addresses only to people who may share sites across the organisation, and the site has guests you are not shown the address of (grants %s): whether one is theirs cannot be told here, so nothing was removed. Remove a grant by its id, or ask an owner or admin",
+			address, strings.Join(hidden, ", "))}
+	}
+	return nil, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
+		"the site is not shared with %s; 'ankra pages sharing <site>' lists its grants", address)}
+}
+
+// pagesHiddenGuestGrantIDs answers the ids of the live guest grants whose
+// address the platform did not show, leaving out the removed ones.
+func pagesHiddenGuestGrantIDs(grants []client.PagesGrant, removed map[string]bool) []string {
+	var hidden []string
+	for _, grant := range grants {
+		if grant.Kind == client.PagesGrantGuest && grant.Email == "" && !grant.HasEnded && !removed[grant.ID] {
+			hidden = append(hidden, grant.ID)
+		}
+	}
+	return hidden
+}
+
+// pagesPersonGrantsLabel names the grants an unshare of a person removes.
+func pagesPersonGrantsLabel(address string, grants []client.PagesGrant) string {
+	if len(grants) == 1 {
+		return pagesGrantLabel(grants[0])
+	}
+	kinds := make([]string, 0, len(grants))
+	for _, grant := range grants {
+		kinds = append(kinds, "their "+grant.Kind+" grant")
+	}
+	return address + " (" + strings.Join(kinds, " and ") + ")"
+}
+
+// pagesPersonStillOpens answers what, of what the caller is shown, may still
+// let the person with the address open the site once the grants that name
+// them are removed: a domain grant for their address's domain, a guest grant
+// whose address is not shown, and for a member a group, role or project
+// grant they may hold, or the site's audience. Whether a member holds a
+// group, role or project cannot be read here, so it is said as may.
+func pagesPersonStillOpens(siteName string, sharing *client.PagesSharing, removed map[string]bool, address string,
+	isMember bool) []string {
+	_, domain, _ := strings.Cut(strings.ToLower(address), "@")
+	var lines, held []string
+	for _, grant := range sharing.Grants {
+		if removed[grant.ID] || grant.HasEnded || grant.SubjectState == client.PagesSubjectGone {
+			continue
+		}
+		switch grant.Kind {
+		case client.PagesGrantDomain:
+			if domain != "" && strings.EqualFold(grant.Domain, domain) {
+				lines = append(lines, fmt.Sprintf("everyone at %s; 'ankra pages unshare %s @%s' ends that",
+					grant.Domain, siteName, grant.Domain))
+			}
+		case client.PagesGrantRole, client.PagesGrantProject, client.PagesGrantGroup:
+			if isMember {
+				held = append(held, pagesGrantLabel(grant))
+			}
+		}
+	}
+	if hidden := pagesHiddenGuestGrantIDs(sharing.Grants, removed); len(hidden) > 0 {
+		lines = append(lines, fmt.Sprintf("a guest grant whose address Ankra does not show you, which may be theirs (%s)",
+			strings.Join(hidden, ", ")))
+	}
+	if len(held) > 0 {
+		lines = append(lines, fmt.Sprintf("%s, if they hold it; 'ankra pages sharing %s' lists the grants",
+			strings.Join(held, ", "), siteName))
+	}
+	switch mode := sharing.Access.Mode; {
+	case mode == client.PagesAccessPublic, mode == client.PagesAccessPassword,
+		mode == client.PagesAccessOrganisation && isMember:
+		lines = append(lines, "the site's audience: "+pages.DescribeAudience(mode))
+	}
+	return lines
+}
+
+// pagesDomainStillOpens answers who at the domain keeps access once its
+// domain grant is removed: the guests at it with a grant of their own, and
+// guests whose address the caller is not shown, who may be among them.
+func pagesDomainStillOpens(sharing *client.PagesSharing, removed map[string]bool, domain string) []string {
+	var lines []string
+	for _, grant := range sharing.Grants {
+		if removed[grant.ID] || grant.HasEnded || grant.Kind != client.PagesGrantGuest || grant.Email == "" {
+			continue
+		}
+		if _, at, _ := strings.Cut(strings.ToLower(grant.Email), "@"); strings.EqualFold(at, domain) {
+			lines = append(lines, "guest "+grant.Email+", by a grant of their own")
+		}
+	}
+	if hidden := pagesHiddenGuestGrantIDs(sharing.Grants, removed); len(hidden) > 0 {
+		lines = append(lines, fmt.Sprintf("guest grants whose address Ankra does not show you, which may be at %s (%s)",
+			domain, strings.Join(hidden, ", ")))
+	}
+	return lines
 }
 
 func runPagesSharing(cmd *cobra.Command, args []string) error {
@@ -582,6 +864,9 @@ func pagesGrantLabel(grant client.PagesGrant) string {
 	case client.PagesGrantGroup:
 		return "group " + who
 	case client.PagesGrantGuest:
+		if grant.Email == "" {
+			return "a guest whose address Ankra does not show you (grant " + grant.ID + ")"
+		}
 		return "guest " + who
 	case client.PagesGrantDomain:
 		return "everyone at " + who
@@ -657,6 +942,12 @@ type pagesSubjectNotFoundError struct {
 
 func (notFound *pagesSubjectNotFoundError) Error() string { return notFound.message }
 
+// pagesSubjectBlockedError is a subject whose grants cannot be told apart
+// with what the platform shows the caller: nothing is changed.
+type pagesSubjectBlockedError struct{ message string }
+
+func (blocked *pagesSubjectBlockedError) Error() string { return blocked.message }
+
 // pagesSubjectUsageError is a subject argument that cannot name anything.
 type pagesSubjectUsageError struct{ message string }
 
@@ -668,9 +959,12 @@ func (usage *pagesSubjectUsageError) Error() string { return usage.message }
 func pagesSubjectError(action string, siteName string, resolveError error) error {
 	var notFound *pagesSubjectNotFoundError
 	var usage *pagesSubjectUsageError
+	var blocked *pagesSubjectBlockedError
 	switch {
 	case errors.As(resolveError, &notFound):
 		return withExitCode(exitNotFound, fmt.Errorf("%s: %s", action, notFound.message))
+	case errors.As(resolveError, &blocked):
+		return withExitCode(exitBlocked, fmt.Errorf("%s: %s", action, blocked.message))
 	case errors.As(resolveError, &usage):
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, usage.message))
 	}

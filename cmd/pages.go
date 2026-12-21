@@ -514,6 +514,7 @@ func pagesError(action string, siteName string, err error) error {
 	if !isPagesRefusal {
 		return fmt.Errorf("%s: %w", action, err)
 	}
+	pagesRefusal = pagesRefusalByItsSubjects(pagesRefusal)
 	message := pagesRefusal.Message
 	switch pagesRefusal.Code {
 	case client.PagesCodeNotAvailable:
@@ -632,6 +633,35 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return fmt.Errorf("%s: %s", action, message)
+}
+
+// pagesRefusalByItsSubjects answers a share refused for several subjects as
+// refused for their common reason. The platform codes a refusal of several
+// subjects pages_grant_subject_invalid whatever each was refused for
+// (cluster pagesitesapi sharing.go writeSharingError), which would make two
+// guests refused by one rule exit 2 where one exits 7. Refusals with no
+// common reason keep the platform's code. Each subject's own reason is in the
+// refusal either way.
+func pagesRefusalByItsSubjects(refusal *client.PagesError) *client.PagesError {
+	if refusal.Code != client.PagesCodeGrantSubjectInvalid || len(refusal.Refusals) < 2 {
+		return refusal
+	}
+	common := refusal.Refusals[0].Code
+	for _, subject := range refusal.Refusals[1:] {
+		if subject.Code == common {
+			continue
+		}
+		isRuleRefusal := func(code string) bool {
+			return code == client.PagesCodeGuestsNotAllowed || code == client.PagesCodeGuestDomainNotAllowed
+		}
+		if !isRuleRefusal(subject.Code) || !isRuleRefusal(common) {
+			return refusal
+		}
+		common = client.PagesCodeGuestDomainNotAllowed
+	}
+	recoded := *refusal
+	recoded.Code = common
+	return &recoded
 }
 
 // pagesGuestRefusalSentence is a guest or domain refusal's sentence with what

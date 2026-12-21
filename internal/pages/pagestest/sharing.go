@@ -66,6 +66,10 @@ type sharingState struct {
 	// emailsLimited answers every share email as not sent: the daily limit
 	// is reached.
 	emailsLimited bool
+	// guestAddressesHidden shows guests as the platform shows them to a
+	// caller who may not share sites at the organisation itself: no address,
+	// named "A guest".
+	guestAddressesHidden bool
 	grants        map[string][]client.PagesGrant
 	history       map[string][]client.PagesHistoryItem
 	grantBodies   []map[string]any
@@ -214,6 +218,27 @@ func (fake *Server) PutGrant(siteName string, grant client.PagesGrant) client.Pa
 	}
 	fake.sharing.grants[siteName] = append(fake.sharing.grants[siteName], grant)
 	return grant
+}
+
+// HideGuestAddresses makes the fake answer guests as the platform answers
+// them to a caller without deploy rights at the organisation itself (cluster
+// usecase/pagesites sharing.go grantView): with no address, named "A guest".
+func (fake *Server) HideGuestAddresses() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.guestAddressesHidden = true
+}
+
+// grantViewsLocked is the grants as the caller is shown them.
+func (fake *Server) grantViewsLocked(grants []client.PagesGrant) []client.PagesGrant {
+	views := make([]client.PagesGrant, 0, len(grants))
+	for _, grant := range grants {
+		if grant.Kind == client.PagesGrantGuest && fake.sharing.guestAddressesHidden {
+			grant.Email, grant.Name, grant.IsNameHidden = "", "A guest", true
+		}
+		views = append(views, grant)
+	}
+	return views
 }
 
 // LoseGrantSubjects makes the subject of each of the site's grants one the
@@ -435,10 +460,7 @@ func (fake *Server) getSharing(writer http.ResponseWriter, site *fakeSite) {
 	access := accessView(site)
 	mode, _ := access["mode"].(string)
 	isOutside := mode == client.PagesAccessPublic || mode == client.PagesAccessPassword
-	grants := fake.sharing.grants[site.name]
-	if grants == nil {
-		grants = []client.PagesGrant{}
-	}
+	grants := fake.grantViewsLocked(fake.sharing.grants[site.name])
 	writeJSON(writer, http.StatusOK, map[string]any{"access": access, "is_open_outside": isOutside,
 		"outside_since": nil, "grants": grants})
 }
@@ -557,7 +579,7 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 		}
 		emails = append(emails, email)
 	}
-	writeJSON(writer, http.StatusCreated, map[string]any{"grants": added, "emails": emails})
+	writeJSON(writer, http.StatusCreated, map[string]any{"grants": fake.grantViewsLocked(added), "emails": emails})
 }
 
 // refuseGuestLocked refuses a guest or a domain as the platform does: a
