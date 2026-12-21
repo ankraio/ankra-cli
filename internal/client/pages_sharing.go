@@ -25,6 +25,12 @@ const (
 	PagesGrantMember  = "member"
 	PagesGrantRole    = "role"
 	PagesGrantProject = "project"
+	// PagesGrantGuest lets in one person outside the organisation, with a
+	// one-time code sent to their address.
+	PagesGrantGuest = "guest"
+	// PagesGrantDomain lets in everyone who proves an address at the domain
+	// with such a code.
+	PagesGrantDomain = "domain"
 )
 
 // Grant subject states (PagesGrant.SubjectState).
