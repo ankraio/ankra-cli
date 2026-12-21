@@ -50,13 +50,13 @@ takes.
 ` + pagesRulesTable + `
 
 Until an owner or admin saves the first change, the rules are the defaults
-and no site is held to them. A tighter rule closes nothing by itself: it is
+and no site is held to them, except that the three guest rules hold every
+guest from the start. A tighter rule closes nothing by itself: it is
 checked when a site is opened or shared from then on, and what already
 breaks it is listed here to fix.
 
 Change a rule with 'ankra pages rules set'. Reading needs the permission to
-read the organisation's sites, and Pages sharing for your organisation.`,
-	Hidden: true,
+read the organisation's sites.`,
 	Example: `  ankra pages rules
   ankra pages rules -o json`,
 	Args: cobra.NoArgs,
@@ -79,9 +79,7 @@ A tighter rule closes nothing by itself: fix what it lists, for example with
 'ankra pages access <site> organisation'.
 
 Changing the rules needs owner or admin, held organisation-wide (a member or
-token held to one project is refused), and Pages sharing for your
-organisation.`,
-	Hidden: true,
+token held to one project is refused).`,
 	Example: `  ankra pages rules set public_by admins --dry-run
   ankra pages rules set public_by nobody --yes
   ankra pages rules set guest_longest_days 30
@@ -104,9 +102,7 @@ another change of the same rule came after is refused, so the later change
 keeps its own Undo. The command shows what the Undo changes and breaks and
 asks; --yes skips the question, and a run with no terminal needs it.
 
-Needs owner or admin, held organisation-wide, and Pages sharing for your
-organisation.`,
-	Hidden: true,
+Needs owner or admin, held organisation-wide.`,
 	Example: `  ankra pages rules undo 0b7c4d91
   ankra pages rules undo 0b7c4d91-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(1),

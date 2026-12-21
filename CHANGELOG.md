@@ -1,5 +1,17 @@
 # Ankra CLI Changelog
 
+## Unreleased
+
+### Added
+
+- **`ankra pages share`, `unshare` and `sharing` open a site to the people you choose, and are listed in help now that Pages sharing is open to every organisation.** `ankra pages share <site> <subject>...` shares a site with members (by address), everyone holding an organisation role (`role:<name>`) and everyone who can reach a project (`project:<name>`), up to 50 at once, all or none; `--until` gives the shares an end. `ankra pages unshare <site> <subject>` stops one and asks first. `ankra pages sharing <site>` shows who can open the site, whether it is open outside the organisation and since when, every share with its end, and the site's History.
+- **`ankra pages access <site> named` opens a site only to the people it is shared with.** `named` is now in the command's help, and in the list of modes it prints when it refuses one. Setting it on a site that is shared with nobody asks first, because nobody can then open it.
+- **`ankra pages rules` shows the organisation's Pages rules, and `rules set` and `rules undo` change them.** The rules say who may open a site to everyone or with a password, who may add guests, from which domains and for how long, who may release a held version, which networks sites open from, and who can open a new site. `set` shows what a change would break and asks first, `--dry-run` changes nothing, and `undo` puts the latest change of a rule back. Changing a rule needs an owner or admin.
+
+### Fixed
+
+- **`ankra pages share` and `sharing` say what a share does on a site with a password.** They said it changed nothing until the site was set to `named`. The people a password site is shared with can open it at once, signed in to Ankra, without the password.
+
 ## v0.116.0 - 2026-12-21
 
 ### Added

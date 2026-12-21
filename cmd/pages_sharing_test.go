@@ -370,7 +370,7 @@ func TestPagesDeployDoesNotTakeNamed(t *testing.T) {
 	fake := sharingFake(t)
 	root := writePagesSite(t, "docs", map[string]string{"index.html": "<h1>docs</h1>"})
 	_, _, runError := runPages(t, fake, "", "deploy", root, "--site", "docs", "--access", "named")
-	if runError == nil || exitCodeFor(runError) != exitUsage {
+	if runError == nil || exitCodeFor(runError) != exitUsage || !strings.HasSuffix(runError.Error(), "use public, organisation, password") {
 		t.Fatalf("deploy --access named: %v (exit %d)", runError, exitCodeFor(runError))
 	}
 }
@@ -408,39 +408,53 @@ func TestPagesShareSaysWhenWhetherItOpensTheSiteIsNotKnown(t *testing.T) {
 	}
 }
 
-// TestPagesSharingCommandsAreHiddenUntilSharingOpens pins that the sharing
-// and rules commands stay out of 'ankra pages --help' and the command tree,
-// and named out of 'ankra pages access' help and its refusals, while the
-// platform's pages_sharing is closed to customers, and that they still run
-// when typed. The pull request that opens the flag flips this test.
-func TestPagesSharingCommandsAreHiddenUntilSharingOpens(t *testing.T) {
-	hidden := map[string]bool{"ankra pages share": true, "ankra pages unshare": true, "ankra pages sharing": true,
-		"ankra pages rules": true, "ankra pages rules set": true, "ankra pages rules undo": true}
+// TestPagesSharingCommandsAreListed pins that the sharing and rules commands
+// are in 'ankra pages --help' and the command tree, and that 'ankra pages
+// access' names named in its help and its refusal: sharing is on for every
+// organisation.
+func TestPagesSharingCommandsAreListed(t *testing.T) {
+	inTree := map[string]bool{}
+	for _, path := range runnableCommandPaths(rootCmd) {
+		inTree[path] = true
+	}
 	for _, command := range []*cobra.Command{pagesShareCmd, pagesUnshareCmd, pagesSharingCmd, pagesRulesCmd,
 		pagesRulesSetCmd, pagesRulesUndoCmd} {
-		if !command.Hidden {
-			t.Errorf("%s must stay hidden until pages_sharing opens for customers", command.CommandPath())
+		if command.Hidden || !inTree[command.CommandPath()] {
+			t.Errorf("%s must be listed in help and the command tree", command.CommandPath())
 		}
 	}
-	for _, path := range runnableCommandPaths(rootCmd) {
-		if hidden[path] {
-			t.Errorf("a hidden command must not be in the command tree: %s", path)
-		}
-	}
-	help := pagesAccessCmd.Short + pagesAccessCmd.Long + pagesAccessCmd.UsageString()
-	for _, leaked := range []string{"named", "naming", "shared with"} {
-		if strings.Contains(help, leaked) {
-			t.Errorf("'ankra pages access' help must not say %q while sharing is hidden:\n%s", leaked, help)
+	for _, text := range []string{pagesAccessCmd.Use, pagesAccessCmd.Long, pagesAccessCmd.Example} {
+		if !strings.Contains(text, client.PagesAccessNamed) {
+			t.Errorf("'ankra pages access' help must name %q:\n%s", client.PagesAccessNamed, text)
 		}
 	}
 	_, _, refused := runPages(t, pagestest.New(t), "", "access", "docs", "everyone")
-	if refused == nil || strings.Contains(refused.Error(), "named") {
-		t.Errorf("a mode refusal must list the public modes only: %v", refused)
+	if refused == nil || exitCodeFor(refused) != exitUsage ||
+		!strings.Contains(refused.Error(), "use public, organisation, password, named") {
+		t.Errorf("a mode refusal must list every mode: %v (exit %d)", refused, exitCodeFor(refused))
 	}
+}
 
+// A site with a password opens to the members its grants name without the
+// password too, so a share of one does change who can open it.
+func TestPagesShareOfASiteWithAPasswordSaysTheyCanOpenItNow(t *testing.T) {
 	fake := sharingFake(t)
-	if _, _, runError := runPages(t, fake, "", "sharing", "docs", "--history", "0"); runError != nil {
-		t.Fatalf("a hidden command still runs when typed: %v", runError)
+	fake.SetAccess("docs", client.PagesAccessPassword, false, "")
+
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "role:viewer")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "They can open it now, signed in to Ankra, without its password.") ||
+		strings.Contains(stdout, "change nothing yet") {
+		t.Errorf("stdout = %s", stdout)
+	}
+	stdout, _, runError = runPages(t, fake, "", "sharing", "docs", "--history", "0")
+	if runError != nil {
+		t.Fatalf("sharing: %v", runError)
+	}
+	if !strings.Contains(stdout, "Shared with (they open it signed in to Ankra, without the password):") {
+		t.Errorf("stdout = %s", stdout)
 	}
 }
 
