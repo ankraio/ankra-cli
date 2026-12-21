@@ -197,6 +197,25 @@ func (fake *Server) Grants(siteName string) []client.PagesGrant {
 	return append([]client.PagesGrant(nil), fake.sharing.grants[siteName]...)
 }
 
+// PutGrant gives the site a grant as it is, one made outside the CLI or
+// before the site's audience changed. An empty id or subject state is filled
+// in.
+func (fake *Server) PutGrant(siteName string, grant client.PagesGrant) client.PagesGrant {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	if grant.ID == "" {
+		grant.ID = fake.newIDLocked()
+	}
+	if grant.SubjectState == "" {
+		grant.SubjectState = client.PagesSubjectCurrent
+	}
+	if fake.sharing.grants == nil {
+		fake.sharing.grants = map[string][]client.PagesGrant{}
+	}
+	fake.sharing.grants[siteName] = append(fake.sharing.grants[siteName], grant)
+	return grant
+}
+
 // LoseGrantSubjects makes the subject of each of the site's grants one the
 // organisation no longer has: a member who left, a deleted role or project.
 func (fake *Server) LoseGrantSubjects(siteName string) {

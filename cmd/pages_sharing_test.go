@@ -463,6 +463,30 @@ func TestPagesShareOfASiteWithAPasswordSaysTheyCanOpenItNow(t *testing.T) {
 	}
 }
 
+// TestPagesSharingOfASiteWithAPasswordSaysGuestsNeedThePassword pins that a
+// guest or a domain the site had before it was given a password is not said
+// to open it without: such a site has no door for them (cluster
+// pagesedge/server.go protectionFor, and guestSiteSQL).
+func TestPagesSharingOfASiteWithAPasswordSaysGuestsNeedThePassword(t *testing.T) {
+	for _, kind := range []string{client.PagesGrantGuest, client.PagesGrantDomain} {
+		fake := sharingFake(t)
+		if _, _, runError := runPages(t, fake, "", "share", "docs", "role:viewer"); runError != nil {
+			t.Fatal(runError)
+		}
+		fake.PutGrant("docs", client.PagesGrant{Kind: kind, Name: "partner.example"})
+		fake.SetAccess("docs", client.PagesAccessPassword, false, "")
+
+		stdout, _, runError := runPages(t, fake, "", "sharing", "docs", "--history", "0")
+		if runError != nil {
+			t.Fatalf("sharing: %v", runError)
+		}
+		if !strings.Contains(stdout, "Shared with (guests and domains need the password while the site has one; the others open it signed in to Ankra, without the password):") ||
+			strings.Contains(stdout, "(they open it") {
+			t.Errorf("%s: stdout = %s", kind, stdout)
+		}
+	}
+}
+
 func TestPagesShareRefusalNamesEachSubjectAsItWasGiven(t *testing.T) {
 	fake := sharingFake(t)
 	if _, _, runError := runPages(t, fake, "", "share", "docs", "role:admin"); runError != nil {

@@ -218,12 +218,6 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// pagesIsOutsideKind reports whether a grant kind opens a site to people
-// outside the organisation.
-func pagesIsOutsideKind(kind string) bool {
-	return kind == client.PagesGrantGuest || kind == client.PagesGrantDomain
-}
-
 // pagesSharedLabels names what a share shared with, as the command was
 // given it. A guest whose address a member of the organisation holds was
 // shared with as that member (the platform answers a member grant for them,
@@ -459,7 +453,7 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 		case client.PagesAccessNamed:
 			_, _ = fmt.Fprintln(out, "Only these can open it:")
 		case client.PagesAccessPassword:
-			_, _ = fmt.Fprintln(out, "Shared with (they open it signed in to Ankra, without the password):")
+			_, _ = fmt.Fprintln(out, pagesPasswordSharedWithHeader(sharing.Grants))
 		case client.PagesAccessOrganisation:
 			_, _ = fmt.Fprintf(out, "Shared with (guests and domains open it now; the others once the site is set to named with 'ankra pages access %s named'):\n",
 				siteName)
@@ -489,6 +483,25 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 	if history.NextCursor != nil {
 		_, _ = fmt.Fprintln(out, "Older lines are not shown; --history prints up to 100.")
 	}
+}
+
+// pagesPasswordSharedWithHeader introduces the grants of a site with a
+// password. They let members in past the password; a guest or a domain has no
+// way in but the password while the site has one. The platform adds neither
+// to such a site, but a site that has them can be given a password.
+func pagesPasswordSharedWithHeader(grants []client.PagesGrant) string {
+	for _, grant := range grants {
+		if pagesIsOutsideKind(grant.Kind) {
+			return "Shared with (guests and domains need the password while the site has one; the others open it signed in to Ankra, without the password):"
+		}
+	}
+	return "Shared with (they open it signed in to Ankra, without the password):"
+}
+
+// pagesIsOutsideKind reports whether a grant kind opens a site to people
+// outside the organisation.
+func pagesIsOutsideKind(kind string) bool {
+	return kind == client.PagesGrantGuest || kind == client.PagesGrantDomain
 }
 
 func renderPagesGrants(out io.Writer, grants []client.PagesGrant) {
