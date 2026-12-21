@@ -17,14 +17,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pagesShareCmd, pagesUnshareCmd, pagesSharingCmd and the 'pages rules'
-// commands (pages_rules.go) are hidden from help and the command tree until
-// the platform opens Pages sharing (pages_sharing) to customers: until then
-// each can only answer that sharing is not available. They run when typed.
-// The pull request that opens the flag unhides them, names named in 'pages
-// access' help, and carries their CHANGELOG.md line, as ankra-cli#1058 did
-// for 'cluster inventory'.
-
 // The prefixes a share subject is named with; a subject with none is a
 // member.
 const (
@@ -56,8 +48,9 @@ var pagesShareCmd = &cobra.Command{
 	Long: `Share a site with members of your organisation, everyone holding an
 organisation role, or everyone who can reach a project. A site set to named
 ('ankra pages access <site> named') opens only to the people it is shared
-with; sharing a site set to organisation, public or password changes who can
-open it only once it is set to named.
+with, and a site with a password opens to them without it, after Ankra
+sign-in. Sharing a site set to organisation or public changes who can open it
+only once it is set to named.
 
 ` + pagesShareSubjectsHelp + `
 
@@ -68,10 +61,11 @@ shared with, or none, and a refusal names each subject it refused.
 day ends, in your time zone) or an RFC 3339 time. Without it the grants never
 end; 'ankra pages unshare' ends one at any time.
 
-People outside the organisation, whole domains and SSO groups come with a
-later release of Pages sharing. Sharing needs the permission to deploy the
-site, and Pages sharing for your organisation.`,
-	Hidden: true,
+Ankra emails each member shared with a link to the site, unless they stopped
+these emails; a role or a project is emailed to nobody.
+
+This command does not take people outside the organisation, whole domains or
+single sign-on groups yet. Sharing needs the permission to deploy the site.`,
 	Example: `  ankra pages share docs ada@example.com
   ankra pages share docs role:admin project:Marketing
   ankra pages share docs ada@example.com --until 2026-12-31
@@ -94,7 +88,6 @@ lists it; that is the way to remove a grant whose member has left.
 
 The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
-	Hidden: true,
 	Example: `  ankra pages unshare docs ada@example.com
   ankra pages unshare docs role:admin --yes
   ankra pages unshare docs 0b7c4d92-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
@@ -114,10 +107,8 @@ it), and the newest lines of the site's History.
 0 for none). -o json and -o yaml print the platform's documents under
 "sharing" and "history".
 
-Reading needs the permission to read the site, and Pages sharing for your
-organisation. Addresses of members are shown to people who may list the
-organisation's members; others see names.`,
-	Hidden: true,
+Reading needs the permission to read the site. Addresses of members are shown
+to people who may list the organisation's members; others see names.`,
 	Example: `  ankra pages sharing docs
   ankra pages sharing docs --history 0
   ankra pages sharing docs -o json`,
@@ -202,8 +193,8 @@ func pagesShareRefusalNamingSubjects(shareError error, labelOf map[client.PagesG
 }
 
 // renderPagesShareReach says, after a share, whether the grants decide who
-// opens the site yet: only a named site opens to the people it is shared
-// with. A read that fails says so on stderr, as not known rather than as
+// opens the site yet: a named site opens only to the people it is shared
+// with, and a site with a password to them as well as to anyone who has it. A read that fails says so on stderr, as not known rather than as
 // nothing to report; the share itself succeeded either way.
 func renderPagesShareReach(cmd *cobra.Command, siteName string) {
 	ctx, cancel := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
@@ -216,8 +207,12 @@ func renderPagesShareReach(cmd *cobra.Command, siteName string) {
 		return
 	}
 	out := cmd.OutOrStdout()
-	if sharing.Access.Mode == client.PagesAccessNamed {
+	switch sharing.Access.Mode {
+	case client.PagesAccessNamed:
 		_, _ = fmt.Fprintf(out, "They can open it now. 'ankra pages sharing %s' shows everyone who can.\n", siteName)
+		return
+	case client.PagesAccessPassword:
+		_, _ = fmt.Fprintf(out, "They can open it now, signed in to Ankra, without its password. 'ankra pages sharing %s' shows who it is shared with.\n", siteName)
 		return
 	}
 	_, _ = fmt.Fprintf(out, "Site %s is open to %s, so the grants change nothing yet; 'ankra pages access %s named' opens it only to the people it is shared with.\n",
@@ -309,6 +304,8 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 		switch access.Mode {
 		case client.PagesAccessNamed:
 			_, _ = fmt.Fprintln(out, "Only these can open it:")
+		case client.PagesAccessPassword:
+			_, _ = fmt.Fprintln(out, pagesPasswordSharedWithHeader(sharing.Grants))
 		default:
 			_, _ = fmt.Fprintf(out, "Shared with (this decides who can open it once the site is set to named with 'ankra pages access %s named'):\n",
 				siteName)
@@ -335,6 +332,25 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 	if history.NextCursor != nil {
 		_, _ = fmt.Fprintln(out, "Older lines are not shown; --history prints up to 100.")
 	}
+}
+
+// pagesPasswordSharedWithHeader introduces the grants of a site with a
+// password. They let members in past the password; a guest or a domain has no
+// way in but the password while the site has one. The platform adds neither
+// to such a site, but a site that has them can be given a password.
+func pagesPasswordSharedWithHeader(grants []client.PagesGrant) string {
+	for _, grant := range grants {
+		if pagesIsOutsideKind(grant.Kind) {
+			return "Shared with (guests and domains need the password while the site has one; the others open it signed in to Ankra, without the password):"
+		}
+	}
+	return "Shared with (they open it signed in to Ankra, without the password):"
+}
+
+// pagesIsOutsideKind reports whether a grant kind opens a site to people
+// outside the organisation.
+func pagesIsOutsideKind(kind string) bool {
+	return kind == client.PagesGrantGuest || kind == client.PagesGrantDomain
 }
 
 func renderPagesGrants(out io.Writer, grants []client.PagesGrant) {

@@ -19,7 +19,7 @@ const (
 )
 
 var pagesAccessCmd = &cobra.Command{
-	Use:   "access <site> [public|organisation|password]",
+	Use:   "access <site> [public|organisation|password|named]",
 	Short: "Show or set who can open a site",
 	Long: `Show who can open a site and where that comes from, or set it.
 
@@ -28,6 +28,8 @@ A site answers one audience on every alias:
   public        everyone with the address
   organisation  people in your organisation, after Ankra sign-in
   password      anyone with the site's password (user name ankra)
+  named         only the people the site is shared with; see
+                'ankra pages share'
 
 The site's own setting decides. A site with no setting of its own yet is
 decided by the _access file of the version production serves, or by the
@@ -37,7 +39,9 @@ After that a deployment's _access file is ignored, and the deploy says so.
 With no mode the command prints the site's access and changes nothing. With
 a mode it sets it: every alias answers the new setting within seconds, and
 nothing is redeployed. Opening a site, or its previews, to everyone asks
-first; --yes skips the question, and a run with no terminal needs it.
+first, and so does setting a site to named while it is shared with nobody,
+because then nobody can open it; --yes skips the question, and a run with no
+terminal needs it.
 
 --previews organisation keeps every alias but production to people in your
 organisation, whatever the site's mode, so a public site's previews stay
@@ -56,6 +60,7 @@ Setting access needs the permission to deploy the site, and so does
 	Example: `  ankra pages access docs
   ankra pages access docs organisation
   ankra pages access docs public --previews organisation
+  ankra pages access docs named
   ankra pages access docs password
   ankra pages access docs password --rotate
   printf '%s' "$SITE_PASSWORD" | ankra pages access docs password --password-stdin
@@ -308,7 +313,7 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 		}
 	}
 	if access.DecidedBy != client.PagesAccessDecidedBySite {
-		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password'.\n",
+		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password|named'.\n",
 			siteName)
 	}
 }
@@ -339,6 +344,6 @@ func init() {
 	pagesAccessCmd.Flags().Bool("password-stdin", false, "Read the site's password from stdin (password mode)")
 	pagesAccessCmd.Flags().Bool("rotate", false, "Have Ankra mint a new password (password mode)")
 	pagesAccessCmd.Flags().Bool("reveal", false, "Print the site's password")
-	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone")
+	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone, or setting it to named while it is shared with nobody")
 	pagesCmd.AddCommand(pagesAccessCmd)
 }
