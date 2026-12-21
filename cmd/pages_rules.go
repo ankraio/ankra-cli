@@ -36,7 +36,10 @@ const pagesRulesTable = `  public_by           who may open a site to anyone, wi
   default_audience    who can open a new site: organisation or named
 
 publishers is anyone who can deploy the site; admins is the organisation's
-owners and admins.`
+owners and admins. Releasing a held version always needs security.manage,
+so for unhold_by publishers is anyone whose role manages security, admins
+asks that they are an owner or admin too, and nobody refuses everyone,
+owners included.`
 
 var pagesRulesCmd = &cobra.Command{
 	Use:   "rules",
@@ -72,9 +75,13 @@ one value to another, recorded with who made it, and can be put back with
 
 ` + pagesRulesTable + `
 
-Before it changes anything the command shows the change and every site and
-guest the new value would break, and asks; --yes skips the question, and a
-run with no terminal needs it. --dry-run shows the same and changes nothing.
+Before it changes anything the command shows the change, every site and
+guest the new value would break, and every member it would stop from
+putting a held version live, and asks; --yes skips the question, and a run
+with no terminal needs it. --dry-run shows the same and changes nothing.
+Saving the first rule of any key puts every rule in force, unhold_by's
+default (admins) included, so that change lists the members whose role
+manages security and who are not owners or admins.
 A tighter rule closes nothing by itself: fix what it lists, for example with
 'ankra pages access <site> organisation'.
 
@@ -234,6 +241,9 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
 		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
 	}
+	if releasers := pagesReleasersSentence(preview.Breaking.Releasers, "could no longer"); releasers != "" {
+		consequence += " " + releasers
+	}
 	if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
 		return confirmError
 	}
@@ -324,9 +334,44 @@ func pagesBreakingCount(breaking client.PagesRulesBreaking) int {
 	return len(breaking.Sites) + len(breaking.Guests)
 }
 
+// pagesReleasersShown is how many members a question names before it says
+// how many more there are.
+const pagesReleasersShown = 10
+
+// pagesReleaserName is a member as the platform names them to the caller.
+func pagesReleaserName(releaser client.PagesBreakingReleaser) string {
+	if releaser.Member.Name != "" {
+		return releaser.Member.Name
+	}
+	return "a member Ankra does not name to you"
+}
+
+// pagesReleasersSentence says how many members a change stops from putting
+// a held version live, and names them; empty when it stops none.
+func pagesReleasersSentence(releasers []client.PagesBreakingReleaser, verb string) string {
+	if len(releasers) == 0 {
+		return ""
+	}
+	names := make([]string, 0, pagesReleasersShown)
+	for index, releaser := range releasers {
+		if index == pagesReleasersShown {
+			break
+		}
+		names = append(names, pagesReleaserName(releaser))
+	}
+	if more := len(releasers) - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return fmt.Sprintf("%d member(s) %s put a held version live: %s.", len(releasers), verb, strings.Join(names, ", "))
+}
+
 func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string) {
-	if pagesBreakingCount(breaking) == 0 {
+	if pagesBreakingCount(breaking) == 0 && len(breaking.Releasers) == 0 {
 		_, _ = fmt.Fprintln(out, "Nothing breaks the rules.")
+		return
+	}
+	defer renderPagesReleasers(out, breaking.Releasers)
+	if pagesBreakingCount(breaking) == 0 {
 		return
 	}
 	_, _ = fmt.Fprintln(out, heading)
@@ -340,6 +385,22 @@ func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, head
 	}
 	for _, guest := range breaking.Guests {
 		_, _ = fmt.Fprintf(out, "  - %s %s on site %s: %s\n", guest.Kind, guest.Subject, guest.Site, guest.Why)
+	}
+}
+
+// renderPagesReleasers lists the members a change stops from putting a held
+// version live, with how many there are.
+func renderPagesReleasers(out io.Writer, releasers []client.PagesBreakingReleaser) {
+	if len(releasers) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "%d member(s) could no longer put a held version live:\n", len(releasers))
+	for _, releaser := range releasers {
+		why := releaser.Why
+		if why == "" {
+			why = "the rules would refuse them"
+		}
+		_, _ = fmt.Fprintf(out, "  - %s: %s\n", pagesReleaserName(releaser), why)
 	}
 }
 

@@ -110,6 +110,29 @@ func TestPagesVersionCommandsNeedYesWithoutATerminal(t *testing.T) {
 	}
 }
 
+// TestPagesReleaseTheUnholdByRuleRefusesSaysWhoMay: once the rules are in
+// force, a release unhold_by does not let the caller make prints the
+// platform's sentence and exits 7, and nothing goes live.
+func TestPagesReleaseTheUnholdByRuleRefusesSaysWhoMay(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("docs")
+	fake.ActOnUnholdBy(false)
+	held := fake.AddHeldDeployment("docs", "production", client.PagesFinding{Kind: "github_token", Path: "config.js", Line: 3})
+	fake.ChangeRuleBehindTheCLI(client.PagesRuleUnholdBy, "admins")
+
+	_, _, refusal := runPages(t, fake, "", "release", "docs", held, "--yes")
+	if exitCodeFor(refusal) != exitForbidden || fake.AliasTarget("docs", "production") != "" ||
+		!strings.Contains(refusal.Error(), "release deployment: Your organisation's Pages rules let only owners and admins put a held version live.") ||
+		!strings.Contains(refusal.Error(), "ankra pages rules set unhold_by <publishers|admins|nobody>") {
+		t.Fatalf("refused release = %v (exit %d)", refusal, exitCodeFor(refusal))
+	}
+	fake.ChangeRuleBehindTheCLI(client.PagesRuleUnholdBy, "publishers")
+	if _, _, runError := runPages(t, fake, "", "release", "docs", held, "--yes"); runError != nil ||
+		fake.AliasTarget("docs", "production") != held {
+		t.Fatalf("release under publishers: %v", runError)
+	}
+}
+
 func TestPagesReleaseWithNoPublishMovesNoAlias(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("docs")

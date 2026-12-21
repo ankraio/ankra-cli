@@ -539,6 +539,11 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitBlocked, fmt.Errorf("%s: the deployment is held because its files carry what looks like a credential, so no alias can serve it; an owner or admin can release it with 'ankra pages release %s <deployment>'", action, siteName))
 	case client.PagesCodeDeploymentNotHeld:
 		return fmt.Errorf("%s: the deployment is not held, so there is nothing to release", action)
+	case client.PagesCodeReleaseNotAllowed:
+		if message == "" {
+			message = "your organisation's Pages rules do not let you put a held version live; an owner or admin can change who may with 'ankra pages rules set unhold_by <publishers|admins|nobody>'"
+		}
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeDeploymentLive:
 		return withExitCode(exitBlocked, fmt.Errorf("%s: an alias of %s serves the deployment, so nothing was erased; move the alias first, with 'ankra pages rollback %s' or a new deploy", action, siteName, siteName))
 	case client.PagesCodeUploadsMissing:

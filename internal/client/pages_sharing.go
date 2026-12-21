@@ -278,10 +278,26 @@ type PagesBreakingGuest struct {
 	Why     string     `json:"why" yaml:"why"`
 }
 
+// PagesBreakingReleaser is a member who can put a held version live before a
+// rule change and could not after it: they hold security.manage, and the
+// unhold_by rule the change puts in force refuses them.
+type PagesBreakingReleaser struct {
+	// Member is the member, named as the platform names them to the caller.
+	Member PagesPublisher `json:"member" yaml:"member"`
+	// Why is the platform's reason the change takes releasing from them.
+	Why string `json:"why" yaml:"why"`
+}
+
 // PagesRulesBreaking is what breaks a rule set.
 type PagesRulesBreaking struct {
 	Sites  []PagesBreakingSite  `json:"sites" yaml:"sites"`
 	Guests []PagesBreakingGuest `json:"guests" yaml:"guests"`
+	// Releasers are the members a rule change, dry run or saved, stops from
+	// putting a held version live. Saving the first rule of any key puts the
+	// default unhold_by (admins) in force, so that change lists them too. A
+	// read lists none, and a platform that does not hold a release to
+	// unhold_by leaves the field out.
+	Releasers []PagesBreakingReleaser `json:"releasers,omitempty" yaml:"releasers,omitempty"`
 }
 
 // PagesRuleChange is one saved rule change.

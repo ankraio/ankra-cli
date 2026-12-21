@@ -17,8 +17,16 @@ var pagesReleaseCmd = &cobra.Command{
 	Use:   "release <site> <deployment>",
 	Short: "Put a deployment live that was held over what looks like a credential",
 	Long: `Release a held deployment. A deploy whose files carry what looks like a
-credential is stored and served nowhere until an organisation owner or admin
-releases it ('ankra pages deployments <site>' shows it as held).
+credential is stored and served nowhere until someone releases it ('ankra
+pages deployments <site>' shows it as held).
+
+Releasing needs security.manage, which owners and admins hold. Once the
+organisation has saved any Pages rule, its unhold_by rule decides too:
+admins, the default, lets only owners and admins release; publishers lets
+everyone whose role manages security; nobody refuses everyone, owners
+included. A release the rule refuses prints the platform's sentence on who
+may and exits 7; 'ankra pages rules set unhold_by <publishers|admins|nobody>'
+changes the rule.
 
 Read the findings first: a release publishes those files to everyone who can
 open the site. When the credential is real, revoke it, take it out of the

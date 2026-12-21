@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"ankra/internal/client"
+	"ankra/internal/pages/pagestest"
 )
 
 func TestPagesRulesShowsTheDefaultsUntilAChangeIsSaved(t *testing.T) {
@@ -239,6 +241,87 @@ func TestPagesRulesSetIsMadeAgainstTheVersionItRead(t *testing.T) {
 	}
 }
 
+// releaseHoldersFake is a platform that holds releasing to unhold_by
+// (cluster#8183), with an admin and a member whose role manages security and
+// is not an admin.
+func releaseHoldersFake(t *testing.T) *pagestest.Server {
+	t.Helper()
+	fake := sharingFake(t)
+	fake.ActOnUnholdBy(true, pagestest.ReleaseHolder{Name: "Robin Berg", IsAdmin: true},
+		pagestest.ReleaseHolder{Name: "Sam Lund"})
+	return fake
+}
+
+func TestPagesRulesSetDryRunListsWhoTheChangeStopsFromReleasing(t *testing.T) {
+	fake := releaseHoldersFake(t)
+	stdout, _, readError := runPages(t, fake, "", "rules")
+	if readError != nil || !strings.Contains(stdout, "Nothing breaks the rules.") || strings.Contains(stdout, "member(s)") {
+		t.Fatalf("a read lists no releaser: %v\n%s", readError, stdout)
+	}
+	// The first rule saved puts the default unhold_by (admins) in force, so a
+	// change of any rule stops the member who is not an admin.
+	stdout, _, runError := runPages(t, fake, "", "rules", "set", "guest_longest_days", "30", "--dry-run")
+	if runError != nil {
+		t.Fatalf("dry run: %v", runError)
+	}
+	for _, line := range []string{
+		"Dry run, nothing was changed. Changed guest_longest_days: from 90 days to 30 days.",
+		"1 member(s) could no longer put a held version live:\n" +
+			"  - Sam Lund: they are not an owner or admin, and the rules would let only owners and admins put a held version live\n",
+	} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("stdout lacks %q:\n%s", line, stdout)
+		}
+	}
+	if strings.Contains(stdout, "Nothing breaks the rules.") || strings.Contains(stdout, "these would break the rules") {
+		t.Errorf("a change that only stops releasing breaks no site:\n%s", stdout)
+	}
+	if _, version := fake.Rules(); version != 0 {
+		t.Error("a dry run saved")
+	}
+}
+
+func TestPagesRulesSetNamesWhoItStopsFromReleasingInTheQuestion(t *testing.T) {
+	fake := releaseHoldersFake(t)
+	_, _, declined := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody")
+	if exitCodeFor(declined) != exitUsage ||
+		!strings.Contains(declined.Error(), "2 member(s) could no longer put a held version live: Robin Berg, Sam Lund.") {
+		t.Fatalf("no terminal: %v (exit %d)", declined, exitCodeFor(declined))
+	}
+	pagesPromptOnTerminal(t)
+	_, stderr, cancelled := runPages(t, fake, "n\n", "rules", "set", "unhold_by", "nobody")
+	if exitCodeFor(cancelled) != exitCancelled ||
+		!strings.Contains(stderr, "2 member(s) could no longer put a held version live: Robin Berg, Sam Lund.") {
+		t.Fatalf("declined: %v (exit %d)\n%s", cancelled, exitCodeFor(cancelled), stderr)
+	}
+	stdout, _, runError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--yes")
+	if runError != nil || !strings.Contains(stdout, "2 member(s) could no longer put a held version live:") ||
+		!strings.Contains(stdout, "  - Robin Berg: the rules would let nobody put a held version live") {
+		t.Fatalf("set: %v\n%s", runError, stdout)
+	}
+	// Letting everyone who manages security again stops nobody.
+	stdout, _, dryError := runPages(t, fake, "", "rules", "set", "unhold_by", "publishers", "--dry-run")
+	if dryError != nil || strings.Contains(stdout, "member(s)") {
+		t.Errorf("publishers: %v\n%s", dryError, stdout)
+	}
+}
+
+func TestPagesReleasersSentenceNamesTenAndCountsTheRest(t *testing.T) {
+	releasers := make([]client.PagesBreakingReleaser, 12)
+	for index := range releasers {
+		releasers[index].Member = client.PagesPublisher{Kind: "member", Name: fmt.Sprintf("M%d", index)}
+	}
+	releasers[0].Member.Name = ""
+	said := pagesReleasersSentence(releasers, "could no longer")
+	if !strings.HasPrefix(said, "12 member(s) could no longer put a held version live: a member Ankra does not name to you, M1,") ||
+		!strings.HasSuffix(said, "M9, and 2 more.") {
+		t.Errorf("sentence = %q", said)
+	}
+	if pagesReleasersSentence(nil, "could no longer") != "" {
+		t.Error("no releaser is no sentence")
+	}
+}
+
 func TestPagesErrorMapsTheRulesCodes(t *testing.T) {
 	for _, testCase := range []struct {
 		code     string
@@ -250,6 +333,7 @@ func TestPagesErrorMapsTheRulesCodes(t *testing.T) {
 		{client.PagesCodeRuleInvalid, exitUsage, "refused"},
 		{client.PagesCodeSharingUnavailable, exitError, "not available for your organisation yet"},
 		{client.PagesCodeGrantNotFound, exitNotFound, "not shared with that grant"},
+		{client.PagesCodeReleaseNotAllowed, exitForbidden, "act: refused"},
 	} {
 		mapped := pagesError("act", "docs", &client.PagesError{Code: testCase.code, Message: "refused"})
 		if exitCodeFor(mapped) != testCase.exitCode || !strings.Contains(mapped.Error(), testCase.message) {
