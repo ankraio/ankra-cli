@@ -364,6 +364,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainParallelCarsSentence(settings),
 		pipelineTrainBatchWhenCongestedSentence(settings),
 		pipelineTrainIsolateFailuresSentence(settings, named.IsolateFailures != nil),
+		pipelineTrainBuildFailureAttributionSentence(settings, named.BuildFailureAttribution != nil),
 	} {
 		if sentence != "" {
 			_, _ = fmt.Fprintln(output, sentence)
@@ -1164,6 +1165,57 @@ func pipelineTrainIsolateFailuresNotStored(request client.SetPipelineMergeTrainS
 		"the other settings shown were stored", *request.IsolateFailures)
 }
 
+// pipelineTrainBuildFailureAttributionFromFlag reads --build-failure-attribution,
+// nil when it is not named. The vocabulary is closed, so a misspelling is
+// refused here before anything is sent; the platform validates it again.
+func pipelineTrainBuildFailureAttributionFromFlag(command *cobra.Command) (*string, error) {
+	if command.Flags().Lookup("build-failure-attribution") == nil ||
+		!command.Flags().Changed("build-failure-attribution") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("build-failure-attribution")
+	mode := strings.ToLower(strings.TrimSpace(named))
+	if !slices.Contains(client.PipelineMergeTrainBuildFailureAttributionModes, mode) {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--build-failure-attribution must be %s, got %q",
+			strings.Join(client.PipelineMergeTrainBuildFailureAttributionModes, ", "), named))
+	}
+	return &mode, nil
+}
+
+// pipelineTrainBuildFailureAttributionSentence says what the train does with a
+// car run that fails to compile. It is empty for a platform that sent no mode,
+// which predates the setting, and at off, the default, unless a write named
+// it.
+func pipelineTrainBuildFailureAttributionSentence(settings client.PipelineMergeTrainSettings, isNamed bool) string {
+	switch settings.BuildFailureAttribution {
+	case "":
+		return ""
+	case client.PipelineMergeTrainBuildFailureAttributionOff:
+		if !isNamed {
+			return ""
+		}
+		return "Build failure attribution: off; a car run that fails to compile is decided as any failure."
+	case client.PipelineMergeTrainBuildFailureAttributionShadow:
+		return "Build failure attribution: shadow; a car run that fails to compile is decided as before, and the " +
+			"train records which pull request on would have taken out."
+	case client.PipelineMergeTrainBuildFailureAttributionOn:
+		return "Build failure attribution: on; when a car run's Go compile errors name one pull request, it " +
+			"leaves the train (breaks_build_against_main) and the others stay."
+	}
+	return "Build failure attribution: " + settings.BuildFailureAttribution + "."
+}
+
+// pipelineTrainBuildFailureAttributionNotStored is
+// pipelineTrainCriterionNotStored for --build-failure-attribution.
+func pipelineTrainBuildFailureAttributionNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.BuildFailureAttribution == nil || settings.BuildFailureAttribution != "" {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --build-failure-attribution %s: it predates attributing build "+
+		"failures; the other settings shown were stored", *request.BuildFailureAttribution)
+}
+
 // pipelineTrainExclusionsNotStored is pipelineTrainCriterionNotStored for the
 // exclusions, whichever flag named one. A platform that has them answers both
 // lists on every write, so an answer carrying none of the three predates them;
@@ -1409,7 +1461,20 @@ files, and that is not part of a stack, alone on the base branch head
 isolated car merges in its turn when its run passed on the base branch head as
 it still stands; one whose base branch moved first goes back in the train
 (isolated_rejoined). shadow decides as off and records which cars on would have
-isolated, in the ankra_pipeline_merge_train_isolation_total metric.`
+isolated, in the ankra_pipeline_merge_train_isolation_total metric.
+
+--build-failure-attribution off|shadow|on says what the train does with a car
+run that fails to compile. off, the default, decides it as any failure: the
+side lane tests its pull requests alone, or the batch is split. on reads the
+failed step's log for Go compile errors and matches each error's file and the
+symbol it names against the pull requests the run tested: when exactly one is
+implicated it leaves the train at once (breaks_build_against_main), its compile
+errors in the reason and in a comment on the pull request, and the others stay
+in the train as ordinary cars. It is taken back only at a new head. Anything
+else is decided as off decides it. shadow decides as off and records which pull
+request on would have taken out, in the
+ankra_pipeline_merge_train_build_attribution_total metric and in the reason
+'ankra pipeline train list' shows.`
 
 const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --max-cars auto --side-lanes auto
@@ -1432,7 +1497,8 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --parallel-cars 2
   ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6
   ankra pipeline train enable --batch-when-congested on
-  ankra pipeline train enable --isolate-failures shadow`
+  ankra pipeline train enable --isolate-failures shadow
+  ankra pipeline train enable --build-failure-attribution shadow`
 
 func newPipelineTrainAddCommand() *cobra.Command {
 	addCommand := &cobra.Command{
@@ -1682,6 +1748,11 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if isolateFailuresError != nil {
 				return isolateFailuresError
 			}
+			buildFailureAttribution, buildFailureAttributionError :=
+				pipelineTrainBuildFailureAttributionFromFlag(command)
+			if buildFailureAttributionError != nil {
+				return buildFailureAttributionError
+			}
 			selector, selectorError := resolvePipelineTrainSelector(command)
 			if selectorError != nil {
 				return selectorError
@@ -1693,7 +1764,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
 				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
 				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling,
-				BatchWhenCongested: batchWhenCongested, IsolateFailures: isolateFailures}
+				BatchWhenCongested: batchWhenCongested, IsolateFailures: isolateFailures,
+				BuildFailureAttribution: buildFailureAttribution}
 			if command.Flags().Lookup("auto-admit") != nil && command.Flags().Changed("auto-admit") {
 				autoAdmit, _ := command.Flags().GetString("auto-admit")
 				autoAdmit = strings.ToLower(strings.TrimSpace(autoAdmit))
@@ -1723,7 +1795,8 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainParallelCarsNotStored(request, settings),
 				pipelineTrainBatchWhenCongestedNotStored(request, settings),
 
-				pipelineTrainIsolateFailuresNotStored(request, settings))
+				pipelineTrainIsolateFailuresNotStored(request, settings),
+				pipelineTrainBuildFailureAttributionNotStored(request, settings))
 			isStructured, renderError := renderStructured(command, settings)
 			if renderError != nil {
 				return renderError
@@ -1826,6 +1899,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			"What the train does with the cars behind a car that failed on its own work: off (rebuild them "+
 				"behind the others), shadow (do so and record what on would do) or on (test the ones the failure "+
 				"cannot reach alone on the base branch); omitted keeps the current value")
+		settingsCommand.Flags().String("build-failure-attribution", "",
+			"What the train does with a car run that fails to compile: off (decide it as any failure), shadow "+
+				"(do so and record what on would do) or on (take out the one pull request the Go compile errors "+
+				"name and keep the others); omitted keeps the current value")
 	}
 	registerStructuredOutputFlags(settingsCommand)
 	return settingsCommand

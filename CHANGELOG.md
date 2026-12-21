@@ -101,6 +101,10 @@
 
 - **`ankra cluster <provider> nodes list|get|restart|diagnose`, `ankra cluster ovh nodes console-log` and `ankra cluster managed node list|restart|console` are replaced by `ankra cluster nodes`.** They work as before until v0.150.0 and print the replacement on stderr. `nodes cloud-init-log` stays.
 
+### Added
+
+- **`ankra pipeline train enable --build-failure-attribution off|shadow|on` takes out only the pull request that breaks the build.** When a merge train car run fails to compile, every pull request it tested used to be a suspect, tested alone one by one. With `on`, the train reads the failed step's log for Go compile errors and matches each error's file and symbol against the pull requests the run tested; when exactly one is implicated it leaves the train at once as `breaks_build_against_main`, its compile errors in the reason and in a comment on the pull request, and the others stay in the train. It is taken back only at a new head. Anything else is decided as before. `shadow` decides as `off` and records which pull request `on` would have taken out. Left out, the stored value is kept. `enable` and `list` print the setting and `-o json` carries `build_failure_attribution`. A platform that predates the setting is reported as not storing it, with a non-zero exit.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
