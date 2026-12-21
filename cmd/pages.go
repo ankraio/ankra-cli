@@ -607,6 +607,13 @@ func pagesError(action string, siteName string, err error) error {
 	case client.PagesCodeGrantExists:
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s; 'ankra pages sharing %s' lists who it is shared with", action,
 			pagesRefusalSentence(pagesRefusal), siteName))
+	case client.PagesCodeGuestsNotAllowed, client.PagesCodeGuestDomainNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeOpenMailDomain, client.PagesCodeDisposableAddress, client.PagesCodeGrantEndRequired,
+		client.PagesCodeGrantEndTooLate:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeGuestsNeedAudience:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
 	case client.PagesCodeGrantLimit:
 		return fmt.Errorf("%s: %s; remove a grant it no longer needs with 'ankra pages unshare %s <subject>'", action,
 			pagesRefusalSentence(pagesRefusal), siteName)
@@ -625,6 +632,21 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return fmt.Errorf("%s: %s", action, message)
+}
+
+// pagesGuestRefusalSentence is a guest or domain refusal's sentence with what
+// to do next. A share's refusal already carries it, after each subject
+// (pagesShareRefusalNamingSubjects); a refusal that names no subject gets it
+// here.
+func pagesGuestRefusalSentence(refusal *client.PagesError, siteName string) string {
+	sentence := pagesRefusalSentence(refusal)
+	if len(refusal.Refusals) > 0 || strings.HasPrefix(sentence, "the site could not be shared") {
+		return sentence
+	}
+	if next := pagesGuestRefusalNextStep(refusal.Code, siteName); next != "" {
+		return sentence + " " + next
+	}
+	return sentence
 }
 
 // pagesRefusalSentence is a refusal's sentence, followed by each refused

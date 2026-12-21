@@ -191,7 +191,7 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 	case password != "":
 		_, _ = fmt.Fprintln(out, "\nThe site answers the password you set.")
 	case access.Mode == client.PagesAccessNamed:
-		_, _ = fmt.Fprintf(out, "\nShare it with 'ankra pages share %s <member|role:<name>|project:<name>>'; 'ankra pages sharing %s' shows who can open it.\n",
+		_, _ = fmt.Fprintf(out, "\nShare it with 'ankra pages share %s <subject>'; 'ankra pages sharing %s' shows who can open it.\n",
 			siteName, siteName)
 	}
 	return nil

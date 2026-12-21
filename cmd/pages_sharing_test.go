@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,8 +109,12 @@ func TestPagesShareRefusesBeforeSendingWhatCannotBeShared(t *testing.T) {
 		{"unknown member", []string{"nobody@example.com"}, exitNotFound, "no member of your organisation has the address nobody@example.com"},
 		{"unknown role", []string{"role:owner-of-everything"}, exitNotFound, "has no role named"},
 		{"unknown project", []string{"project:Sales"}, exitNotFound, "no project named \"Sales\""},
-		{"group", []string{"group:Finance"}, exitUsage, "SSO group is not available yet"},
-		{"domain", []string{"@example.com"}, exitUsage, "everyone at a domain is not available yet"},
+		{"no domain", []string{"@"}, exitUsage, "names no subject"},
+		{"domain with no dot", []string{"@partner", "--until", "2099-01-01"}, exitUsage, "is not an email domain"},
+		{"guest that is no address", []string{"guest:pat at partner", "--until", "2099-01-01"}, exitUsage,
+			"is not one plain email address"},
+		{"guest with a display name", []string{"guest:Pat <pat@partner.example>"}, exitUsage,
+			"is not one plain email address"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			fake := sharingFake(t)
@@ -238,7 +243,7 @@ func TestPagesSharingShowsWhoCanOpenItGrantsAndHistory(t *testing.T) {
 		t.Fatal(runError)
 	}
 	for _, line := range []string{
-		"Access:    named (only the members, roles and projects it is shared with)",
+		"Access:    named (only the people it is shared with)",
 		"Outside:   no, only people in your organisation can open it",
 		"Only these can open it:",
 		"grace@example.com",
@@ -312,7 +317,7 @@ func TestPagesAccessNamedSetsTheModeWithoutAQuestionWhenSomeoneCanOpenIt(t *test
 		t.Errorf("mode = %q", state.Mode)
 	}
 	for _, line := range []string{
-		"Site docs is open to only the members, roles and projects it is shared with.",
+		"Site docs is open to only the people it is shared with.",
 		"Share it with 'ankra pages share docs",
 	} {
 		if !strings.Contains(stdout, line) {
@@ -769,5 +774,251 @@ func TestPagesShareReportsAFailedMemberListRead(t *testing.T) {
 	}
 	if bodies := fake.GrantBodies(); len(bodies) != 0 {
 		t.Errorf("sent a share: %v", bodies)
+	}
+}
+
+// pagesShareDay is a date --until takes, days from now.
+func pagesShareDay(days int) string {
+	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
+}
+
+func TestPagesShareTakesGroupsGuestsAndDomains(t *testing.T) {
+	fake := sharingFake(t)
+	fake.SetAccess("docs", client.PagesAccessNamed, false, "")
+	fake.AddGroup("Finance")
+
+	stdout, stderr, runError := runPages(t, fake, "", "share", "docs", "group:Finance", "guest:Pat@Partner.example",
+		"@Partner.Example", "--until", pagesShareDay(30), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v\n%s%s", runError, stdout, stderr)
+	}
+	bodies := fake.GrantBodies()
+	if len(bodies) != 1 {
+		t.Fatalf("one share request, got %v", bodies)
+	}
+	subjects, _ := json.Marshal(bodies[0]["subjects"])
+	want := `[{"group":"Finance","kind":"group"},{"email":"pat@partner.example","kind":"guest"},` +
+		`{"domain":"partner.example","kind":"domain"}]`
+	if string(subjects) != want {
+		t.Errorf("subjects = %s, want %s", subjects, want)
+	}
+	for _, line := range []string{
+		"Shared site docs with group Finance, guest pat@partner.example, everyone at partner.example, until ",
+		"Ankra emails guest pat@partner.example a link to the site.",
+		"They can open it now.",
+	} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("stdout lacks %q:\n%s", line, stdout)
+		}
+	}
+
+	stdout, _, runError = runPages(t, fake, "", "sharing", "docs", "--history", "0")
+	if runError != nil {
+		t.Fatalf("sharing: %v", runError)
+	}
+	for _, row := range []string{"group  ", "Finance", "guest  ", "pat@partner.example", "domain ", "partner.example"} {
+		if !strings.Contains(stdout, row) {
+			t.Errorf("sharing lacks %q:\n%s", row, stdout)
+		}
+	}
+}
+
+// An address outside the organisation is never shared with by accident:
+// without guest: it is a member who is not found, and nothing is sent.
+func TestPagesShareNeverTakesAPlainAddressAsAGuest(t *testing.T) {
+	fake := sharingFake(t)
+	_, _, runError := runPages(t, fake, "", "share", "docs", "pat@partner.example", "--until", pagesShareDay(3), "--yes")
+	if runError == nil || exitCodeFor(runError) != exitNotFound ||
+		!strings.Contains(runError.Error(), "no member of your organisation has the address pat@partner.example") ||
+		!strings.Contains(runError.Error(), "name them guest:pat@partner.example (with --until)") {
+		t.Fatalf("error = %v (exit %d)", runError, exitCodeFor(runError))
+	}
+	if bodies := fake.GrantBodies(); len(bodies) != 0 {
+		t.Errorf("a plain address outside the organisation was sent: %v", bodies)
+	}
+}
+
+func TestPagesShareWithAGuestNeedsAnEndAndAsksFirst(t *testing.T) {
+	fake := sharingFake(t)
+
+	_, _, noEnd := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "role:admin", "--yes")
+	if noEnd == nil || exitCodeFor(noEnd) != exitUsage ||
+		!strings.Contains(noEnd.Error(), "sharing with guest pat@partner.example needs --until") {
+		t.Fatalf("no --until: %v (exit %d)", noEnd, exitCodeFor(noEnd))
+	}
+	_, _, unasked := runPages(t, fake, "", "share", "docs", "@partner.example", "--until", pagesShareDay(3))
+	if unasked == nil || exitCodeFor(unasked) != exitUsage ||
+		!strings.Contains(unasked.Error(), "Site docs will open to people outside your organisation: everyone at partner.example, until ") ||
+		!strings.Contains(unasked.Error(), "re-run with --yes") {
+		t.Fatalf("no terminal and no --yes: %v (exit %d)", unasked, exitCodeFor(unasked))
+	}
+	if bodies := fake.GrantBodies(); len(bodies) != 0 {
+		t.Errorf("a share that was not confirmed was sent: %v", bodies)
+	}
+}
+
+// A guest whose address a member holds is shared with as that member, and
+// the command says so rather than calling them a guest.
+func TestPagesShareSaysAGuestAddressAMemberHoldsWasSharedWithAsTheMember(t *testing.T) {
+	fake := sharingFake(t)
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:grace@example.com", "--until", pagesShareDay(3),
+		"--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "grace@example.com (a member of your organisation, so shared with as that member)") ||
+		strings.Contains(stdout, "The guests can open it now") ||
+		!strings.Contains(stdout, "so the grants change nothing yet") {
+		t.Errorf("stdout = %s", stdout)
+	}
+	if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].Kind != client.PagesGrantMember {
+		t.Errorf("grants = %v", grants)
+	}
+}
+
+func TestPagesShareRefusalsOfGuestsSayWhatToDo(t *testing.T) {
+	for _, testCase := range []struct {
+		name     string
+		setUp    func(*pagestest.Server)
+		args     []string
+		exitCode int
+		says     []string
+	}{
+		{"guests not allowed", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestsNotAllowed,
+				"Your organisation's rules let only owners and admins add guests.")
+		}, []string{"guest:pat@partner.example"}, exitForbidden,
+			[]string{"guest pat@partner.example: Your organisation's rules let only owners and admins add guests.",
+				"'ankra pages rules set guests_by'"}},
+		{"domain not allowed", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestDomainNotAllowed,
+				"Your organisation's rules allow guests from acme.example only.")
+		}, []string{"@partner.example"}, exitForbidden, []string{"'ankra pages rules set guest_domains'"}},
+		{"open mail domain", nil, []string{"@gmail.com"}, exitUsage,
+			[]string{"Anyone can get a gmail.com address", "Name each person as guest:<address> instead."}},
+		{"throwaway address", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("mailinator.example", client.PagesCodeDisposableAddress,
+				"mailinator.example is a throwaway mailbox service; Ankra shares with no one there.")
+		}, []string{"guest:x@mailinator.example"}, exitUsage, []string{"throwaway mailbox service"}},
+		{"site with a password", func(fake *pagestest.Server) {
+			fake.SetAccess("docs", client.PagesAccessPassword, false, "")
+		}, []string{"guest:pat@partner.example"}, exitBlocked,
+			[]string{"takes no guests yet", "'ankra pages access docs named' does that"}},
+		{"end past the rules", nil, []string{"guest:pat@partner.example", "--until", pagesShareDay(120)}, exitUsage,
+			[]string{"90 days at most", "Give an earlier --until."}},
+		{"several", func(fake *pagestest.Server) {
+			fake.RefuseGuestsAt("partner.example", client.PagesCodeGuestsNotAllowed,
+				"Your organisation's rules allow no guests.")
+		}, []string{"guest:pat@partner.example", "@gmail.com"}, exitUsage,
+			[]string{"guest pat@partner.example: Your organisation's rules allow no guests.",
+				"everyone at gmail.com: Anyone can get a gmail.com address"}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fake := sharingFake(t)
+			if testCase.setUp != nil {
+				testCase.setUp(fake)
+			}
+			args := append([]string{"share", "docs"}, testCase.args...)
+			if !slices.Contains(args, "--until") {
+				args = append(args, "--until", pagesShareDay(3))
+			}
+			_, _, runError := runPages(t, fake, "", append(args, "--yes")...)
+			if runError == nil || exitCodeFor(runError) != testCase.exitCode {
+				t.Fatalf("error = %v (exit %d), want exit %d", runError, exitCodeFor(runError), testCase.exitCode)
+			}
+			for _, says := range append(testCase.says, "nothing was shared") {
+				if !strings.Contains(runError.Error(), says) {
+					t.Errorf("error lacks %q:\n%v", says, runError)
+				}
+			}
+			if grants := fake.Grants("docs"); len(grants) != 0 {
+				t.Errorf("a refused share made grants: %v", grants)
+			}
+		})
+	}
+}
+
+func TestPagesShareSaysWhenAShareEmailDidNotGo(t *testing.T) {
+	fake := sharingFake(t)
+	fake.LimitShareEmails()
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "--until", pagesShareDay(3),
+		"--yes")
+	if runError != nil {
+		t.Fatalf("a share whose email was held back still succeeded: %v", runError)
+	}
+	if !strings.Contains(stdout, "No email went to guest pat@partner.example: Ankra sent no email: the daily limit") {
+		t.Errorf("stdout = %s", stdout)
+	}
+}
+
+// A guest or a domain opens a site set to organisation at once; the grants
+// for people in the organisation wait for named.
+func TestPagesShareOfAnOrganisationSiteSaysGuestsOpenItNow(t *testing.T) {
+	fake := sharingFake(t)
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "role:admin",
+		"--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	for _, line := range []string{"The guests can open it now, with a one-time code sent to their address.",
+		"so the grants for people in your organisation change nothing yet"} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("stdout lacks %q:\n%s", line, stdout)
+		}
+	}
+	stdout, _, _ = runPages(t, fake, "", "share", "docs", "@partner.example", "--until", pagesShareDay(3), "--yes")
+	if strings.Contains(stdout, "change nothing yet") {
+		t.Errorf("a share with a domain alone changes who can open the site now:\n%s", stdout)
+	}
+	stdout, _, _ = runPages(t, fake, "", "sharing", "docs", "--history", "0")
+	if !strings.Contains(stdout, "guests and domains open it now; the others once the site is set to named") {
+		t.Errorf("sharing = %s", stdout)
+	}
+}
+
+func TestPagesShareJSONIsThePlatformsAnswerWithTheEmails(t *testing.T) {
+	fake := sharingFake(t)
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "--until", pagesShareDay(3),
+		"--yes", "-o", "json")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	var document struct {
+		Grants []map[string]any `json:"grants"`
+		Emails []map[string]any `json:"emails"`
+	}
+	if decodeError := json.Unmarshal([]byte(stdout), &document); decodeError != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", decodeError, stdout)
+	}
+	if len(document.Grants) != 1 || document.Grants[0]["email"] != "pat@partner.example" ||
+		len(document.Emails) != 1 || document.Emails[0]["outcome"] != "queued" {
+		t.Errorf("document = %s", stdout)
+	}
+}
+
+func TestPagesUnshareFindsGuestsDomainsAndGroups(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddGroup("Finance")
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "group:Finance", "guest:pat@partner.example",
+		"@partner.example", "--until", pagesShareDay(3), "--yes"); runError != nil {
+		t.Fatal(runError)
+	}
+	for _, testCase := range []struct{ argument, says string }{
+		{"Pat@partner.example", "Site docs is no longer shared with guest pat@partner.example."},
+		{"@Partner.example", "Site docs is no longer shared with everyone at partner.example."},
+		{"group:Finance", "Site docs is no longer shared with group Finance."},
+	} {
+		stdout, _, runError := runPages(t, fake, "", "unshare", "docs", testCase.argument, "--yes")
+		if runError != nil || !strings.Contains(stdout, testCase.says) {
+			t.Errorf("unshare %s: %v\n%s", testCase.argument, runError, stdout)
+		}
+	}
+	if grants := fake.Grants("docs"); len(grants) != 0 {
+		t.Errorf("grants left: %v", grants)
+	}
+	_, _, runError := runPages(t, fake, "", "unshare", "docs", "guest:pat@partner.example", "--yes")
+	if runError == nil || exitCodeFor(runError) != exitNotFound ||
+		!strings.Contains(runError.Error(), "the site is not shared with pat@partner.example") {
+		t.Errorf("unshare of a guest already removed: %v (exit %d)", runError, exitCodeFor(runError))
 	}
 }

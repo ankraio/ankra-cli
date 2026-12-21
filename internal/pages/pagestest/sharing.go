@@ -15,7 +15,9 @@ import (
 )
 
 // The sharing and rules routes of the fake (cluster pagesitesapi sharing.go
-// and rules.go): grants of members, roles and projects, share candidates, a
+// and rules.go): grants of members, roles, projects, single sign-on groups,
+// guests and domains (held to an end, and refused on a site with a password,
+// as usecase/pagesites guests.go does), share emails, share candidates, a
 // site's History, and the organisation's Pages rules with dry run, version
 // and Undo of the latest change of a rule. Every route answers 404
 // pages_sharing_unavailable until EnableSharing.
@@ -56,14 +58,22 @@ type sharingState struct {
 	// membersRefused makes the organisation's member list answer 500.
 	membersRefused bool
 	projects       []client.PagesShareCandidateProject
-	grants         map[string][]client.PagesGrant
-	history        map[string][]client.PagesHistoryItem
-	grantBodies    []map[string]any
-	rules          client.PagesRules
-	rulesVersion   int
-	changes        []client.PagesRuleChange
-	ruleBodies     []map[string]any
-	nextID         int
+	// groups are the single sign-on groups the organisation knows.
+	groups []string
+	// guestRefusals refuses a guest or a domain at a domain, as the
+	// organisation's rules would.
+	guestRefusals map[string]client.PagesGrantRefusal
+	// emailsLimited answers every share email as not sent: the daily limit
+	// is reached.
+	emailsLimited bool
+	grants        map[string][]client.PagesGrant
+	history       map[string][]client.PagesHistoryItem
+	grantBodies   []map[string]any
+	rules         client.PagesRules
+	rulesVersion  int
+	changes       []client.PagesRuleChange
+	ruleBodies    []map[string]any
+	nextID        int
 }
 
 // EnableSharing turns the organisation's pages_sharing flag on.
@@ -150,6 +160,34 @@ func (fake *Server) AddProject(projectID string, name string) {
 	defer fake.mutex.Unlock()
 	fake.sharing.projects = append(fake.sharing.projects, client.PagesShareCandidateProject{ProjectID: projectID,
 		Name: name})
+}
+
+// AddGroup adds a single sign-on group the organisation knows: one a sign-in
+// asserted, or one mapped to a role.
+func (fake *Server) AddGroup(group string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.groups = append(fake.sharing.groups, group)
+}
+
+// RefuseGuestsAt refuses every guest and domain at the domain with the code
+// and message, as the organisation's Pages rules or the platform's lists
+// would.
+func (fake *Server) RefuseGuestsAt(domain string, code string, message string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	if fake.sharing.guestRefusals == nil {
+		fake.sharing.guestRefusals = map[string]client.PagesGrantRefusal{}
+	}
+	fake.sharing.guestRefusals[domain] = client.PagesGrantRefusal{Code: code, Message: message}
+}
+
+// LimitShareEmails answers every share email as held back by the daily
+// limit; the grants are made all the same.
+func (fake *Server) LimitShareEmails() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.emailsLimited = true
 }
 
 // Grants answers the site's live grants.
@@ -435,7 +473,12 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 	}
 	var refusals []client.PagesGrantRefusal
 	added := make([]client.PagesGrant, 0, len(body.Subjects))
-	for _, subject := range body.Subjects {
+	for _, requested := range body.Subjects {
+		if refusal := fake.refuseGuestLocked(site, requested, body.EndsAt); refusal != nil {
+			refusals = append(refusals, *refusal)
+			continue
+		}
+		subject := fake.asMemberWhenOneHoldsItLocked(requested)
 		name, isKnown := fake.subjectNameLocked(subject)
 		switch {
 		case !isKnown:
@@ -448,18 +491,23 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 			continue
 		}
 		added = append(added, client.PagesGrant{ID: fake.newIDLocked(), Kind: subject.Kind, UserID: subject.UserID,
-			Role: subject.Role, ProjectID: subject.ProjectID, Name: name, SubjectState: client.PagesSubjectCurrent,
+			Role: subject.Role, ProjectID: subject.ProjectID, Group: subject.Group, Email: subject.Email,
+			Domain: subject.Domain, Name: name, SubjectState: client.PagesSubjectCurrent,
 			EndsAt: body.EndsAt, Owner: client.PagesPublisher{Kind: "member", Name: Actor},
 			CreatedBy: client.PagesPublisher{Kind: "member", Name: Actor}, CreatedAt: fake.clockLocked(), Source: "cli"})
 	}
 	if len(refusals) > 0 {
 		statusCode, code, message := http.StatusUnprocessableEntity, refusals[0].Code, refusals[0].Message
-		allExist := true
+		allExist, allGuestsNotAllowed := true, true
 		for _, refusal := range refusals {
 			allExist = allExist && refusal.Code == client.PagesCodeGrantExists
+			allGuestsNotAllowed = allGuestsNotAllowed && refusal.Code == client.PagesCodeGuestsNotAllowed
 		}
-		if allExist {
+		switch {
+		case allExist:
 			statusCode = http.StatusConflict
+		case allGuestsNotAllowed:
+			statusCode = http.StatusForbidden
 		}
 		if len(refusals) > 1 {
 			message = fmt.Sprintf("%d subjects were refused.", len(refusals))
@@ -477,7 +525,70 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 	}
 	fake.sharing.grants[site.name] = append(fake.sharing.grants[site.name], added...)
 	fake.recordLocked(site, "pages.shared", map[string]any{"count": len(added)})
-	writeJSON(writer, http.StatusCreated, map[string]any{"grants": added})
+	emails := make([]client.PagesShareEmail, 0)
+	for _, grant := range added {
+		if grant.Kind != client.PagesGrantMember && grant.Kind != client.PagesGrantGuest {
+			continue
+		}
+		email := client.PagesShareEmail{GrantID: grant.ID, Outcome: client.PagesShareEmailQueued,
+			Message: "The email is on its way."}
+		if fake.sharing.emailsLimited {
+			email.Outcome = "limited"
+			email.Message = "Ankra sent no email: the daily limit on share emails is reached. Send them the link yourself."
+		}
+		emails = append(emails, email)
+	}
+	writeJSON(writer, http.StatusCreated, map[string]any{"grants": added, "emails": emails})
+}
+
+// refuseGuestLocked refuses a guest or a domain as the platform does: a
+// domain anyone can get an address at, a site that opens with a password,
+// a share with no end, and whatever RefuseGuestsAt set for its domain.
+func (fake *Server) refuseGuestLocked(site *fakeSite, subject client.PagesGrantSubject,
+	endsAt *time.Time) *client.PagesGrantRefusal {
+	refuse := func(code string, message string) *client.PagesGrantRefusal {
+		return &client.PagesGrantRefusal{Subject: subject, Code: code, Message: message}
+	}
+	domain := subject.Domain
+	switch subject.Kind {
+	case client.PagesGrantGuest:
+		_, domain, _ = strings.Cut(subject.Email, "@")
+	case client.PagesGrantDomain:
+		if domain == "gmail.com" {
+			return refuse(client.PagesCodeOpenMailDomain, "Anyone can get a gmail.com address: add people one by one.")
+		}
+	default:
+		return nil
+	}
+	if refusal, isRefused := fake.sharing.guestRefusals[domain]; isRefused {
+		return refuse(refusal.Code, refusal.Message)
+	}
+	if site.access != nil && site.access.mode == client.PagesAccessPassword {
+		return refuse(client.PagesCodeGuestsNeedAudience, "A site that opens with a password takes no guests yet. "+
+			"Open it to your organisation, or to only the people you add, first.")
+	}
+	if endsAt == nil {
+		return refuse(client.PagesCodeGrantEndRequired, "A guest's access always ends: give ends_at.")
+	}
+	if latest := time.Now().Add(90 * 24 * time.Hour); endsAt.After(latest) {
+		return refuse(client.PagesCodeGrantEndTooLate, "Your organisation's rules let a guest keep access 90 days at "+
+			"most, so ends_at is at most "+latest.UTC().Format(time.RFC3339)+".")
+	}
+	return nil
+}
+
+// asMemberWhenOneHoldsItLocked turns a guest whose address a member holds
+// into that member, as the platform does (design D10).
+func (fake *Server) asMemberWhenOneHoldsItLocked(subject client.PagesGrantSubject) client.PagesGrantSubject {
+	if subject.Kind != client.PagesGrantGuest {
+		return subject
+	}
+	for _, member := range fake.sharing.members {
+		if strings.EqualFold(member.Email, subject.Email) {
+			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: member.UserID}
+		}
+	}
+	return subject
 }
 
 func (fake *Server) subjectNameLocked(subject client.PagesGrantSubject) (string, bool) {
@@ -505,6 +616,16 @@ func (fake *Server) subjectNameLocked(subject client.PagesGrantSubject) (string,
 				return project.Name, true
 			}
 		}
+	case client.PagesGrantGroup:
+		for _, group := range fake.sharing.groups {
+			if group == subject.Group {
+				return group, true
+			}
+		}
+	case client.PagesGrantGuest:
+		return subject.Email, true
+	case client.PagesGrantDomain:
+		return subject.Domain, true
 	}
 	return "", false
 }
@@ -512,7 +633,8 @@ func (fake *Server) subjectNameLocked(subject client.PagesGrantSubject) (string,
 func (fake *Server) hasGrantLocked(siteName string, subject client.PagesGrantSubject) bool {
 	for _, grant := range fake.sharing.grants[siteName] {
 		if grant.Kind == subject.Kind && grant.UserID == subject.UserID && grant.Role == subject.Role &&
-			grant.ProjectID == subject.ProjectID {
+			grant.ProjectID == subject.ProjectID && grant.Group == subject.Group && grant.Email == subject.Email &&
+			grant.Domain == subject.Domain {
 			return true
 		}
 	}
