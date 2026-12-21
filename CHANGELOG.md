@@ -1,6 +1,6 @@
 # Ankra CLI Changelog
 
-## Unreleased
+## v0.117.0 - 2026-12-21
 
 ### Added
 
