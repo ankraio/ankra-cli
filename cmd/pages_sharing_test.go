@@ -480,7 +480,7 @@ func TestPagesSharingOfASiteWithAPasswordSaysGuestsNeedThePassword(t *testing.T)
 		if runError != nil {
 			t.Fatalf("sharing: %v", runError)
 		}
-		if !strings.Contains(stdout, "Shared with (guests and domains need the password while the site has one; the others open it signed in to Ankra, without the password):") ||
+		if !strings.Contains(stdout, "Shared with (the people in your organisation these grants name open it signed in to Ankra, without the password; anyone outside it needs the password):") ||
 			strings.Contains(stdout, "(they open it") {
 			t.Errorf("%s: stdout = %s", kind, stdout)
 		}
@@ -1093,8 +1093,9 @@ func TestPagesShareNeverCallsAGuestWhoseAddressIsHiddenAMember(t *testing.T) {
 	if !strings.Contains(stdout, "Shared site docs with guest pat@partner.example,") || strings.Contains(stdout, "member") {
 		t.Errorf("stdout = %s", stdout)
 	}
-	if !strings.Contains(stdout, "Ankra emails a guest whose address Ankra does not show you (grant ") {
-		t.Errorf("the email line names the guest by a name Ankra hid: %s", stdout)
+	if !strings.Contains(stdout, "Ankra emails guest pat@partner.example a link to the site.") ||
+		strings.Contains(stdout, "does not show you") {
+		t.Errorf("the email line does not name the guest by the address given: %s", stdout)
 	}
 
 	stdout, _, runError = runPages(t, fake, "", "share", "docs", "guest:grace@example.com", "guest:lee@partner.example",
@@ -1217,5 +1218,35 @@ func TestPagesUnshareOfADomainSaysWhichGuestsThereKeepAGrant(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "They may still open it through:\n  - guest pat@partner.example, by a grant of their own") {
 		t.Errorf("stdout = %s", stdout)
+	}
+}
+
+// TestPagesShareEmailLinesNameHiddenGuestsByTheAddressesGiven pins that
+// guests whose addresses the platform withholds are named in the email lines
+// by the addresses the caller typed when the share tells which those are,
+// and by the withheld wording only when it cannot.
+func TestPagesShareEmailLinesNameHiddenGuestsByTheAddressesGiven(t *testing.T) {
+	fake := sharingFake(t)
+	fake.HideGuestAddresses()
+	stdout, _, runError := runPages(t, fake, "", "share", "docs", "guest:pat@partner.example", "guest:lee@partner.example",
+		"--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "Ankra emails guest pat@partner.example, guest lee@partner.example a link to the site.\n") ||
+		strings.Count(stdout, "Ankra emails") != 1 || strings.Contains(stdout, "does not show you") {
+		t.Errorf("stdout = %s", stdout)
+	}
+
+	stdout, _, runError = runPages(t, fake, "", "share", "docs", "guest:grace@example.com", "guest:kim@partner.example",
+		"--until", pagesShareDay(3), "--yes")
+	if runError != nil {
+		t.Fatalf("share: %v", runError)
+	}
+	if !strings.Contains(stdout, "Ankra emails Grace Hopper a link to the site.") && !strings.Contains(stdout, "Ankra emails grace@example.com a link") {
+		t.Errorf("the member's email line: %s", stdout)
+	}
+	if !strings.Contains(stdout, "Ankra emails a guest whose address Ankra does not show you (grant ") {
+		t.Errorf("a guest that cannot be told apart from a member is named by an address: %s", stdout)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/mail"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -223,7 +224,7 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	if labelsNote != "" {
 		_, _ = fmt.Fprintln(out, labelsNote)
 	}
-	renderPagesShareEmails(out, result)
+	renderPagesShareEmails(out, result, pagesHiddenGuestAddresses(subjects, result.Grants))
 	renderPagesShareReach(cmd, siteName, result.Grants)
 	return nil
 }
@@ -284,16 +285,86 @@ func pagesSharedLabels(subjects []client.PagesGrantSubject, labelOf map[client.P
 		becameMembers, guestSubjects)
 }
 
+// pagesHiddenGuestAddresses answers the addresses the caller typed that
+// the share's guest grants with a withheld address stand for, or nil when
+// that cannot be told: the guest subjects no shown address matches, when
+// none of the share's guests became a member, so that each of them made one
+// of those grants. Which of them made which grant is not told when there are
+// several.
+func pagesHiddenGuestAddresses(subjects []client.PagesGrantSubject, grants []client.PagesGrant) []string {
+	memberSubjects, memberGrants, hiddenGuestGrants := 0, 0, 0
+	shownGuestAddresses := map[string]bool{}
+	for _, grant := range grants {
+		switch {
+		case grant.Kind == client.PagesGrantMember:
+			memberGrants++
+		case grant.Kind == client.PagesGrantGuest && grant.Email == "":
+			hiddenGuestGrants++
+		case grant.Kind == client.PagesGrantGuest:
+			shownGuestAddresses[strings.ToLower(grant.Email)] = true
+		}
+	}
+	var addresses []string
+	for _, subject := range subjects {
+		switch {
+		case subject.Kind == client.PagesGrantMember:
+			memberSubjects++
+		case subject.Kind == client.PagesGrantGuest && !shownGuestAddresses[strings.ToLower(subject.Email)]:
+			addresses = append(addresses, subject.Email)
+		}
+	}
+	if hiddenGuestGrants == 0 || memberGrants != memberSubjects || len(addresses) != hiddenGuestGrants {
+		return nil
+	}
+	return addresses
+}
+
 // renderPagesShareEmails says which share emails went and which did not:
 // the grant is made either way, and someone whose email did not go needs
-// the link from the sharer.
-func renderPagesShareEmails(out io.Writer, result *client.PagesAddGrantsResult) {
+// the link from the sharer. A guest grant whose address the platform
+// withheld is named by the address the caller typed when the share tells
+// which that is (hiddenAddresses): by it alone when there is one, and when
+// there are several, by all of them on one line if every one of their
+// emails had the same outcome.
+func renderPagesShareEmails(out io.Writer, result *client.PagesAddGrantsResult, hiddenAddresses []string) {
 	labelOf := map[string]string{}
+	var hiddenGrantIDs []string
 	for _, grant := range result.Grants {
 		labelOf[grant.ID] = pagesGrantLabel(grant)
+		if grant.Kind == client.PagesGrantGuest && grant.Email == "" {
+			hiddenGrantIDs = append(hiddenGrantIDs, grant.ID)
+		}
 	}
+	groupedLabel := ""
+	if len(hiddenAddresses) > 0 && len(hiddenAddresses) == len(hiddenGrantIDs) {
+		guests := make([]string, 0, len(hiddenAddresses))
+		for _, address := range hiddenAddresses {
+			guests = append(guests, "guest "+address)
+		}
+		outcomes := map[string]bool{}
+		emailed := 0
+		for _, email := range result.Emails {
+			if slices.Contains(hiddenGrantIDs, email.GrantID) {
+				outcomes[email.Outcome+"\x00"+email.Message] = true
+				emailed++
+			}
+		}
+		switch {
+		case len(hiddenGrantIDs) == 1:
+			labelOf[hiddenGrantIDs[0]] = guests[0]
+		case len(outcomes) == 1 && emailed == len(hiddenGrantIDs):
+			groupedLabel = strings.Join(guests, ", ")
+		}
+	}
+	isGroupSaid := false
 	for _, email := range result.Emails {
 		label := labelOf[email.GrantID]
+		if groupedLabel != "" && slices.Contains(hiddenGrantIDs, email.GrantID) {
+			if isGroupSaid {
+				continue
+			}
+			label, isGroupSaid = groupedLabel, true
+		}
 		if label == "" {
 			label = "grant " + email.GrantID
 		}
@@ -768,13 +839,15 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 }
 
 // pagesPasswordSharedWithHeader introduces the grants of a site with a
-// password. They let members in past the password; a guest or a domain has no
-// way in but the password while the site has one. The platform adds neither
-// to such a site, but a site that has them can be given a password.
+// password. They let members in past the password, a guest or domain grant
+// too when it covers a member's verified address (the broker's
+// decideByAddress); someone outside the organisation has no way in but the
+// password while the site has one. The platform adds no guest or domain to
+// such a site, but a site that has them can be given a password.
 func pagesPasswordSharedWithHeader(grants []client.PagesGrant) string {
 	for _, grant := range grants {
 		if pagesIsOutsideKind(grant.Kind) {
-			return "Shared with (guests and domains need the password while the site has one; the others open it signed in to Ankra, without the password):"
+			return "Shared with (the people in your organisation these grants name open it signed in to Ankra, without the password; anyone outside it needs the password):"
 		}
 	}
 	return "Shared with (they open it signed in to Ankra, without the password):"

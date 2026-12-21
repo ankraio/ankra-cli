@@ -11,7 +11,7 @@
 
 ### Fixed
 
-- **`ankra pages share` and `sharing` say what a share does on a site with a password.** They said it changed nothing until the site was set to `named`. The members, roles and projects a password site is shared with open it at once, signed in to Ankra, without the password; guests and domains it was shared with before it got one need the password.
+- **`ankra pages share` and `sharing` say what a share does on a site with a password.** They said it changed nothing until the site was set to `named`. The members, roles and projects a password site is shared with open it at once, signed in to Ankra, without the password, and so do members a guest or domain grant covers; people outside the organisation need the password.
 
 ## v0.116.0 - 2026-12-21
 
