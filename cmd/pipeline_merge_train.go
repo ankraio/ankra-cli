@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"ankra/internal/client"
 
@@ -189,7 +190,20 @@ func newPipelineTrainListCommand() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "Show the merge train in order, and what recently left it",
-		Args:    cobra.NoArgs,
+		Long: `Show the merge train in order, and what recently left it.
+
+While the train is stalled, the first line says so. A train is stalled when it
+is on, holds pull requests and has merged nothing for an hour, or longer where
+the repository's own car runs take longer. The line says since when and gives
+the platform's reason: the front car and its pull requests, what its run waits
+on, what ended and left since the last merge, who moved a pull request to the
+front or changed a limit, and whether the base branch is red.
+
+The organisation hears the same once as a pipeline_merge_train_stalled
+notification, once more if the stall lasts three times as long, and a
+pipeline_merge_train_moving notification when the train merges again. Route
+them with 'ankra alerts routes'.`,
+		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			selector, selectorError := resolvePipelineTrainSelector(command)
 			if selectorError != nil {
@@ -216,6 +230,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 		return encodeStructured(command.OutOrStdout(), format, train)
 	}
 	output := command.OutOrStdout()
+	if sentence := pipelineTrainStalledSentence(train); sentence != "" {
+		_, _ = fmt.Fprintln(output, sentence)
+	}
 	state := "off"
 	if train.Settings.Enabled {
 		state = "on"
@@ -660,6 +677,35 @@ func pipelineTrainRedMainModeSentence(settings client.PipelineMergeTrainSettings
 	}
 	return "Red main mode: on; while main's push run is red, a car that fails only where main fails waits for " +
 		"main instead of leaving, main's fix goes ahead of the queue, and the waiting cars resume when main is green."
+}
+
+// pipelineTrainStalledSentence is the train's first line while it is stalled:
+// since when it has merged nothing, and why in the platform's own sentences.
+// It is "" while the train is not stalled and on a platform that predates the
+// stall reading. A time the platform sent in a form this build cannot read is
+// printed as sent.
+func pipelineTrainStalledSentence(train *client.PipelineMergeTrain) string {
+	if train.StalledSince == nil || strings.TrimSpace(*train.StalledSince) == "" {
+		return ""
+	}
+	since := strings.TrimSpace(*train.StalledSince)
+	if parsed, parseError := time.Parse(time.RFC3339Nano, since); parseError == nil {
+		since = parsed.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	sentence := "STALLED: the train holds " + pipelineTrainWaitingPhrase(len(train.Entries)) +
+		" and has merged nothing since " + since + "."
+	if train.StallReason != nil && strings.TrimSpace(*train.StallReason) != "" {
+		sentence += " " + strings.TrimSpace(*train.StallReason)
+	}
+	return sentence
+}
+
+// pipelineTrainWaitingPhrase counts the pull requests a stalled train holds.
+func pipelineTrainWaitingPhrase(entries int) string {
+	if entries == 1 {
+		return "1 pull request"
+	}
+	return fmt.Sprintf("%d pull requests", entries)
 }
 
 // pipelineTrainMainSentence is the train's line about a red main: the

@@ -101,6 +101,10 @@
 
 - **`ankra cluster <provider> nodes list|get|restart|diagnose`, `ankra cluster ovh nodes console-log` and `ankra cluster managed node list|restart|console` are replaced by `ankra cluster nodes`.** They work as before until v0.150.0 and print the replacement on stderr. `nodes cloud-init-log` stays.
 
+### Added
+
+- **`ankra pipeline train list` says when the merge train is stalled, and why.** A train that holds pull requests and has merged nothing for an hour (longer where the repository's own car runs take longer) now opens with a `STALLED:` line: how many pull requests it holds, since when it has merged nothing, and the platform's reason in sentences, which names the front car and its pull requests, what its run waits on, the car runs that ended and the pull requests that left since the last merge, who moved a pull request to the front or changed a limit, and whether the base branch is red. `-o json` and `-o yaml` carry `last_merged_at`, `stalled_since`, `stall_reason` and `stall_threshold_minutes`. A train that is merging, and a platform that predates the reading, print no such line.
+
 ## v0.109.0 - 2026-12-13
 
 ### Added
