@@ -1,5 +1,11 @@
 # Ankra CLI Changelog
 
+## Unreleased
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
+
 ## v0.119.0 - 2026-12-22
 
 ### Changed

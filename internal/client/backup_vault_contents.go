@@ -97,8 +97,36 @@ type BackupVaultContents struct {
 	Orphans            []VaultOrphanGroup          `json:"orphans" yaml:"orphans"`
 	Other              []VaultPrefixUsage          `json:"other" yaml:"other"`
 
-	Objects  []VaultObject `json:"objects,omitempty" yaml:"objects,omitempty"`
-	Warnings []string      `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+	Objects []VaultObject `json:"objects,omitempty" yaml:"objects,omitempty"`
+
+	// HiddenUsage is nil on a platform that does not report it, and when the
+	// store refused the read, which a warning then says.
+	HiddenUsage *VaultHiddenUsage `json:"hidden_usage,omitempty" yaml:"hidden_usage,omitempty"`
+
+	Warnings []string `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+}
+
+// VaultIncompleteUpload is a multipart upload that was started and never
+// finished. PartCount and TotalBytes are nil when its parts were not read.
+type VaultIncompleteUpload struct {
+	Key          string    `json:"key" yaml:"key"`
+	UploadID     string    `json:"upload_id" yaml:"upload_id"`
+	InitiatedAt  time.Time `json:"initiated_at" yaml:"initiated_at"`
+	PartCount    *int      `json:"part_count,omitempty" yaml:"part_count,omitempty"`
+	TotalBytes   *int64    `json:"total_bytes,omitempty" yaml:"total_bytes,omitempty"`
+	SizeComplete bool      `json:"size_complete" yaml:"size_complete"`
+}
+
+// VaultHiddenUsage is what the bucket holds that no object listing shows: old
+// object versions and unfinished uploads. A figure whose Complete field is
+// false is a floor.
+type VaultHiddenUsage struct {
+	Versioning                string                  `json:"versioning" yaml:"versioning"`
+	NoncurrentVersionCount    int                     `json:"noncurrent_version_count" yaml:"noncurrent_version_count"`
+	NoncurrentBytes           int64                   `json:"noncurrent_bytes" yaml:"noncurrent_bytes"`
+	NoncurrentComplete        bool                    `json:"noncurrent_complete" yaml:"noncurrent_complete"`
+	IncompleteUploads         []VaultIncompleteUpload `json:"incomplete_uploads" yaml:"incomplete_uploads"`
+	IncompleteUploadsComplete bool                    `json:"incomplete_uploads_complete" yaml:"incomplete_uploads_complete"`
 }
 
 // BackupVaultContentsRequest narrows the listing.
