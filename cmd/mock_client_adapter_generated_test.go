@@ -4300,6 +4300,14 @@ func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceI
 	}
 	return baseMock{}.GetNamespaceInventory(a0, a1)
 }
+func (m mockClientAdapter) GetNeedsYou() (*client.NeedsYou, error) {
+	if target, ok := m.target.(interface {
+		GetNeedsYou() (*client.NeedsYou, error)
+	}); ok {
+		return target.GetNeedsYou()
+	}
+	return baseMock{}.GetNeedsYou()
+}
 func (m mockClientAdapter) GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error) {
 	if target, ok := m.target.(interface {
 		GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error)

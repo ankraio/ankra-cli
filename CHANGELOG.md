@@ -1,5 +1,11 @@
 # Ankra CLI Changelog
 
+## Unreleased
+
+### Added
+
+- **`ankra needs-you` (or `ankra needs`) lists everything that waits on you, the list the portal's Needs you page shows.** Until now that list could only be read in a browser: `ankra chat actions list` answered only the changes Ankra AI holds for a decision. The command prints the page's count, then the rows under `Act today`, `Act this week` and `When you can`, each with its area, its cluster, since when it has waited and the address of the page to act on it. Rows only someone else can act on are listed apart, and rows you ignored are left out and counted. When the platform could not read a part of the list, the count says "At least" and the parts are named with the reason and their page: today Security, Cost, Cost automation, Managed services and Provider limits are not listed outside the portal yet. `--area` and `--band` (`today`, `week` or `later`) shorten the list, and `-o json` prints the platform's whole answer. It changes nothing. A platform without the read answers not found (exit 3).
+
 ## v0.117.0 - 2026-12-21
 
 ### Added
