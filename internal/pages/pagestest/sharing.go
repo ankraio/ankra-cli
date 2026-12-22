@@ -631,7 +631,7 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 			refusals = append(refusals, *refusal)
 			continue
 		}
-		subject := fake.asMemberWhenOneHoldsItLocked(requested)
+		subject := fake.memberByMemberIDLocked(fake.asMemberWhenOneHoldsItLocked(requested))
 		name, isKnown := fake.subjectNameLocked(subject)
 		switch {
 		case !isKnown:
@@ -644,7 +644,7 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 			continue
 		}
 		added = append(added, client.PagesGrant{ID: fake.newIDLocked(), Kind: subject.Kind, UserID: subject.UserID,
-			Role: subject.Role, ProjectID: subject.ProjectID, Group: subject.Group, Email: subject.Email,
+			MemberID: fake.sharing.memberIDs[subject.UserID], Role: subject.Role, ProjectID: subject.ProjectID, Group: subject.Group, Email: subject.Email,
 			Domain: subject.Domain, Name: name, SubjectState: client.PagesSubjectCurrent,
 			EndsAt: body.EndsAt, Owner: client.PagesPublisher{Kind: "member", Name: Actor},
 			CreatedBy: client.PagesPublisher{Kind: "member", Name: Actor}, CreatedAt: fake.clockLocked(), Source: "cli"})
@@ -739,6 +739,20 @@ func (fake *Server) asMemberWhenOneHoldsItLocked(subject client.PagesGrantSubjec
 	for _, member := range fake.sharing.members {
 		if strings.EqualFold(member.Email, subject.Email) {
 			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: member.UserID}
+		}
+	}
+	return subject
+}
+
+// memberByMemberIDLocked names a member given by the id the member list
+// answers by their sign-in user id, which a grant is stored with.
+func (fake *Server) memberByMemberIDLocked(subject client.PagesGrantSubject) client.PagesGrantSubject {
+	if subject.Kind != client.PagesGrantMember {
+		return subject
+	}
+	for userID, memberID := range fake.sharing.memberIDs {
+		if strings.EqualFold(memberID, subject.UserID) {
+			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: userID}
 		}
 	}
 	return subject

@@ -1,5 +1,11 @@
 # Ankra CLI Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists for every member.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them. `unshare` takes it for a member who has left, too.
+
 ## v0.119.0 - 2026-12-22
 
 ### Changed
