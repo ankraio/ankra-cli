@@ -317,18 +317,22 @@ func TestPagesReleasersSentenceNamesTenAndCountsTheRest(t *testing.T) {
 		!strings.HasSuffix(said, "M9, and 2 more.") {
 		t.Errorf("sentence = %q", said)
 	}
-	// The platform's own total counts the members past a list it cut.
-	total := 40
-	capped := pagesReleasersSentence(client.PagesRulesBreaking{Releasers: releasers, ReleasersTotal: &total}, "could no longer")
+	// The members the platform left out of its list are counted with it.
+	capped := pagesReleasersSentence(client.PagesRulesBreaking{Releasers: releasers, ReleasersLeftOut: 28}, "could no longer")
 	if !strings.HasPrefix(capped, "40 member(s) could no longer") || !strings.HasSuffix(capped, "M9, and 30 more.") {
 		t.Errorf("capped sentence = %q", capped)
 	}
 	if pagesReleasersSentence(client.PagesRulesBreaking{}, "could no longer") != "" {
 		t.Error("no releaser is no sentence")
 	}
+	// Unknown says nothing about them, so it counts none.
+	unknown := client.PagesRulesBreaking{Releasers: []client.PagesBreakingReleaser{}, ReleasersUnknown: true}
+	if pagesReleasersSentence(unknown, "could no longer") != "" || pagesReleasersCount(unknown) != 0 {
+		t.Error("an unknown list is no sentence")
+	}
 }
 
-func TestPagesRulesCountsReleasersByThePlatformsTotal(t *testing.T) {
+func TestPagesRulesCountsTheReleasersThePlatformLeftOut(t *testing.T) {
 	fake := releaseHoldersFake(t)
 	fake.CapReleasers(1)
 	stdout, _, runError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--dry-run")
@@ -343,10 +347,10 @@ func TestPagesRulesCountsReleasersByThePlatformsTotal(t *testing.T) {
 }
 
 // TestPagesRulesSaysWhenWhoLosesReleasingCouldNotBeRead: a change's answer
-// that leaves the releasers out, or sends null, says so, never "nothing
-// breaks the rules".
+// that says it could not read the releasers, leaves them out or sends null
+// says so, never "nothing breaks the rules".
 func TestPagesRulesSaysWhenWhoLosesReleasingCouldNotBeRead(t *testing.T) {
-	for _, how := range []string{"absent", "null"} {
+	for _, how := range []string{"unknown", "absent", "null"} {
 		fake := releaseHoldersFake(t)
 		fake.AnswerReleasers(how, "")
 		stdout, _, runError := runPages(t, fake, "", "rules", "set", "unhold_by", "nobody", "--yes")
@@ -355,9 +359,10 @@ func TestPagesRulesSaysWhenWhoLosesReleasingCouldNotBeRead(t *testing.T) {
 			t.Fatalf("%s saved answer: %v\n%s", how, runError, stdout)
 		}
 		// Once in force, a change of another rule cannot stop anybody, so a
-		// missing list there says nothing of it.
+		// missing list there says nothing of it. The platform's own word that
+		// it could not read them is said whatever the rule.
 		stdout, _, otherError := runPages(t, fake, "", "rules", "set", "guest_longest_days", "30", "--yes")
-		if otherError != nil || strings.Contains(stdout, pagesReleasersUnread) {
+		if otherError != nil || strings.Contains(stdout, pagesReleasersUnread) != (how == "unknown") {
 			t.Errorf("%s, another rule: %v\n%s", how, otherError, stdout)
 		}
 

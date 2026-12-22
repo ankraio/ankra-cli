@@ -84,18 +84,20 @@ type sharingState struct {
 	releaseHolders []ReleaseHolder
 	callerIsAdmin  bool
 	// savedReleasers and dryRunReleasers are how a saved change's answer and
-	// a dry run's give their releasers: "" as a list, "null" or "absent"
-	// (AnswerReleasers).
+	// a dry run's give their releasers: "" as a list, "unknown", "null" or
+	// "absent" (AnswerReleasers).
 	savedReleasers  string
 	dryRunReleasers string
-	// releasersShown caps a change's releasers list, with releasers_total
-	// counting them all; 0 lists every one (CapReleasers).
+	// releasersShown caps a change's releasers list, with
+	// releasers_left_out counting the rest; 0 lists every one
+	// (CapReleasers).
 	releasersShown int
 }
 
 // AnswerReleasers makes a saved change's answer (saved) and a dry run's
-// (dryRun) give their releasers as null ("null") or leave them out
-// ("absent"), as a platform that could not read them does; "" lists them.
+// (dryRun) say it could not read their releasers: an empty list with
+// releasers_unknown ("unknown", as cluster#8183 says it), null ("null") or
+// no list ("absent"); "" lists them.
 func (fake *Server) AnswerReleasers(saved string, dryRun string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
@@ -103,7 +105,7 @@ func (fake *Server) AnswerReleasers(saved string, dryRun string) {
 }
 
 // CapReleasers makes a change's answer list at most shown releasers, with
-// releasers_total counting them all.
+// releasers_left_out counting the rest.
 func (fake *Server) CapReleasers(shown int) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
@@ -846,21 +848,29 @@ func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun boo
 		if releasers == nil {
 			releasers = []client.PagesBreakingReleaser{}
 		}
+		leftOut := 0
 		if shown := fake.sharing.releasersShown; shown > 0 && len(releasers) > shown {
-			breaking["releasers_total"] = len(releasers)
+			leftOut = len(releasers) - shown
 			releasers = releasers[:shown]
 		}
-		breaking["releasers"] = releasers
+		breaking["releasers"], breaking["releasers_left_out"], breaking["releasers_unknown"] = releasers, leftOut, false
 		how := fake.sharing.savedReleasers
 		if dryRun {
 			how = fake.sharing.dryRunReleasers
 		}
 		if change != nil && how != "" {
-			delete(breaking, "releasers_total")
-			if how == "null" {
+			breaking["releasers"], breaking["releasers_left_out"] = []client.PagesBreakingReleaser{}, 0
+			switch how {
+			case "unknown":
+				breaking["releasers_unknown"] = true
+			case "null":
 				breaking["releasers"] = nil
-			} else {
+				delete(breaking, "releasers_left_out")
+				delete(breaking, "releasers_unknown")
+			default:
 				delete(breaking, "releasers")
+				delete(breaking, "releasers_left_out")
+				delete(breaking, "releasers_unknown")
 			}
 		}
 	}

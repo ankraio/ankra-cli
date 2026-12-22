@@ -216,13 +216,14 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	}
 	out := cmd.OutOrStdout()
 	// A platform that holds releasing to unhold_by lists who a change stops
-	// (an empty list on a read); its change answers may still leave the list
-	// out, or send null, when it could not read them. Only a change of
-	// unhold_by, or the first rule saved, can stop anybody.
+	// (an empty list on a read), and says when it could not read them
+	// (releasers_unknown). A list it leaves out, or sends as null, after a
+	// read that listed them is not known either. Only a change of unhold_by,
+	// or the first rule saved, can stop anybody.
 	actsOnUnholdBy := current.Breaking.Releasers != nil || preview.Breaking.Releasers != nil
 	canStopReleasing := request.Key == client.PagesRuleUnholdBy || !current.InForce
-	isPreviewUnread := actsOnUnholdBy && canStopReleasing && preview.Breaking.Releasers == nil &&
-		preview.Breaking.ReleasersTotal == nil
+	isPreviewUnread := preview.Breaking.ReleasersUnknown ||
+		(actsOnUnholdBy && canStopReleasing && preview.Breaking.Releasers == nil)
 	if preview.Change == nil {
 		// Nothing changes. Without --dry-run the answer is the rules as they
 		// stand, not the dry run that found it out.
@@ -275,10 +276,10 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if answer.Change.ID != "" {
 		_, _ = fmt.Fprintf(out, "Undo it with: ankra pages rules undo %s\n", answer.Change.ID)
 	}
-	// A saved change's answer may leave out whom it stopped, after the
+	// A saved change's answer may not know whom it stopped, after the
 	// question named them: that is said, never "nothing breaks".
-	isSavedUnread := actsOnUnholdBy && answer.Breaking.Releasers == nil && answer.Breaking.ReleasersTotal == nil &&
-		(canStopReleasing || pagesReleasersCount(preview.Breaking) > 0)
+	isSavedUnread := answer.Breaking.ReleasersUnknown || (actsOnUnholdBy && answer.Breaking.Releasers == nil &&
+		(canStopReleasing || pagesReleasersCount(preview.Breaking) > 0))
 	renderPagesBreaking(out, answer.Breaking, "These break the rules now; fix them, the rules close nothing by themselves:",
 		isSavedUnread)
 	return nil
@@ -362,13 +363,13 @@ func pagesReleaserName(releaser client.PagesBreakingReleaser) string {
 }
 
 // pagesReleasersCount is how many members a change stops from putting a held
-// version live: the platform's own total when it sends one, which may count
-// more than the list it cut.
+// version live: those listed and those the platform left out of the list.
+// Unknown counts none, since the empty list then says nothing about them.
 func pagesReleasersCount(breaking client.PagesRulesBreaking) int {
-	if breaking.ReleasersTotal != nil && *breaking.ReleasersTotal > len(breaking.Releasers) {
-		return *breaking.ReleasersTotal
+	if breaking.ReleasersUnknown {
+		return 0
 	}
-	return len(breaking.Releasers)
+	return len(breaking.Releasers) + breaking.ReleasersLeftOut
 }
 
 // pagesReleasersUnread says that the platform, which holds releasing to
