@@ -577,7 +577,9 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
 	case client.PagesCodeAccessNotAvailable:
 		return fmt.Errorf("%s: this Ankra platform cannot show or set who can open a site yet; it needs the platform update that adds site access settings. Until then the _access file of each deploy decides", action)
-	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid:
+	case client.PagesCodeNetworksNotAvailable:
+		return fmt.Errorf("%s: this Ankra platform cannot hold a site to networks of its own yet; an owner or admin can list the networks every site opens from with 'ankra pages rules set networks <list>'", action)
+	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid, client.PagesCodeNetworksInvalid:
 		if message == "" {
 			message = pagesRefusal.Code
 		}

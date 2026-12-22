@@ -9786,6 +9786,14 @@ func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error)
+	}); ok {
+		return target.SetPagesSiteNetworks(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteNetworks(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
 		SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error)

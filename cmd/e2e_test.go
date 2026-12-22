@@ -1454,6 +1454,10 @@ func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, reque
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error) {
 	return nil, errors.New("not implemented")
 }

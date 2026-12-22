@@ -1,5 +1,11 @@
 # Ankra CLI Changelog
 
+## Unreleased
+
+### Added
+
+- **`ankra pages networks` shows and sets the networks one site opens from.** `ankra pages networks <site> <network>...` holds a site to an office network or a VPN while your other sites stay as they are: everyone outside the list is refused at every address of the site, before any sign-in or password. It replaces the whole list, shows the list before and after and asks first; `--clear` takes it away, and `--yes` skips the question. The networks in your organisation's Pages rules apply too, so a list that shares no address with them is refused (exit 2). `ankra pages rules` and `rules set networks` name the sites a rule leaves open to nobody because of it, and `ankra pages read` on a site held to networks prints why it is refused and exits 7.
+
 ## v0.119.0 - 2026-12-22
 
 ### Changed

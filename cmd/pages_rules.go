@@ -47,8 +47,9 @@ var pagesRulesCmd = &cobra.Command{
 	Long: `Show the organisation's Pages rules: one rule set for every site of the
 organisation. It also lists what breaks the rules as they stand (a site open
 to anyone while the rules let nobody open one, a guest the rules no longer
-allow) and the latest five changes, each with the id 'ankra pages rules undo'
-takes.
+allow), the sites nobody can open because their own networks ('ankra pages
+networks') share no address with the rule's, and the latest five changes,
+each with the id 'ankra pages rules undo' takes.
 
 ` + pagesRulesTable + `
 
@@ -250,6 +251,9 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
 		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
 	}
+	if closed := pagesClosedSentence(preview.Breaking); closed != "" {
+		consequence += " " + closed
+	}
 	if releasers := pagesReleasersSentence(preview.Breaking, "could no longer"); releasers != "" {
 		consequence += " " + releasers
 	} else if isPreviewUnread {
@@ -400,11 +404,13 @@ func pagesReleasersSentence(breaking client.PagesRulesBreaking, verb string) str
 // members a change stops from releasing; releasersUnread says the platform
 // did not say whom, which is said in place of "nothing breaks".
 func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string, releasersUnread bool) {
-	if pagesBreakingCount(breaking) == 0 && pagesReleasersCount(breaking) == 0 && !releasersUnread {
+	if pagesBreakingCount(breaking) == 0 && len(breaking.ClosedSites) == 0 && pagesReleasersCount(breaking) == 0 &&
+		!releasersUnread {
 		_, _ = fmt.Fprintln(out, "Nothing breaks the rules.")
 		return
 	}
 	defer func() {
+		renderPagesClosedSites(out, breaking)
 		if releasersUnread {
 			_, _ = fmt.Fprintln(out, pagesReleasersUnread)
 			return
@@ -426,6 +432,37 @@ func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, head
 	for _, guest := range breaking.Guests {
 		_, _ = fmt.Fprintf(out, "  - %s %s on site %s: %s\n", guest.Kind, guest.Subject, guest.Site, guest.Why)
 	}
+}
+
+// renderPagesClosedSites lists the sites nobody can open, because their own
+// networks share no address with the networks the rules allow.
+func renderPagesClosedSites(out io.Writer, breaking client.PagesRulesBreaking) {
+	if len(breaking.ClosedSites) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "%d site(s) nobody can open, because no address is in both their own networks and the rule's:\n",
+		len(breaking.ClosedSites))
+	for _, site := range breaking.ClosedSites {
+		_, _ = fmt.Fprintf(out, "  - site %s opens only from %s; change its list with 'ankra pages networks %s'\n", site.Name,
+			pagesNetworksWords(site.AllowedNetworks), site.Name)
+	}
+}
+
+// pagesClosedSentence says which sites a change leaves open to nobody, the
+// first pagesReleasersShown by name; empty when there are none.
+func pagesClosedSentence(breaking client.PagesRulesBreaking) string {
+	if len(breaking.ClosedSites) == 0 {
+		return ""
+	}
+	names := []string{}
+	for _, site := range breaking.ClosedSites[:min(len(breaking.ClosedSites), pagesReleasersShown)] {
+		names = append(names, site.Name)
+	}
+	if more := len(breaking.ClosedSites) - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return fmt.Sprintf("%d site(s) list networks of their own that share no address with these, so nobody could open them: %s.",
+		len(breaking.ClosedSites), strings.Join(names, ", "))
 }
 
 // renderPagesReleasers lists the members a change stops from putting a held

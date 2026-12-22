@@ -569,7 +569,7 @@ func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
 }
 
 func (fake *Server) getSharing(writer http.ResponseWriter, site *fakeSite) {
-	access := accessView(site)
+	access := fake.accessView(site)
 	mode, _ := access["mode"].(string)
 	isOutside := mode == client.PagesAccessPublic || mode == client.PagesAccessPassword
 	grants := fake.grantViewsLocked(fake.sharing.grants[site.name])
@@ -844,6 +844,17 @@ func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun boo
 		updatedAt = fake.clockLocked()
 	}
 	breaking := map[string]any{"sites": breakingSites, "guests": []any{}}
+	if !fake.lacksSiteNetworks {
+		closedSites := []client.PagesClosedSite{}
+		for _, name := range sortedSiteNames(fake.sites) {
+			if networks := fake.sites[name].networks; !shareAnAddress(networks, rules.Networks) {
+				closedSites = append(closedSites, client.PagesClosedSite{Name: name,
+					URL: siteURL(name, client.PagesDefaultAlias), AllowedNetworks: networks,
+					Why: "its own networks share no address with the networks the rules allow, so nobody can open it"})
+			}
+		}
+		breaking["closed_sites"] = closedSites
+	}
 	if fake.sharing.actsOnUnholdBy {
 		if releasers == nil {
 			releasers = []client.PagesBreakingReleaser{}
