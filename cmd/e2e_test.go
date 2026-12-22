@@ -4511,6 +4511,10 @@ func (m baseMock) ListOrgNotifications(options client.ListOrgNotificationsOption
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetNeedsYou() (*client.NeedsYou, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error) {
 	return nil, errors.New("not implemented")
 }

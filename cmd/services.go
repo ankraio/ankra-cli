@@ -1380,6 +1380,7 @@ type APIClient interface {
 	ListAlertFirings(alertID string, options client.ListAlertFiringsOptions) (*client.AlertFiringList, error)
 	GetAlertDeliverySummary() (*client.AlertDeliverySummary, error)
 	ListOrgNotifications(options client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error)
+	GetNeedsYou() (*client.NeedsYou, error)
 	GetEtcdMembers(ctx context.Context, provider string, clusterID string, nodeID string) (*client.NodeMaintenanceResult, error)
 	RemoveEtcdMember(ctx context.Context, provider string, clusterID string, nodeID string, memberID string) (*client.NodeMaintenanceResult, error)
 	GetOSPatchStatus(provider string, clusterID string) (map[string]any, error)
