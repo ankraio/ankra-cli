@@ -67,6 +67,10 @@ func (fake *Server) release(writer http.ResponseWriter, request *http.Request, s
 			"This deployment is not held, so there is nothing to release.", nil)
 		return
 	}
+	if refusal := fake.releaseRefusalLocked(); refusal != "" {
+		writeProblem(writer, http.StatusForbidden, client.PagesCodeReleaseNotAllowed, refusal, nil)
+		return
+	}
 	isPublished := body.Publish == nil || *body.Publish
 	served := site.aliases[deployment.alias]
 	current := fake.findDeploymentLocked(site.name, served)

@@ -8,7 +8,8 @@ import (
 
 // PagesDeploymentHeld is a deployment the platform stored and serves nowhere,
 // because a check found what looks like a credential in its files. Hold says
-// what it found; an owner or admin can release it.
+// what it found. Releasing it needs security.manage and whatever the
+// organisation's unhold_by Pages rule asks.
 const PagesDeploymentHeld = "held"
 
 // The refusals of releasing and erasing a deployment, and of putting a held
@@ -17,6 +18,10 @@ const (
 	PagesCodeDeploymentHeld    = "pages_deployment_held"
 	PagesCodeDeploymentNotHeld = "pages_deployment_not_held"
 	PagesCodeDeploymentLive    = "pages_deployment_live"
+	// PagesCodeReleaseNotAllowed refuses a release the organisation's
+	// unhold_by Pages rule does not let the caller make (403). The message
+	// says who may release and how to change the rule.
+	PagesCodeReleaseNotAllowed = "pages_release_not_allowed"
 )
 
 // PagesHold is why a deployment is held, or was held before it was released.

@@ -70,14 +70,126 @@ type sharingState struct {
 	// caller who may not share sites at the organisation itself: no address,
 	// named "A guest".
 	guestAddressesHidden bool
-	grants        map[string][]client.PagesGrant
-	history       map[string][]client.PagesHistoryItem
-	grantBodies   []map[string]any
-	rules         client.PagesRules
-	rulesVersion  int
-	changes       []client.PagesRuleChange
-	ruleBodies    []map[string]any
-	nextID        int
+	grants               map[string][]client.PagesGrant
+	history              map[string][]client.PagesHistoryItem
+	grantBodies          []map[string]any
+	rules                client.PagesRules
+	rulesVersion         int
+	changes              []client.PagesRuleChange
+	ruleBodies           []map[string]any
+	nextID               int
+	// actsOnUnholdBy makes the fake a platform that holds releasing a held
+	// version to the unhold_by rule (cluster#8183, ActOnUnholdBy).
+	actsOnUnholdBy bool
+	releaseHolders []ReleaseHolder
+	callerIsAdmin  bool
+	// savedReleasers and dryRunReleasers are how a saved change's answer and
+	// a dry run's give their releasers: "" as a list, "unknown", "null" or
+	// "absent" (AnswerReleasers).
+	savedReleasers  string
+	dryRunReleasers string
+	// releasersShown caps a change's releasers list, with
+	// releasers_left_out counting the rest; 0 lists every one
+	// (CapReleasers).
+	releasersShown int
+}
+
+// AnswerReleasers makes a saved change's answer (saved) and a dry run's
+// (dryRun) say it could not read their releasers: an empty list with
+// releasers_unknown ("unknown", as cluster#8183 says it), null ("null") or
+// no list ("absent"); "" lists them.
+func (fake *Server) AnswerReleasers(saved string, dryRun string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.savedReleasers, fake.sharing.dryRunReleasers = saved, dryRun
+}
+
+// CapReleasers makes a change's answer list at most shown releasers, with
+// releasers_left_out counting the rest.
+func (fake *Server) CapReleasers(shown int) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.releasersShown = shown
+}
+
+// ReleaseHolder is a member who holds security.manage, the permission a
+// release asks, and whether they are an owner or admin too.
+type ReleaseHolder struct {
+	Name    string
+	IsAdmin bool
+}
+
+// ActOnUnholdBy makes the fake a platform that holds releasing a held version
+// to the unhold_by rule while the rules are in force (cluster#8183): every
+// rules answer lists in breaking.releasers which of holders a change stops
+// from releasing (none on a read), and a release by the CLI's caller, an
+// owner or admin when callerIsAdmin, that the rule does not let them make is
+// refused with pages_release_not_allowed. Without it the fake is a platform
+// from before, which leaves releasers out.
+func (fake *Server) ActOnUnholdBy(callerIsAdmin bool, holders ...ReleaseHolder) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.actsOnUnholdBy = true
+	fake.sharing.callerIsAdmin = callerIsAdmin
+	fake.sharing.releaseHolders = append([]ReleaseHolder(nil), holders...)
+}
+
+// isReleaseAllowed is cluster pagesites isReleaseAllowed: rules not in force
+// let everyone who holds security.manage release.
+func isReleaseAllowed(rules client.PagesRules, isInForce bool, isAdmin bool) bool {
+	if !isInForce {
+		return true
+	}
+	switch rules.UnholdBy {
+	case "publishers":
+		return true
+	case "admins":
+		return isAdmin
+	}
+	return false
+}
+
+// releaseRefusalLocked is the platform's refusal of a release the unhold_by
+// rule does not let the caller make; empty when it lets them.
+func (fake *Server) releaseRefusalLocked() string {
+	rules := fake.rulesLocked()
+	// The platform holds a release to the rules only while the organisation's
+	// pages_sharing flag is on.
+	if !fake.sharing.actsOnUnholdBy || !fake.sharing.enabled ||
+		isReleaseAllowed(rules, fake.sharing.rulesVersion > 0, fake.sharing.callerIsAdmin) {
+		return ""
+	}
+	who := "Your organisation's Pages rules let nobody put a held version live."
+	if rules.UnholdBy == "admins" {
+		who = "Your organisation's Pages rules let only owners and admins put a held version live."
+	}
+	return who + " An owner or admin can change who may on the Pages Rules page, or with " +
+		"'ankra pages rules set unhold_by <publishers|admins|nobody>'."
+}
+
+// releasersLocked are the holders a change of key to value, from the rules as
+// they stand, stops from releasing, as cluster breakingReleasers lists them;
+// nil on a platform from before cluster#8183.
+func (fake *Server) releasersLocked(key string, value json.RawMessage) []client.PagesBreakingReleaser {
+	if !fake.sharing.actsOnUnholdBy {
+		return nil
+	}
+	before, wasInForce := fake.rulesLocked(), fake.sharing.rulesVersion > 0
+	before.GuestDomains = append([]string(nil), before.GuestDomains...)
+	before.Networks = append([]string(nil), before.Networks...)
+	after := withRule(before, key, value)
+	why := "the rules would let nobody put a held version live"
+	if after.UnholdBy == "admins" {
+		why = "they are not an owner or admin, and the rules would let only owners and admins put a held version live"
+	}
+	releasers := []client.PagesBreakingReleaser{}
+	for _, holder := range fake.sharing.releaseHolders {
+		if isReleaseAllowed(before, wasInForce, holder.IsAdmin) && !isReleaseAllowed(after, true, holder.IsAdmin) {
+			releasers = append(releasers, client.PagesBreakingReleaser{
+				Member: client.PagesPublisher{Kind: "member", Name: holder.Name}, Why: why})
+		}
+	}
+	return releasers
 }
 
 // EnableSharing turns the organisation's pages_sharing flag on.
@@ -353,7 +465,7 @@ func (fake *Server) serveSharing(writer http.ResponseWriter, request *http.Reque
 	case path == shareCandidatesPath && request.Method == http.MethodGet:
 		fake.shareCandidates(writer, request.URL.Query().Get("q"))
 	case path == rulesPath && request.Method == http.MethodGet:
-		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, false))
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, false, nil))
 	case path == rulesPath && request.Method == http.MethodPut:
 		fake.setRule(writer, request)
 	case len(rest) == 1 && rest[0] == "sharing" && request.Method == http.MethodGet:
@@ -696,8 +808,9 @@ func (fake *Server) removeGrant(writer http.ResponseWriter, site *fakeSite, gran
 }
 
 // rulesAnswerLocked is the rules as the platform answers them, with change
-// set on a change's answer.
-func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun bool) map[string]any {
+// set on a change's answer and releasers the members it stops from releasing.
+func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun bool,
+	releasers []client.PagesBreakingReleaser) map[string]any {
 	rules := fake.rulesLocked()
 	if change != nil && dryRun {
 		rules = withRule(rules, change.Key, change.To)
@@ -730,9 +843,39 @@ func (fake *Server) rulesAnswerLocked(change *client.PagesRuleChange, dryRun boo
 	if fake.sharing.rulesVersion > 0 {
 		updatedAt = fake.clockLocked()
 	}
+	breaking := map[string]any{"sites": breakingSites, "guests": []any{}}
+	if fake.sharing.actsOnUnholdBy {
+		if releasers == nil {
+			releasers = []client.PagesBreakingReleaser{}
+		}
+		leftOut := 0
+		if shown := fake.sharing.releasersShown; shown > 0 && len(releasers) > shown {
+			leftOut = len(releasers) - shown
+			releasers = releasers[:shown]
+		}
+		breaking["releasers"], breaking["releasers_left_out"], breaking["releasers_unknown"] = releasers, leftOut, false
+		how := fake.sharing.savedReleasers
+		if dryRun {
+			how = fake.sharing.dryRunReleasers
+		}
+		if change != nil && how != "" {
+			breaking["releasers"], breaking["releasers_left_out"] = []client.PagesBreakingReleaser{}, 0
+			switch how {
+			case "unknown":
+				breaking["releasers_unknown"] = true
+			case "null":
+				breaking["releasers"] = nil
+				delete(breaking, "releasers_left_out")
+				delete(breaking, "releasers_unknown")
+			default:
+				delete(breaking, "releasers")
+				delete(breaking, "releasers_left_out")
+				delete(breaking, "releasers_unknown")
+			}
+		}
+	}
 	return map[string]any{"rules": rules, "version": fake.sharing.rulesVersion, "in_force": fake.sharing.rulesVersion > 0,
-		"updated_at": updatedAt, "breaking": map[string]any{"sites": breakingSites, "guests": []any{}},
-		"change": change, "dry_run": dryRun, "changes": changes}
+		"updated_at": updatedAt, "breaking": breaking, "change": change, "dry_run": dryRun, "changes": changes}
 }
 
 func sortedSiteNames(sites map[string]*fakeSite) []string {
@@ -890,16 +1033,17 @@ func (fake *Server) setRule(writer http.ResponseWriter, request *http.Request) {
 	_ = json.Unmarshal(encodedWas, &was)
 	_ = json.Unmarshal(body.Value, &asked)
 	if reflect.DeepEqual(was, asked) {
-		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, body.DryRun))
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(nil, body.DryRun, nil))
 		return
 	}
 	if body.DryRun {
 		change := client.PagesRuleChange{Key: body.Key, Text: "Changed " + body.Key, From: encodedWas, To: body.Value,
 			FromWords: ruleWords(body.Key, encodedWas), ToWords: ruleWords(body.Key, body.Value),
 			Version: fake.sharing.rulesVersion + 1, Undoes: body.Undoes}
-		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, true))
+		writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, true, fake.releasersLocked(body.Key, body.Value)))
 		return
 	}
+	releasers := fake.releasersLocked(body.Key, body.Value)
 	change := fake.saveRuleLocked(body.Key, body.Value, body.Undoes)
-	writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, false))
+	writeJSON(writer, http.StatusOK, fake.rulesAnswerLocked(&change, false, releasers))
 }

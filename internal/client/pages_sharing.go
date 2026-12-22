@@ -278,10 +278,34 @@ type PagesBreakingGuest struct {
 	Why     string     `json:"why" yaml:"why"`
 }
 
+// PagesBreakingReleaser is a member who can put a held version live before a
+// rule change and could not after it: they hold security.manage, and the
+// unhold_by rule the change puts in force refuses them.
+type PagesBreakingReleaser struct {
+	// Member is the member, named as the platform names them to the caller.
+	Member PagesPublisher `json:"member" yaml:"member"`
+	// Why is the platform's reason the change takes releasing from them.
+	Why string `json:"why" yaml:"why"`
+}
+
 // PagesRulesBreaking is what breaks a rule set.
 type PagesRulesBreaking struct {
 	Sites  []PagesBreakingSite  `json:"sites" yaml:"sites"`
 	Guests []PagesBreakingGuest `json:"guests" yaml:"guests"`
+	// Releasers are the members a rule change, dry run or saved, stops from
+	// putting a held version live, the first 100 (cluster#8183). Saving the
+	// first rule of any key puts the default unhold_by (admins) in force, so
+	// that change lists them too. A read lists none, as an empty, non-nil
+	// slice; a platform that does not hold a release to unhold_by leaves the
+	// field out, and it decodes as nil, as a null does.
+	Releasers []PagesBreakingReleaser `json:"releasers,omitempty" yaml:"releasers,omitempty"`
+	// ReleasersLeftOut is how many more members than Releasers lists the
+	// change stops.
+	ReleasersLeftOut int `json:"releasers_left_out,omitempty" yaml:"releasers_left_out,omitempty"`
+	// ReleasersUnknown is true when the change was saved but whom it stops
+	// could not be read: Releasers is then empty and says nothing about them.
+	// A dry run that cannot read them fails instead.
+	ReleasersUnknown bool `json:"releasers_unknown,omitempty" yaml:"releasers_unknown,omitempty"`
 }
 
 // PagesRuleChange is one saved rule change.

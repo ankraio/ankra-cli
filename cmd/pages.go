@@ -45,8 +45,10 @@ change, then 'ankra pages promote docs --from preview' to put it live, and
 'ankra pages rollback docs' to go back. 'ankra pages erase' deletes one for good.
 
 A deploy whose files carry what looks like a credential is held: it is stored
-and served nowhere until an owner or admin releases it with 'ankra pages
-release'.
+and served nowhere until it is released with 'ankra pages release'. Releasing
+needs security.manage and whatever the organisation's unhold_by Pages rule
+asks; under 'nobody' no one can, and the files are deployed again without the
+credential instead.
 
 Who can open a site is the site's own setting: everyone, people in your
 organisation after Ankra sign-in, or anyone with the site's password. 'ankra
@@ -536,9 +538,14 @@ func pagesError(action string, siteName string, err error) error {
 	case client.PagesCodeDeploymentNotReady:
 		return fmt.Errorf("%s: only a ready deployment can serve an alias; pick one marked ready in 'ankra pages deployments %s'", action, siteName)
 	case client.PagesCodeDeploymentHeld:
-		return withExitCode(exitBlocked, fmt.Errorf("%s: the deployment is held because its files carry what looks like a credential, so no alias can serve it; an owner or admin can release it with 'ankra pages release %s <deployment>'", action, siteName))
+		return withExitCode(exitBlocked, fmt.Errorf("%s: the deployment is held because its files carry what looks like a credential, so no alias can serve it; release it with 'ankra pages release %s <deployment>' if your role manages security and the organisation's Pages rules (unhold_by) let you, or deploy the files again without the credential", action, siteName))
 	case client.PagesCodeDeploymentNotHeld:
 		return fmt.Errorf("%s: the deployment is not held, so there is nothing to release", action)
+	case client.PagesCodeReleaseNotAllowed:
+		if message == "" {
+			message = "your organisation's Pages rules do not let you put a held version live; an owner or admin can change who may with 'ankra pages rules set unhold_by <publishers|admins|nobody>'"
+		}
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeDeploymentLive:
 		return withExitCode(exitBlocked, fmt.Errorf("%s: an alias of %s serves the deployment, so nothing was erased; move the alias first, with 'ankra pages rollback %s' or a new deploy", action, siteName, siteName))
 	case client.PagesCodeUploadsMissing:
