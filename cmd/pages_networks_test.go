@@ -69,7 +69,7 @@ func TestPagesNetworksReplacesTheWholeListAfterAsking(t *testing.T) {
 		t.Errorf("stdout = %s", stdout)
 	}
 	stdout, _, runError = runPages(t, fake, "", "networks", "docs", "203.0.113.0/24,198.51.100.7,2001:db8::/32", "--yes")
-	if runError != nil || !strings.Contains(stdout, "already; nothing was changed") {
+	if runError != nil || !strings.Contains(stdout, "Site docs opens from 203.0.113.0/24, 198.51.100.7/32, 2001:db8::/32, as it did before.") {
 		t.Errorf("the list it has: %v\n%s", runError, stdout)
 	}
 }
@@ -91,6 +91,11 @@ func TestPagesNetworksClearSaysWhoCanOpenTheSiteThen(t *testing.T) {
 	_, _, declined = runPages(t, fake, "", "networks", "docs", "--clear")
 	if declined == nil || strings.Contains(declined.Error(), "It is open to") {
 		t.Errorf("clearing opens nothing to the internet here: %v", declined)
+	}
+	fake.SetAccess("docs", "", false, "")
+	_, _, declined = runPages(t, fake, "", "networks", "docs", "--clear")
+	if declined == nil || !strings.Contains(declined.Error(), "Who can open it could not be read, so it may be open to everyone.") {
+		t.Errorf("clearing the list of a site whose audience is not known: %v", declined)
 	}
 }
 
@@ -160,11 +165,16 @@ func TestPagesRulesNameTheSitesTheirNetworksLeaveOpenToNobody(t *testing.T) {
 	if stdout, _, readError := runPages(t, fake, "", "rules"); readError != nil || !strings.Contains(stdout, line) {
 		t.Errorf("the rules as they stand: %v\n%s", readError, stdout)
 	}
+	// docs is closed already, so a change of another rule is not why.
+	if _, _, asked := runPages(t, fake, "", "rules", "set", "guest_longest_days", "30"); asked == nil ||
+		strings.Contains(asked.Error(), "nobody could open them") {
+		t.Errorf("another rule's question: %v", asked)
+	}
 	many := make([]client.PagesClosedSite, 12)
 	for index := range many {
 		many[index].Name = "site"
 	}
-	if said := pagesClosedSentence(client.PagesRulesBreaking{ClosedSites: many}); !strings.Contains(said, "12 site(s)") ||
+	if said := pagesClosedSentence(many); !strings.Contains(said, "12 site(s)") ||
 		!strings.HasSuffix(said, "site, and 2 more.") {
 		t.Errorf("many: %s", said)
 	}

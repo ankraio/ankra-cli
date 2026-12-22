@@ -578,7 +578,7 @@ func pagesError(action string, siteName string, err error) error {
 	case client.PagesCodeAccessNotAvailable:
 		return fmt.Errorf("%s: this Ankra platform cannot show or set who can open a site yet; it needs the platform update that adds site access settings. Until then the _access file of each deploy decides", action)
 	case client.PagesCodeNetworksNotAvailable:
-		return fmt.Errorf("%s: this Ankra platform cannot hold a site to networks of its own yet; an owner or admin can list the networks every site opens from with 'ankra pages rules set networks <list>'", action)
+		return fmt.Errorf("%s: this Ankra platform cannot hold a site to networks of its own yet", action)
 	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid, client.PagesCodeNetworksInvalid:
 		if message == "" {
 			message = pagesRefusal.Code
@@ -610,7 +610,7 @@ func pagesError(action string, siteName string, err error) error {
 	case client.PagesCodeDomainLookupFailed:
 		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
 	case client.PagesCodeSharingUnavailable:
-		return fmt.Errorf("%s: sharing Pages sites with named people, and the organisation's Pages rules, are not available for your organisation yet; nothing was changed", action)
+		return fmt.Errorf("%s: sharing Pages sites with named people, a site's own networks and the organisation's Pages rules are not available for your organisation yet; nothing was changed", action)
 	case client.PagesCodeGrantSubjectInvalid, client.PagesCodeGrantKindUnavailable, client.PagesCodeGrantEndInvalid,
 		client.PagesCodeRuleInvalid:
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesRefusalSentence(pagesRefusal)))

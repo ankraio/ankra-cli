@@ -112,7 +112,7 @@ func runPagesNetworks(cmd *cobra.Command, args []string) error {
 		return renderError
 	}
 	if access.AllowedNetworks != nil && slices.Equal(*access.AllowedNetworks, current) {
-		_, _ = fmt.Fprintf(out, "Site %s opens from %s already; nothing was changed.\n", siteName, pagesNetworksWords(current))
+		_, _ = fmt.Fprintf(out, "Site %s opens from %s, as it did before.\n", siteName, pagesNetworksWords(current))
 		return nil
 	}
 	_, _ = fmt.Fprintln(out, "The list is saved. Visitors are held to it within seconds, and nothing is redeployed.")
@@ -124,7 +124,7 @@ func runPagesNetworks(cmd *cobra.Command, args []string) error {
 // pagesNetworksConsequence is the sentence that asks before a site's own
 // networks change: both lists, and what follows from the new one. Clearing
 // the list of a site that is open to everyone, or behind a password, opens it
-// to the internet, which is said.
+// to the internet, which is said; so is that who can open it is not known.
 func pagesNetworksConsequence(siteName string, access *client.PagesSiteAccess, networks []string) string {
 	change := fmt.Sprintf("Site %s opens from %s now, and would open from %s.", siteName,
 		pagesNetworksWords(*access.AllowedNetworks), pagesNetworksWords(networks))
@@ -133,6 +133,9 @@ func pagesNetworksConsequence(siteName string, access *client.PagesSiteAccess, n
 	}
 	if access.Mode == client.PagesAccessPublic || access.Mode == client.PagesAccessPassword {
 		return fmt.Sprintf("%s It is open to %s.", change, pages.DescribeAudience(access.Mode))
+	}
+	if access.Mode == "" {
+		return change + " Who can open it could not be read, so it may be open to everyone."
 	}
 	return change
 }

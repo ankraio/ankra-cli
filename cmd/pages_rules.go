@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -251,7 +252,7 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
 		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
 	}
-	if closed := pagesClosedSentence(preview.Breaking); closed != "" {
+	if closed := pagesClosedSentence(newlyClosedSites(current.Breaking, preview.Breaking)); closed != "" {
 		consequence += " " + closed
 	}
 	if releasers := pagesReleasersSentence(preview.Breaking, "could no longer"); releasers != "" {
@@ -448,21 +449,34 @@ func renderPagesClosedSites(out io.Writer, breaking client.PagesRulesBreaking) {
 	}
 }
 
+// newlyClosedSites are the sites a change would leave open to nobody that the
+// rules in force do not: a site that is closed already is closed whatever rule
+// changes, and this change is not why.
+func newlyClosedSites(before client.PagesRulesBreaking, after client.PagesRulesBreaking) []client.PagesClosedSite {
+	closed := []client.PagesClosedSite{}
+	for _, site := range after.ClosedSites {
+		if !slices.ContainsFunc(before.ClosedSites, func(one client.PagesClosedSite) bool { return one.Name == site.Name }) {
+			closed = append(closed, site)
+		}
+	}
+	return closed
+}
+
 // pagesClosedSentence says which sites a change leaves open to nobody, the
 // first pagesReleasersShown by name; empty when there are none.
-func pagesClosedSentence(breaking client.PagesRulesBreaking) string {
-	if len(breaking.ClosedSites) == 0 {
+func pagesClosedSentence(closed []client.PagesClosedSite) string {
+	if len(closed) == 0 {
 		return ""
 	}
 	names := []string{}
-	for _, site := range breaking.ClosedSites[:min(len(breaking.ClosedSites), pagesReleasersShown)] {
+	for _, site := range closed[:min(len(closed), pagesReleasersShown)] {
 		names = append(names, site.Name)
 	}
-	if more := len(breaking.ClosedSites) - len(names); more > 0 {
+	if more := len(closed) - len(names); more > 0 {
 		names = append(names, fmt.Sprintf("and %d more", more))
 	}
 	return fmt.Sprintf("%d site(s) list networks of their own that share no address with these, so nobody could open them: %s.",
-		len(breaking.ClosedSites), strings.Join(names, ", "))
+		len(closed), strings.Join(names, ", "))
 }
 
 // renderPagesReleasers lists the members a change stops from putting a held
