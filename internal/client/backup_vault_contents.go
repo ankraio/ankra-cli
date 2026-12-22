@@ -99,8 +99,8 @@ type BackupVaultContents struct {
 
 	Objects []VaultObject `json:"objects,omitempty" yaml:"objects,omitempty"`
 
-	// HiddenUsage is nil on a platform that does not report it, and when the
-	// store refused the read, which a warning then says.
+	// HiddenUsage is nil on a platform that does not report it. A part the
+	// store refused is marked incomplete, and a warning says why.
 	HiddenUsage *VaultHiddenUsage `json:"hidden_usage,omitempty" yaml:"hidden_usage,omitempty"`
 
 	Warnings []string `json:"warnings,omitempty" yaml:"warnings,omitempty"`
@@ -109,12 +109,12 @@ type BackupVaultContents struct {
 // VaultIncompleteUpload is a multipart upload that was started and never
 // finished. PartCount and TotalBytes are nil when its parts were not read.
 type VaultIncompleteUpload struct {
-	Key          string    `json:"key" yaml:"key"`
-	UploadID     string    `json:"upload_id" yaml:"upload_id"`
-	InitiatedAt  time.Time `json:"initiated_at" yaml:"initiated_at"`
-	PartCount    *int      `json:"part_count,omitempty" yaml:"part_count,omitempty"`
-	TotalBytes   *int64    `json:"total_bytes,omitempty" yaml:"total_bytes,omitempty"`
-	SizeComplete bool      `json:"size_complete" yaml:"size_complete"`
+	Key          string     `json:"key" yaml:"key"`
+	UploadID     string     `json:"upload_id" yaml:"upload_id"`
+	InitiatedAt  *time.Time `json:"initiated_at,omitempty" yaml:"initiated_at,omitempty"`
+	PartCount    *int       `json:"part_count,omitempty" yaml:"part_count,omitempty"`
+	TotalBytes   *int64     `json:"total_bytes,omitempty" yaml:"total_bytes,omitempty"`
+	SizeComplete bool       `json:"size_complete" yaml:"size_complete"`
 }
 
 // VaultHiddenUsage is what the bucket holds that no object listing shows: old
