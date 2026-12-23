@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **You can pin the API certificate’s public key.** Set `ANKRA_API_SPKI_PINS` before starting the CLI to a comma-separated list of `sha256/<base64>` hashes of the leaf certificate’s DER SubjectPublicKeyInfo. Obtain the current and backup pins from your operator over a trusted channel, and add the next key before rotation. Pinning requires HTTPS, keeps normal certificate and hostname checks, and refuses requests on invalid settings or a mismatch. Leave the variable unset to use system trust alone. Pins apply to API clients, not separate presigned storage transfers.
+
 ### Fixed
 
 - **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.

@@ -452,7 +452,7 @@ func (c *Client) newPagesHTTPClient() *http.Client {
 		Timeout: pagesRequestTimeout,
 		Transport: &scopeOverrideTransport{
 			base: &tokenExpiryTransport{
-				base:    &retryTransport{base: &http.Transport{}},
+				base:    &retryTransport{base: pinAPITransport(&http.Transport{})},
 				warning: c.tokenExpiryWarning,
 			},
 			orgID:               &c.orgOverride,
