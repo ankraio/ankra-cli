@@ -10384,13 +10384,13 @@ func (m mockClientAdapter) TestAlertDestinationURL(a0 client.TestAlertDestinatio
 	}
 	return baseMock{}.TestAlertDestinationURL(a0)
 }
-func (m mockClientAdapter) TestAlertRule(a0 string) (*client.AlertRuleTestResult, error) {
+func (m mockClientAdapter) TestAlertRule(a0 context.Context, a1 string) (*client.AlertRuleTestResult, error) {
 	if target, ok := m.target.(interface {
-		TestAlertRule(a0 string) (*client.AlertRuleTestResult, error)
+		TestAlertRule(a0 context.Context, a1 string) (*client.AlertRuleTestResult, error)
 	}); ok {
-		return target.TestAlertRule(a0)
+		return target.TestAlertRule(a0, a1)
 	}
-	return baseMock{}.TestAlertRule(a0)
+	return baseMock{}.TestAlertRule(a0, a1)
 }
 func (m mockClientAdapter) TestNotificationRoute(a0 string) (*client.NotificationRouteTestResult, error) {
 	if target, ok := m.target.(interface {
@@ -12772,7 +12772,7 @@ var _ interface {
 	SnoozeAlertTrigger(a0 string, a1 string, a2 int, a3 string) (map[string]any, error)
 } = (*cliParityMock)(nil)
 var _ interface {
-	TestAlertRule(a0 string) (*client.AlertRuleTestResult, error)
+	TestAlertRule(a0 context.Context, a1 string) (*client.AlertRuleTestResult, error)
 } = (*cliParityMock)(nil)
 var _ interface {
 	CloneStackToCluster(a0 context.Context, a1 string, a2 client.CloneStackToClusterRequest) (*client.CloneStackToClusterResult, error)

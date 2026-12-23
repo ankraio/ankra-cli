@@ -275,6 +275,10 @@ place did not accept the test, or the alert has no place to send to, the
 command exits non-zero so CI can gate on it; the lines are still printed
 (or emitted with -o json).
 
+The test is requested once and may take up to two minutes: the places are
+sent to one after the other. If the platform's answer does not come, the
+command says the test may or may not have been sent, never that it was not.
+
 Sending a test needs alerts.manage.
 
   ankra alerts rules test <alert-id>
@@ -287,7 +291,7 @@ Sending a test needs alerts.manage.
 				yes); confirmError != nil {
 				return confirmError
 			}
-			result, testError := apiClient.TestAlertRule(args[0])
+			result, testError := apiClient.TestAlertRule(cmd.Context(), args[0])
 			if testError != nil {
 				return alertRuleTestError(testError)
 			}
@@ -299,11 +303,18 @@ Sending a test needs alerts.manage.
 	return command
 }
 
-// alertRuleTestError wraps a refusal of the alert test for the terminal. A
-// platform from before API tokens could send a test has no such route and
-// answers the router's own 404 or 405: that is not "the alert does not
-// exist", so it is said plainly and exits 1 rather than the not-found code.
+// alertRuleTestError wraps a failed alert test for the terminal. A platform
+// from before API tokens could send a test has no such route and answers the
+// router's own 404 or 405: that is not "the alert does not exist", so it is
+// said plainly and exits 1 rather than the not-found code. An answer that
+// never came is said as a test that may or may not have been sent.
 func alertRuleTestError(apiError error) error {
+	var unconfirmed *client.AlertRuleTestUnconfirmedError
+	if errors.As(apiError, &unconfirmed) {
+		return withExitCode(exitError, fmt.Errorf(
+			"testing alert definition: the result of this test could not be confirmed, so it may or may not have been sent (%w). "+
+				"Look in the places the alert sends to before you send another test", unconfirmed.Cause))
+	}
 	var unexpected *client.UnexpectedResponseError
 	if isRouteAbsent(apiError) ||
 		(errors.As(apiError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed) {

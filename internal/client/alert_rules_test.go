@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -34,7 +35,7 @@ func TestTestAlertRuleTargetsTheRouteAndKeepsTheAnswer(t *testing.T) {
 		_, _ = writer.Write([]byte(answer))
 	})
 
-	result, testError := testClient.TestAlertRule("alert-1")
+	result, testError := testClient.TestAlertRule(context.Background(), "alert-1")
 
 	if testError != nil {
 		t.Fatalf("TestAlertRule error = %v", testError)
@@ -65,7 +66,7 @@ func TestTestAlertRuleTellsNotSaidFromSaid(t *testing.T) {
 		  "errors": [], "results": []}`))
 	})
 
-	result, testError := testClient.TestAlertRule("alert-1")
+	result, testError := testClient.TestAlertRule(context.Background(), "alert-1")
 
 	if testError != nil {
 		t.Fatalf("TestAlertRule error = %v", testError)
@@ -85,11 +86,58 @@ func TestTestAlertRulePassesOnTheRefusal(t *testing.T) {
 		_, _ = writer.Write([]byte(`{"detail": "Alert not found"}`))
 	})
 
-	_, testError := testClient.TestAlertRule("alert-1")
+	_, testError := testClient.TestAlertRule(context.Background(), "alert-1")
 
 	var unexpected *UnexpectedResponseError
 	if !errors.As(testError, &unexpected) || unexpected.StatusCode != http.StatusNotFound ||
 		unexpected.Detail != "Alert not found" {
 		t.Fatalf("error = %v, want the platform's 404 with its detail", testError)
+	}
+}
+
+func TestTestAlertRuleNeverReadsALostAnswerAsNotSent(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"a server error": func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			writer.WriteHeader(http.StatusBadGateway)
+			_, _ = writer.Write([]byte(`{"detail": "upstream gone"}`))
+		},
+		"an answer that is not the document": func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`<html>`))
+		},
+	} {
+		attempts := 0
+		testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+			attempts++
+			handler(writer, request)
+		})
+
+		_, testError := testClient.TestAlertRule(context.Background(), "alert-1")
+
+		var unconfirmed *AlertRuleTestUnconfirmedError
+		if !errors.As(testError, &unconfirmed) {
+			t.Errorf("%s: error = %v, want an AlertRuleTestUnconfirmedError", name, testError)
+		}
+		if attempts != 1 {
+			t.Errorf("%s: the test was requested %d times, want once: a repeat sends the messages again", name, attempts)
+		}
+	}
+}
+
+func TestTestAlertRuleStopsWithItsContext(t *testing.T) {
+	released := make(chan struct{})
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		<-released
+	})
+	defer close(released)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, testError := testClient.TestAlertRule(ctx, "alert-1")
+
+	var unconfirmed *AlertRuleTestUnconfirmedError
+	if !errors.As(testError, &unconfirmed) || !errors.Is(testError, context.Canceled) {
+		t.Fatalf("error = %v, want an unconfirmed test that names the cancellation", testError)
 	}
 }

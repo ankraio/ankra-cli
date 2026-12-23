@@ -64,7 +64,7 @@ func (m *cliParityMock) DeleteAlertRule(alertID string) (*client.AlertRuleDelete
 	return &client.AlertRuleDeleteResult{Success: true}, nil
 }
 
-func (m *cliParityMock) TestAlertRule(alertID string) (*client.AlertRuleTestResult, error) {
+func (m *cliParityMock) TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error) {
 	m.testedAlerts = append(m.testedAlerts, alertID)
 	if m.alertTestError != nil {
 		return nil, m.alertTestError
@@ -363,6 +363,13 @@ func TestAlertsRulesTestOnAPlatformWithoutTheRouteSaysNoTestWasSent(t *testing.T
 		if got := exitCodeFor(runError); got != exitError {
 			t.Errorf("HTTP %d: exit code = %d, want %d and never the not-found code", statusCode, got, exitError)
 		}
+	}
+	// An answer that never came is never "not sent".
+	lost := &cliParityMock{alertTestError: &client.AlertRuleTestUnconfirmedError{Cause: context.DeadlineExceeded}}
+	_, lostError := runParityCommand(t, lost, "", "alerts", "rules", "test", "alert-1", "--yes")
+	if lostError == nil || !strings.Contains(lostError.Error(), "may or may not have been sent") ||
+		strings.Contains(lostError.Error(), "No test was sent") || exitCodeFor(lostError) != exitError {
+		t.Fatalf("a lost answer: error = %v, exit %d", lostError, exitCodeFor(lostError))
 	}
 	// The handler's own 404 names what it did not find: that is the alert, not the route.
 	mock := &cliParityMock{alertTestError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Alert not found"}}

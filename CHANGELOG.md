@@ -4,7 +4,7 @@
 
 ### Added
 
-- **`ankra alerts rules test <alert-id>` sends a test of one alert to every place the alert sends to, and says what each place answered.** These are real messages, so it asks first; `--yes` skips the question in a script. Each place gets a line: accepted or not with the HTTP status, no answer with the reason, or not sent because it is switched off. "Accepted" means the place took the message, not that a person saw it. The command exits non-zero when a place did not accept the test or the alert has nowhere to send to, and `-o json` prints the platform's answer. Needs `alerts.manage`.
+- **`ankra alerts rules test <alert-id>` sends a test of one alert to every place the alert sends to, and says what each place answered.** These are real messages, so it asks first; `--yes` skips the question in a script. Each place gets a line: accepted or not with the HTTP status, no answer with the reason, or not sent because it is switched off. "Accepted" means the place took the message, not that a person saw it. The command exits non-zero when a place did not accept the test or the alert has nowhere to send to, and `-o json` prints the platform's answer. The test is requested once; when the platform's answer does not come, the command says the test may or may not have been sent. Needs `alerts.manage`.
 
 ### Fixed
 

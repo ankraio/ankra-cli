@@ -1,9 +1,13 @@
 package client
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	neturl "net/url"
 	"strconv"
+	"time"
 )
 
 // alertRulesBasePath is the bearer surface of the organisation's alert
@@ -179,16 +183,62 @@ func (c *Client) DeleteAlertRule(alertID string) (*AlertRuleDeleteResult, error)
 	return &result, nil
 }
 
+// alertRuleTestTimeout bounds one test of an alert. The platform sends to
+// the places one after the other and waits up to ten seconds for each, so a
+// test can outlast the shared client's 30s wait for response headers.
+const alertRuleTestTimeout = 2 * time.Minute
+
+// AlertRuleTestUnconfirmedError is a test of an alert whose answer never
+// came, came as a server error, or could not be read. The request may have
+// reached the platform, so the test may or may not have been sent: it is
+// never read as "not sent". Cause is what went wrong.
+type AlertRuleTestUnconfirmedError struct {
+	Cause error
+}
+
+func (unconfirmed *AlertRuleTestUnconfirmedError) Error() string {
+	return fmt.Sprintf("the result of the alert test could not be confirmed: %v", unconfirmed.Cause)
+}
+
+func (unconfirmed *AlertRuleTestUnconfirmedError) Unwrap() error {
+	return unconfirmed.Cause
+}
+
 // TestAlertRule sends a test notification of one alert to every place the
 // alert sends to. These are real messages. A place that did not accept the
 // test is reported inside the result, not as an error. It needs
 // alerts.manage.
-func (c *Client) TestAlertRule(alertID string) (*AlertRuleTestResult, error) {
+//
+// The request is sent once: the client retries only bodyless reads. A
+// refusal the platform answers before it sends anything (a 4xx) is returned
+// as it is. Every other failure is an AlertRuleTestUnconfirmedError.
+func (c *Client) TestAlertRule(ctx context.Context, alertID string) (*AlertRuleTestResult, error) {
+	boundedContext, cancel := context.WithTimeout(ctx, alertRuleTestTimeout)
+	defer cancel()
 	var result AlertRuleTestResult
-	if testError := c.sendJSON(http.MethodPost, c.alertRuleURL(alertID)+"/test", map[string]any{}, &result); testError != nil {
+	testError := c.sendJSONSlow(boundedContext, http.MethodPost, c.alertRuleURL(alertID)+"/test", map[string]any{}, &result)
+	if testError == nil {
+		return &result, nil
+	}
+	if alertRuleTestWasRefused(testError) {
 		return nil, testError
 	}
-	return &result, nil
+	return nil, &AlertRuleTestUnconfirmedError{Cause: testError}
+}
+
+// alertRuleTestWasRefused reports whether testError is an answer that came
+// before anything was sent: the platform's own refusal with a status under
+// 500, or a request this client refused to send at all.
+func alertRuleTestWasRefused(testError error) bool {
+	var unexpected *UnexpectedResponseError
+	if errors.As(testError, &unexpected) {
+		return unexpected.StatusCode < http.StatusInternalServerError
+	}
+	var denied *PermissionDeniedError
+	var restricted *BillingRestrictedError
+	var unsafePath *UnsafeRequestPathError
+	return errors.Is(testError, ErrUnauthorized) || errors.As(testError, &denied) ||
+		errors.As(testError, &restricted) || errors.As(testError, &unsafePath)
 }
 
 // SetAlertRuleEnabled mutes (false) or re-enables (true) an alert. Muting
