@@ -140,13 +140,13 @@ func TestSecurityWorkloads_RendersRiskOrderedTable(t *testing.T) {
 			LastScan:          "2026-09-06T00:00:00Z",
 		}},
 		Pagination: client.SecurityPagination{Page: 1, TotalPages: 1, TotalCount: 1},
-		Scanner:    client.SecurityScanner{Status: "stale", StaleClusters: 1},
+		Scanner:    client.SecurityScanner{Status: "stale", StaleClusters: 1, UnknownClusters: intPointer(2)},
 	}}
 	output, err := runSecurityCommand(t, mock, "security", "workloads", "--known-exploited")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	for _, fragment := range []string{"payments/Deployment api", "acme-api", "2C", "3H", "91", "1 workloads", "sorted by risk_score desc", "Scanner coverage is stale"} {
+	for _, fragment := range []string{"payments/Deployment api", "acme-api", "2C", "3H", "91", "1 workloads", "sorted by risk_score desc", "Scanner coverage is stale: 1 stale · 2 unknown · 0 unscanned"} {
 		if !strings.Contains(output, fragment) {
 			t.Errorf("expected %q in output:\n%s", fragment, output)
 		}
