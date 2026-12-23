@@ -141,3 +141,41 @@ func TestTestAlertRuleStopsWithItsContext(t *testing.T) {
 		t.Fatalf("error = %v, want an unconfirmed test that names the cancellation", testError)
 	}
 }
+
+func TestGetAlertRuleLastTestReadsTheRecordAndNeverGuessesAtAMissingField(t *testing.T) {
+	answer := `{"last_test": {"tested_at": "2026-12-23T21:04:11Z", "tested_by_user_id": "u1", "tested_by_email": "mira@example.test",
+		"success": true, "notifications_sent": 1, "notifications_failed": 0,
+		"results": [{"webhook_id": "w1", "webhook_name": "on-call", "success": true, "status_code": 200, "error": null}],
+		"skipped": [{"webhook_id": "w2", "webhook_name": "old-pager", "reason": "disabled"}]}}`
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || request.URL.Path != "/api/v1/org/alerts/alerts/alert-1/test" {
+			t.Errorf("request = %s %s, want GET on the alert's test path", request.Method, request.URL.Path)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(answer))
+	})
+
+	lastTest, readError := testClient.GetAlertRuleLastTest("alert-1")
+	if readError != nil {
+		t.Fatal(readError)
+	}
+	record := lastTest.LastTest
+	if record == nil || record.TestedAt != "2026-12-23T21:04:11Z" || record.TestedByEmail == nil ||
+		*record.TestedByEmail != "mira@example.test" || len(record.Results) != 1 || record.Results[0].DestinationName != "on-call" ||
+		len(record.Skipped) != 1 || record.Skipped[0].Reason != "disabled" {
+		t.Fatalf("record = %+v", record)
+	}
+
+	answer = `{"last_test": null}`
+	none, noneError := testClient.GetAlertRuleLastTest("alert-1")
+	if noneError != nil || none.LastTest != nil {
+		t.Fatalf("null last_test: %+v, %v; want no record and no error", none, noneError)
+	}
+
+	for _, body := range []string{`{}`, `{"detail": "ok"}`, `{"last_test": "yesterday"}`} {
+		answer = body
+		if got, unreadableError := testClient.GetAlertRuleLastTest("alert-1"); !errors.Is(unreadableError, ErrAlertRuleLastTestUnreadable) {
+			t.Errorf("%s: %+v, %v; want ErrAlertRuleLastTestUnreadable and never \"none on record\"", body, got, unreadableError)
+		}
+	}
+}

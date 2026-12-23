@@ -281,10 +281,22 @@ command says the test may or may not have been sent, never that it was not.
 
 Sending a test needs alerts.manage.
 
+--last sends nothing: it reads the last test of the alert that Ankra has on
+record, with when it was sent, who sent it and what each place answered.
+It exits zero whether or not a test is on record, and needs alerts.read.
+
   ankra alerts rules test <alert-id>
-  ankra alerts rules test <alert-id> --yes -o json`,
+  ankra alerts rules test <alert-id> --yes -o json
+  ankra alerts rules test <alert-id> --last`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isLast, _ := cmd.Flags().GetBool("last"); isLast {
+				lastTest, readError := apiClient.GetAlertRuleLastTest(args[0])
+				if readError != nil {
+					return alertRuleLastTestError(readError)
+				}
+				return reportAlertRuleLastTest(cmd, lastTest)
+			}
 			yes, _ := cmd.Flags().GetBool("yes")
 			if confirmError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
 				fmt.Sprintf("Send a test of alert %q to every place it sends to? These are real messages. [y/N]: ", args[0]),
@@ -299,8 +311,58 @@ Sending a test needs alerts.manage.
 		},
 	}
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
+	command.Flags().Bool("last", false, "Send nothing: read the last test of the alert on record")
 	registerStructuredOutputFlags(command)
 	return command
+}
+
+// alertRuleLastTestError wraps a failed read of an alert's last test. A
+// platform that keeps no tests has no such read and answers the router's own
+// 404 or 405: that is said plainly, and never as "no test on record".
+func alertRuleLastTestError(apiError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if isRouteAbsent(apiError) ||
+		(errors.As(apiError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed) {
+		return withExitCode(exitError, errors.New(
+			"reading the alert's last test: this Ankra platform does not keep alert tests yet, "+
+				"so it cannot say when this alert was last tested. Try again after the platform is updated"))
+	}
+	return fmt.Errorf("reading the alert's last test: %w", apiError)
+}
+
+// alertRuleNoLastTestNote is what the CLI says when the platform holds no
+// test of an alert. It does not say the alert was never tested.
+const alertRuleNoLastTestNote = "No test of this alert is on record. A test sent before Ankra kept them is not on record either."
+
+// reportAlertRuleLastTest prints the last test of an alert on record: one
+// sentence on when and by whom, then one line for each place, in the words
+// the test itself used. Nothing was sent, so a place that did not accept
+// that test does not fail this command.
+func reportAlertRuleLastTest(cmd *cobra.Command, lastTest *client.AlertRuleLastTest) error {
+	rendered, renderError := renderStructured(cmd, lastTest)
+	if renderError != nil || rendered {
+		return renderError
+	}
+	out := cmd.OutOrStdout()
+	record := lastTest.LastTest
+	if record == nil {
+		_, _ = fmt.Fprintln(out, alertRuleNoLastTestNote)
+		return nil
+	}
+	sentence := "The last test of this alert on record"
+	if testedAt := strings.TrimSpace(record.TestedAt); testedAt != "" {
+		sentence += " was sent " + testedAt
+	} else {
+		sentence += " carries no time"
+	}
+	if record.TestedByEmail != nil && strings.TrimSpace(*record.TestedByEmail) != "" {
+		sentence += " by " + strings.TrimSpace(*record.TestedByEmail)
+	}
+	_, _ = fmt.Fprintln(out, sentence+".")
+	for _, line := range alertRuleTestLines(&client.AlertRuleTestResult{Results: record.Results, Skipped: record.Skipped}) {
+		_, _ = fmt.Fprintln(out, line)
+	}
+	return nil
 }
 
 // alertRuleTestError wraps a failed alert test for the terminal. A platform

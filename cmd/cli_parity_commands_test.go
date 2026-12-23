@@ -25,6 +25,9 @@ type cliParityMock struct {
 	testedAlerts     []string
 	alertTestResult  *client.AlertRuleTestResult
 	alertTestError   error
+	lastTestReads    []string
+	alertLastTest    *client.AlertRuleLastTest
+	alertLastError   error
 	enabledCalls     map[string]bool
 	snoozeMinutes    int
 	alertRulesError  error
@@ -375,6 +378,96 @@ func TestAlertsRulesTestOnAPlatformWithoutTheRouteSaysNoTestWasSent(t *testing.T
 	mock := &cliParityMock{alertTestError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Alert not found"}}
 	_, runError := runParityCommand(t, mock, "", "alerts", "rules", "test", "alert-1", "--yes")
 	if runError == nil || strings.Contains(runError.Error(), "yet") || exitCodeFor(runError) != exitNotFound {
+		t.Fatalf("an alert that does not exist: error = %v, exit %d", runError, exitCodeFor(runError))
+	}
+}
+
+func (m *cliParityMock) GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error) {
+	m.lastTestReads = append(m.lastTestReads, alertID)
+	if m.alertLastError != nil {
+		return nil, m.alertLastError
+	}
+	if m.alertLastTest == nil {
+		return &client.AlertRuleLastTest{}, nil
+	}
+	return m.alertLastTest, nil
+}
+
+func TestAlertsRulesTestLastReadsTheRecordAndSendsNothing(t *testing.T) {
+	email := "mira@example.test"
+	accepted, refused := 200, 500
+	mock := &cliParityMock{alertLastTest: &client.AlertRuleLastTest{LastTest: &client.AlertRuleLastTestRecord{
+		TestedAt:      "2026-12-23T21:04:11Z",
+		TestedByEmail: &email,
+		Results: []client.AlertRuleTestOutcome{
+			{DestinationID: "w1", DestinationName: "on-call", Success: true, StatusCode: &accepted},
+			{DestinationID: "w2", DestinationName: "finance", StatusCode: &refused},
+		},
+		Skipped: []client.AlertRuleTestSkipped{{DestinationID: "w3", DestinationName: "old-pager", Reason: "disabled"}},
+	}}}
+
+	// No --yes and no answer on stdin: a read asks nothing, and a place that refused that test does not fail it.
+	output, runError := runParityCommand(t, mock, "", "alerts", "rules", "test", "alert-1", "--last")
+	if runError != nil {
+		t.Fatalf("reading the last test: %v", runError)
+	}
+	if len(mock.testedAlerts) != 0 || len(mock.lastTestReads) != 1 || mock.lastTestReads[0] != "alert-1" {
+		t.Fatalf("tests sent %v, reads %v; want no test and one read of alert-1", mock.testedAlerts, mock.lastTestReads)
+	}
+	for _, want := range []string{
+		"The last test of this alert on record was sent 2026-12-23T21:04:11Z by mira@example.test.",
+		"on-call accepted the test (HTTP 200).",
+		"finance did not accept the test (HTTP 500).",
+		"old-pager was not sent the test: it is switched off.",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "[y/N]") {
+		t.Errorf("a read asked for confirmation:\n%s", output)
+	}
+
+	structured, structuredError := runParityCommand(t, mock, "", "alerts", "rules", "test", "alert-1", "--last", "-o", "json")
+	if structuredError != nil {
+		t.Fatal(structuredError)
+	}
+	var document struct {
+		LastTest *struct {
+			TestedAt string `json:"tested_at"`
+		} `json:"last_test"`
+	}
+	if decodeError := json.NewDecoder(strings.NewReader(structured)).Decode(&document); decodeError != nil ||
+		document.LastTest == nil || document.LastTest.TestedAt != "2026-12-23T21:04:11Z" {
+		t.Fatalf("-o json: %v, document %+v from:\n%s", decodeError, document, structured)
+	}
+}
+
+func TestAlertsRulesTestLastTellsNoRecordFromAPlatformThatKeepsNone(t *testing.T) {
+	// None on record is an answer, and the command succeeds.
+	none := &cliParityMock{}
+	output, runError := runParityCommand(t, none, "", "alerts", "rules", "test", "alert-1", "--last")
+	if runError != nil || !strings.Contains(output, "No test of this alert is on record.") {
+		t.Fatalf("none on record: error %v, output:\n%s", runError, output)
+	}
+	// A platform without the read is not an alert with no test on record.
+	for _, statusCode := range []int{404, 405} {
+		mock := &cliParityMock{alertLastError: &client.UnexpectedResponseError{StatusCode: statusCode}}
+		output, runError := runParityCommand(t, mock, "", "alerts", "rules", "test", "alert-1", "--last")
+		if runError == nil || !strings.Contains(runError.Error(), "does not keep alert tests yet") ||
+			strings.Contains(output, "No test of this alert is on record") || exitCodeFor(runError) != exitError {
+			t.Fatalf("HTTP %d from the router: error = %v, exit %d, output:\n%s", statusCode, runError, exitCodeFor(runError), output)
+		}
+	}
+	// An answer that does not say is a failure, and an alert that does not exist keeps the not-found code.
+	unreadable := &cliParityMock{alertLastError: client.ErrAlertRuleLastTestUnreadable}
+	if _, runError := runParityCommand(t, unreadable, "", "alerts", "rules", "test", "alert-1", "--last"); runError == nil ||
+		!errors.Is(runError, client.ErrAlertRuleLastTestUnreadable) {
+		t.Fatalf("an answer with no last_test field: error = %v", runError)
+	}
+	missing := &cliParityMock{alertLastError: &client.UnexpectedResponseError{StatusCode: 404, Detail: "Alert not found"}}
+	if _, runError := runParityCommand(t, missing, "", "alerts", "rules", "test", "alert-1", "--last"); runError == nil ||
+		exitCodeFor(runError) != exitNotFound {
 		t.Fatalf("an alert that does not exist: error = %v, exit %d", runError, exitCodeFor(runError))
 	}
 }
