@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
+
 - **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22

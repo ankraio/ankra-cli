@@ -417,8 +417,7 @@ only adds the file. It connects the repository to Ankra Pipelines when it is
 not connected and exactly one organisation Git credential matches it (the
 same provider; on GitHub the account that owns the repository, on GitLab the
 same host); otherwise it prints the exact 'ankra pipeline repositories
-connect' command. A project in a GitLab subgroup cannot be connected yet. It
-then records the converted pipeline as the repository's definition, but only
+connect' command. It then records the converted pipeline as the repository's definition, but only
 when the repository has none or one Ankra generated: a committed definition,
 or the pipeline of an application's repository, is never replaced; a
 generated one it replaces is kept first under the repository's .git
@@ -2303,13 +2302,6 @@ func resolveImportPipelines(ctx context.Context, request importPipelinesRequest)
 		return outcome
 	}
 	fullName := remote.Repository.FullName()
-	if remote.Kind == importHostGitLab && strings.Contains(remote.Repository.Owner, "/") {
-		outcome.connection = pipelinesNotConnected
-		outcome.steps = append(outcome.steps, fmt.Sprintf(
-			"%s is in a GitLab subgroup, and Ankra Pipelines cannot connect a subgroup's projects yet, so the %s gets no Ankra run.",
-			fullName, outcome.reviewNoun))
-		return outcome
-	}
 	credentials := &importCredentialList{provider: remote.provider()}
 	repository, isConnected, lookupError := findPipelineRepository(ctx, remote.Repository)
 	switch {
