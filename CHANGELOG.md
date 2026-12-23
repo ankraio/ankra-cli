@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra alerts rules test <alert-id>` sends a test of one alert to every place the alert sends to, and says what each place answered.** These are real messages, so it asks first; `--yes` skips the question in a script. Each place gets a line: accepted or not with the HTTP status, no answer with the reason, or not sent because it is switched off. "Accepted" means the place took the message, not that a person saw it. The command exits non-zero when a place did not accept the test or the alert has nowhere to send to, and `-o json` prints the platform's answer. Needs `alerts.manage`.
+
 ### Fixed
 
 - **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.

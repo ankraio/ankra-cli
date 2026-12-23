@@ -54,6 +54,43 @@ type AlertRuleDeleteResult struct {
 	Message string `json:"message" yaml:"message"`
 }
 
+// AlertRuleTestOutcome is what one place answered to a test of an alert.
+// Success is the place taking the message (an HTTP answer from 200 to 299):
+// it never says a person saw it. StatusCode is nil when the place gave no
+// HTTP answer, and Error then says why.
+type AlertRuleTestOutcome struct {
+	DestinationID   string  `json:"webhook_id" yaml:"webhook_id"`
+	DestinationName string  `json:"webhook_name" yaml:"webhook_name"`
+	Success         bool    `json:"success" yaml:"success"`
+	StatusCode      *int    `json:"status_code" yaml:"status_code"`
+	Error           *string `json:"error" yaml:"error"`
+}
+
+// AlertRuleTestSkipped is a place linked to the alert that the test was not
+// sent to. Reason is a fixed code; "disabled" is a place that is switched
+// off.
+type AlertRuleTestSkipped struct {
+	DestinationID   string `json:"webhook_id" yaml:"webhook_id"`
+	DestinationName string `json:"webhook_name" yaml:"webhook_name"`
+	Reason          string `json:"reason" yaml:"reason"`
+}
+
+// AlertRuleTestResult is the POST /api/v1/org/alerts/alerts/{alert_id}/test
+// body. Results holds one row for each place the test was sent to, Skipped
+// one for each place it was not. Recorded is nil from a platform that keeps
+// no tests; otherwise it says whether this one was kept as the alert's last
+// test.
+type AlertRuleTestResult struct {
+	Success             bool                   `json:"success" yaml:"success"`
+	Message             string                 `json:"message" yaml:"message"`
+	NotificationsSent   int                    `json:"notifications_sent" yaml:"notifications_sent"`
+	NotificationsFailed int                    `json:"notifications_failed" yaml:"notifications_failed"`
+	Errors              []string               `json:"errors" yaml:"errors"`
+	Results             []AlertRuleTestOutcome `json:"results" yaml:"results"`
+	Skipped             []AlertRuleTestSkipped `json:"skipped" yaml:"skipped"`
+	Recorded            *bool                  `json:"recorded,omitempty" yaml:"recorded,omitempty"`
+}
+
 // ListAlertRulesOptions narrows the alert listing. Enabled nil lists both
 // enabled and muted alerts; an empty string filter is not sent.
 type ListAlertRulesOptions struct {
@@ -138,6 +175,18 @@ func (c *Client) DeleteAlertRule(alertID string) (*AlertRuleDeleteResult, error)
 	var result AlertRuleDeleteResult
 	if deleteError := c.sendJSON(http.MethodDelete, c.alertRuleURL(alertID), nil, &result); deleteError != nil {
 		return nil, deleteError
+	}
+	return &result, nil
+}
+
+// TestAlertRule sends a test notification of one alert to every place the
+// alert sends to. These are real messages. A place that did not accept the
+// test is reported inside the result, not as an error. It needs
+// alerts.manage.
+func (c *Client) TestAlertRule(alertID string) (*AlertRuleTestResult, error) {
+	var result AlertRuleTestResult
+	if testError := c.sendJSON(http.MethodPost, c.alertRuleURL(alertID)+"/test", map[string]any{}, &result); testError != nil {
+		return nil, testError
 	}
 	return &result, nil
 }

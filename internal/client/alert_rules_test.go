@@ -1,0 +1,95 @@
+package client
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// These pin the method, path and body of the alert test route, the answer's
+// three-state members, and that a refusal arrives as the platform's own.
+
+func TestTestAlertRuleTargetsTheRouteAndKeepsTheAnswer(t *testing.T) {
+	answer := `{"success": false, "message": "Sent 1 of 2 test notifications", "notifications_sent": 1,
+	  "notifications_failed": 1, "errors": ["#gone: channel_not_found"],
+	  "results": [
+	    {"webhook_id": "dest-1", "webhook_name": "#platform", "success": true, "status_code": 200, "error": null},
+	    {"webhook_id": "dest-2", "webhook_name": "#gone", "success": false, "status_code": null, "error": "channel_not_found"}],
+	  "skipped": [{"webhook_id": "dest-3", "webhook_name": "#old", "reason": "disabled"}],
+	  "recorded": true, "a_newer_field": 1}`
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", request.Method)
+		}
+		if request.URL.Path != "/api/v1/org/alerts/alerts/alert-1/test" {
+			t.Errorf("path = %s", request.URL.Path)
+		}
+		body, _ := io.ReadAll(request.Body)
+		if strings.TrimSpace(string(body)) != "{}" {
+			t.Errorf("body = %s, want an empty object", body)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(answer))
+	})
+
+	result, testError := testClient.TestAlertRule("alert-1")
+
+	if testError != nil {
+		t.Fatalf("TestAlertRule error = %v", testError)
+	}
+	if result.Success || result.NotificationsSent != 1 || result.NotificationsFailed != 1 || len(result.Results) != 2 {
+		t.Fatalf("result = %+v", result)
+	}
+	if accepted := result.Results[0]; !accepted.Success || accepted.StatusCode == nil || *accepted.StatusCode != 200 ||
+		accepted.DestinationName != "#platform" {
+		t.Errorf("first place = %+v", accepted)
+	}
+	if silent := result.Results[1]; silent.Success || silent.StatusCode != nil || silent.Error == nil ||
+		*silent.Error != "channel_not_found" {
+		t.Errorf("second place = %+v", silent)
+	}
+	if len(result.Skipped) != 1 || result.Skipped[0].Reason != "disabled" || result.Skipped[0].DestinationID != "dest-3" {
+		t.Errorf("skipped = %+v", result.Skipped)
+	}
+	if result.Recorded == nil || !*result.Recorded {
+		t.Errorf("recorded = %v, want true", result.Recorded)
+	}
+}
+
+func TestTestAlertRuleTellsNotSaidFromSaid(t *testing.T) {
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"success": true, "message": "", "notifications_sent": 0, "notifications_failed": 0,
+		  "errors": [], "results": []}`))
+	})
+
+	result, testError := testClient.TestAlertRule("alert-1")
+
+	if testError != nil {
+		t.Fatalf("TestAlertRule error = %v", testError)
+	}
+	if result.Skipped != nil {
+		t.Errorf("skipped = %v, want nil from a platform that named no skipped place", result.Skipped)
+	}
+	if result.Recorded != nil {
+		t.Errorf("recorded = %v, want nil from a platform that keeps no tests", *result.Recorded)
+	}
+}
+
+func TestTestAlertRulePassesOnTheRefusal(t *testing.T) {
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"detail": "Alert not found"}`))
+	})
+
+	_, testError := testClient.TestAlertRule("alert-1")
+
+	var unexpected *UnexpectedResponseError
+	if !errors.As(testError, &unexpected) || unexpected.StatusCode != http.StatusNotFound ||
+		unexpected.Detail != "Alert not found" {
+		t.Fatalf("error = %v, want the platform's 404 with its detail", testError)
+	}
+}
