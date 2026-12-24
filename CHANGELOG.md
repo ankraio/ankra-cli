@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra onboard` keeps `--no-agent-setup` and `--no-playground` in every rerun it names.** The sign-in link's `next_command`, the expired link and the organisation step dropped them, so a coding agent that left out the assistant setup was told to run a command that offered the skills and the MCP server after all.
+- **The bundled skills ask before more things that leave your machine or become public.** Assistants now ask before sending a worktree to an Ankra Workspace for the first time, turning on hosted logs, publishing a canvas, making a registry project public or editing your shell profile.
+
 ## v0.122.0 - 2026-12-24
 
 ### Changed

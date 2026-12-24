@@ -204,11 +204,19 @@ func (run *onboardRun) execute() error {
 	return nil
 }
 
-// command returns a follow-up command in the form this run should name it:
-// with --json when the caller is an agent reading JSON.
+// command returns an `ankra onboard` rerun in the form this run should name it:
+// with --json when the caller is an agent reading JSON, and with the steps this
+// run was told to leave out, so a rerun does not offer them after all. --yes is
+// not carried: it answers questions, and a later run may ask others.
 func (run *onboardRun) command(base string) string {
 	if run.events != nil {
-		return base + " --json"
+		base += " --json"
+	}
+	if run.flags.noPlayground {
+		base += " --no-playground"
+	}
+	if run.flags.noAgentSetup {
+		base += " --no-agent-setup"
 	}
 	return base
 }
@@ -523,8 +531,8 @@ func (run *onboardRun) useOrganisation(chosen client.OrganisationSummary, organi
 		instruction := "Onboarding continues in the organisation " + name + "."
 		if isUnasked {
 			instruction = fmt.Sprintf("The user belongs to %d organisations and onboarding continues in %s. "+
-				"If the user wants a different one, run `ankra org switch <organisation_id>` with its id, then run `ankra onboard --json` again.",
-				len(organisations), name)
+				"If the user wants a different one, run `ankra org switch <organisation_id>` with its id, then run `%s` again.",
+				len(organisations), name, run.command("ankra onboard"))
 		}
 		run.events.emit("organisation", instruction, "",
 			onboardValue("organisation", onboardOrganisationOf(chosen, true)),
@@ -541,14 +549,14 @@ func (run *onboardRun) useOrganisation(chosen client.OrganisationSummary, organi
 func (run *onboardRun) reportNoOrganisation() {
 	if run.events != nil {
 		run.events.emit("organisation",
-			"The user does not belong to an Ankra organisation yet. Ask them for a name for one, run `ankra org create <name>`, then run `ankra onboard --json` again.",
+			"The user does not belong to an Ankra organisation yet. Ask them for a name for one, run `ankra org create <name>`, then run `"+run.command("ankra onboard")+"` again.",
 			"",
 			onboardValue("organisations", []onboardOrganisation{}))
 		return
 	}
 	_, _ = fmt.Fprintln(run.out, "You do not belong to an organisation yet. Create one with:")
 	_, _ = fmt.Fprintln(run.out, "  ankra org create <name>")
-	_, _ = fmt.Fprintln(run.out, "then run 'ankra onboard' again.")
+	_, _ = fmt.Fprintf(run.out, "then run '%s' again.\n", run.command("ankra onboard"))
 }
 
 func (run *onboardRun) reportOrganisationChoiceNeeded(organisations []client.OrganisationSummary) {
@@ -558,7 +566,7 @@ func (run *onboardRun) reportOrganisationChoiceNeeded(organisations []client.Org
 			listed = append(listed, onboardOrganisationOf(organisation, false))
 		}
 		run.events.emit("organisation",
-			fmt.Sprintf("The user belongs to %d organisations and none is selected. Ask which one to use, run `ankra org switch <organisation_id>` with its id, then run `ankra onboard --json` again.", len(organisations)),
+			fmt.Sprintf("The user belongs to %d organisations and none is selected. Ask which one to use, run `ankra org switch <organisation_id>` with its id, then run `%s` again.", len(organisations), run.command("ankra onboard")),
 			"",
 			onboardValue("organisations", listed))
 		return
@@ -567,7 +575,7 @@ func (run *onboardRun) reportOrganisationChoiceNeeded(organisations []client.Org
 	for _, organisation := range organisations {
 		_, _ = fmt.Fprintf(run.out, "  %s  %s\n", organisation.OrganisationID, organisationDisplayName(organisation))
 	}
-	_, _ = fmt.Fprintln(run.out, "Pick one with 'ankra org switch <organisation>', then run 'ankra onboard' again.")
+	_, _ = fmt.Fprintf(run.out, "Pick one with 'ankra org switch <organisation>', then run '%s' again.\n", run.command("ankra onboard"))
 }
 
 // confirmYes asks a question whose default is yes. A closed input declines:
