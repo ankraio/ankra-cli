@@ -4459,6 +4459,18 @@ func (m baseMock) GetNamespaceInventory(clusterID string, options client.Namespa
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetNamespaceStackPlan(ctx context.Context, clusterID string, request client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) TakeOverNamespaceStacks(ctx context.Context, clusterID string, request client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PreviewHelmReleaseUpgrade(ctx context.Context, clusterID, namespace, releaseName string, request client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListAlertmanagerSilences(clusterID string, state string, location client.AlertmanagerLocation) (*client.AlertmanagerSilenceList, error) {
 	return nil, errors.New("not implemented")
 }

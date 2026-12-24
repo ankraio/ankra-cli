@@ -4308,6 +4308,14 @@ func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceI
 	}
 	return baseMock{}.GetNamespaceInventory(a0, a1)
 }
+func (m mockClientAdapter) GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
+	if target, ok := m.target.(interface {
+		GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+	}); ok {
+		return target.GetNamespaceStackPlan(a0, a1, a2)
+	}
+	return baseMock{}.GetNamespaceStackPlan(a0, a1, a2)
+}
 func (m mockClientAdapter) GetNeedsYou() (*client.NeedsYou, error) {
 	if target, ok := m.target.(interface {
 		GetNeedsYou() (*client.NeedsYou, error)
@@ -8178,6 +8186,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
 }
+func (m mockClientAdapter) PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
+	if target, ok := m.target.(interface {
+		PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+	}); ok {
+		return target.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) PreviewNotificationRoutes(a0 client.PreviewNotificationRoutesRequest) (*client.NotificationRoutePreview, error) {
 	if target, ok := m.target.(interface {
 		PreviewNotificationRoutes(a0 client.PreviewNotificationRoutesRequest) (*client.NotificationRoutePreview, error)
@@ -10367,6 +10383,14 @@ func (m mockClientAdapter) TakeOverApplicationCustomDomainDNS(a0 context.Context
 		return target.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
 	}
 	return baseMock{}.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error) {
+	if target, ok := m.target.(interface {
+		TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+	}); ok {
+		return target.TakeOverNamespaceStacks(a0, a1, a2)
+	}
+	return baseMock{}.TakeOverNamespaceStacks(a0, a1, a2)
 }
 func (m mockClientAdapter) TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error) {
 	if target, ok := m.target.(interface {
@@ -13942,6 +13966,21 @@ var _ interface {
 var _ interface {
 	MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
 } = (*moveMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	ListHelmRegistries(a0 *client.ListHelmRegistriesOptions) (*client.ListHelmRegistriesResponse, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+} = (*namespaceStackMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*noItemMock)(nil)

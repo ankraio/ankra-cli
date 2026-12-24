@@ -6,9 +6,18 @@
 
 - **`ankra alerts rules test <alert-id> --last` reads the last test of an alert that Ankra has on record**, without sending anything: when it was sent, who sent it and what each place answered. It says so when no test is on record, and says so differently when the platform does not keep alert tests yet. `-o json` prints the platform's answer. Needs `alerts.read`.
 - **`ankra alerts rules test <alert-id>` sends a test of one alert to every place the alert sends to, and says what each place answered.** These are real messages, so it asks first; `--yes` skips the question in a script. Each place gets a line: accepted or not with the HTTP status, no answer with the reason, or not sent because it is switched off. "Accepted" means the place took the message, not that a person saw it. The command exits non-zero when a place did not accept the test or the alert has nowhere to send to, and `-o json` prints the platform's answer. The test is requested once; when the platform's answer does not come, the command says the test may or may not have been sent. Needs `alerts.manage`.
+- **`ankra cluster stacks plan` shows the Stacks that what runs in chosen namespaces would become.** For each namespace you name it reads the objects and Helm releases on the cluster and prints the add-on each release would be, with its chart, version and registry, the manifest each other object would be, and where the secret values are, never the values. Questions the plan cannot decide alone come with the flag that answers each: `--chart-source shop/cache=bitnami`, `--carry`, `--leave-out` and `--leave-out-type`. It writes nothing, and `-o json` prints the platform's whole answer.
+- **`ankra cluster helm upgrade-preview <release>` shows what an upgrade of a running Helm release would change, before you make it.** The upgrade is tried on the cluster as a dry run with the chart version you name, or the one the release runs now. The command lists the objects and fields that would change, which changes replace pods, what someone set on the cluster that the upgrade would undo, the hooks it runs, and the objects the cluster would refuse (exit 8). Values that may be secret read "value not shown", and an object that could not be tried is listed as not known. It needs `kubernetes.write` on the cluster and an agent of version 2.1.1447 or later.
+
+## v0.120.0 - 2026-12-24
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
 
 ### Fixed
 
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists as the member's own.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them.
 - **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22
