@@ -251,3 +251,20 @@ func TestPipelineValidateExplainsChangesAuto(t *testing.T) {
 		}
 	}
 }
+
+// A stage the analysis cannot narrow has a reason and no verdict, and the
+// platform runs it: the table must not call it skipped.
+func TestGraphCellRunsAStageWithAReasonAndNoVerdict(t *testing.T) {
+	step := client.PipelinePlannedStep{Stage: "api", Kind: "run", AffectedByGraph: true}
+	reasons := map[string]string{"api": "runs: part of what it reads names nothing in this repository"}
+	if cell := graphCell(client.PipelineEventPlan{LocalReasons: reasons}, step); cell != "run (auto)" {
+		t.Errorf("a stage with no verdict runs, got %q", cell)
+	}
+	skipped := client.PipelineEventPlan{
+		LocalAffected: map[string]bool{"api": false},
+		LocalReasons:  map[string]string{"api": "skipped: no change under api/"},
+	}
+	if cell := graphCell(skipped, step); cell != "skip: no change under api/ (auto)" {
+		t.Errorf("an unaffected stage is skipped, got %q", cell)
+	}
+}

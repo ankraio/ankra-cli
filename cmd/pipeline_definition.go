@@ -504,7 +504,7 @@ func graphCell(event client.PipelineEventPlan, step client.PipelinePlannedStep) 
 	isAffected, isAnswered := event.LocalAffected[step.Stage]
 	if reason := event.LocalReasons[step.Stage]; reason != "" {
 		folded := strings.Join(strings.Fields(reason), " ")
-		if isAffected {
+		if isAffected || !isAnswered {
 			return "run (auto)"
 		}
 		return "skip: " + strings.TrimPrefix(folded, "skipped: ") + " (auto)"

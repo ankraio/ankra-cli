@@ -97,7 +97,7 @@ func TestClusterNodesDiagnoseJSONIsTheResult(t *testing.T) {
 	}
 
 	var decoded client.NodeDiagnoseResult
-	if err := json.Unmarshal([]byte(commandOutput), &decoded); err != nil {
+	if err := json.Unmarshal([]byte(withoutDeprecationNotice(commandOutput)), &decoded); err != nil {
 		t.Fatalf("-o json must be the result document: %v: %s", err, commandOutput)
 	}
 	if decoded.OperationID != "op-7" || !decoded.Completed || decoded.Report["action"] != "diagnose" {

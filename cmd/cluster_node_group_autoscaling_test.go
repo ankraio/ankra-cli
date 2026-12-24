@@ -7,6 +7,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,41 @@ func TestClusterNodeGroupAutoscalingGetCommand(t *testing.T) {
 	}
 	if !strings.Contains(stdoutOutput, "Min: 1") || !strings.Contains(stdoutOutput, "Max: 5") {
 		t.Errorf("expected bounds in output, got: %s", stdoutOutput)
+	}
+}
+
+func TestClusterNodeGroupAutoscalingGetShowsAScaleDownHold(t *testing.T) {
+	writeSelectedClusterJSON(t)
+	refusedAt := time.Date(2026, 12, 16, 14, 2, 0, 0, time.UTC)
+	mock := &autoscalingMock{
+		clusterKind: "ovh",
+		getResult: &client.NodeGroupAutoscalingResult{GroupName: "ci-b3-128", Enabled: true, MinCount: 1, MaxCount: 10,
+			ScaleDownHold: &client.NodeGroupScaleDownHold{
+				Reason:    "ovh_create_server: OVH API 400: flavor b3-128 is out of stock on region GRA9",
+				RefusedAt: refusedAt, Until: refusedAt.Add(2 * time.Hour), Message: "held"}},
+	}
+	setMockClient(t, mock)
+
+	stdoutOutput := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "node-group", "autoscaling", "get", testClusterID, "ci-b3-128")
+	})
+
+	for _, want := range []string{
+		"  Scale-down: held until 2026-12-16 16:02 UTC\n",
+		"    Provider refused a node at 2026-12-16 14:02 UTC: ovh_create_server: OVH API 400: flavor b3-128 is out of stock on region GRA9\n",
+		"    The autoscaler keeps the group's running nodes until a node is created again or the hold ends.\n",
+	} {
+		if !strings.Contains(stdoutOutput, want) {
+			t.Errorf("expected %q in output, got: %s", want, stdoutOutput)
+		}
+	}
+
+	mock.getResult.ScaleDownHold = nil
+	unheldOutput := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "node-group", "autoscaling", "get", testClusterID, "ci-b3-128")
+	})
+	if strings.Contains(unheldOutput, "Scale-down") {
+		t.Errorf("a group that is not held prints no hold, got: %s", unheldOutput)
 	}
 }
 
@@ -396,7 +432,7 @@ func TestClusterNodeGroupAutoscalingSetDisableThenEnableNeverScalesTheGroupDown(
 					t.Fatalf("disable: %v", runError)
 				}
 			})
-			if len(mock.setCalls) != 1 || mock.setCalls[0] != testCase.wantDisable {
+			if len(mock.setCalls) != 1 || !reflect.DeepEqual(mock.setCalls[0], testCase.wantDisable) {
 				t.Fatalf("the disable sent %+v, want %+v", mock.setCalls, testCase.wantDisable)
 			}
 

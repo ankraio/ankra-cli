@@ -496,6 +496,11 @@ type PrometheusMetrics struct {
 	Endpoint       string `json:"endpoint"`
 	CredentialName string `json:"credential_name,omitempty"`
 	Flavor         string `json:"flavor,omitempty"`
+	// VerifySSL and TenantID are sent whenever the file sets them: the
+	// platform replaces the whole prometheus_metrics block on import, so a
+	// member left out is cleared on the cluster, not kept.
+	VerifySSL *bool  `json:"verify_ssl,omitempty"`
+	TenantID  string `json:"tenant_id,omitempty"`
 }
 
 type CreateResourceSpec struct {
@@ -618,21 +623,55 @@ type ClusterEnvironmentResult struct {
 	Criticality *string `json:"criticality,omitempty"`
 }
 
+// AddonAutofixReasonRequiredErrorCode is the error_code of the platform's
+// 422 when an environment write would leave the cluster where Ankra upgrades
+// its add-ons on its own (the organisation's "Security fixes for add-ons"
+// setting) and carried no reason. Nothing was changed: the same write with a
+// reason, by an organisation owner or admin, goes through.
+const AddonAutofixReasonRequiredErrorCode = "ADDON_AUTOFIX_REASON_REQUIRED"
+
 // SetClusterEnvironment writes a cluster's environment label and, when
 // criticality is not empty, the reporting level its insights are graded at,
 // in one transaction - the route the portal's environment control uses. An
-// empty criticality is not sent, which leaves the stored level as it is. Like
-// the reconcile route, it serves every cluster kind despite "imported" in
-// its path.
-func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string) (*ClusterEnvironmentResult, error) {
+// empty criticality is not sent, which leaves the stored level as it is. A
+// reason that is not empty is sent as the one line the platform keeps in the
+// audit log when the write needs one (AddonAutofixReasonRequiredErrorCode).
+// Like the reconcile route, it serves every cluster kind despite "imported"
+// in its path.
+func (c *Client) SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string, reason string) (*ClusterEnvironmentResult, error) {
 	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/environment", c.BaseURL, neturl.PathEscape(clusterID))
 	payload := map[string]any{"environment": environment}
 	if criticality != "" {
 		payload["criticality"] = criticality
 	}
+	if reason != "" {
+		payload["reason"] = reason
+	}
 	var result ClusterEnvironmentResult
 	if err := c.sendJSONContext(ctx, http.MethodPatch, url, payload, &result); err != nil {
 		return nil, err
+	}
+	return &result, nil
+}
+
+// ClusterDescriptionResult is the platform's answer to a description write:
+// the description after the write and the one before. Changed is false when
+// the cluster already carried it and nothing was written.
+type ClusterDescriptionResult struct {
+	ClusterID           string `json:"cluster_id" yaml:"cluster_id"`
+	Description         string `json:"description" yaml:"description"`
+	PreviousDescription string `json:"previous_description" yaml:"previous_description"`
+	Changed             bool   `json:"changed" yaml:"changed"`
+}
+
+// SetClusterDescription sets a cluster's description; an empty description
+// clears it. The platform trims surrounding whitespace and refuses more than
+// 1000 characters.
+func (c *Client) SetClusterDescription(ctx context.Context, clusterID string, description string) (*ClusterDescriptionResult, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/description", c.BaseURL, neturl.PathEscape(clusterID))
+	var result ClusterDescriptionResult
+	if sendError := c.sendJSONContext(ctx, http.MethodPatch, url, map[string]any{"description": description}, &result); sendError != nil {
+		return nil, sendError
 	}
 	return &result, nil
 }

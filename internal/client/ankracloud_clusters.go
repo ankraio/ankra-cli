@@ -97,6 +97,16 @@ type CreateAnkraCloudClusterRequest struct {
 	WorkerDiskTier            string                `json:"worker_disk_tier,omitempty"`
 	Environment               *string               `json:"environment,omitempty"`
 	Criticality               *string               `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateAnkraCloudClusterResponse struct {
@@ -135,7 +145,31 @@ type AnkraCloudPlan struct {
 	StorageGibibytes      int    `json:"storage_gibibytes"`
 	PriceMonthlyCents     int    `json:"price_monthly_cents"`
 	PriceHourlyMillicents int    `json:"price_hourly_millicents"`
-	Available             bool   `json:"available"`
+	// Available is false for a withdrawn plan and, when the plans were read
+	// for a zone, for a plan the zone has no room for now.
+	Available bool `json:"available"`
+	// FillsHost marks the host-sized plan: the server takes a whole host
+	// of the account's own, so its cores and memory are 0 (the host
+	// decides them) and its price is 0 (the host's platform fee pays for
+	// it), and neither is a missing value.
+	FillsHost bool `json:"fills_host"`
+	// CPUPool is the CPU pool the plan pins every new server to, nil when
+	// the plan pins none (the Cloud chooses) and from an older Ankra API.
+	// The pool's CPU model and x86-64 level are in 'ankra cluster ankracloud
+	// cpu-pools'. PreferredCPUPool is the pool its servers go to first when
+	// it has room; it never refuses a placement.
+	CPUPool          *string `json:"cpu_pool"`
+	PreferredCPUPool *string `json:"preferred_cpu_pool"`
+	// AvailabilityStatus is the zone's answer for the plan when the plans
+	// were read for a zone: available, unavailable or unknown (the room was
+	// not read). Empty without a zone.
+	AvailabilityStatus string `json:"availability_status,omitempty"`
+	// UnavailableReason is withdrawn, sold_out or no_capacity when the plan
+	// is not available.
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+	// AvailabilityDetail is the sentence that explains an unavailable plan or
+	// an unknown room.
+	AvailabilityDetail string `json:"availability_detail,omitempty"`
 }
 
 // AnkraCloudTemplate is one operating-system template a server boots.
@@ -174,6 +208,9 @@ type AnkraCloudCatalogResult struct {
 	PublicIPv4MonthlyCents *int                     `json:"public_ipv4_monthly_cents,omitempty"`
 	PricingComplete        bool                     `json:"pricing_complete"`
 	IncompleteReasons      []string                 `json:"incomplete_reasons,omitempty"`
+	// AvailabilityZone is the zone whose room the plans' availability was
+	// read for, when the plans were listed with one.
+	AvailabilityZone string `json:"availability_zone,omitempty"`
 }
 
 // AnkraCloudCPUPool is one CPU pool of an Ankra Cloud zone: compute nodes
@@ -344,12 +381,14 @@ func (c *Client) ResyncAnkraCloudClusterSSHKeys(clusterID string) (*ResyncSSHKey
 	return c.resyncClusterSSHKeys(ankraCloudKind, clusterID)
 }
 
-// ankraCloudCatalog reads one of the credential-scoped catalogs. Only the
-// networks catalog is zone-scoped; plans, templates and pricing are
-// account-wide, so the server ignores a zone on those.
+// ankraCloudCatalog reads one of the credential-scoped catalogs. The
+// networks and CPU-pool catalogs are zone-scoped, and the plans catalog reads
+// the zone's room per plan when given one; templates and pricing are
+// account-wide, so the server ignores a zone on those. An empty
+// credentialID sends none, and the platform reads the catalog with the
+// organisation's built-in Ankra Cloud credential.
 func (c *Client) ankraCloudCatalog(catalog, credentialID, zone string) (*AnkraCloudCatalogResult, error) {
-	query := url.Values{}
-	query.Set("credential_id", credentialID)
+	query := optionalCredentialQuery(credentialID)
 	if zone != "" {
 		query.Set("zone", zone)
 	}
@@ -365,8 +404,11 @@ func (c *Client) ListAnkraCloudZones(credentialID string) (*AnkraCloudCatalogRes
 	return c.ankraCloudCatalog("zones", credentialID, "")
 }
 
-func (c *Client) ListAnkraCloudPlans(credentialID string) (*AnkraCloudCatalogResult, error) {
-	return c.ankraCloudCatalog("plans", credentialID, "")
+// ListAnkraCloudPlans reads the server plans under a credential. With a zone
+// each plan's availability is that zone's room for one new server of the
+// plan now; without one it says only whether the plan is still sold.
+func (c *Client) ListAnkraCloudPlans(credentialID, zone string) (*AnkraCloudCatalogResult, error) {
+	return c.ankraCloudCatalog("plans", credentialID, zone)
 }
 
 func (c *Client) ListAnkraCloudTemplates(credentialID string) (*AnkraCloudCatalogResult, error) {

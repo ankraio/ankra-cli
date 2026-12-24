@@ -13,19 +13,35 @@ import (
 // names them.
 var AccessModes = []string{client.PagesAccessPublic, client.PagesAccessOrganisation, client.PagesAccessPassword}
 
-// ParseAccessMode answers the platform's name for an audience a person
+// SiteAccessModes lists the audiences 'ankra pages access' sets: every
+// deploy audience and named, which opens a site only to the people it is
+// shared with. A deploy never asks for named: a site with
+// no grants yet would open to nobody.
+var SiteAccessModes = append(append([]string(nil), AccessModes...), client.PagesAccessNamed)
+
+// ParseAccessMode answers the platform's name for a deploy audience a person
 // typed. The American spelling of organisation is taken as it.
 func ParseAccessMode(value string) (string, error) {
+	return parseMode(value, AccessModes)
+}
+
+// ParseSiteAccessMode is ParseAccessMode for a site's own setting, which
+// also takes named.
+func ParseSiteAccessMode(value string) (string, error) {
+	return parseMode(value, SiteAccessModes)
+}
+
+func parseMode(value string, modes []string) (string, error) {
 	mode := strings.ToLower(strings.TrimSpace(value))
 	if mode == "organization" {
 		mode = client.PagesAccessOrganisation
 	}
-	for _, known := range AccessModes {
+	for _, known := range modes {
 		if mode == known {
 			return mode, nil
 		}
 	}
-	return "", fmt.Errorf("%q is not an access mode: use %s", value, strings.Join(AccessModes, ", "))
+	return "", fmt.Errorf("%q is not an access mode: use %s", value, strings.Join(modes, ", "))
 }
 
 // DescribeAudience answers who can open a site in a given mode, as a phrase
@@ -39,6 +55,8 @@ func DescribeAudience(mode string) string {
 		return "people in your organisation, after Ankra sign-in"
 	case client.PagesAccessPassword:
 		return "anyone with the site's password"
+	case client.PagesAccessNamed:
+		return "only the people it is shared with"
 	case "":
 		return "an audience Ankra could not read"
 	}

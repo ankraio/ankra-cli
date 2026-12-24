@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type HetznerLocation struct {
@@ -18,16 +19,24 @@ type HetznerLocation struct {
 	NetworkZone string `json:"network_zone"`
 }
 
+// HetznerServerType is one Hetzner Cloud server type. PriceMonthly is nil
+// when the platform has no price for the location, which is unknown, never
+// free. CPUType is Hetzner's own shared/dedicated; CPUVendor, CPUModel and
+// X86_64Level are what Hetzner documents about the CPU behind the type, nil
+// when it documents nothing (and always from an older Ankra API).
 type HetznerServerType struct {
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Cores        int     `json:"cores"`
-	Memory       float64 `json:"memory"`
-	Disk         int     `json:"disk"`
-	Architecture string  `json:"architecture"`
-	CPUType      string  `json:"cpu_type"`
-	PriceMonthly float64 `json:"price_monthly"`
-	Available    bool    `json:"available"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Cores        int      `json:"cores"`
+	Memory       float64  `json:"memory"`
+	Disk         int      `json:"disk"`
+	Architecture string   `json:"architecture"`
+	CPUType      string   `json:"cpu_type"`
+	PriceMonthly *float64 `json:"price_monthly"`
+	Available    bool     `json:"available"`
+	CPUVendor    *string  `json:"cpu_vendor"`
+	CPUModel     *string  `json:"cpu_model"`
+	X86_64Level  *int     `json:"x86_64_level"`
 }
 
 type NodeTaint struct {
@@ -42,6 +51,11 @@ type CreateNodeGroupRequest struct {
 	Count        int               `json:"count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	Taints       []NodeTaint       `json:"taints,omitempty"`
+
+	// Autoscaling turns the Cluster Autoscaler on for the group from the
+	// start. Omitted leaves the group at Count. The platform refuses it on
+	// Proxmox VE, which also takes this shape.
+	Autoscaling *NodeGroupAutoscalingRequest `json:"autoscaling,omitempty"`
 }
 
 type CreateHetznerClusterRequest struct {
@@ -82,6 +96,17 @@ type CreateHetznerClusterRequest struct {
 	GitopsBranch           *string                  `json:"gitops_branch,omitempty"`
 	Environment            *string                  `json:"environment,omitempty"`
 	Criticality            *string                  `json:"criticality,omitempty"`
+
+	CNI                   string       `json:"cni,omitempty"`
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateHetznerClusterResponse struct {
@@ -292,12 +317,16 @@ type NodeGroupInfo struct {
 	// Kubernetes node behind them.
 	UnregisteredWorkers []string `json:"unregistered_workers,omitempty"`
 	// DiskGibibytes is the root disk size the group's servers are created
-	// with (Ankra Cloud). Omitted when the group chose none and its servers
-	// take their plan's included disk.
+	// with (Ankra Cloud and AWS). Omitted when an Ankra Cloud group chose
+	// none and its servers take their plan's included disk.
 	DiskGibibytes int `json:"disk_gibibytes,omitempty"`
 	// DiskTier is the storage tier of the group's servers' root disks
 	// (Ankra Cloud). Omitted when the group chose none.
 	DiskTier string `json:"disk_tier,omitempty"`
+	// DiskType is the EBS volume type of the group's servers' root volumes
+	// (AWS). Omitted when the group chose none and its servers boot gp3, and
+	// against a platform that predates the field.
+	DiskType string `json:"disk_type,omitempty"`
 	// CPUPool is the Ankra Cloud CPU pool the group pins its servers to.
 	// Omitted when the group pinned none, and against a platform that
 	// predates the field.
@@ -314,8 +343,9 @@ type AddNodeGroupRequest struct {
 	Count        int               `json:"count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	Taints       []NodeTaint       `json:"taints,omitempty"`
-	// AvailabilityZone pins every node of the group to one zone, on OVH 3-AZ
-	// regions. Omitted spreads the group across the cluster's zone pool when
+	// AvailabilityZone pins every node of the group to one zone: on OVH 3-AZ
+	// regions, and on AWS, where it must be a zone of the cluster's node
+	// subnets. Omitted spreads the group across the cluster's zone pool when
 	// it has one, and leaves placement to the provider when it does not.
 	AvailabilityZone string `json:"availability_zone,omitempty"`
 	// Zone pins every node of the group to one zone of an UpCloud
@@ -327,19 +357,30 @@ type AddNodeGroupRequest struct {
 	// of its own, and refuses documents over 65535 bytes.
 	UserData string `json:"user_data,omitempty"`
 	// DiskGibibytes is the root disk size of every server the group creates,
-	// scale-ups included (Ankra Cloud clusters only; the platform refuses it
-	// for other providers). Omitted, each server takes its plan's included
-	// disk.
+	// scale-ups included (Ankra Cloud and AWS clusters; the platform refuses
+	// it for other providers). Omitted, each server takes its plan's
+	// included disk on Ankra Cloud and the cluster's root volume size on
+	// AWS.
 	DiskGibibytes int `json:"disk_gibibytes,omitempty"`
 	// DiskTier is the storage tier of every server's root disk the group
 	// creates, scale-ups included (Ankra Cloud clusters only): local-nvme,
 	// standard, maxiops or hdd. Omitted, the zone's default tier applies.
 	DiskTier string `json:"disk_tier,omitempty"`
+	// DiskType is the EBS volume type of every server's root volume the
+	// group creates, scale-ups included (AWS clusters only): gp3 or gp2.
+	// Omitted, the volume is gp3.
+	DiskType string `json:"disk_type,omitempty"`
 	// CPUPool pins every server the group creates, scale-ups included, to one
 	// CPU pool of the cluster's zone (Ankra Cloud clusters only), for example
 	// a pool of x86-64 level 3 for workloads that need AVX2. Omitted, the
 	// Cloud places each server.
 	CPUPool string `json:"cpu_pool,omitempty"`
+	// Autoscaling turns the Cluster Autoscaler on for the group in the same
+	// request that adds it, at a day-2 add or in a create's node_groups, so
+	// the group never runs without its bounds between two calls. Omitted
+	// leaves the group at Count. The platform refuses it on Proxmox VE and
+	// HPE Morpheus clusters.
+	Autoscaling *NodeGroupAutoscalingRequest `json:"autoscaling,omitempty"`
 }
 
 type AddNodeGroupResult struct {
@@ -353,6 +394,9 @@ type ScaleNodeGroupRequest struct {
 	// honouring their pods' PodDisruptionBudgets (see DrainOptions).
 	// Omitted when false.
 	ForceDrain bool `json:"force_drain,omitempty"`
+	// RemoveNodes names the nodes a scale-down removes instead of the ones
+	// the platform picks (see DrainOptions). Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 type ScaleNodeGroupResult struct {
@@ -415,6 +459,10 @@ type NodeGroupAutoscalingRequest struct {
 	Enabled  bool `json:"enabled"`
 	MinCount int  `json:"min_count"`
 	MaxCount int  `json:"max_count"`
+	// RemoveNodes names the nodes the scale-down to a lowered MaxCount
+	// removes instead of the least busy ones, exactly as many as it removes.
+	// Omitted when empty.
+	RemoveNodes []string `json:"remove_nodes,omitempty"`
 }
 
 // NodeGroupAutoscalingResult is the GET/PUT autoscaling response body. The
@@ -435,6 +483,19 @@ type NodeGroupAutoscalingResult struct {
 	OperationID *string `json:"operation_id,omitempty"`
 	// Message says in words what will happen to the group.
 	Message string `json:"message,omitempty"`
+	// ScaleDownHold is set by the read while the platform keeps the group's
+	// nodes because the provider has just refused it one; nil otherwise.
+	ScaleDownHold *NodeGroupScaleDownHold `json:"scale_down_hold,omitempty"`
+}
+
+// NodeGroupScaleDownHold is a held group's hold: the provider's refusal, when
+// it last refused, when the hold ends unless it refuses again, and the hold
+// in one sentence.
+type NodeGroupScaleDownHold struct {
+	Reason    string    `json:"reason"`
+	RefusedAt time.Time `json:"refused_at"`
+	Until     time.Time `json:"until"`
+	Message   string    `json:"message"`
 }
 
 // ChangesNodeCount reports whether the write moves the group to another
@@ -463,7 +524,7 @@ func (c *Client) AddHetznerNodeGroup(ctx context.Context, clusterID string, req 
 
 func (c *Client) ScaleHetznerNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}
@@ -682,6 +743,17 @@ func (c *Client) ListHetznerLocations(credentialID string) ([]HetznerLocation, e
 	var result []HetznerLocation
 	if err := c.getJSON(endpoint, &result); err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+// ListHetznerClusterServerTypes reads the server types under an existing
+// cluster's own credential, with availability in the cluster's location.
+func (c *Client) ListHetznerClusterServerTypes(clusterID string) ([]HetznerServerType, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/clusters/hetzner/%s/server-types", c.BaseURL, url.PathEscape(clusterID))
+	var result []HetznerServerType
+	if getError := c.getJSON(endpoint, &result); getError != nil {
+		return nil, getError
 	}
 	return result, nil
 }

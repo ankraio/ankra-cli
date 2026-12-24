@@ -31,6 +31,12 @@ type describeResult struct {
 	// KubeletConfigError says why --kubelet-config could not be read, so an
 	// absent kubelet_config is never mistaken for an empty one.
 	KubeletConfigError string `json:"kubelet_config_error,omitempty" yaml:"kubelet_config_error,omitempty"`
+	// Endpoints is the Endpoints object behind a Service, present only when
+	// the described object is a Service that has one.
+	Endpoints map[string]interface{} `json:"endpoints,omitempty" yaml:"endpoints,omitempty"`
+	// EndpointsError says why a Service's Endpoints could not be read, so
+	// absent endpoints are never mistaken for a Service with none.
+	EndpointsError string `json:"endpoints_error,omitempty" yaml:"endpoints_error,omitempty"`
 }
 
 var clusterDescribeCmd = &cobra.Command{
@@ -43,6 +49,11 @@ in one call: the object's conditions, a pod's per-container state (probe
 failures, image-pull errors, OOMKills, exit codes), and the events whose
 involvedObject is this resource, rather than a namespace-wide event list you
 have to filter by eye.
+
+A Service also shows where it routes: its type, cluster IP and selector, each
+port with the targetPort it forwards to, and the addresses behind it with the
+port each one is reached on and whether it is ready. -o json|yaml carry the
+Endpoints object as endpoints, or endpoints_error when it could not be read.
 
 Kinds outside the built-in set need --group (and sometimes --api-version),
 exactly like 'cluster get resources'.
@@ -66,6 +77,7 @@ kubelet_config_error.
 Examples:
   ankra cluster describe pod web-7d9f-2xkvp -n default
   ankra cluster describe deployment web -n default
+  ankra cluster describe service web -n default
   ankra cluster describe node worker-1
   ankra cluster describe pod web-7d9f-2xkvp -n default --managed-fields
   ankra cluster describe node worker-1 --kubelet-config
@@ -112,6 +124,9 @@ Examples:
 		}
 
 		result := describeResult{Object: object, Events: events}
+		if isCoreService(resolvedKind) {
+			result.Endpoints, result.EndpointsError = fetchServiceEndpoints(cluster.ID, namespace, name)
+		}
 		if showKubeletConfig {
 			kubeletConfig, kubeletConfigError := apiClient.GetNodeKubeletConfig(cluster.ID, name)
 			if kubeletConfigError != nil {
@@ -145,7 +160,7 @@ Examples:
 			return nil
 		}
 		announceCachedAnswer(objectAnswer)
-		renderDescribe(resolvedKind.kind, object, events)
+		renderDescribe(resolvedKind, result)
 		if showFieldManagers {
 			renderFieldManagers(os.Stdout, object, objectAnswer)
 		}
@@ -310,9 +325,11 @@ func namespaceSuffix(namespace string) string {
 	return " in namespace " + namespace
 }
 
-// renderDescribe prints the human view: identity, conditions, container
-// states for a pod, then the object's own events.
-func renderDescribe(kind string, object map[string]interface{}, events []map[string]interface{}) {
+// renderDescribe prints the human view: identity, where a Service routes,
+// conditions, container states for a pod, then the object's own events.
+func renderDescribe(resolvedKind k8sKind, result describeResult) {
+	kind := resolvedKind.kind
+	object := result.Object
 	fmt.Printf("%s\n", text.Bold.Sprintf("%s/%s", kind, getNestedString(object, "metadata", "name")))
 	if namespace := getNestedString(object, "metadata", "namespace"); namespace != "" {
 		fmt.Printf("Namespace:    %s\n", namespace)
@@ -337,10 +354,14 @@ func renderDescribe(kind string, object map[string]interface{}, events []map[str
 		fmt.Printf("Labels:       %s\n", labels)
 	}
 
+	if isCoreService(resolvedKind) {
+		renderServiceRouting(os.Stdout, result)
+	}
+
 	renderConditions(object)
 	renderContainerStatuses(object)
 	renderSecretKeys(kind, object)
-	renderObjectEvents(events)
+	renderObjectEvents(result.Events)
 }
 
 // fieldManagersUnavailableNotice is what --managed-fields says when the live
@@ -417,16 +438,7 @@ func formatStringMap(object map[string]interface{}, key string) string {
 	if !hasMetadata {
 		return ""
 	}
-	entries, isMap := metadata[key].(map[string]interface{})
-	if !isMap || len(entries) == 0 {
-		return ""
-	}
-	pairs := make([]string, 0, len(entries))
-	for name, value := range entries {
-		pairs = append(pairs, fmt.Sprintf("%s=%v", name, value))
-	}
-	sort.Strings(pairs)
-	return strings.Join(pairs, ", ")
+	return sortedKeyValuePairs(metadata[key])
 }
 
 func renderConditions(object map[string]interface{}) {

@@ -130,6 +130,12 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &roleGrant) {
 		return exitUsage
 	}
+	// An environment change the platform refused for want of a reason (422
+	// ADDON_AUTOFIX_REASON_REQUIRED) is fixed by adding --reason. Sent again
+	// as it is, it gets the same answer.
+	if isEnvironmentReasonRequired(err) {
+		return exitUsage
+	}
 	// RBAC denials (403 permission_denied, with or without a named
 	// permission, and the cluster access routes' admin-only sentences) are a
 	// role problem, not a credential problem: re-authenticating won't help,

@@ -10,10 +10,19 @@ listing to find out what exists:
 ankra cluster hetzner server-types --credential-id <id> --location <loc> --available-only
 ankra cluster digitalocean sizes   --credential-id <id> --region <r> --available-only
 ankra cluster ovh regions          --credential-id <id> --with-zones
+ankra cluster ovh flavors          --credential-id <id> --region <r> --available-only
+ankra cluster upcloud plans        --credential-id <id> --zone <zone>   # Still sold = sold to new servers
+ankra cluster scaleway instance-types --credential-id <id> --zone <zone>
+ankra cluster aws instance-types   --credential-id <id> --region <r>
+ankra cluster ankracloud plans     --credential-id <id>
 ankra cluster proxmox sizes                        # px-small, px-medium, ... presets
 ankra cluster morpheus plans       --credential-id <id>
 ankra cluster morpheus layouts     --credential-id <id>
 ```
+
+Then `ankra credentials <provider> quotas <credential>` for the account's limits, and
+`ankra cluster <provider> preflight` with the create's flags (every provider has it) to check the
+request before anything is built.
 
 ## Instance families, by provider
 
@@ -30,12 +39,14 @@ ankra cluster morpheus layouts     --credential-id <id>
 | | `so-` | Storage-optimised | Local-NVMe databases |
 | | GPU sizes | GPU | Inference and training — see the GPU section |
 | **OVH** | `d2-` | Discovery, small | Labs only |
-| | `b2-` / `b3-` | Balanced (general purpose) | Default control planes and workers |
-| | `c2-` / `c3-` | CPU-optimised | CPU-bound services |
-| | `r2-` / `r3-` | RAM-optimised | Memory-heavy workloads |
+| | `b3-` (older `b2-`) | Balanced (general purpose) | Default control planes and workers (`b3-16` is the create default) |
+| | `c3-` (older `c2-`) | CPU-optimised | CPU-bound services; `c3-4` is the default bastion |
+| | `r3-` (older `r2-`) | RAM-optimised | Memory-heavy workloads |
 | | `t1-` / `t2-` | GPU | Inference and training |
-| **UpCloud** | `<N>xCPU-<M>GB` | General purpose plans | Default; the number pair *is* the shape |
-| | Developer plans | Small, capped | Labs only — too small for a production control plane |
+| **UpCloud** | `PREMIUM-<N>xCPU-<M>GB` | Premium (general purpose) | Default; `PREMIUM-2xCPU-4GB` is the create default for control planes and workers |
+| | `STARTER-<N>xCPU-<M>GB` | Starter, cheaper | Bastion (`STARTER-1xCPU-1GB` is its default) and small dev workers |
+| | `<N>xCPU-<M>GB` (no prefix) | Legacy General Purpose | Not sold to new servers; a cluster already on one can keep it |
+| | `DEV-*` Developer plans | Small, capped | Labs only — too small for a production control plane |
 | | High-CPU / High-Memory plans | Skewed ratios | When the general-purpose ratio wastes one dimension |
 | **Proxmox VE** | `px-small`, `px-medium`, … presets | Your own hardware | Sized by what the host node actually has free |
 | **Morpheus** | service plans + layouts | Whatever the Morpheus admin published | Ask the Morpheus admin which plan is intended for Kubernetes |
@@ -48,7 +59,7 @@ variant, including the platform add-ons. Verify before committing, or stay on x8
 
 | Role | Guidance |
 |------|----------|
-| **Control plane** | 2 vCPU / 4 GB is the floor; go to 4 vCPU / 8 GB above ~50 nodes or heavy API traffic. `--control-plane-count 3` for anything that must survive a node loss (1 or 3 only — 2 has no quorum benefit). |
+| **Control plane** | 2 vCPU / 4 GB is the floor; go to 4 vCPU / 8 GB above ~50 nodes or heavy API traffic. `--control-plane-count 3` for anything that must survive a node loss (always odd: 1, 3 or 5 — 2 has no quorum benefit). |
 | **etcd** (`--etcd-topology external`) | Latency-sensitive: prefer dedicated or NVMe-backed instances. `--etcd-node-count 3` (5 only for very large clusters). Stacked etcd is fine up to a few dozen nodes. |
 | **Workers** | Fewer, larger nodes pack better and cost less per usable core; smaller nodes give finer failure granularity and cheaper scale steps. Two or three mid-size beats one huge node — losing it should not lose the cluster. |
 | **Bastion / gateway** | The smallest thing the provider sells. It routes; it does not work. |
@@ -85,7 +96,7 @@ Same concepts, different names. `--name`, `--credential-id`, `--ssh-key-credenti
 `--distribution`, `--kubernetes-version`, `--control-plane-count`, `--worker-count`,
 `--etcd-topology`, `--etcd-node-count`, `--include-networking`, `--include-dns` and `--gateway-api`
 are common to every provider. `--gitops-repository`, `--gitops-credential-name` and `--gitops-branch` exist on
-Hetzner, DigitalOcean, OVH, UpCloud, AWS and Ankra Cloud (not Scaleway, Proxmox or Morpheus);
+every self-managed create (on Proxmox VE and Morpheus the repository needs the networking stack);
 `--external-cloud-provider` only on Hetzner, DigitalOcean, OVH and UpCloud.
 
 | Concept | Hetzner | DigitalOcean | OVH | UpCloud |
@@ -93,27 +104,28 @@ Hetzner, DigitalOcean, OVH, UpCloud, AWS and Ankra Cloud (not Scaleway, Proxmox 
 | Where | `--location` | `--region` | `--region` | `--zone` |
 | Control plane compute | `--control-plane-server-type` | `--control-plane-size` | `--control-plane-flavor-id` | `--control-plane-plan` |
 | Worker compute | `--worker-server-type` | `--worker-size` | `--worker-flavor-id` | `--worker-plan` |
-| Bastion compute | `--bastion-server-type` | `--bastion-size` | `--gateway-flavor-id` | `--bastion-plan` |
+| Bastion compute | `--bastion-server-type` | `--bastion-size` | `--bastion-flavor-id` | `--bastion-plan` |
 | External etcd compute | `--etcd-server-type` | `--etcd-size` | `--etcd-flavor-id` | `--etcd-plan` |
 | Private network | `--network-ip-range`, `--subnet-range` | `--network-ip-range` | `--network-vlan-id`, `--subnet-cidr`, `--dhcp-start/--dhcp-end` | `--network-ip-range` (auto-picked if omitted) |
 | Zones | node-group `--zone <location>` (a location of the cluster network's zone, e.g. `fsn1` on an `nbg1` cluster) | — | `--availability-zones` | `--zones` (+ `--network-mode`, `ankra cluster upcloud zones` to grow; node-group `--zone`) |
 | CNI | — | — | — | `--cni flannel\|calico\|cilium` |
 
 Scaleway (`--zone`/`--region`, `--*-type`, `--gateway-type`, `--private-network-id`) and AWS
-(`--region`, `--*-type`, `--vpc-id`, `--node-subnet-ids`, `--bastion-subnet-id`, `--egress-mode`,
-`--architecture`, `--root-volume-gib`) take `--retention-policy retain|delete` for what a teardown
-leaves behind. Proxmox VE (`--node`, `--storage`, `--template`, `--bridge`,
+(`--region`, `--*-type`, `--network-ip-range`, `--architecture`, `--root-volume-gib`; Ankra creates
+the VPC unless `--vpc-id` with `--node-subnet-ids` and `--bastion-subnet-id` names one you own;
+`--egress-mode nat_gateway|bastion_nat|existing` says how the nodes reach the internet) take `--retention-policy retain|delete` for what
+a teardown leaves behind. Proxmox VE (`--node`, `--storage`, `--template`, `--bridge`,
 `--*-instance-type`) and Morpheus (`--group-id`, `--cloud-id`, `--network-id`, `--layout-id`,
 `--*-plan-id`) have their own placement flags - run `create --help`; the discovery commands above
 list the valid values.
 
 Ankra Cloud (`ankra cluster ankracloud create`) uses `--zone`, the `*-plan` compute flags,
-`--network-ip-range` or `--private-network-id`, and `--network-mode ipv4_nat|ipv6_only`
-(omit it for the server default, `ipv4_nat`). `ipv6_only` is for a zone with no public IPv4:
-no NAT router, the bastion is reached over IPv6 through the Cloud's port forward, and the nodes
-reach IPv4 through the zone's NAT64. When `ankra cluster ankracloud preflight` answers that the
-zone has no public IPv4 left for the bastion, rerun it with `--network-mode ipv6_only` and create
-with the same flag; the flag is accepted by both commands.
+`--network-ip-range` or `--private-network-id`, and `--network-mode ipv6_only|ipv4_nat`
+(omitted, `ipv6_only`: the CLI and platform default). `ipv6_only` has no NAT router, the bastion
+is reached over IPv6 through the Cloud's port forward, and the nodes reach IPv4 through the zone's
+NAT64. `ipv4_nat` adds a NAT router and a bastion with a public IPv4 address (a paid add-on), and
+needs a zone with public IPv4 left: run `ankra cluster ankracloud preflight` with
+`--network-mode ipv4_nat` before creating with it.
 
 ## Cost, without surprises
 

@@ -72,6 +72,7 @@ exits 3 saying so and everything else works as before.
 | AI review of pull requests | `ankra org ai-review repos\|related-repos ...` | `ankra-ai-gateway` |
 | Managed services, image registry | `ankra services ...`, `ankra registry projects\|robots\|storage ...` | `ankra-app-integrations`, `ankra-applications` |
 | Reusable parameterised stacks | `ankra stack-profiles ...` | `ankra-stack-profiles` |
+| A one-click install link for an app | `ankra stack-profiles drafts\|update --visibility public`, then `.ankra/deploy.yaml` | `ankra-one-click-deploy` |
 | Cloud clusters Ankra provisions | `ankra cluster hetzner\|ovh\|upcloud\|digitalocean\|scaleway\|ankracloud\|aws\|proxmox\|morpheus ...` (incl. `etcd members\|remove`, `os-patches status\|plan\|run\|policy\|node-policy`), `ankra cluster scale\|upgrade\|node-group\|power-schedules\|mesh ...` | `ankra-cloud-clusters` |
 | Provider-managed Kubernetes | `ankra cluster managed ... --provider doks\|uks\|gke\|ovh_mks\|aks\|eks\|kapsule\|ankracloud_k8s\|transip` (`transip` is a closed beta behind the `transip_provider` feature flag; until it is on for your organisation the commands answer not found) | `ankra-managed-kubernetes` |
 | A playground cluster to try things | `ankra cluster playground create\|status\|destroy` | `ankra-getting-started` |
@@ -97,7 +98,8 @@ exits 3 saying so and everything else works as before.
 | Host deploy targets (machines, not clusters) | `ankra targets ...`, `ankra deployments ...` | `ankra-applications` |
 | Cloud cost and Ankra usage | `ankra cost ...`, `ankra org usage\|limits\|billing standing\|billing wallet` | below |
 | Heavy local commands in a workspace pod | `ankra exec`, `ankra workspace up\|status\|down`, `ankra dev install\|mode\|status` | below |
-| Sharing a page at a public URL | `ankra canvas publish\|list\|unpublish` | below |
+| Storyboards and static design previews | `ankra pages deploy` | `ankra-page-handoff`, `ankra-pages` |
+| Publishing an Ankra canvas | `ankra canvas publish\|list\|unpublish` | below |
 | Saved canvases, their revisions and comments | `ankra canvas library\|get\|create\|update\|delete`, `ankra canvas revisions\|comments ...` | below |
 | Agent skills for assistants | `ankra skills install\|list\|clients\|uninstall` | below |
 | Support requests | `ankra support create\|list\|get\|comment\|attach\|close` | below |
@@ -456,6 +458,7 @@ ankra cost trend                         # how the run rate moved, with `cost ev
 ankra cost budgets list                  # monthly budgets (set, delete)
 ankra cost rate-cards list               # what private capacity costs per vCPU, GB of memory and storage (set, delete)
 ankra cost estimate prod-eu --draft-file draft.json   # price a what-if set of node groups; without the flag, what runs today
+ankra cost waste list                    # open cloud-waste findings, what they cost, which scans failed
 ankra cost waste resolve <finding-id> --yes   # clean up one waste finding (`resolve-batch` for many, `resolved` for what it saved)
 ankra cost decisions list                # proposals and their ledger (`cost ledger`: what decisions actually saved)
 ankra cost autopilot get                 # how much Ankra may do about cost on its own
@@ -473,6 +476,7 @@ syncing) - never zeros. Add `-o json` to script against the same document the po
 ankra exec -- go test ./...              # a heavy command for this checkout, run in its Ankra Workspace pod
 ankra workspace up --wait                # bring the workspace up ahead of time (status, down)
 ankra dev install                        # shims so plain go test / golangci-lint / pnpm typecheck go to the workspace
+ankra pages deploy ./site --site report --access organisation  # share a static build with the team
 ankra canvas publish report.html         # an HTML, SVG or Markdown page at a public, unguessable URL (list, unpublish)
 ankra canvas library                     # the saved canvases you can see (get --content, create, update, delete, revisions, comments)
 ankra skills install                     # these skills plus the /ankra-* workflow commands, into every assistant found
