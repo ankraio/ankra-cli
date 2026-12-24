@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.122.0 - 2026-12-24
+
 ### Changed
 
 - **The bundled skills leave installing and updating to you.** They told an assistant to install the CLI, run `ankra upgrade` and add the Ankra skills to every assistant on the machine without asking first. Now an assistant that finds the CLI missing or too old says so and links the [install page](https://docs.ankra.ai/integrations/ankra-cli#installation), runs `ankra onboard` with `--no-agent-setup`, and asks before `ankra mcp connect` adds the Ankra MCP server or a migration module is installed. The commands themselves are unchanged. Run `ankra skills install` to refresh the skills you have.
