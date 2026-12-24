@@ -4,10 +4,19 @@
 
 ### Added
 
+- **`ankra cluster stacks plan` shows the Stacks that what runs in chosen namespaces would become.** For each namespace you name it reads the objects and Helm releases on the cluster and prints the add-on each release would be, with its chart, version and registry, the manifest each other object would be, and where the secret values are, never the values. Questions the plan cannot decide alone come with the flag that answers each: `--chart-source shop/cache=bitnami`, `--carry`, `--leave-out` and `--leave-out-type`. It writes nothing, and `-o json` prints the platform's whole answer.
 - **`ankra cluster agent ci set --warm-pods <0-128>` and `--automatic-sizing off|shadow|on`.** With warm pods above 0, the cluster's agent keeps up to that many step pods running ahead of time, and a step that matches one claims it instead of creating, placing and pulling the image for a pod of its own; the idle pods hold their requests on the CI nodes, it needs an agent that advertises warm pods, and 0 (the default) turns them off and has the agent delete the ones it kept. Automatic sizing sizes each step from what its stage measurably used: `shadow` records that size on each step without changing its pod, so you can check it first, and `on` lowers each step's CPU request to it, never below a minimum or above what the step declares, and raises its memory after the stage was killed for memory; Ankra does this when it dispatches a step, so it needs nothing from the agent. Both apply to the next step dispatched with no agent restart, and `ankra cluster agent ci get` now shows them (`-o json` carries `ci_warm_pods`, `supports_warm_pods` and `ci_automatic_sizing`). A warm pod count outside 0 to 128 or any other sizing mode exits 2 before anything is sent; a platform that predates a setting is reported as not storing it, with a non-zero exit.
+- **`ankra cluster helm upgrade-preview <release>` shows what an upgrade of a running Helm release would change, before you make it.** The upgrade is tried on the cluster as a dry run with the chart version you name, or the one the release runs now. The command lists the objects and fields that would change, which changes replace pods, what someone set on the cluster that the upgrade would undo, the hooks it runs, and the objects the cluster would refuse (exit 8). Values that may be secret read "value not shown", and an object that could not be tried is listed as not known. It needs `kubernetes.write` on the cluster and an agent of version 2.1.1447 or later.
+
+## v0.120.0 - 2026-12-24
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
 
 ### Fixed
 
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists as the member's own.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them.
 - **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22
