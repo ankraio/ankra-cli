@@ -1,6 +1,6 @@
 ---
 name: ankra-getting-started
-description: Onboard from an empty Ankra organisation to a running application - installing and authenticating the CLI, storing cloud/Git/registry credentials, deciding between importing a cluster and letting Ankra build one, wiring the GitOps repository, choosing the domain and DNS, laying down the base platform stack, shipping the first app on Ankra Pipelines, and wiring day 2 (alerts, backups, AI review) - walking onto Ankra's golden paths in the order that avoids rework. Use when the user is new to Ankra, is setting up an organisation or their first cluster, asks "how do I start" or "what do I do first", or needs the end-to-end onboarding path rather than one subsystem.
+description: Onboard from an empty Ankra organisation to a running application - signing in with the CLI, storing cloud/Git/registry credentials, deciding between importing a cluster and letting Ankra build one, wiring the GitOps repository, choosing the domain and DNS, laying down the base platform stack, shipping the first app on Ankra Pipelines, and wiring day 2 (alerts, backups, AI review) - walking onto Ankra's golden paths in the order that avoids rework. Use when the user is new to Ankra, is setting up an organisation or their first cluster, asks "how do I start" or "what do I do first", or needs the end-to-end onboarding path rather than one subsystem.
 ---
 
 # Getting started with Ankra
@@ -42,11 +42,12 @@ only exists in a dashboard.
 
 ## 1. CLI and onboarding
 
-The official installer (https://docs.ankra.ai/integrations/ankra-cli#installation, for macOS,
-Linux and Windows; it never asks and never uses `sudo`) installs the CLI and runs `ankra onboard`,
-which signs the person up or in through the browser and then does only what the account still
-needs: the organisation, a free playground cluster when the organisation has no cluster, and the
-Ankra skills for the coding agents on the machine. Its `--no-onboard` option installs only.
+The user installs the CLI, on macOS, Linux or Windows, from
+https://docs.ankra.ai/integrations/ankra-cli#installation. When `ankra --version` fails, an
+assistant sends them there and waits; it does not install the CLI for them.
+
+`ankra onboard` then signs the person up or in through the browser and does only what the account
+still needs: the organisation, and a free playground cluster when the organisation has no cluster.
 
 ```bash
 ankra onboard                                     # rerun any time; it skips what is done
@@ -57,15 +58,18 @@ one JSON line: `{"event": ..., data, "instruction": ..., "next_command": ...}`. 
 `instruction` says and run `next_command` when there is one.
 
 ```bash
-ankra onboard --json          # not signed in: a login_url event with the link, then it exits
-                              # show the user the url (and user_code); have them sign in or sign up
-ankra onboard --wait --json   # waits for the approval, saves the session, finishes the setup
+ankra onboard --json --no-agent-setup          # not signed in: a login_url event with the link, then it exits
+                                               # show the user the url (and user_code); have them sign in or sign up
+ankra onboard --wait --json --no-agent-setup   # waits for the approval, saves the session, finishes the setup
 ```
 
-Rerunning `ankra onboard --json` returns the same link until it expires (`--new` starts over), so
+`--no-agent-setup` leaves the coding assistants on the machine as they are: which skills and MCP
+servers they get is the user's choice, and you already have these skills.
+
+Rerunning the first command returns the same link until it expires (`--new` starts over), so
 it never breaks a link the user already has open. Exit code 5 means the link expired unapproved:
-run `ankra onboard --json` again for a new one. `--yes` accepts the playground and skills offers;
-`--no-playground` and `--no-agent-setup` skip them. More than one organisation and none selected:
+run the first command again for a new one. `--yes` accepts the playground offer, so pass it only
+after the user said yes; `--no-playground` skips it. More than one organisation and none selected:
 the `organisation` event says to ask the user and run `ankra org switch <organisation_id>`.
 
 Done by hand, the same steps are:
@@ -76,15 +80,6 @@ ankra org list
 ankra org switch <slug>          # not "select" - the verb is switch
 ankra org current
 ankra completion install
-```
-
-Install the skills into whatever assistant you use, so the rest of this is applied automatically
-(`ankra onboard` offers the first command):
-
-```bash
-ankra skills install             # every assistant configured on this machine, plus the /ankra-* workflow commands
-ankra skills install --with-hooks   # also ask before an assistant runs a cluster-mutating kubectl or helm
-ankra skills clients
 ```
 
 ## 2. Payment method and credentials

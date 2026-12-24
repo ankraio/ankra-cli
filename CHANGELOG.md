@@ -11,6 +11,12 @@
 - **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.
 - **The help of every `ankra pages` command uses a site name you can have.** The examples named a site `docs`, which Ankra Pages keeps for itself, so a copied example answered that there is no such site.
 
+## v0.122.0 - 2026-12-24
+
+### Changed
+
+- **The bundled skills leave installing and updating to you.** They told an assistant to install the CLI, run `ankra upgrade` and add the Ankra skills to every assistant on the machine without asking first. Now an assistant that finds the CLI missing or too old says so and links the [install page](https://docs.ankra.ai/integrations/ankra-cli#installation), runs `ankra onboard` with `--no-agent-setup`, and asks before `ankra mcp connect` adds the Ankra MCP server or a migration module is installed. The commands themselves are unchanged. Run `ankra skills install` to refresh the skills you have.
+
 ## v0.121.0 - 2026-12-24
 
 ### Added
@@ -25,6 +31,10 @@
 ### Fixed
 
 - **`os-patches` help describes the update hold as it now works.** Ankra holds the network-restarting packages on every host it builds, advisory clusters included; the help said the hold only applied to automatic clusters.
+
+### Fixed
+
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
 
 ## v0.120.0 - 2026-12-24
 
