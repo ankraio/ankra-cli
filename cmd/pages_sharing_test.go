@@ -1294,6 +1294,16 @@ func TestPagesHistoryNamesTheProjectsOfAMove(t *testing.T) {
 			t.Errorf("%v to %v: %q, want %q", testCase.from, testCase.to, what, testCase.want)
 		}
 	}
+	hostile := client.PagesHistoryItem{Action: "move_to_project", From: "\x1b[2JWebsite", To: "Internal",
+		Actor: client.PagesPublisher{Name: "Grace\x1b[1A"}}
+	if what := pagesHistoryWhat(hostile) + pagesPublisherName(hostile.Actor); strings.Contains(what, "\x1b") ||
+		!strings.Contains(what, `\x1b[2JWebsite`) {
+		t.Errorf("a name that carries an escape sequence: %q", what)
+	}
+	networks := client.PagesHistoryItem{Action: "pages.networks_changed", From: []any{"203.0.113.0/24", "2001:db8::/32"}, To: []any{}}
+	if what := pagesHistoryWhat(networks); what != "networks changed: 203.0.113.0/24, 2001:db8::/32 -> anywhere" {
+		t.Errorf("a change of networks: %q", what)
+	}
 	if what := pagesHistoryWhat(client.PagesHistoryItem{Action: "pages.grant_end_changed", To: "2026-12-31"}); what !=
 		"grant end changed: none -> 2026-12-31" {
 		t.Errorf("another action's missing side: %q", what)

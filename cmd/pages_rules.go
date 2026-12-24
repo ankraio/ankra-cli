@@ -250,7 +250,7 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	}
 	consequence := pagesRuleChangeSentence(*preview.Change) + " for every site of the organisation."
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
-		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
+		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules, and stay as they are until you change them (see --dry-run).", breaking)
 	}
 	if closed := pagesClosedSentence(newlyClosedSites(current.Breaking, preview.Breaking)); closed != "" {
 		consequence += " " + closed
@@ -285,7 +285,7 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	// question named them: that is said, never "nothing breaks".
 	isSavedUnread := answer.Breaking.ReleasersUnknown || (actsOnUnholdBy && answer.Breaking.Releasers == nil &&
 		(canStopReleasing || pagesReleasersCount(preview.Breaking) > 0))
-	renderPagesBreaking(out, answer.Breaking, "These break the rules now; fix them, the rules close nothing by themselves:",
+	renderPagesBreaking(out, answer.Breaking, "These break the rules now, and stay as they are until you change them:",
 		isSavedUnread)
 	return nil
 }
@@ -578,7 +578,7 @@ func renderPagesRules(out io.Writer, answer *client.PagesRulesAnswer) {
 	}
 	writer.Render()
 	_, _ = fmt.Fprintln(out)
-	renderPagesBreaking(out, answer.Breaking, "These break the rules; fix them, the rules close nothing by themselves:", false)
+	renderPagesBreaking(out, answer.Breaking, "These break the rules, and stay as they are until you change them:", false)
 	if len(answer.Changes) == 0 {
 		return
 	}

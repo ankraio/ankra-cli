@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -68,9 +70,49 @@ func TestPagesNetworksReplacesTheWholeListAfterAsking(t *testing.T) {
 	if !strings.Contains(stdout, "Opens from:  203.0.113.0/24, 198.51.100.7/32, 2001:db8::/32") {
 		t.Errorf("stdout = %s", stdout)
 	}
-	stdout, _, runError = runPages(t, fake, "", "networks", "docs", "203.0.113.0/24,198.51.100.7,2001:db8::/32", "--yes")
-	if runError != nil || !strings.Contains(stdout, "Site docs opens from 203.0.113.0/24, 198.51.100.7/32, 2001:db8::/32, as it did before.") {
+	written := pagesNetworksWrites(fake)
+	stdout, _, runError = runPages(t, fake, "", "networks", "docs", "203.0.113.0/24,198.51.100.7,198.51.100.7/32,2001:DB8::/32")
+	if runError != nil || pagesNetworksWrites(fake) != written || !strings.Contains(stdout,
+		"Site docs opens from 203.0.113.0/24, 198.51.100.7/32, 2001:db8::/32 already; nothing was changed.") {
 		t.Errorf("the list it has: %v\n%s", runError, stdout)
+	}
+}
+
+// The question shows the list as it is saved, and is about the list the site
+// has when it is answered: a change somebody else makes meanwhile is kept.
+func TestPagesNetworksKeepsAChangeMadeWhileItAsks(t *testing.T) {
+	fake := sharingFake(t)
+	fake.SetSiteNetworks("docs", "192.0.2.0/24")
+	whileAsking := func() {}
+	previous := promptIsInteractive
+	promptIsInteractive = func(io.Reader) bool { whileAsking(); return true }
+	t.Cleanup(func() { promptIsInteractive = previous })
+
+	_, stderr, runError := runPages(t, fake, "y\n", "networks", "docs", "198.51.100.7", "198.51.100.7/32")
+	if runError != nil || !slices.Equal(fake.SiteNetworks("docs"), []string{"198.51.100.7/32"}) ||
+		!strings.Contains(stderr, "and would open from 198.51.100.7/32.") {
+		t.Fatalf("a change nobody raced: %v, networks = %v\n%s", runError, fake.SiteNetworks("docs"), stderr)
+	}
+	written := pagesNetworksWrites(fake)
+	for name, change := range map[string]func(){
+		"the list":        func() { fake.SetSiteNetworks("docs", "203.0.113.0/24") },
+		"who can open it": func() { fake.SetAccess("docs", client.PagesAccessPublic, false, "") },
+	} {
+		whileAsking = change
+		_, _, runError = runPages(t, fake, "y\n", "networks", "docs", "192.0.2.0/24")
+		if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "nothing was changed") ||
+			pagesNetworksWrites(fake) != written {
+			t.Errorf("%s changed meanwhile: %v, networks = %v", name, runError, fake.SiteNetworks("docs"))
+		}
+	}
+}
+
+// A platform's answer without the list is never read as an empty one.
+func TestPagesNetworksPrintsAListItWasNotAnsweredAsNotKnown(t *testing.T) {
+	printed := new(bytes.Buffer)
+	renderPagesNetworks(printed, "docs", &client.PagesSiteAccess{Mode: client.PagesAccessPublic})
+	if !strings.Contains(printed.String(), "Opens from:  not known") {
+		t.Errorf("printed %s", printed)
 	}
 }
 
@@ -87,9 +129,14 @@ func TestPagesNetworksClearSaysWhoCanOpenTheSiteThen(t *testing.T) {
 		len(fake.SiteNetworks("docs")) != 0 {
 		t.Fatalf("clear: %v, networks = %v", runError, fake.SiteNetworks("docs"))
 	}
+	_, _, declined = runPages(t, fake, "", "networks", "docs", "0.0.0.0/0")
+	if declined == nil || !strings.Contains(declined.Error(), "From inside them it is open to everyone with the address.") {
+		t.Errorf("a list of a public site: %v", declined)
+	}
+	fake.SetSiteNetworks("docs", "192.0.2.0/24")
 	fake.SetAccess("docs", client.PagesAccessOrganisation, false, "")
 	_, _, declined = runPages(t, fake, "", "networks", "docs", "--clear")
-	if declined == nil || strings.Contains(declined.Error(), "It is open to") {
+	if declined == nil || strings.Contains(declined.Error(), "is open to") {
 		t.Errorf("clearing opens nothing to the internet here: %v", declined)
 	}
 	fake.SetAccess("docs", "", false, "")
@@ -111,6 +158,8 @@ func TestPagesNetworksRefusals(t *testing.T) {
 		"both the list and --clear": {[]string{"docs", "192.0.2.0/24", "--clear"}, "not both"},
 		"an empty argument":         {[]string{"docs", " , ", "--yes"}, "--clear"},
 		"no network":                {[]string{"docs", "office", "--yes"}, `"office" is not a network such as 203.0.113.0/24`},
+		"an address of one link":    {[]string{"docs", "fe80::1%eth0", "--yes"}, "is not a network such as"},
+		"bits past the prefix":      {[]string{"docs", "192.0.2.7/24", "--yes"}, "the network is 192.0.2.0/24"},
 		"a list outside the rule's": {[]string{"docs", "203.0.113.0/24", "--yes"}, "nobody could open the site"},
 	} {
 		_, _, runError := runPages(t, fake, "", append([]string{"networks"}, refused.arguments...)...)
