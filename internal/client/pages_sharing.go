@@ -84,9 +84,12 @@ type PagesPublisher struct {
 
 // PagesGrant is one subject a site is shared with.
 type PagesGrant struct {
-	ID        string `json:"id" yaml:"id"`
-	Kind      string `json:"kind" yaml:"kind"`
-	UserID    string `json:"user_id,omitempty" yaml:"user_id,omitempty"`
+	ID     string `json:"id" yaml:"id"`
+	Kind   string `json:"kind" yaml:"kind"`
+	UserID string `json:"user_id,omitempty" yaml:"user_id,omitempty"`
+	// MemberID is a member's id in the organisation's member list, answered
+	// only to a caller who may list members.
+	MemberID  string `json:"member_id,omitempty" yaml:"member_id,omitempty"`
 	Role      string `json:"role,omitempty" yaml:"role,omitempty"`
 	ProjectID string `json:"project_id,omitempty" yaml:"project_id,omitempty"`
 	// Group is a group grant's group, Email a guest's address and Domain a
