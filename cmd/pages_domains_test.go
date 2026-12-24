@@ -299,7 +299,7 @@ func TestPagesDomainsListSaysWhereEachHostnameStands(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("list: %v", runError)
 	}
-	for _, want := range []string{"serving", "waiting for DNS", "points elsewhere", "serves another site", "getting a certificate",
+	for _, want := range []string{"serving", "waiting for DNS", "points elsewhere", "used by another site", "getting a certificate",
 		"no certificate", "some new state",
 		"dns.example.com\n  Last checked at 2026-12-24T09:00:00Z: dns.example.com does not resolve. Ankra looks again by itself at 2026-12-24T10:00:00Z.",
 		"refused.example.com\n  Its CAA record names another authority. Ankra asks for a certificate again after 2026-12-24T11:00:00Z.",
