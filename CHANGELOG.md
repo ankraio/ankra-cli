@@ -5,6 +5,7 @@
 ### Fixed
 
 - **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists for every member.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them. `unshare` takes it for a member who has left, too.
+- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22
 
