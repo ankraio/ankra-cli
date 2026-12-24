@@ -2,13 +2,22 @@
 
 ## Unreleased
 
-### Fixed
-
-- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
-
 ### Added
 
 - **`ankra pipeline train enable --front-car-priority on|off` serves the car that can merge next ahead of the cars behind it.** Only the front car of a merge train can merge, and on a full CI pool it was held to the same step cap as every car testing behind it. On, the cars' steps are dispatched in train order and the front car may run more steps at once: the least of 16, a quarter of the CI pool's slots and the steps it has running or ready, never fewer than the cap every car has. A car keeps the steps it ran when it becomes the front car, and while main is red under `--red-main-mode` the car carrying main's fix is the front car. Off by default. `ankra pipeline train list` says which car is front, its step cap and why, and `-o json` carries `front_car`. Needs a platform with front car priority; an older one does not store the flag, and the command says so.
+- **`ankra cluster stacks plan` shows the Stacks that what runs in chosen namespaces would become.** For each namespace you name it reads the objects and Helm releases on the cluster and prints the add-on each release would be, with its chart, version and registry, the manifest each other object would be, and where the secret values are, never the values. Questions the plan cannot decide alone come with the flag that answers each: `--chart-source shop/cache=bitnami`, `--carry`, `--leave-out` and `--leave-out-type`. It writes nothing, and `-o json` prints the platform's whole answer.
+- **`ankra cluster helm upgrade-preview <release>` shows what an upgrade of a running Helm release would change, before you make it.** The upgrade is tried on the cluster as a dry run with the chart version you name, or the one the release runs now. The command lists the objects and fields that would change, which changes replace pods, what someone set on the cluster that the upgrade would undo, the hooks it runs, and the objects the cluster would refuse (exit 8). Values that may be secret read "value not shown", and an object that could not be tried is listed as not known. It needs `kubernetes.write` on the cluster and an agent of version 2.1.1447 or later.
+
+## v0.120.0 - 2026-12-24
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
+
+### Fixed
+
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists as the member's own.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them.
+- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22
 
