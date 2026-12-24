@@ -13,6 +13,10 @@ import (
 // publisher's own CLI unpinned or add its skill pack without asking. It refused
 // v0.9.0 for that (ankra-mc401t.91). A skill sends the user to the install page
 // instead: https://docs.ankra.ai/integrations/ankra-cli#installation.
+//
+// This catches known wording, not every way to say it. A green run does not
+// promise the directory accepts a new skill: read a new install or set-up step
+// against its rule.
 var installStepPatterns = []struct {
 	reason  string
 	pattern *regexp.Regexp
