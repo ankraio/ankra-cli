@@ -728,9 +728,61 @@ func TestPagesShareAndUnshareByTheIDOfAMemberWhoIsNoLongerActive(t *testing.T) {
 	if refused == nil || exitCodeFor(refused) != exitNotFound || !strings.Contains(refused.Error(), "not an active member") {
 		t.Errorf("share an inactive member: %v (exit %d)", refused, exitCodeFor(refused))
 	}
-	if _, _, runError := runPages(t, fake, "", "unshare", "docs", memberID, "--yes"); runError != nil ||
-		len(fake.Grants("docs")) != 0 {
-		t.Errorf("unshare a member who left: %v, grants %v", runError, fake.Grants("docs"))
+	_, _, refused = runPages(t, fake, "", "unshare", "docs", memberID, "--yes")
+	if refused == nil || exitCodeFor(refused) != exitNotFound ||
+		!strings.Contains(refused.Error(), "no longer an active member of your organisation (left)") ||
+		!strings.Contains(refused.Error(), "remove it by its grant id") ||
+		strings.Contains(refused.Error(), "not shared with") {
+		t.Errorf("unshare an inactive member: %v (exit %d)", refused, exitCodeFor(refused))
+	}
+	if len(fake.Grants("docs")) != 1 {
+		t.Error("the inactive member's grant was removed")
+	}
+}
+
+// TestPagesUnshareByMemberIDWhenMemberIDsAreHidden pins that a member id
+// finds the member's grant for a caller the platform shows no member id or
+// address of a grant to, and that it never finds another account's: not the
+// one that holds the address in another case.
+func TestPagesUnshareByMemberIDWhenMemberIDsAreHidden(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
+	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
+	fake.HideMembers()
+	if _, _, runError := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("user-a")); runError != nil {
+		t.Fatalf("share by member id: %v", runError)
+	}
+	_, _, notTheirs := runPages(t, fake, "", "unshare", "docs", fake.OrganisationMemberID("user-b"), "--yes")
+	if notTheirs == nil || exitCodeFor(notTheirs) != exitNotFound ||
+		!strings.Contains(notTheirs.Error(), "the site is not shared with") {
+		t.Errorf("unshare the other account: %v (exit %d)", notTheirs, exitCodeFor(notTheirs))
+	}
+	if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-a" {
+		t.Fatalf("grants = %v", grants)
+	}
+	if _, _, runError := runPages(t, fake, "", "unshare", "docs", fake.OrganisationMemberID("user-a"),
+		"--yes"); runError != nil || len(fake.Grants("docs")) != 0 {
+		t.Errorf("unshare by member id: %v, grants %v", runError, fake.Grants("docs"))
+	}
+}
+
+// TestPagesShareNamesAMemberOnceByAddressAndByMemberID pins that a member
+// given twice, by address and by member id in either order, is shared with
+// once: the platform refuses a request that names one member twice.
+func TestPagesShareNamesAMemberOnceByAddressAndByMemberID(t *testing.T) {
+	for _, isIDFirst := range []bool{false, true} {
+		fake := sharingFake(t)
+		fake.AddMember("user-zoe", "Zoe Ward", "Zoe@example.com")
+		subjects := []string{"zoe@example.com", fake.OrganisationMemberID("user-zoe")}
+		if isIDFirst {
+			subjects[0], subjects[1] = subjects[1], subjects[0]
+		}
+		if _, _, runError := runPages(t, fake, "", append([]string{"share", "docs"}, subjects...)...); runError != nil {
+			t.Fatalf("share %v: %v", subjects, runError)
+		}
+		if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-zoe" {
+			t.Errorf("share %v: grants = %v", subjects, grants)
+		}
 	}
 }
 
