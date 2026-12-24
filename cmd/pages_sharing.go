@@ -963,10 +963,28 @@ func pagesPublisherName(publisher client.PagesPublisher) string {
 func pagesHistoryWhat(item client.PagesHistoryItem) string {
 	what := strings.TrimPrefix(item.Action, "pages.")
 	what = strings.ReplaceAll(what, "_", " ")
+	if item.Action == pagesHistoryMovedToProject {
+		return fmt.Sprintf("%s: %s -> %s", what, pagesHistoryProject(item.From), pagesHistoryProject(item.To))
+	}
 	if item.From != nil || item.To != nil {
 		what += fmt.Sprintf(": %s -> %s", pagesHistoryValue(item.From), pagesHistoryValue(item.To))
 	}
 	return what
+}
+
+// pagesHistoryMovedToProject is the action of a site's move to another project.
+const pagesHistoryMovedToProject = "move_to_project"
+
+// pagesHistoryProject is one side of a move: the platform sends the project's
+// name, an empty one for no project, and leaves out one the caller cannot see.
+func pagesHistoryProject(value any) string {
+	switch value {
+	case nil:
+		return "a project you cannot see"
+	case "":
+		return "the whole organisation"
+	}
+	return fmt.Sprint(value)
 }
 
 func pagesHistoryValue(value any) string {

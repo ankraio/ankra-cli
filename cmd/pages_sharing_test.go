@@ -1250,3 +1250,25 @@ func TestPagesShareEmailLinesNameHiddenGuestsByTheAddressesGiven(t *testing.T) {
 		t.Errorf("a guest that cannot be told apart from a member is named by an address: %s", stdout)
 	}
 }
+
+// A side of a move the platform leaves out is a project the caller cannot see,
+// which is not the same as no project.
+func TestPagesHistoryNamesTheProjectsOfAMove(t *testing.T) {
+	for _, testCase := range []struct {
+		from, to any
+		want     string
+	}{
+		{"Website", "Internal", "move to project: Website -> Internal"},
+		{nil, "Internal", "move to project: a project you cannot see -> Internal"},
+		{"", "Internal", "move to project: the whole organisation -> Internal"},
+	} {
+		item := client.PagesHistoryItem{Action: "move_to_project", From: testCase.from, To: testCase.to}
+		if what := pagesHistoryWhat(item); what != testCase.want {
+			t.Errorf("%v to %v: %q, want %q", testCase.from, testCase.to, what, testCase.want)
+		}
+	}
+	if what := pagesHistoryWhat(client.PagesHistoryItem{Action: "pages.grant_end_changed", To: "2026-12-31"}); what !=
+		"grant end changed: none -> 2026-12-31" {
+		t.Errorf("another action's missing side: %q", what)
+	}
+}
