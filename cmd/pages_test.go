@@ -20,6 +20,7 @@ func resetPagesFlags(t *testing.T) {
 		pagesDeployCmd, pagesListCmd, pagesGetCmd, pagesDeploymentsCmd, pagesRollbackCmd, pagesPromoteCmd, pagesDeleteCmd,
 		pagesGitConnectCmd, pagesGitShowCmd, pagesGitDisconnectCmd, pagesUsageCmd, pagesAccessCmd, pagesReadCmd,
 		pagesDomainsListCmd, pagesDomainsAddCmd, pagesDomainsVerifyCmd, pagesDomainsRemoveCmd,
+		pagesDomainsPrimaryCmd,
 		pagesShareCmd, pagesUnshareCmd, pagesSharingCmd, pagesRulesCmd, pagesRulesSetCmd, pagesRulesUndoCmd,
 		pagesReleaseCmd, pagesEraseCmd, pagesNetworksCmd, pagesHeadersCmd, pagesTrafficCmd,
 	} {

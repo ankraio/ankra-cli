@@ -609,6 +609,8 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitUsage, fmt.Errorf("%s: that hostname already serves another Ankra Pages site", action))
 	case client.PagesCodeDomainLimitReached:
 		return fmt.Errorf("%s: the site or your organisation holds as many custom domains as it may (10 a site, 50 an organisation, verified or not); remove one it no longer needs with 'ankra pages domains remove <site> <hostname>'", action)
+	case client.PagesCodeDomainNotServing:
+		return withExitCode(exitWaiting, fmt.Errorf("%s: visitors can only be sent to a hostname that serves the site; 'ankra pages domains list %s' says what it waits for", action, siteName))
 	case client.PagesCodeDomainLookupFailed:
 		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
 	case client.PagesCodeSharingUnavailable:

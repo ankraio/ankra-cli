@@ -1073,6 +1073,7 @@
     "ankra pages deployments",
     "ankra pages domains add",
     "ankra pages domains list",
+    "ankra pages domains primary",
     "ankra pages domains remove",
     "ankra pages domains verify",
     "ankra pages erase",

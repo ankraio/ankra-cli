@@ -376,6 +376,9 @@ const (
 	// stays pending.
 	PagesCodeDomainNotVerified  = "pages_domain_not_verified"
 	PagesCodeDomainLookupFailed = "pages_domain_lookup_failed"
+	// PagesCodeDomainNotServing refuses to send visitors to a hostname that
+	// does not serve the site.
+	PagesCodeDomainNotServing = "pages_domain_not_serving"
 	// PagesCodeCustomDomainsUnavailable is the platform's own answer while
 	// it has custom domains switched off, and the CLI's for a platform with
 	// no custom domain routes at all.

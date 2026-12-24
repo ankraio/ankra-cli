@@ -602,6 +602,14 @@ func (m mockClientAdapter) ClearCostAutopilotOverride(a0 string) (*client.CostAu
 	}
 	return baseMock{}.ClearCostAutopilotOverride(a0)
 }
+func (m mockClientAdapter) ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error)
@@ -9809,6 +9817,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 		return target.SetPagesAlias(a0, a1, a2, a3)
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.SetPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesPrimaryCustomDomain(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
 	if target, ok := m.target.(interface {

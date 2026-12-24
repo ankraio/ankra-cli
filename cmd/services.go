@@ -351,6 +351,8 @@ type APIClient interface {
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
+	SetPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	ClearPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) error
 	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
 	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
 	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
