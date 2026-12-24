@@ -38,6 +38,7 @@ type setupPullRequestStatus struct {
 	SetupAutoMerge     bool                    `json:"setup_auto_merge"`
 	CanMerge           bool                    `json:"can_merge"`
 	MergeRefusal       *string                 `json:"merge_refusal"`
+	Refusal            *client.Refusal         `json:"refusal"`
 }
 
 // setupPullRequestCheck is one check run on the setup pull request's head.
@@ -122,7 +123,7 @@ func setupPullRequestRouteError(operation string, routeError error) error {
 	detail := strings.TrimSpace(unexpected.Detail)
 	switch {
 	case unexpected.StatusCode == http.StatusConflict && detail != "":
-		return withExitCode(exitBlocked, errors.New(detail))
+		return withExitCode(exitBlocked, routeError)
 	case unexpected.StatusCode == http.StatusMethodNotAllowed ||
 		(unexpected.StatusCode == http.StatusNotFound && (detail == "" || strings.EqualFold(detail, "Not Found"))):
 		return fmt.Errorf("%s: this Ankra platform does not serve the setup pull request routes yet", operation)
@@ -171,6 +172,13 @@ func printSetupPullRequestStatus(out io.Writer, document json.RawMessage) error 
 		return nil
 	}
 	_, _ = fmt.Fprintf(out, "Ankra would not merge it: %s\n", valueOrDash(status.MergeRefusal))
+	if status.Refusal != nil {
+		// The pull request's address is printed above.
+		printed := stringValue(status.MergeRefusal) + "\n" + stringValue(status.PullRequestURL)
+		for _, line := range refusalRemedyLines(status.Refusal, printed) {
+			_, _ = fmt.Fprintln(out, line)
+		}
+	}
 	return nil
 }
 

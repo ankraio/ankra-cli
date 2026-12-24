@@ -54,6 +54,24 @@ func TestListCredentials(t *testing.T) {
 	}
 }
 
+// A GitLab credential's instance is read when the listing carries it, and
+// stays nil (unknown, not gitlab.com) when it does not.
+func TestListCredentialsReadsTheGitLabInstance(t *testing.T) {
+	testClient := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":"a","name":"gl-self","provider":"gitlab","gitlab_url":"https://gitlab.acme.io"},` +
+			`{"id":"b","name":"gl","provider":"gitlab"}]`))
+	})
+	provider := "gitlab"
+	got, err := testClient.ListCredentials(&provider)
+	if err != nil {
+		t.Fatalf("ListCredentials() error = %v", err)
+	}
+	if len(got) != 2 || got[0].GitLabURL == nil || *got[0].GitLabURL != "https://gitlab.acme.io" || got[1].GitLabURL != nil {
+		t.Fatalf("gitlab_url = %+v", got)
+	}
+}
+
 func TestGetCredential(t *testing.T) {
 	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/credentials/cred-123") {

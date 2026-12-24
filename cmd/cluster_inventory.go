@@ -13,11 +13,12 @@ import (
 	"ankra/internal/client"
 )
 
-// clusterInventoryCmd is hidden from help and the command tree until the
-// platform opens the Namespaces to a Stack preview (namespace_to_stack) to
-// customers: until then it can only answer "not enabled" (exit 3). It runs
-// when typed. The pull request that opens the flag unhides it and carries
-// its CHANGELOG.md line (the flag-on checklist of ankra-ekcw03).
+// clusterInventoryCmd reads the namespace inventory of Namespaces to a
+// Stack. It was hidden from help and the command tree while the platform's
+// namespace_to_stack flag was closed to customers, and is listed now that
+// the flag is on for every organisation (the flag-on checklist of
+// ankra-ekcw03). An organisation an administrator switched the flag off
+// for still gets "not found" (exit 3).
 var clusterInventoryCmd = withClusterArgument(clusterSelectionAllowed, &cobra.Command{
 	Use:   "inventory [cluster]",
 	Short: "Show every object in chosen namespaces and how it would become part of a Stack",
@@ -44,14 +45,12 @@ read is listed under "Not read" with the reason, and none of its objects is
 listed: its absence there does not mean the namespace has none. Nothing on the
 cluster changes.
 
-The inventory is part of the Namespaces to a Stack preview. For an
-organisation the preview is not open to, the platform answers not found
-(exit 3).
+The inventory is part of Namespaces to a Stack. Where the platform does
+not offer it to your organisation, it answers not found (exit 3).
 
 Name 1 to 20 namespaces with --namespace, repeated or comma-separated. Left
 out, the cluster is --cluster or the one 'ankra cluster select' saved. Needs
 kubernetes.read on the cluster.`,
-	Hidden: true,
 	Example: `  ankra cluster inventory prod --namespace shop
   ankra cluster inventory --namespace shop --namespace billing -o json`,
 	Args: cobra.MaximumNArgs(1),

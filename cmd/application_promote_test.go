@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -207,8 +208,16 @@ func TestResolvePromotionEnvironment(t *testing.T) {
 
 type applicationPreviewsMock struct {
 	applicationAIConfigMock
-	document string
-	written  []string
+	document   string
+	demoConfig string
+	written    []string
+}
+
+func (mock *applicationPreviewsMock) GetApplicationDemoConfig(context.Context, string) (json.RawMessage, error) {
+	if mock.demoConfig == "" {
+		return nil, errors.New("demo configuration unavailable")
+	}
+	return json.RawMessage(mock.demoConfig), nil
 }
 
 func (mock *applicationPreviewsMock) GetApplicationAIConfig(context.Context, string) (json.RawMessage, error) {
@@ -251,5 +260,56 @@ func TestRenderApplicationPreviewsRefusesAnUnconnectedRepository(t *testing.T) {
 	_, executeError := executeCommand("application", "previews", testApplicationID)
 	if executeError == nil || !strings.Contains(executeError.Error(), "connect the repository") {
 		t.Errorf("got %v", executeError)
+	}
+}
+
+func TestApplicationPreviewsStatusShowsAccess(t *testing.T) {
+	mock := &applicationPreviewsMock{document: previewsConfigDocument, demoConfig: `{"access":"organisation"}`}
+	output, executeError := runApplicationCommand(t, mock, "previews", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("previews: %v", executeError)
+	}
+	if !strings.Contains(output, "Access: organisation: visitors sign in with Ankra") {
+		t.Errorf("status does not state the access:\n%s", output)
+	}
+	structured, structuredError := runApplicationCommand(t, mock, "previews", testApplicationID, "-o", "json")
+	if structuredError != nil {
+		t.Fatalf("previews -o json: %v", structuredError)
+	}
+	if !strings.Contains(structured, `"access": "organisation"`) {
+		t.Errorf("structured status carries no access:\n%s", structured)
+	}
+}
+
+func TestApplicationPreviewsStatusWithoutDemoConfigOmitsAccess(t *testing.T) {
+	mock := &applicationPreviewsMock{document: previewsConfigDocument}
+	output, executeError := runApplicationCommand(t, mock, "previews", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("previews: %v", executeError)
+	}
+	if strings.Contains(output, "Access:") {
+		t.Errorf("status claims an access it could not read:\n%s", output)
+	}
+	if !strings.Contains(output, "Who may open a preview could not be read: demo configuration unavailable") {
+		t.Errorf("a failed access read is silent:\n%s", output)
+	}
+	structured, structuredError := runApplicationCommand(t, mock, "previews", testApplicationID, "-o", "json")
+	if structuredError != nil {
+		t.Fatalf("previews -o json: %v", structuredError)
+	}
+	if !strings.Contains(structured, `"access": null`) ||
+		!strings.Contains(structured, `"access_error": "demo configuration unavailable"`) {
+		t.Errorf("structured status does not mark the failed read:\n%s", structured)
+	}
+}
+
+func TestApplicationPreviewsStatusOmitsAccessThePlatformDoesNotReport(t *testing.T) {
+	mock := &applicationPreviewsMock{document: previewsConfigDocument, demoConfig: `{"env":[]}`}
+	output, executeError := runApplicationCommand(t, mock, "previews", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("previews: %v", executeError)
+	}
+	if strings.Contains(output, "Access:") || strings.Contains(output, "could not be read") {
+		t.Errorf("a platform without the field got an access line or a warning:\n%s", output)
 	}
 }

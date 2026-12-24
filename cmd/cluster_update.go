@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+
+	"ankra/internal/client"
 )
 
 // 'ankra cluster update' changes what an existing cluster is for. Until this
@@ -43,6 +45,16 @@ var presetEnvironmentReportingLevels = map[string]string{
 // clusterDescriptionLimit is the platform's limit on a cluster description,
 // in characters after surrounding whitespace is trimmed.
 const clusterDescriptionLimit = 1000
+
+// clusterEnvironmentReasonLimit is the platform's limit on the reason an
+// environment change carries, in characters after surrounding whitespace is
+// trimmed.
+const clusterEnvironmentReasonLimit = 500
+
+// clusterEnvironmentReasonBreaks are the characters the platform refuses in a
+// reason, every one a reader may break a line at: LF, VT, FF, CR, NEL and the
+// Unicode line and paragraph separators.
+const clusterEnvironmentReasonBreaks = "\n\v\f\r\u0085\u2028\u2029"
 
 // clusterUpdateOutput is the structured (-o json/yaml) shape of an update.
 // Environment is absent when the update did not set one, Criticality when it
@@ -80,6 +92,13 @@ testing is graded as development and local as disposable. --criticality
 overrides it. An environment of your own leaves the reporting level as it is
 unless --criticality is given.
 
+The environment also decides who upgrades the cluster's add-ons when a newer
+chart fixes a vulnerability (the organisation's Security fixes for add-ons
+setting, for production and for the rest). A change that lets Ankra upgrade
+them on its own once automatic upgrades start, where it did not before, takes
+an organisation owner or admin and --reason, one line kept in the audit log; without it the
+platform changes nothing and says so.
+
 An ImportCluster file can declare the environment too, as metadata.environment:
 'ankra cluster apply' creates a new cluster with it, and fills it in on an
 existing cluster only where nobody chose the label yet. A value set here is
@@ -96,6 +115,7 @@ cluster on its own (never on production), so a relabel aimed at the wrong
 cluster could switch that on for a production cluster.`,
 	Example: `  ankra cluster update so-infrastructure --environment development
   ankra cluster update --cluster eu-qa-01 --environment eu-qa --criticality staging
+  ankra cluster update eu-qa-01 --environment staging --reason "Moved to the staging pool"
   ankra cluster update so-infrastructure --description "Shared CI runners, EU"
   ankra cluster update so-infrastructure --description ""
   ankra cluster update 0b7c4d10-5f6a-4b8c-9d0e-1f2a3b4c5d6e --environment production -o json`,
@@ -110,11 +130,15 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 	environmentFlag, _ := cmd.Flags().GetString("environment")
 	criticalityFlag, _ := cmd.Flags().GetString("criticality")
 	descriptionFlag, _ := cmd.Flags().GetString("description")
+	reasonFlag, _ := cmd.Flags().GetString("reason")
 	isSettingEnvironment := cmd.Flags().Changed("environment")
 	isSettingDescription := cmd.Flags().Changed("description")
 	if !isSettingEnvironment && !isSettingDescription {
 		if cmd.Flags().Changed("criticality") {
 			return withExitCode(exitUsage, errors.New("--criticality is set together with --environment"))
+		}
+		if cmd.Flags().Changed("reason") {
+			return withExitCode(exitUsage, errReasonWithoutEnvironment)
 		}
 		return withExitCode(exitUsage, errors.New("name what to change: --environment (production, staging, development, testing, local, or a name of your own), --description, or both"))
 	}
@@ -127,6 +151,12 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 		}
 	} else if cmd.Flags().Changed("criticality") {
 		return withExitCode(exitUsage, errors.New("--criticality is set together with --environment"))
+	} else if cmd.Flags().Changed("reason") {
+		return withExitCode(exitUsage, errReasonWithoutEnvironment)
+	}
+	reason, reasonError := clusterEnvironmentReason(reasonFlag, cmd.Flags().Changed("reason"))
+	if reasonError != nil {
+		return withExitCode(exitUsage, reasonError)
 	}
 	description := strings.TrimSpace(descriptionFlag)
 	if length := utf8.RuneCountInString(description); isSettingDescription && length > clusterDescriptionLimit {
@@ -146,7 +176,11 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 	defer cancel()
 	output := clusterUpdateOutput{ClusterID: clusterID, ClusterName: clusterName}
 	if isSettingEnvironment {
-		result, updateError := apiClient.SetClusterEnvironment(ctx, clusterID, environment, criticality)
+		result, updateError := apiClient.SetClusterEnvironment(ctx, clusterID, environment, criticality, reason)
+		if isEnvironmentReasonRequired(updateError) {
+			// The platform's sentence already says nothing was changed.
+			return fmt.Errorf("updating cluster %q: %w\nRun it again with --reason \"<one line>\"", clusterName, updateError)
+		}
 		if updateError != nil {
 			return fmt.Errorf("updating cluster %q: %w", clusterName, updateError)
 		}
@@ -186,6 +220,36 @@ func runClusterUpdate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// errReasonWithoutEnvironment refuses a --reason that has nothing to explain:
+// the platform keeps one for an environment change only.
+var errReasonWithoutEnvironment = errors.New("--reason says why the environment changes, so it is set together with --environment")
+
+// clusterEnvironmentReason is --reason as the platform takes it: trimmed, one
+// line of at most 500 characters. Empty when the flag was not given.
+func clusterEnvironmentReason(reasonFlag string, isGiven bool) (string, error) {
+	if !isGiven {
+		return "", nil
+	}
+	reason := strings.TrimSpace(reasonFlag)
+	if reason == "" {
+		return "", errors.New("--reason needs a value: say in one line why the environment changes")
+	}
+	if strings.ContainsAny(reason, clusterEnvironmentReasonBreaks) {
+		return "", errors.New("--reason must be one line")
+	}
+	if length := utf8.RuneCountInString(reason); length > clusterEnvironmentReasonLimit {
+		return "", fmt.Errorf("--reason is %d characters; it can be at most %d", length, clusterEnvironmentReasonLimit)
+	}
+	return reason, nil
+}
+
+// isEnvironmentReasonRequired reports whether the platform refused an
+// environment write for want of a reason.
+func isEnvironmentReasonRequired(updateError error) bool {
+	var refusal *client.UnexpectedResponseError
+	return errors.As(updateError, &refusal) && refusal.ErrorCode == client.AddonAutofixReasonRequiredErrorCode
+}
+
 // resolveClusterUpdateInput turns the flags into what the platform is sent.
 // A preset environment, matched case-insensitively, is sent as the preset
 // itself so the stored label is the one the portal writes and alert rules
@@ -222,6 +286,8 @@ func init() {
 		"Environment: production, staging, development, testing, local, or a name of your own")
 	clusterUpdateCmd.Flags().String("criticality", "",
 		"Reporting level: production, staging, development or disposable (default: the preset environment's own level; unchanged for a name of your own)")
+	clusterUpdateCmd.Flags().String("reason", "",
+		"Why the environment changes, in one line of at most 500 characters, kept in the audit log; needed only when the change would let Ankra upgrade the cluster's add-ons on its own, once automatic upgrades start")
 	clusterUpdateCmd.Flags().String("description", "",
 		"Cluster description, at most 1000 characters once surrounding whitespace is dropped; --description \"\" clears it")
 	registerStructuredOutputFlags(clusterUpdateCmd)

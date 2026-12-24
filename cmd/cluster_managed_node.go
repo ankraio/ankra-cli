@@ -204,6 +204,10 @@ func init() {
 	managedNodeRestartCmd.Flags().BoolP("yes", "y", false, "Skip confirmation prompt")
 	managedNodeConsoleCmd.Flags().String("node", "", "Kubernetes node name (default: the cluster's only node)")
 
+	markDeprecatedForGenericVerb("ankra cluster nodes list <cluster_id|name>", managedNodeListCmd)
+	markDeprecatedForGenericVerb("ankra cluster nodes restart <cluster_id|name> <node>", managedNodeRestartCmd)
+	markDeprecatedForGenericVerb("ankra cluster nodes console <cluster_id|name> <node>", managedNodeConsoleCmd)
+
 	managedNodeCmd.AddCommand(managedNodeListCmd, managedNodeRestartCmd, managedNodeConsoleCmd)
 	managedCmd.AddCommand(managedNodeCmd)
 	registerStructuredOutputFlags(managedNodeListCmd, managedNodeRestartCmd, managedNodeConsoleCmd)

@@ -246,7 +246,7 @@ func TestPipelineTrainListShowsTheExclusionsAndTheStaleGreenRule(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Excluded paths (auto-admit never adds a pull request that changes one): src/signIn/**, deploy/**\n",
-		"Excluded labels (auto-admit never adds a pull request that carries one): security, needs-review\n",
+		"Excluded labels (a pull request that carries one stays out of the train): security, needs-review\n",
 		"Changed files bound: 40; auto-admit never adds a pull request that changes more files.",
 		"Stale green: admit; a pull request whose own run passed more than 24 hours ago is added anyway",
 		"its car tests it merged onto the base branch",
@@ -458,7 +458,7 @@ func TestPipelineTrainEnableSaysTheExclusionsItStored(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("enable: %v", runError)
 	}
-	for _, want := range []string{"changes one): deploy/**", "carries one): security", "Changed files bound: 40",
+	for _, want := range []string{"changes one): deploy/**", "stays out of the train): security", "Changed files bound: 40",
 		"Stale green: admit"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output lacks %q:\n%s", want, output)
@@ -616,7 +616,8 @@ func TestPipelineTrainHelpNamesTheExclusionsAndWhoMaySetThem(t *testing.T) {
 	for _, want := range []string{"--auto-admit-excluded-paths <glob,...>", "--auto-admit-excluded-labels <label,...>",
 		"--auto-admit-max-changed-files <n>", "--auto-admit-excluded-paths-none", "--auto-admit-excluded-labels-none",
 		"--auto-admit-max-changed-files-none", "--auto-admit-stale-green hold|admit",
-		"add it\nyourself with 'ankra pipeline train add'", "excluded_path, excluded_label or excluded_size",
+		"yourself with 'ankra pipeline train add'", "refused by 'add' too", "remove the label to add it",
+		"excluded_path, excluded_label or excluded_size",
 		"change an exclusion or set stale green to admit"} {
 		if !strings.Contains(command.Long, want) {
 			t.Errorf("enable help lacks %q", want)
@@ -630,9 +631,16 @@ func TestPipelineTrainHelpNamesTheExclusionsAndWhoMaySetThem(t *testing.T) {
 		}
 	}
 	trainHelp := newPipelineTrainCommand().Long
-	for _, want := range []string{"changes an excluded path", "excluded label", "'ankra pipeline train add'"} {
+	for _, want := range []string{"changes an excluded path", "excluded label", "'ankra pipeline train add'",
+		"ankra:hold, needs-human or an excluded label", "hold_label", "Remove the label to add it"} {
 		if !strings.Contains(trainHelp, want) {
 			t.Errorf("train help lacks %q", want)
+		}
+	}
+	addHelp := newPipelineTrainAddCommand().Long
+	for _, want := range []string{"ankra:hold, needs-human", "refused, naming the label", "when it cannot, nothing changes"} {
+		if !strings.Contains(addHelp, want) {
+			t.Errorf("add help lacks %q", want)
 		}
 	}
 }

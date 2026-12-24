@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,17 @@ func executeCommand(args ...string) (string, error) {
 	rootCmd.SetArgs(args)
 	err := rootCmd.Execute()
 	return buf.String(), err
+}
+
+// withoutDeprecationNotice drops cobra's deprecation line from what
+// executeCommand captured. Cobra writes it to stderr, so it never mixes with
+// a real run's -o json; executeCommand reads both streams into one buffer.
+func withoutDeprecationNotice(output string) string {
+	if notice, rest, isFound := strings.Cut(output, "\n"); isFound &&
+		strings.HasPrefix(notice, "Command ") && strings.Contains(notice, " is deprecated, ") {
+		return rest
+	}
+	return output
 }
 
 func captureStdout(t *testing.T, fn func()) string {
