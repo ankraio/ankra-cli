@@ -70,14 +70,17 @@ type sharingState struct {
 	// caller who may not share sites at the organisation itself: no address,
 	// named "A guest".
 	guestAddressesHidden bool
-	grants               map[string][]client.PagesGrant
-	history              map[string][]client.PagesHistoryItem
-	grantBodies          []map[string]any
-	rules                client.PagesRules
-	rulesVersion         int
-	changes              []client.PagesRuleChange
-	ruleBodies           []map[string]any
-	nextID               int
+	// membersHidden answers as the platform answers a caller who may not
+	// list the organisation's members (HideMembers).
+	membersHidden bool
+	grants        map[string][]client.PagesGrant
+	history       map[string][]client.PagesHistoryItem
+	grantBodies   []map[string]any
+	rules         client.PagesRules
+	rulesVersion  int
+	changes       []client.PagesRuleChange
+	ruleBodies    []map[string]any
+	nextID        int
 	// actsOnUnholdBy makes the fake a platform that holds releasing a held
 	// version to the unhold_by rule (cluster#8183, ActOnUnholdBy).
 	actsOnUnholdBy bool
@@ -341,12 +344,32 @@ func (fake *Server) HideGuestAddresses() {
 	fake.sharing.guestAddressesHidden = true
 }
 
-// grantViewsLocked is the grants as the caller is shown them.
+// HideMembers makes the fake answer as the platform answers a caller who may
+// not list the organisation's members (cluster usecase/pagesites sharing.go
+// subjectVisibility): a member's grant has no member id and does not show
+// their address, and the share candidates find a member only by their whole
+// address. The organisation's member list still answers.
+func (fake *Server) HideMembers() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sharing.membersHidden = true
+}
+
+// grantViewsLocked is the grants as the caller is shown them. A member's
+// grant has their member id only while they are an active member, and only
+// for a caller who may list members.
 func (fake *Server) grantViewsLocked(grants []client.PagesGrant) []client.PagesGrant {
 	views := make([]client.PagesGrant, 0, len(grants))
 	for _, grant := range grants {
 		if grant.Kind == client.PagesGrantGuest && fake.sharing.guestAddressesHidden {
 			grant.Email, grant.Name, grant.IsNameHidden = "", "A guest", true
+		}
+		if _, isInactive := fake.sharing.memberStatus[grant.UserID]; grant.Kind == client.PagesGrantMember &&
+			!isInactive && !fake.sharing.membersHidden {
+			grant.MemberID = fake.sharing.memberIDs[grant.UserID]
+		}
+		if grant.Kind == client.PagesGrantMember && fake.sharing.membersHidden {
+			grant.Name = ""
 		}
 		views = append(views, grant)
 	}
@@ -537,6 +560,9 @@ func (fake *Server) shareCandidates(writer http.ResponseWriter, query string) {
 		if _, isInactive := fake.sharing.memberStatus[member.UserID]; isInactive || member.Email == "" {
 			continue
 		}
+		if fake.sharing.membersHidden && !strings.EqualFold(member.Email, lowered) {
+			continue
+		}
 		if holds(member.Name, member.Email) && len(candidates.Members) < 5 {
 			candidates.Members = append(candidates.Members, member)
 		}
@@ -626,23 +652,29 @@ func (fake *Server) addGrants(writer http.ResponseWriter, request *http.Request,
 	}
 	var refusals []client.PagesGrantRefusal
 	added := make([]client.PagesGrant, 0, len(body.Subjects))
+	isNamed := map[client.PagesGrantSubject]bool{}
 	for _, requested := range body.Subjects {
 		if refusal := fake.refuseGuestLocked(site, requested, body.EndsAt); refusal != nil {
 			refusals = append(refusals, *refusal)
 			continue
 		}
-		subject := fake.asMemberWhenOneHoldsItLocked(requested)
+		subject := fake.memberByMemberIDLocked(fake.asMemberWhenOneHoldsItLocked(requested))
 		name, isKnown := fake.subjectNameLocked(subject)
 		switch {
 		case !isKnown:
-			refusals = append(refusals, client.PagesGrantRefusal{Subject: subject, Code: client.PagesCodeGrantSubjectInvalid,
+			refusals = append(refusals, client.PagesGrantRefusal{Subject: requested, Code: client.PagesCodeGrantSubjectInvalid,
 				Message: "No such " + subject.Kind + " in the organisation."})
 			continue
+		case isNamed[subject]:
+			refusals = append(refusals, client.PagesGrantRefusal{Subject: requested, Code: client.PagesCodeGrantSubjectInvalid,
+				Message: "This id belongs to a member the request already names."})
+			continue
 		case fake.hasGrantLocked(site.name, subject):
-			refusals = append(refusals, client.PagesGrantRefusal{Subject: subject, Code: client.PagesCodeGrantExists,
+			refusals = append(refusals, client.PagesGrantRefusal{Subject: requested, Code: client.PagesCodeGrantExists,
 				Message: "The site is already shared with " + name + "."})
 			continue
 		}
+		isNamed[subject] = true
 		added = append(added, client.PagesGrant{ID: fake.newIDLocked(), Kind: subject.Kind, UserID: subject.UserID,
 			Role: subject.Role, ProjectID: subject.ProjectID, Group: subject.Group, Email: subject.Email,
 			Domain: subject.Domain, Name: name, SubjectState: client.PagesSubjectCurrent,
@@ -739,6 +771,20 @@ func (fake *Server) asMemberWhenOneHoldsItLocked(subject client.PagesGrantSubjec
 	for _, member := range fake.sharing.members {
 		if strings.EqualFold(member.Email, subject.Email) {
 			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: member.UserID}
+		}
+	}
+	return subject
+}
+
+// memberByMemberIDLocked names an active member given by the id the member
+// list answers by their sign-in user id, which a grant is stored with.
+func (fake *Server) memberByMemberIDLocked(subject client.PagesGrantSubject) client.PagesGrantSubject {
+	if subject.Kind != client.PagesGrantMember {
+		return subject
+	}
+	for userID, memberID := range fake.sharing.memberIDs {
+		if _, isInactive := fake.sharing.memberStatus[userID]; !isInactive && strings.EqualFold(memberID, subject.UserID) {
+			return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: userID}
 		}
 	}
 	return subject

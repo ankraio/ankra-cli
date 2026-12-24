@@ -6,6 +6,17 @@
 
 - **`ankra pages networks` shows and sets the networks one site opens from.** `ankra pages networks <site> <network>...` holds a site to an office network or a VPN while your other sites stay as they are: everyone outside the list is refused at every address of the site, before any sign-in or password. It replaces the whole list, shows the list before and after and asks first; `--clear` takes it away, and `--yes` skips the question. The networks in your organisation's Pages rules apply too, so a list that shares no address with them is refused (exit 2). `ankra pages rules` and `rules set networks` name the sites a rule leaves open to nobody because of it, and `ankra pages read` on a site held to networks prints why it is refused and exits 7.
 
+## v0.120.0 - 2026-12-24
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
+
+### Fixed
+
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists as the member's own.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them.
+- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
+
 ## v0.119.0 - 2026-12-22
 
 ### Changed

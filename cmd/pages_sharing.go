@@ -177,6 +177,7 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 	action := "share site " + siteName
 	subjects := make([]client.PagesGrantSubject, 0, len(args)-1)
 	labelOf := map[client.PagesGrantSubject]string{}
+	isMemberNamed := map[string]bool{}
 	var outside []string
 	for _, argument := range args[1:] {
 		subject, label, resolveError := resolvePagesShareSubject(ctx, argument)
@@ -185,6 +186,14 @@ func runPagesShare(cmd *cobra.Command, args []string) error {
 		}
 		if _, isNamed := labelOf[subject]; isNamed {
 			continue
+		}
+		// One member named by address and by member id is one subject: the
+		// label is their address, which no two accounts hold in the same case.
+		if subject.Kind == client.PagesGrantMember && strings.Contains(label, "@") {
+			if isMemberNamed[label] {
+				continue
+			}
+			isMemberNamed[label] = true
 		}
 		labelOf[subject] = label
 		subjects = append(subjects, subject)
@@ -598,7 +607,8 @@ func pagesIsPersonGrant(grants []client.PagesGrant) bool {
 // of the organisation holds the address. Both can exist (a guest who joined
 // later, or one shared with by address before), and the person keeps access
 // while either does, so unsharing a person removes both. memberUserID is the
-// member's sign-in user id, empty when no active member holds the address.
+// member's sign-in user id or member id, empty when no active member holds
+// the address.
 //
 // The platform shows guests' addresses only to people who may share sites at
 // the organisation itself: when it showed none and nothing else names the
@@ -637,7 +647,7 @@ func findPagesPersonGrants(ctx context.Context, grants []client.PagesGrant,
 			continue
 		}
 		isNamed := pagesGrantSubjectMatches(client.PagesGrantMember, grant.UserID, grant.Name, address)
-		if (memberUserID != "" && grant.UserID == memberUserID) || isNamed {
+		if (memberUserID != "" && pagesGrantIsOfMember(grant, memberUserID)) || isNamed {
 			add(grant)
 		}
 		if isNamed {
@@ -1171,10 +1181,10 @@ func resolvePagesShareDomain(domain string) (client.PagesGrantSubject, string, e
 // id 'ankra org members -o json' lists, or a sign-in user id (such as
 // auth0|...), which is sent as it is.
 //
-// A grant names a member by their sign-in user id, which only the share
-// candidates answer; the organisation's member list names them by another
-// id. A member id is therefore looked up in the member list for the member's
-// address, and the address in the share candidates. An id the member list
+// The platform takes either id as the member's user_id. A member id is
+// looked up in the member list only to say who it is and to refuse one who
+// is no longer active or has no address; it is then sent itself, so it names
+// one account even when another holds the same address. An id the member list
 // does not have is sent as it is: a sign-in user id may look like one, and
 // the platform checks the subject exists.
 func resolvePagesShareMember(ctx context.Context, name string) (client.PagesGrantSubject, string, error) {
@@ -1211,7 +1221,7 @@ func resolvePagesShareMember(ctx context.Context, name string) (client.PagesGran
 		return client.PagesGrantSubject{}, "", &pagesSubjectNotFoundError{message: fmt.Sprintf(
 			"member %s has no address: a site is shared with people, not with service accounts", name)}
 	}
-	return resolvePagesShareMemberAddress(ctx, address, members)
+	return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: trimmedOptional(member.ID)}, address, nil
 }
 
 // pagesMemberList reads the organisation's member list once, when it is
@@ -1233,16 +1243,16 @@ func (list *pagesMemberList) read() ([]client.OrganisationMember, error) {
 // resolvePagesShareMemberAddress finds the member with the address in the
 // share candidates, compared without case. The platform keeps addresses
 // with their case, so two accounts can hold one address in two cases: a
-// share then names neither, and asks for the sign-in user id.
+// share then names neither, and asks for an id.
 //
 // The candidates answer at most five members, by part of the name or the
 // address. An answer with fewer is complete: every member with the address
 // is in it. A full one may have left some out, so the organisation's member
 // list says how many active members hold the address, and when one does and
-// the search left them out, their name from the member list is asked too.
+// the search left them out, their id from the member list names them.
 func resolvePagesShareMemberAddress(ctx context.Context, address string,
 	members *pagesMemberList) (client.PagesGrantSubject, string, error) {
-	found, isFull, lookupError := pagesShareCandidatesWithAddress(ctx, address, address)
+	found, isFull, lookupError := pagesShareCandidatesWithAddress(ctx, address)
 	if lookupError != nil {
 		return client.PagesGrantSubject{}, "", lookupError
 	}
@@ -1274,31 +1284,15 @@ func resolvePagesShareMemberAddress(ctx context.Context, address string,
 	case len(found) == 1:
 		return pagesShareMemberSubject(found[0])
 	}
-	if displayName := holders[0].DisplayName(); displayName != "" && !strings.EqualFold(displayName, address) {
-		byName, _, nameError := pagesShareCandidatesWithAddress(ctx, displayName, address)
-		if nameError != nil {
-			return client.PagesGrantSubject{}, "", nameError
-		}
-		switch len(byName) {
-		case 1:
-			return pagesShareMemberSubject(byName[0])
-		case 0:
-		default:
-			return client.PagesGrantSubject{}, "", pagesMemberAddressAmbiguous(address, byName, holders)
-		}
-	}
-	return client.PagesGrantSubject{}, "", &pagesSubjectUsageError{fmt.Sprintf(
-		"the platform's member search answers at most %d members and left %s out, by address and by name: share with a role or project that holds them, or name them by their sign-in user id (such as auth0|...)",
-		pagesShareCandidateCap, address)}
+	return client.PagesGrantSubject{Kind: client.PagesGrantMember, UserID: trimmedOptional(holders[0].ID)}, address, nil
 }
 
-// pagesShareCandidatesWithAddress asks the share candidates for the query
-// and answers every member among them whose address is the address,
-// compared without case. isFull is true when the answer held as many
+// pagesShareCandidatesWithAddress asks the share candidates for the address
+// and answers every member among them who holds it, compared without case. isFull is true when the answer held as many
 // members as the platform answers at most.
-func pagesShareCandidatesWithAddress(ctx context.Context, query string,
+func pagesShareCandidatesWithAddress(ctx context.Context,
 	address string) ([]client.PagesShareCandidateMember, bool, error) {
-	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, query)
+	candidates, candidatesError := apiClient.ListPagesShareCandidates(ctx, address)
 	if candidatesError != nil {
 		return nil, false, candidatesError
 	}
@@ -1326,9 +1320,9 @@ func pagesMemberAddressAmbiguous(address string, found []client.PagesShareCandid
 		userIDs = append(userIDs, member.UserID)
 	}
 	sort.Strings(userIDs)
-	message := fmt.Sprintf("more than one member has the address %s: name them by their sign-in user id", address)
+	message := fmt.Sprintf("more than one member has the address %s: name one by the id 'ankra org members -o json' lists", address)
 	if len(userIDs) > 0 {
-		message += " (" + strings.Join(userIDs, ", ") + ")"
+		message += ", or by their sign-in user id (" + strings.Join(userIDs, ", ") + ")"
 	}
 	if len(holders) > len(found) {
 		addresses := make([]string, 0, len(holders))
@@ -1487,6 +1481,15 @@ func pagesGrantSubjectMatches(kind string, subjectID string, grantName string, n
 	return strings.EqualFold(subjectID, name) || (grantName != "" && strings.EqualFold(grantName, name))
 }
 
+// pagesGrantIsOfMember reports whether a member's grant names the member
+// with the id: their sign-in user id, or their id in the organisation's
+// member list, which the platform answers only to a caller who may list
+// members.
+func pagesGrantIsOfMember(grant client.PagesGrant, id string) bool {
+	return grant.Kind == client.PagesGrantMember && id != "" &&
+		(grant.UserID == id || strings.EqualFold(grant.MemberID, id))
+}
+
 // findPagesGrant finds the site's grant a subject argument names: a grant id,
 // a grant whose subject's id or name is the argument, or, for an address or
 // a role or project name the grants do not show, the subject the share
@@ -1509,7 +1512,8 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 		subjectID := map[string]string{client.PagesGrantMember: grant.UserID, client.PagesGrantRole: grant.Role,
 			client.PagesGrantProject: grant.ProjectID, client.PagesGrantGroup: grant.Group,
 			client.PagesGrantGuest: grant.Email, client.PagesGrantDomain: grant.Domain}[kind]
-		if pagesGrantSubjectMatches(kind, subjectID, grant.Name, name) {
+		if pagesGrantSubjectMatches(kind, subjectID, grant.Name, name) ||
+			(kind == client.PagesGrantMember && pagesGrantIsOfMember(grant, name)) {
 			matches = append(matches, grant)
 		}
 	}
@@ -1530,7 +1534,7 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 		return client.PagesGrant{}, &pagesSubjectUsageError{fmt.Sprintf(
 			"more than one grant matches %q: name the grant by its id, as 'ankra pages sharing <site> -o json' lists it", argument)}
 	}
-	subject, _, resolveError := resolvePagesShareSubject(ctx, argument)
+	subject, label, resolveError := resolvePagesShareSubject(ctx, argument)
 	var notFound *pagesSubjectNotFoundError
 	if errors.As(resolveError, &notFound) && notFound.inactiveMemberStatus != "" {
 		return client.PagesGrant{}, &pagesSubjectNotFoundError{message: fmt.Sprintf(
@@ -1545,14 +1549,55 @@ func findPagesGrant(ctx context.Context, grants []client.PagesGrant, argument st
 		return client.PagesGrant{}, resolveError
 	}
 	for _, grant := range grants {
-		if grant.Kind == subject.Kind && grant.UserID == subject.UserID && grant.Role == subject.Role &&
-			grant.ProjectID == subject.ProjectID && grant.Group == subject.Group &&
+		if grant.Kind == subject.Kind && (grant.UserID == subject.UserID || pagesGrantIsOfMember(grant, subject.UserID)) &&
+			grant.Role == subject.Role && grant.ProjectID == subject.ProjectID && grant.Group == subject.Group &&
 			strings.EqualFold(grant.Email, subject.Email) && strings.EqualFold(grant.Domain, subject.Domain) {
 			return grant, nil
 		}
 	}
+	if subject.Kind == client.PagesGrantMember && strings.Contains(label, "@") {
+		grant, isFound, lookupError := findPagesGrantByMemberAddress(ctx, grants, label)
+		if lookupError != nil || isFound {
+			return grant, lookupError
+		}
+	}
 	return client.PagesGrant{}, &pagesSubjectNotFoundError{message: fmt.Sprintf(
 		"the site is not shared with %s; 'ankra pages sharing <site>' lists its grants", name)}
+}
+
+// findPagesGrantByMemberAddress finds the grant of the member with the
+// address when a member's grant came without a member id. The platform
+// answers member ids only to a caller who may list the organisation's
+// members, while 'ankra org members' prints them to others too. Every grant
+// has the member's sign-in user id, which the share candidates answer such a
+// caller for the whole address. The address is compared with its case: two
+// accounts can hold one address in two cases.
+func findPagesGrantByMemberAddress(ctx context.Context, grants []client.PagesGrant,
+	address string) (client.PagesGrant, bool, error) {
+	var unnamed []client.PagesGrant
+	for _, grant := range grants {
+		if grant.Kind == client.PagesGrantMember && grant.MemberID == "" {
+			unnamed = append(unnamed, grant)
+		}
+	}
+	if len(unnamed) == 0 {
+		return client.PagesGrant{}, false, nil
+	}
+	holders, _, lookupError := pagesShareCandidatesWithAddress(ctx, address)
+	if lookupError != nil {
+		return client.PagesGrant{}, false, lookupError
+	}
+	for _, holder := range holders {
+		if strings.TrimSpace(holder.Email) != address {
+			continue
+		}
+		for _, grant := range unnamed {
+			if grant.UserID == holder.UserID {
+				return grant, true, nil
+			}
+		}
+	}
+	return client.PagesGrant{}, false, nil
 }
 
 func init() {
