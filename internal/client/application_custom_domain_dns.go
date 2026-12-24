@@ -12,7 +12,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -65,12 +64,6 @@ func (c *Client) TakeOverApplicationCustomDomainDNS(requestContext context.Conte
 		return nil, fmt.Errorf("read response: %w", readError)
 	}
 	if responseError := errorFromResponse(response.StatusCode, responseBody); responseError != nil {
-		var unexpected *UnexpectedResponseError
-		if errors.As(responseError, &unexpected) {
-			if decoded, isAPIError := DecodeAPIErrorBody(responseBody); isAPIError {
-				unexpected.ErrorCode = decoded.ErrorCode
-			}
-		}
 		return nil, responseError
 	}
 	return json.RawMessage(responseBody), nil

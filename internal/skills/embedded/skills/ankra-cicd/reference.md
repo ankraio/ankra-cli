@@ -392,7 +392,7 @@ lands in the GitOps repo with SOPS (`ankra-sops-secrets`).
 ## D. Field reference (`enginekit/pipelinespec`)
 
 Top level: `apiVersion: ankra.io/v1` · `kind: Pipeline` · `metadata.name` (required) · `on` ·
-`concurrency {group, cancel_in_progress}` · `workspace {size, access: rwo|rwx}` ·
+`concurrency {group, cancel_in_progress}` · `workspace {size, access: rwo|rwx, mode: shared|per_step}` ·
 `defaults {image, timeout, resources, cache, working_directory, network, env, secrets}` ·
 `permissions {<scope>: none|read|write}` · `secrets [{name, from, key}]` ·
 `credentials [{name, from: cloud|git|registry|object_storage, as}]` ·

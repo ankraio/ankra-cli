@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 type OrganisationSummary struct {
@@ -26,6 +27,31 @@ type OrganisationMember struct {
 	Status      *string `json:"status"`
 	Role        *string `json:"role"`
 	UserCurrent *bool   `json:"user_current"`
+	// displayName is the sign-in provider's name the platform sends as
+	// display_name. It is read but not printed: 'ankra org members -o json'
+	// keeps the fields it has always shown.
+	displayName string
+}
+
+// DisplayName answers the member's name from their sign-in provider, empty
+// when the platform sent none.
+func (member OrganisationMember) DisplayName() string { return member.displayName }
+
+// UnmarshalJSON reads the member's fields and display_name.
+func (member *OrganisationMember) UnmarshalJSON(data []byte) error {
+	type plainMember OrganisationMember
+	var wire struct {
+		plainMember
+		DisplayName *string `json:"display_name"`
+	}
+	if decodeError := json.Unmarshal(data, &wire); decodeError != nil {
+		return decodeError
+	}
+	*member = OrganisationMember(wire.plainMember)
+	if wire.DisplayName != nil {
+		member.displayName = strings.TrimSpace(*wire.DisplayName)
+	}
+	return nil
 }
 
 // OrganisationFull mirrors the backend's OrganisationFull: the member list

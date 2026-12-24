@@ -27,6 +27,10 @@ type Credential struct {
 	InstallationID      *int    `json:"installation_id,omitempty"`
 	RepositorySelection *string `json:"repository_selection,omitempty"`
 	CoTenantCount       *int    `json:"co_tenant_count,omitempty"`
+	// GitLabURL is the GitLab instance a GitLab credential reaches. Nil when
+	// the platform does not say, which its listing does not today: a client
+	// cannot then tell a gitlab.com credential from a self-managed one.
+	GitLabURL *string `json:"gitlab_url,omitempty"`
 	// Scope and AuthMethod are answered for AWS credentials only: the
 	// onboarding scope the role was launched for (cost, provisioning,
 	// self_managed) and whether the credential is an access-key pair or an

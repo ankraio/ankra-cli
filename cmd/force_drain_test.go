@@ -200,6 +200,20 @@ func (m *forceDrainControlPlaneMock) record(provider, instanceType string, optio
 	}, nil
 }
 
+// The catalog reads answer the type the test sends, so the providers whose
+// instance type the CLI checks before sending reach their write too.
+func (m *forceDrainControlPlaneMock) ListAwsClusterInstanceTypes(clusterID string) (*client.AwsInstanceTypesCatalog, error) {
+	return &client.AwsInstanceTypesCatalog{InstanceTypes: []client.AwsInstanceType{{Name: "large"}}}, nil
+}
+
+func (m *forceDrainControlPlaneMock) ListUpcloudClusterPlans(ctx context.Context, clusterID string) ([]client.UpcloudPlan, error) {
+	return []client.UpcloudPlan{{Name: "large"}}, nil
+}
+
+func (m *forceDrainControlPlaneMock) ListAnkraCloudClusterPlans(clusterID string) (*client.AnkraCloudCatalogResult, error) {
+	return &client.AnkraCloudCatalogResult{Plans: []client.AnkraCloudPlan{{Name: "large"}}}, nil
+}
+
 func (m *forceDrainControlPlaneMock) ChangeHetznerControlPlaneInstanceType(clusterID, instanceType string, options client.ControlPlaneInstanceTypeOptions) (*client.ChangeControlPlaneInstanceTypeResult, error) {
 	return m.record("hetzner", instanceType, options)
 }
@@ -260,7 +274,11 @@ func findSetInstanceTypeCommand(t *testing.T, provider string) *cobra.Command {
 func TestControlPlaneSetInstanceTypePassesForceDrainThrough(t *testing.T) {
 	for _, provider := range controlPlaneProviderCommands {
 		for _, isForced := range []bool{false, true} {
-			arguments := []string{"cluster", provider, "control-plane", "set-instance-type", testClusterID, "large"}
+			instanceType := "large"
+			if provider == "morpheus" {
+				instanceType = "12"
+			}
+			arguments := []string{"cluster", provider, "control-plane", "set-instance-type", testClusterID, instanceType}
 			name := provider + "/unset"
 			if isForced {
 				arguments = append(arguments, "--force-drain")

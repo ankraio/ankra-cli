@@ -600,21 +600,26 @@ printed under each step, and merged into the steps in -o json|yaml output.`,
 			{Number: 6, WidthMin: 20},
 		})
 
+		errorsCutShort := []errorCutShort{}
 		for _, step := range detail.Steps {
-			errExcerpt := ""
+			shownError := ""
 			if step.ErrorExcerpt != nil {
-				errExcerpt = truncateString(*step.ErrorExcerpt, 80)
+				shownError = truncateString(*step.ErrorExcerpt, errorColumnLimit)
+				if shownError != *step.ErrorExcerpt {
+					errorsCutShort = append(errorsCutShort, errorCutShort{subject: step.ID + "  " + step.Name, text: *step.ErrorExcerpt})
+				}
 			}
 			t.AppendRow(table.Row{
 				step.ID,
 				step.Name,
 				renderColouredStatus(step.Status),
-				errExcerpt,
+				shownError,
 				formatOptionalTime(step.CreatedAt),
 				formatOptionalTime(step.UpdatedAt),
 			})
 		}
 		t.Render()
+		printErrorsCutShort(os.Stdout, errorsCutShort)
 		printExecutionStepDrift(detail)
 		if includeResults {
 			printExecutionStepResults(detail, resultsByStep)
@@ -837,6 +842,7 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 		{Number: 8, WidthMin: 20},
 	})
 
+	errorsCutShort := []errorCutShort{}
 	for _, run := range runs {
 		execution := run.execution
 		summary := fmt.Sprintf("%d/%d/%d",
@@ -844,9 +850,12 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 			execution.StepSummary.Failed,
 			execution.StepSummary.Running,
 		)
-		errExcerpt := ""
+		shownError := ""
 		if execution.ErrorExcerpt != nil {
-			errExcerpt = truncateString(*execution.ErrorExcerpt, 80)
+			shownError = truncateString(*execution.ErrorExcerpt, errorColumnLimit)
+			if shownError != *execution.ErrorExcerpt {
+				errorsCutShort = append(errorsCutShort, errorCutShort{subject: execution.ID + "  " + execution.DisplayName, text: *execution.ErrorExcerpt})
+			}
 		}
 		displayName := execution.DisplayName
 		if run.count > 1 {
@@ -858,13 +867,61 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 			renderColouredStatus(displayedExecutionStatus(execution, nil)),
 			renderAttention(execution),
 			summary,
-			errExcerpt,
+			shownError,
 			formatOptionalTime(run.earliest),
 			formatOptionalTime(run.latest),
 		})
 	}
 	t.Render()
+	printErrorsCutShort(os.Stdout, errorsCutShort)
 	printCollapsedExecutionsNotice(os.Stdout, runs)
+}
+
+// errorColumnLimit is how much of an error the Error column of the
+// executions and steps tables shows before cutting it short.
+const errorColumnLimit = 80
+
+// errorCutShort is one error a table cut short: the row it belongs to and
+// the whole text the platform sent.
+type errorCutShort struct {
+	subject string
+	text    string
+}
+
+// printErrorsCutShort prints, under a table, the whole text of every error
+// its Error column cut short, so the part that says what failed is readable
+// without -o json. Rows that failed with the same text are named together
+// and the text is printed once: a reconcile loop fails the same way every
+// time, and repeating it would bury the table.
+func printErrorsCutShort(out io.Writer, entries []errorCutShort) {
+	if len(entries) == 0 {
+		return
+	}
+	subjectsByText := map[string][]string{}
+	texts := []string{}
+	isCutByPlatform := false
+	for _, entry := range entries {
+		if _, isSeen := subjectsByText[entry.text]; !isSeen {
+			texts = append(texts, entry.text)
+		}
+		subjectsByText[entry.text] = append(subjectsByText[entry.text], entry.subject)
+		if strings.HasSuffix(entry.text, "…") {
+			isCutByPlatform = true
+		}
+	}
+	_, _ = fmt.Fprintln(out, "\nErrors the table cut short, in full:")
+	for _, errorText := range texts {
+		for _, subject := range subjectsByText[errorText] {
+			_, _ = fmt.Fprintf(out, "  %s\n", subject)
+		}
+		for _, line := range strings.Split(errorText, "\n") {
+			_, _ = fmt.Fprintf(out, "    %s\n", line)
+		}
+	}
+	if isCutByPlatform {
+		_, _ = fmt.Fprintln(out, "\nAn error ending in … is as much as the platform keeps of it. "+
+			"'ankra cluster operations steps <execution id> --results' prints what each step recorded.")
+	}
 }
 
 // printCollapsedExecutionsNotice says what the table folded away and names
@@ -956,6 +1013,27 @@ func printExecutionDetail(detail client.ExecutionDetail) {
 	)
 	fmt.Printf("  Created At: %s\n", formatOptionalTime(detail.Execution.CreatedAt))
 	fmt.Printf("  Updated At: %s\n", formatOptionalTime(detail.Execution.UpdatedAt))
+	printExecutionStepErrors(os.Stdout, detail.Steps)
+}
+
+// printExecutionStepErrors names each step that recorded an error, with the
+// whole text. The execution's own Error line carries only the first failing
+// step's, and does not say which step that was.
+func printExecutionStepErrors(out io.Writer, steps []client.ExecutionStep) {
+	hasHeading := false
+	for _, step := range steps {
+		if step.ErrorExcerpt == nil || strings.TrimSpace(*step.ErrorExcerpt) == "" {
+			continue
+		}
+		if !hasHeading {
+			_, _ = fmt.Fprintln(out, "  Step errors:")
+			hasHeading = true
+		}
+		_, _ = fmt.Fprintf(out, "    %s (%s):\n", step.Name, step.Status)
+		for _, line := range strings.Split(*step.ErrorExcerpt, "\n") {
+			_, _ = fmt.Fprintf(out, "      %s\n", line)
+		}
+	}
 }
 
 // executionInitiator says who started an execution, as far as the platform

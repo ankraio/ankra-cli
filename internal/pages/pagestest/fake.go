@@ -88,7 +88,49 @@ type Server struct {
 	accessBodies []map[string]any
 	// mintedPasswords counts the passwords the fake minted.
 	mintedPasswords int
+	// siteTransfers is what each site served this month and last; a site
+	// with none answers transfer null, as an unmetered platform does.
+	siteTransfers map[string]client.PagesSiteTransfer
+	// heldNames is the names another organisation deleted a site of, with
+	// when each is free again.
+	heldNames map[string]time.Time
+	// customDomainsEnabled switches adding and verifying hostnames on, as
+	// PAGES_CUSTOM_DOMAINS_ENABLED does; reportsDomainsSwitch makes the list
+	// say so in its enabled field.
+	customDomainsEnabled bool
+	reportsDomainsSwitch bool
+	// lacksDomainRoutes makes the fake a platform with no custom domain
+	// routes at all.
+	lacksDomainRoutes bool
+	// domains is each site's hostnames, in the order they were claimed.
+	domains map[string][]*fakeDomain
+	// publishedRecords is the hostnames whose TXT and routing records are in
+	// place.
+	publishedRecords map[string]bool
+	// domainBodies is every add request body, decoded as sent.
+	domainBodies []map[string]any
+	// sharing is the organisation's sharing state: grants, members, roles,
+	// projects and the Pages rules (sharing.go).
+	sharing sharingState
+	// deployFindings, while set, holds every deploy over them.
+	deployFindings []client.PagesFinding
 }
+
+// fakeDomain is one hostname a site claims.
+type fakeDomain struct {
+	hostname     string
+	created      time.Time
+	verified     *time.Time
+	lastChecked  *time.Time
+	checkMessage string
+}
+
+// The missing-record sentences a verification answers, as the platform words
+// them.
+const (
+	MissingTXTFormat     = "No TXT record _ankra-pages.%s with the value %s was found."
+	MissingRoutingFormat = "%s does not resolve. Point it at %s with a CNAME record."
+)
 
 // DefaultAccess is the audience the fake gives a site with no setting of its
 // own: the managed edge's default.
@@ -168,13 +210,19 @@ type fakeDeployment struct {
 	files    []client.PagesManifestFile
 	missing  map[string]int64
 	created  time.Time
+	// findings are what the deployment is, or was, held over.
+	findings []client.PagesFinding
+	// isStoredOnly is a deployment released without going live.
+	isStoredOnly bool
 }
 
 // New starts a fake, closed when the test ends.
 func New(t testing.TB) *Server {
 	t.Helper()
 	fake := &Server{sites: map[string]*fakeSite{}, blobs: map[string]int64{}, lostUploads: map[string]int{},
-		takenByOthers: map[string]bool{}, gitSources: map[string]client.PagesGitSource{}, unreadable: map[string]bool{}}
+		takenByOthers: map[string]bool{}, gitSources: map[string]client.PagesGitSource{}, unreadable: map[string]bool{},
+		siteTransfers: map[string]client.PagesSiteTransfer{}, heldNames: map[string]time.Time{},
+		domains: map[string][]*fakeDomain{}, publishedRecords: map[string]bool{}}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	fake.URL = fake.server.URL
 	t.Cleanup(fake.server.Close)
@@ -249,6 +297,89 @@ func (fake *Server) ReportTransfer(bytes int64) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.transferBytes = &bytes
+}
+
+// SetSiteTransfer makes the edges have reported the bytes the site served
+// this month and last.
+func (fake *Server) SetSiteTransfer(siteName string, thisMonth int64, lastMonth int64) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.siteTransfers[siteName] = client.PagesSiteTransfer{Month: TransferMonth, BytesServed: thisMonth,
+		PreviousMonth: TransferMonth.AddDate(0, -1, 0), PreviousMonthBytesServed: lastMonth}
+}
+
+// HoldName makes a site name one another organisation deleted a site of, held
+// until the moment given.
+func (fake *Server) HoldName(name string, until time.Time) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.heldNames[name] = until
+}
+
+// EnableCustomDomains switches adding and verifying hostnames on.
+func (fake *Server) EnableCustomDomains() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.customDomainsEnabled = true
+}
+
+// ReportCustomDomainsSwitch makes the domain list say in its enabled field
+// whether custom domains are on.
+func (fake *Server) ReportCustomDomainsSwitch() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.reportsDomainsSwitch = true
+}
+
+// LackDomainRoutes makes the fake a platform older than custom domains: the
+// domain routes answer 404 without a Pages code.
+func (fake *Server) LackDomainRoutes() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lacksDomainRoutes = true
+}
+
+// AddCustomDomain makes the site claim the hostname, verified or pending.
+func (fake *Server) AddCustomDomain(siteName string, hostname string, isVerified bool) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	domain := &fakeDomain{hostname: hostname, created: fake.clockLocked()}
+	if isVerified {
+		verified := fake.clockLocked()
+		domain.verified = &verified
+	}
+	fake.domains[siteName] = append(fake.domains[siteName], domain)
+}
+
+// PublishRecords puts the hostname's TXT and routing records in place, so
+// the next verification finds them.
+func (fake *Server) PublishRecords(hostname string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.publishedRecords[hostname] = true
+}
+
+// CustomDomains answers the site's hostnames with their status.
+func (fake *Server) CustomDomains(siteName string) map[string]string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	statuses := map[string]string{}
+	for _, domain := range fake.domains[siteName] {
+		statuses[domain.hostname] = domainStatus(domain)
+	}
+	return statuses
+}
+
+// DomainBodies answers every add request body, decoded as sent.
+func (fake *Server) DomainBodies() []map[string]any {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]map[string]any(nil), fake.domainBodies...)
+}
+
+// DomainToken is the ownership token the fake gives a hostname.
+func DomainToken(hostname string) string {
+	return "token-" + strings.ReplaceAll(hostname, ".", "-")
 }
 
 // ConfineToProject makes the caller a member or token held to one project.
@@ -434,7 +565,7 @@ func (fake *Server) insertDeploymentLocked(siteName string, alias string, status
 
 func (fake *Server) findDeploymentLocked(siteName string, deploymentID string) *fakeDeployment {
 	for _, deployment := range fake.deployments {
-		if deployment.id == deploymentID && deployment.siteName == siteName {
+		if strings.EqualFold(deployment.id, deploymentID) && deployment.siteName == siteName {
 			return deployment
 		}
 	}
@@ -453,6 +584,11 @@ func (fake *Server) siteView(site *fakeSite) map[string]any {
 		"is_taken_down": false, "created_at": site.created, "updated_at": site.created}
 	if !fake.lacksSiteAccess {
 		view["access"] = accessView(site)
+	}
+	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered {
+		view["transfer"] = transfer
+	} else {
+		view["transfer"] = nil
 	}
 	return view
 }
@@ -520,11 +656,19 @@ func (fake *Server) deploymentView(deployment *fakeDeployment, alias string) map
 		"status": deployment.status, "alias": deployment.alias, "source": deployment.source,
 		"file_count": len(deployment.files), "total_bytes": totalBytes, "url": "", "created_at": deployment.created,
 		"ready_at": nil, "upload_expires_at": nil}
-	if deployment.status == client.PagesDeploymentReady {
+	switch deployment.status {
+	case client.PagesDeploymentReady:
 		view["url"] = siteURL(deployment.siteName, alias)
 		view["ready_at"] = deployment.created
-	} else {
+	case client.PagesDeploymentHeld:
+	default:
 		view["upload_expires_at"] = deployment.created.Add(time.Hour)
+	}
+	if len(deployment.findings) > 0 {
+		view["hold"] = client.PagesHold{Reason: "secrets", Message: HoldMessage, Findings: deployment.findings}
+	}
+	if deployment.isStoredOnly {
+		view["unpublished_expires_at"] = deployment.created.Add(24 * time.Hour)
 	}
 	return view
 }
@@ -568,6 +712,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		fake.usage(writer)
 		return
 	}
+	if fake.serveSharing(writer, request) {
+		return
+	}
 	if !strings.HasPrefix(request.URL.Path, sitesPrefix) {
 		http.NotFound(writer, request)
 		return
@@ -598,6 +745,15 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "finalize" &&
 		request.Method == http.MethodPost:
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.finalize(writer, site, segments[2]) })
+	case len(segments) == 4 && segments[1] == "deployments" && segments[3] == "release" &&
+		request.Method == http.MethodPost:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.release(writer, request, site, segments[2]) })
+	case len(segments) == 3 && segments[1] == "deployments" && request.Method == http.MethodDelete:
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.erase(writer, site, segments[2]) })
+	case len(segments) >= 2 && segments[1] == "domains" && fake.lacksDomainRoutes:
+		http.NotFound(writer, request)
+	case len(segments) >= 2 && len(segments) <= 4 && segments[1] == "domains":
+		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveDomains(writer, request, site, segments[2:]) })
 	case len(segments) == 2 && segments[1] == "git":
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
 	case fake.lacksSiteAccess && len(segments) >= 2 && segments[1] == "access":
@@ -727,10 +883,13 @@ func (fake *Server) setAccess(writer http.ResponseWriter, request *http.Request,
 	var body client.PagesSiteAccessRequest
 	_ = json.Unmarshal(raw, &body)
 	switch {
+	case body.Mode == client.PagesAccessNamed && !fake.sharing.enabled:
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeSharingUnavailable, sharingUnavailableMessage, nil)
+		return
 	case body.Mode != client.PagesAccessPublic && body.Mode != client.PagesAccessOrganisation &&
-		body.Mode != client.PagesAccessPassword:
+		body.Mode != client.PagesAccessPassword && body.Mode != client.PagesAccessNamed:
 		writeProblem(writer, http.StatusBadRequest, client.PagesCodeAccessModeInvalid,
-			"mode must be public, organisation or password.", nil)
+			"mode must be public, organisation, password or named.", nil)
 		return
 	case (body.Password != "" || body.RotatePassword) && body.Mode != client.PagesAccessPassword:
 		writeProblem(writer, http.StatusBadRequest, client.PagesCodePasswordInvalid,
@@ -817,6 +976,13 @@ func (fake *Server) createSite(writer http.ResponseWriter, request *http.Request
 	}
 	if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil {
 		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+		return
+	}
+	if heldUntil, isHeld := fake.heldNames[body.Name]; isHeld {
+		writeJSON(writer, http.StatusConflict, map[string]any{"type": "about:blank", "status": http.StatusConflict,
+			"title": "That site name belonged to a site another organisation deleted.", "detail": client.PagesCodeSiteNameHeld,
+			"reason": client.PagesCodeSiteNameHeld, "code": client.PagesCodeSiteNameHeld,
+			"message": "That site name belonged to a site another organisation deleted.", "held_until": heldUntil})
 		return
 	}
 	if _, exists := fake.sites[body.Name]; exists || fake.takenByOthers[body.Name] {
@@ -918,6 +1084,10 @@ func (fake *Server) deployArchive(writer http.ResponseWriter, request *http.Requ
 	alias := aliasOf(request, "")
 	deployment := fake.insertDeploymentLocked(site.name, alias, client.PagesDeploymentReady,
 		request.URL.Query().Get("source"), files)
+	if fake.holdLocked(deployment) {
+		writeJSON(writer, http.StatusCreated, fake.deploymentView(deployment, alias))
+		return
+	}
 	site.moveAlias(alias, deployment.id)
 	writeJSON(writer, http.StatusCreated, fake.liveView(site, deployment, alias, accessFile))
 }
@@ -955,7 +1125,11 @@ func (fake *Server) createDeployment(writer http.ResponseWriter, request *http.R
 			"url": fake.URL + "/storage/" + hash + "?signature=made-up"})
 	}
 	view := fake.deploymentView(deployment, alias)
-	if len(missing) == 0 {
+	switch {
+	case len(missing) > 0:
+	case fake.holdLocked(deployment):
+		view = fake.deploymentView(deployment, alias)
+	default:
 		site.moveAlias(alias, deployment.id)
 		view = fake.liveView(site, deployment, alias, "")
 	}
@@ -986,6 +1160,10 @@ func (fake *Server) finalize(writer http.ResponseWriter, site *fakeSite, deploym
 		writeProblem(writer, http.StatusConflict, client.PagesCodeUploadsMissing, message, stillMissing)
 		return
 	}
+	if fake.holdLocked(deployment) {
+		writeJSON(writer, http.StatusOK, fake.deploymentView(deployment, deployment.alias))
+		return
+	}
 	deployment.status = client.PagesDeploymentReady
 	site.moveAlias(deployment.alias, deployment.id)
 	writeJSON(writer, http.StatusOK, fake.liveView(site, deployment, deployment.alias, ""))
@@ -1002,6 +1180,10 @@ func (fake *Server) setAlias(writer http.ResponseWriter, request *http.Request, 
 	deployment := fake.findDeploymentLocked(site.name, body.DeploymentID)
 	if deployment == nil {
 		writeProblem(writer, http.StatusNotFound, client.PagesCodeDeploymentNotFound, "Deployment not found.", nil)
+		return
+	}
+	if deployment.status == client.PagesDeploymentHeld {
+		writeProblem(writer, http.StatusConflict, client.PagesCodeDeploymentHeld, HoldMessage, nil)
 		return
 	}
 	if deployment.status != client.PagesDeploymentReady {
@@ -1136,4 +1318,149 @@ func sortedKeys(values map[string]int64) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func domainStatus(domain *fakeDomain) string {
+	if domain.verified != nil {
+		return client.PagesCustomDomainVerified
+	}
+	return client.PagesCustomDomainPending
+}
+
+// domainView is a hostname as the platform answers it: its ownership record,
+// and its routing record (an ALIAS for an apex domain).
+func domainView(site *fakeSite, domain *fakeDomain) map[string]any {
+	isApex := strings.Count(domain.hostname, ".") == 1
+	routingType := "CNAME"
+	if isApex {
+		routingType = "ALIAS"
+	}
+	view := map[string]any{"hostname": domain.hostname, "is_apex": isApex, "status": domainStatus(domain),
+		"url": "https://" + domain.hostname, "created_at": domain.created, "verified_at": domain.verified,
+		"last_checked_at": domain.lastChecked,
+		"dns_records": []map[string]string{
+			{"type": "TXT", "name": "_ankra-pages." + domain.hostname,
+				"value": "ankra-pages-verification=" + DomainToken(domain.hostname), "purpose": "ownership"},
+			{"type": routingType, "name": domain.hostname, "value": site.name + "." + Domain, "purpose": "routing"},
+		}}
+	if domain.checkMessage != "" {
+		view["last_check_message"] = domain.checkMessage
+	}
+	return view
+}
+
+func (fake *Server) findDomainLocked(siteName string, hostname string) (*fakeDomain, int) {
+	for index, domain := range fake.domains[siteName] {
+		if domain.hostname == hostname {
+			return domain, index
+		}
+	}
+	return nil, -1
+}
+
+// serveDomains answers a site's custom domain routes as the platform does:
+// adding and verifying answer pages_custom_domains_unavailable while custom
+// domains are off; listing and removing always work.
+func (fake *Server) serveDomains(writer http.ResponseWriter, request *http.Request, site *fakeSite, rest []string) {
+	unavailable := func() bool {
+		if fake.customDomainsEnabled {
+			return false
+		}
+		writeProblem(writer, http.StatusNotFound, client.PagesCodeCustomDomainsUnavailable,
+			"Custom domains are not available for Ankra Pages yet.", nil)
+		return true
+	}
+	switch {
+	case len(rest) == 0 && request.Method == http.MethodGet:
+		items := make([]map[string]any, 0, len(fake.domains[site.name]))
+		for _, domain := range fake.domains[site.name] {
+			items = append(items, domainView(site, domain))
+		}
+		document := map[string]any{"items": items}
+		if fake.reportsDomainsSwitch {
+			document["enabled"] = fake.customDomainsEnabled
+		}
+		writeJSON(writer, http.StatusOK, document)
+	case len(rest) == 0 && request.Method == http.MethodPost:
+		if unavailable() {
+			return
+		}
+		var body map[string]any
+		if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "The request body is not valid JSON.", nil)
+			return
+		}
+		fake.domainBodies = append(fake.domainBodies, body)
+		hostname, _ := body["hostname"].(string)
+		if !isASCIIHostname(hostname) {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeDomainInvalid,
+				"hostname must be a full domain name of letters, digits and hyphens, such as www.example.com; write an internationalised name in its xn-- form.", nil)
+			return
+		}
+		for _, domains := range fake.domains {
+			for _, domain := range domains {
+				if domain.hostname == hostname {
+					writeProblem(writer, http.StatusConflict, client.PagesCodeDomainClaimed,
+						"One of the organisation's sites already claims that hostname.", nil)
+					return
+				}
+			}
+		}
+		domain := &fakeDomain{hostname: hostname, created: fake.clockLocked()}
+		fake.domains[site.name] = append(fake.domains[site.name], domain)
+		writeJSON(writer, http.StatusCreated, domainView(site, domain))
+	case len(rest) == 2 && rest[1] == "verify" && request.Method == http.MethodPost:
+		if unavailable() {
+			return
+		}
+		domain, _ := fake.findDomainLocked(site.name, rest[0])
+		if domain == nil {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeDomainNotFound, "Custom domain not found.", nil)
+			return
+		}
+		checked := fake.clockLocked()
+		if domain.verified == nil && !fake.publishedRecords[domain.hostname] {
+			missing := []string{
+				fmt.Sprintf(MissingTXTFormat, domain.hostname, "ankra-pages-verification="+DomainToken(domain.hostname)),
+				fmt.Sprintf(MissingRoutingFormat, domain.hostname, site.name+"."+Domain),
+			}
+			domain.lastChecked, domain.checkMessage = &checked, strings.Join(missing, " ")
+			message := "The hostname is not verified yet: " + domain.checkMessage + " DNS changes can take a few minutes to appear."
+			writeJSON(writer, http.StatusConflict, map[string]any{"type": "about:blank", "title": message,
+				"status": http.StatusConflict, "detail": client.PagesCodeDomainNotVerified,
+				"reason": client.PagesCodeDomainNotVerified, "code": client.PagesCodeDomainNotVerified,
+				"message": message, "missing": missing})
+			return
+		}
+		if domain.verified == nil {
+			domain.verified, domain.lastChecked, domain.checkMessage = &checked, &checked, ""
+		}
+		writeJSON(writer, http.StatusOK, domainView(site, domain))
+	case len(rest) == 1 && request.Method == http.MethodDelete:
+		_, index := fake.findDomainLocked(site.name, rest[0])
+		if index < 0 {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeDomainNotFound, "Custom domain not found.", nil)
+			return
+		}
+		fake.domains[site.name] = append(fake.domains[site.name][:index], fake.domains[site.name][index+1:]...)
+		writer.WriteHeader(http.StatusNoContent)
+	default:
+		http.NotFound(writer, request)
+	}
+}
+
+// isASCIIHostname is the platform's shape check in brief: lowercase ASCII
+// letters, digits, hyphens and dots, with at least one dot.
+func isASCIIHostname(hostname string) bool {
+	if !strings.Contains(hostname, ".") {
+		return false
+	}
+	for _, character := range hostname {
+		isLetter := character >= 'a' && character <= 'z'
+		isDigit := character >= '0' && character <= '9'
+		if !isLetter && !isDigit && character != '-' && character != '.' {
+			return false
+		}
+	}
+	return true
 }

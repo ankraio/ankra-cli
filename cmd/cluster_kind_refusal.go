@@ -173,7 +173,8 @@ func providerKindError(cmd *cobra.Command, family providerFamily, typed string, 
 
 // sameCommandForKind names the equivalent command in the cluster's own
 // provider group (`ankra cluster ovh workers` for `ankra cluster hetzner
-// workers` on an OVH cluster), or "" when that group has no such command.
+// workers` on an OVH cluster), or the generic command that replaced it there.
+// "" when that group has no such command.
 func sameCommandForKind(cmd *cobra.Command, family providerFamily, kind string) string {
 	if _, known := providerFamilies[kind]; !known {
 		return ""
@@ -184,8 +185,11 @@ func sameCommandForKind(cmd *cobra.Command, family providerFamily, kind string) 
 	}
 	path[2] = kind
 	found, _, findError := cmd.Root().Find(path[1:])
-	if findError != nil || found == nil || found.CommandPath() != strings.Join(path, " ") || found.Deprecated != "" {
+	if findError != nil || found == nil || found.CommandPath() != strings.Join(path, " ") {
 		return ""
+	}
+	if found.Deprecated != "" {
+		return found.Annotations[genericReplacementAnnotation]
 	}
 	return found.CommandPath()
 }

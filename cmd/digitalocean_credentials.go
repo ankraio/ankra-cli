@@ -72,7 +72,7 @@ var digitaloceanCredListCmd = &cobra.Command{
 
 var digitaloceanCredCreateCmd = &cobra.Command{
 	Use:   "create",
-	Short: "Create an DigitalOcean API credential",
+	Short: "Create a DigitalOcean API credential",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("name")
 
