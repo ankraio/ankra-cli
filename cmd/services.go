@@ -324,6 +324,9 @@ type APIClient interface {
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
 	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
+	GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error)
+	ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error)
+	WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error
 	ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
@@ -340,6 +343,7 @@ type APIClient interface {
 	DisconnectPagesGitSource(ctx context.Context, siteName string) error
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
