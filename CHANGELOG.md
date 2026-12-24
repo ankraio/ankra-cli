@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.121.0 - 2026-12-24
+
 ### Added
 
 - **`ankra pipeline train enable --front-car-priority on|off` serves the car that can merge next ahead of the cars behind it.** Only the front car of a merge train can merge, and on a full CI pool it was held to the same step cap as every car testing behind it. On, the cars' steps are dispatched in train order and the front car may run more steps at once: the least of 16, a quarter of the CI pool's slots and the steps it has running or ready, never fewer than the cap every car has. A car keeps the steps it ran when it becomes the front car, and while main is red under `--red-main-mode` the car carrying main's fix is the front car. Off by default. `ankra pipeline train list` says which car is front, its step cap and why, and `-o json` carries `front_car`. Needs a platform with front car priority; an older one does not store the flag, and the command says so.
