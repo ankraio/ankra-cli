@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **You can pin the API certificate’s public key.** Set `ANKRA_API_SPKI_PINS` before starting the CLI to a comma-separated list of `sha256/<base64>` hashes of the leaf certificate’s DER SubjectPublicKeyInfo. Obtain the current and backup pins from your operator over a trusted channel, and add the next key before rotation. Pinning requires HTTPS, keeps normal certificate and hostname checks, and refuses requests on invalid settings or a mismatch. Leave the variable unset to use system trust alone. Pins apply to API clients, not separate presigned storage transfers.
+
 ## v0.121.0 - 2026-12-24
 
 ### Added

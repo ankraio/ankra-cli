@@ -66,7 +66,7 @@ func (c *Client) httpClientForAsyncWrite(wait bool) *http.Client {
 	waitBaseTransport := &http.Transport{
 		ResponseHeaderTimeout: 0,
 	}
-	waitTransport := &scopeOverrideTransport{base: waitBaseTransport, orgID: &c.orgOverride, projectID: &c.projectOverride, baseURL: &c.BaseURL}
+	waitTransport := &scopeOverrideTransport{base: pinAPITransport(waitBaseTransport), orgID: &c.orgOverride, projectID: &c.projectOverride, baseURL: &c.BaseURL}
 	return &http.Client{
 		Transport: waitTransport,
 	}

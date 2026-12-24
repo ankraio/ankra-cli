@@ -187,7 +187,7 @@ func guardedDefaultTransport() *requestPathGuardTransport {
 	if standard, isStandard := base.(*http.Transport); isStandard {
 		base = standard.Clone()
 	}
-	return &requestPathGuardTransport{base: base}
+	return &requestPathGuardTransport{base: pinAPITransport(base)}
 }
 
 // NewGuardedHTTPClient is an http.Client for the API built outside this

@@ -323,7 +323,7 @@ var workspaceStreamIdleTimeout = 90 * time.Second
 // the offsets it has), and the retry warnings would land in the run's stderr.
 func (c *Client) workspaceStreamHTTP() *http.Client {
 	return &http.Client{Transport: &scopeOverrideTransport{
-		base:      &http.Transport{ResponseHeaderTimeout: 30 * time.Second},
+		base:      pinAPITransport(&http.Transport{ResponseHeaderTimeout: 30 * time.Second}),
 		orgID:     &c.orgOverride,
 		projectID: &c.projectOverride,
 		baseURL:   &c.BaseURL,

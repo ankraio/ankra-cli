@@ -152,7 +152,7 @@ func New(token, baseURL string) *Client {
 	// retry loop so every attempt carries them.
 	sharedTransport := &scopeOverrideTransport{
 		base: &tokenExpiryTransport{
-			base:    &retryTransport{base: sharedBase},
+			base:    &retryTransport{base: pinAPITransport(sharedBase)},
 			warning: c.tokenExpiryWarning,
 		},
 		orgID:               &c.orgOverride,
@@ -245,7 +245,7 @@ func (c *Client) httpClientForSlowWrite() *http.Client {
 		ResponseHeaderTimeout: 0,
 	}
 	slowWriteTransport := &scopeOverrideTransport{
-		base:                &tokenExpiryTransport{base: slowWriteBase, warning: c.tokenExpiryWarning},
+		base:                &tokenExpiryTransport{base: pinAPITransport(slowWriteBase), warning: c.tokenExpiryWarning},
 		orgID:               &c.orgOverride,
 		projectID:           &c.projectOverride,
 		baseURL:             &c.BaseURL,
