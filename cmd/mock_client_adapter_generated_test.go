@@ -4556,6 +4556,14 @@ func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2
 	}
 	return baseMock{}.GetPagesSiteHistory(a0, a1, a2)
 }
+func (m mockClientAdapter) GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error)
+	}); ok {
+		return target.GetPagesSiteTraffic(a0, a1, a2)
+	}
+	return baseMock{}.GetPagesSiteTraffic(a0, a1, a2)
+}
 func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
 	if target, ok := m.target.(interface {
 		GetPagesUsage(a0 context.Context) (*client.PagesUsage, error)
@@ -7059,6 +7067,14 @@ func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSite
 		return target.ListPagesSites(a0)
 	}
 	return baseMock{}.ListPagesSites(a0)
+}
+func (m mockClientAdapter) ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error)
+	}); ok {
+		return target.ListPagesTraffic(a0, a1)
+	}
+	return baseMock{}.ListPagesTraffic(a0, a1)
 }
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
@@ -11743,6 +11759,14 @@ func (m mockClientAdapter) WithdrawStackProfileSuggestion(a0 context.Context, a1
 		return target.WithdrawStackProfileSuggestion(a0, a1, a2)
 	}
 	return baseMock{}.WithdrawStackProfileSuggestion(a0, a1, a2)
+}
+func (m mockClientAdapter) WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error {
+	if target, ok := m.target.(interface {
+		WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error
+	}); ok {
+		return target.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
+	}
+	return baseMock{}.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
 }
 
 var _ interface {

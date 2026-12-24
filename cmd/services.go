@@ -324,6 +324,9 @@ type APIClient interface {
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
 	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
+	GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error)
+	ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error)
+	WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error
 	ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)

@@ -95,6 +95,8 @@ type Server struct {
 	// siteTransfers is what each site served this month and last; a site
 	// with none answers transfer null, as an unmetered platform does.
 	siteTransfers map[string]client.PagesSiteTransfer
+	// traffic is the visits the fake counted (traffic.go).
+	traffic trafficState
 	// heldNames is the names another organisation deleted a site of, with
 	// when each is free again.
 	heldNames map[string]time.Time
@@ -806,6 +808,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	}
 	if request.URL.Path == usagePath && request.Method == http.MethodGet {
 		fake.usage(writer)
+		return
+	}
+	if fake.serveTraffic(writer, request) {
 		return
 	}
 	if fake.serveSharing(writer, request) {
