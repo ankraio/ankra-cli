@@ -1466,6 +1466,14 @@ func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, reque
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error) {
 	return nil, errors.New("not implemented")
 }

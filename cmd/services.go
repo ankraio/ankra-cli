@@ -344,6 +344,8 @@ type APIClient interface {
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
 	SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error)
+	GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error)
+	SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)

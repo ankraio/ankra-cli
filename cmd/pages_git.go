@@ -29,9 +29,9 @@ pull request naming the address. Pull requests from forks never deploy.
 
 Every deploy runs as the member who connected the repository. Ankra's GitHub
 App must be able to read it.`,
-	Example: `  ankra pages git connect docs --repository acme/handbook --root site
-  ankra pages git show docs
-  ankra pages git disconnect docs`,
+	Example: `  ankra pages git connect handbook --repository acme/handbook --root site
+  ankra pages git show handbook
+  ankra pages git disconnect handbook`,
 }
 
 var pagesGitConnectCmd = &cobra.Command{
@@ -49,9 +49,9 @@ Connecting deploys nothing; the next push does. Every deploy from the
 repository runs as you: if you lose the right to deploy the site, pushes stop
 deploying until someone who has it connects the repository again. A service
 token cannot connect a repository, because it is not a member to deploy as.`,
-	Example: `  ankra pages git connect docs --repository acme/handbook
-  ankra pages git connect docs --repository https://github.com/acme/handbook --branch trunk --root public
-  ankra pages git connect docs --repository acme/handbook --previews=false`,
+	Example: `  ankra pages git connect handbook --repository acme/handbook
+  ankra pages git connect handbook --repository https://github.com/acme/handbook --branch trunk --root public
+  ankra pages git connect handbook --repository acme/handbook --previews=false`,
 	Args: cobra.ExactArgs(1),
 	RunE: runPagesGitConnect,
 }
@@ -60,8 +60,8 @@ var pagesGitShowCmd = &cobra.Command{
 	Use:     "show <site>",
 	Aliases: []string{"get"},
 	Short:   "Show the repository a site deploys from",
-	Example: `  ankra pages git show docs
-  ankra pages git show docs -o json`,
+	Example: `  ankra pages git show handbook
+  ankra pages git show handbook -o json`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -86,8 +86,8 @@ var pagesGitDisconnectCmd = &cobra.Command{
 	Short: "Stop a site deploying from its repository",
 	Long: `Stop the site deploying from its repository. Its deployments and aliases stay,
 and production keeps serving what it serves now.`,
-	Example: `  ankra pages git disconnect docs
-  ankra pages git disconnect docs --yes`,
+	Example: `  ankra pages git disconnect handbook
+  ankra pages git disconnect handbook --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		siteName := args[0]

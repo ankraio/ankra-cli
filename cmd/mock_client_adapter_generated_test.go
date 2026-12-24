@@ -4548,6 +4548,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
 }
+func (m mockClientAdapter) GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.GetPagesSiteHeaders(a0, a1)
+	}
+	return baseMock{}.GetPagesSiteHeaders(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error)
@@ -9817,6 +9825,14 @@ func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 
 		return target.SetPagesSiteAccess(a0, a1, a2)
 	}
 	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.SetPagesSiteHeaders(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteHeaders(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error) {
 	if target, ok := m.target.(interface {

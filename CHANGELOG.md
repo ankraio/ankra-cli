@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
+
+### Fixed
+
+- **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.
+- **The help of every `ankra pages` command uses a site name you can have.** The examples named a site `docs`, which Ankra Pages keeps for itself, so a copied example answered that there is no such site.
+
 ## v0.121.0 - 2026-12-24
 
 ### Added

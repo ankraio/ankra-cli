@@ -88,6 +88,11 @@ type Server struct {
 	// lacksSiteNetworks makes the fake a platform older than networks of a
 	// site's own.
 	lacksSiteNetworks bool
+	// lacksSiteHeaders makes the fake a platform older than settings for what
+	// browsers and search engines are told of a site.
+	lacksSiteHeaders bool
+	// headerChanges is the body of every change of a site's headers, as sent.
+	headerChanges []string
 	// accessBodies is every access request body, decoded as sent.
 	accessBodies []map[string]any
 	// mintedPasswords counts the passwords the fake minted.
@@ -169,6 +174,9 @@ type fakeSite struct {
 	unknownAccess bool
 	// networks is the site's own list of networks it opens from.
 	networks []string
+	// headers is what browsers and search engines are told of the site; nil
+	// for a site nobody changed.
+	headers *client.PagesSiteHeaders
 }
 
 // siteAccess is a site's own access setting.
@@ -305,6 +313,66 @@ func (fake *Server) SetSiteNetworks(siteName string, networks ...string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.sites[siteName].networks = networks
+}
+
+// LackSiteHeaders makes the fake a platform older than settings for what
+// browsers and search engines are told of a site: its headers routes answer 404
+// without a Pages code.
+func (fake *Server) LackSiteHeaders() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lacksSiteHeaders = true
+}
+
+// SetSiteHeaders gives the site the headers the fake answers.
+func (fake *Server) SetSiteHeaders(siteName string, headers client.PagesSiteHeaders) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sites[siteName].headers = &headers
+}
+
+// HeaderChanges answers the body of every change of a site's headers, in order.
+func (fake *Server) HeaderChanges() []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string(nil), fake.headerChanges...)
+}
+
+// siteHeaders reads the site's headers, or changes the settings a PUT names as
+// cluster SetSiteHeaders does: a setting left out is kept, and a body that
+// names none is refused.
+func (fake *Server) siteHeaders(writer http.ResponseWriter, request *http.Request, siteName string) {
+	var body struct {
+		IsIndexingAllowed *bool `json:"is_indexing_allowed"`
+		IsFramingAllowed  *bool `json:"is_framing_allowed"`
+	}
+	if request.Method == http.MethodPut {
+		content, _ := io.ReadAll(request.Body)
+		fake.headerChanges = append(fake.headerChanges, strings.TrimSpace(string(content)))
+		decodeError := json.Unmarshal(content, &body)
+		if decodeError != nil || (body.IsIndexingAllowed == nil && body.IsFramingAllowed == nil) {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest,
+				"Send is_indexing_allowed, is_framing_allowed, or both.", nil)
+			return
+		}
+	}
+	fake.withSite(writer, siteName, func(site *fakeSite) {
+		if site.headers == nil {
+			site.headers = &client.PagesSiteHeaders{IsIndexingAllowed: true, IndexingBlockedBy: []string{},
+				LiveVersion: client.PagesLiveVersionHeaders{State: client.PagesLiveHeadersNone, Headers: []client.PagesFileHeader{}}}
+		}
+		if body.IsIndexingAllowed != nil {
+			site.headers.IsIndexingAllowed = *body.IsIndexingAllowed
+			site.headers.IndexingBlockedBy = []string{}
+			if !*body.IsIndexingAllowed {
+				site.headers.IndexingBlockedBy = []string{client.PagesIndexingBlockedBySite}
+			}
+		}
+		if body.IsFramingAllowed != nil {
+			site.headers.IsFramingAllowed = *body.IsFramingAllowed
+		}
+		writeJSON(writer, http.StatusOK, site.headers)
+	})
 }
 
 // setNetworks sets the site's own networks as cluster SetSiteNetworks does:
@@ -857,6 +925,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveDomains(writer, request, site, segments[2:]) })
 	case len(segments) == 2 && segments[1] == "git":
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
+	case len(segments) == 2 && segments[1] == "headers" && !fake.lacksSiteHeaders &&
+		(request.Method == http.MethodGet || request.Method == http.MethodPut):
+		fake.siteHeaders(writer, request, segments[0])
 	case len(segments) == 2 && segments[1] == "networks" && request.Method == http.MethodPut &&
 		!fake.lacksSiteNetworks && !fake.lacksSiteAccess:
 		fake.setNetworks(writer, request, segments[0])

@@ -31,18 +31,18 @@ var pagesCmd = &cobra.Command{
 	Long: `Deploy a folder, a single file or a zip as a static site at
 https://<site>.<pages domain>, and manage the sites of your organisation.
 
-  ankra pages deploy ./dist --site docs
+  ankra pages deploy ./dist --site handbook
   ankra pages deploy report.html
-  ankra pages deployments docs
-  ankra pages rollback docs
-  ankra pages access docs organisation
-  ankra pages domains add docs www.example.com
+  ankra pages deployments handbook
+  ankra pages rollback handbook
+  ankra pages access handbook organisation
+  ankra pages domains add handbook www.example.com
 
 Every deploy is kept. An alias names the deployment it serves: production
 answers at the site's own address, any other alias at
 https://<alias>--<site>.<pages domain>. Deploy with --alias preview to try a
-change, then 'ankra pages promote docs --from preview' to put it live, and
-'ankra pages rollback docs' to go back. 'ankra pages erase' deletes one for good.
+change, then 'ankra pages promote handbook --from preview' to put it live, and
+'ankra pages rollback handbook' to go back. 'ankra pages erase' deletes one for good.
 
 A deploy whose files carry what looks like a credential is held: it is stored
 and served nowhere until it is released with 'ankra pages release'. Releasing
@@ -105,8 +105,8 @@ anyway with 'ankra pages release'.
 The address is printed last, on its own line, so scripts can take the final
 line of output; with -o json the deployment is printed as a JSON document
 instead.`,
-	Example: `  ankra pages deploy ./dist --site docs
-  ankra pages deploy ./dist --site docs --alias preview
+	Example: `  ankra pages deploy ./dist --site handbook
+  ankra pages deploy ./dist --site handbook --alias preview
   ankra pages deploy ./dist --site handbook --access organisation
   ankra pages deploy report.html
   URL=$(ankra pages deploy site.zip --site handbook | tail -n 1)`,
@@ -154,7 +154,7 @@ month and last month, and the deployment each of its aliases serves.
 Served bytes are a lower bound, as the Pages edges have reported them so far.
 On a platform where no edge reports what it serves they show as "not
 measured", which is not zero.`,
-	Example: `  ankra pages get docs`,
+	Example: `  ankra pages get handbook`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -180,8 +180,8 @@ var pagesDeploymentsCmd = &cobra.Command{
 	Long: `List a site's newest deployments, newest first, with the aliases that
 serve each one now. ALIAS is the alias a deployment was made for; SERVING is
 where it is live.`,
-	Example: `  ankra pages deployments docs
-  ankra pages deployments docs --limit 100`,
+	Example: `  ankra pages deployments handbook
+  ankra pages deployments handbook --limit 100`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -221,8 +221,8 @@ deployment it served before that move, whether the move was a deploy, a
 'promote', a --to or another rollback. So a second rollback undoes the first.
 --to names any ready deployment of the site instead ('ankra pages
 deployments' lists them).`,
-	Example: `  ankra pages rollback docs
-  ankra pages rollback docs --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
+	Example: `  ankra pages rollback handbook
+  ankra pages rollback handbook --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -273,8 +273,8 @@ var pagesPromoteCmd = &cobra.Command{
 	Short: "Put the deployment an alias serves live in production",
 	Long: `Point the site's production alias at the deployment another alias serves
 now, and print the production address. The other alias keeps serving it.`,
-	Example: `  ankra pages deploy ./dist --site docs --alias preview
-  ankra pages promote docs --from preview`,
+	Example: `  ankra pages deploy ./dist --site handbook --alias preview
+  ankra pages promote handbook --from preview`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -322,8 +322,8 @@ var pagesDeleteCmd = &cobra.Command{
 serving at once. Your organisation can take the name again at any time. For
 30 days no other organisation can, so for that time a link to the deleted site
 cannot open another organisation's page.`,
-	Example: `  ankra pages delete docs
-  ankra pages delete docs --yes`,
+	Example: `  ankra pages delete handbook
+  ankra pages delete handbook --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		siteName := args[0]
@@ -577,6 +577,8 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
 	case client.PagesCodeAccessNotAvailable:
 		return fmt.Errorf("%s: this Ankra platform cannot show or set who can open a site yet; it needs the platform update that adds site access settings. Until then the _access file of each deploy decides", action)
+	case client.PagesCodeHeadersNotAvailable:
+		return fmt.Errorf("%s: this Ankra platform has no settings for it yet", action)
 	case client.PagesCodeNetworksNotAvailable:
 		return fmt.Errorf("%s: this Ankra platform cannot hold a site to networks of its own yet", action)
 	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid, client.PagesCodeNetworksInvalid:

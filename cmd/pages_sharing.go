@@ -95,13 +95,13 @@ Ankra emails each member and guest shared with a link to the site, unless
 they stopped these emails, and the command says when an email did not go; a
 group, role, project or domain is emailed to nobody. Sharing needs the
 permission to deploy the site.`,
-	Example: `  ankra pages share docs ada@example.com
-  ankra pages share docs role:admin project:Marketing
-  ankra pages share docs ada@example.com --until 2026-12-31
-  ankra pages share docs group:Finance
-  ankra pages share docs guest:pat@partner.example --until 2027-01-31
-  ankra pages share docs @partner.example --until 2027-01-31 --yes
-  ankra pages share docs role:viewer -o json`,
+	Example: `  ankra pages share handbook ada@example.com
+  ankra pages share handbook role:admin project:Marketing
+  ankra pages share handbook ada@example.com --until 2026-12-31
+  ankra pages share handbook group:Finance
+  ankra pages share handbook guest:pat@partner.example --until 2027-01-31
+  ankra pages share handbook @partner.example --until 2027-01-31 --yes
+  ankra pages share handbook role:viewer -o json`,
 	Args: cobra.RangeArgs(2, pagesMaxShareSubjects+1),
 	RunE: runPagesShare,
 }
@@ -128,10 +128,10 @@ nothing is removed (exit 8) and the grants are named by id.
 
 The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
-	Example: `  ankra pages unshare docs ada@example.com
-  ankra pages unshare docs role:admin --yes
-  ankra pages unshare docs guest:pat@partner.example --yes
-  ankra pages unshare docs 0b7c4d92-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
+	Example: `  ankra pages unshare handbook ada@example.com
+  ankra pages unshare handbook role:admin --yes
+  ankra pages unshare handbook guest:pat@partner.example --yes
+  ankra pages unshare handbook 0b7c4d92-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesUnshare,
 }
@@ -151,9 +151,9 @@ lines of the site's History.
 Reading needs the permission to read the site. Addresses of members are shown
 to people who may list the organisation's members, and guests' addresses to
 people who may share the site; others see names, or "A guest".`,
-	Example: `  ankra pages sharing docs
-  ankra pages sharing docs --history 0
-  ankra pages sharing docs -o json`,
+	Example: `  ankra pages sharing handbook
+  ankra pages sharing handbook --history 0
+  ankra pages sharing handbook -o json`,
 	Args: cobra.ExactArgs(1),
 	RunE: runPagesSharing,
 }
@@ -982,6 +982,9 @@ func pagesHistoryWhat(item client.PagesHistoryItem) string {
 	if item.Action == pagesHistoryNetworksChanged {
 		return fmt.Sprintf("%s: %s -> %s", what, pagesHistoryNetworks(item.From), pagesHistoryNetworks(item.To))
 	}
+	if item.Action == pagesHistoryHeadersChanged {
+		return fmt.Sprintf("%s: %s -> %s", what, pagesHistoryHeaders(item.From), pagesHistoryHeaders(item.To))
+	}
 	if item.From != nil || item.To != nil {
 		what += fmt.Sprintf(": %s -> %s", pagesHistoryValue(item.From), pagesHistoryValue(item.To))
 	}
@@ -994,6 +997,28 @@ const pagesHistoryMovedToProject = "move_to_project"
 // pagesHistoryNetworksChanged is the action of a change of the networks a
 // site opens from.
 const pagesHistoryNetworksChanged = "pages.networks_changed"
+
+// pagesHistoryHeadersChanged is the action of a change of what browsers and
+// search engines are told of a site.
+const pagesHistoryHeadersChanged = "pages.headers_changed"
+
+// pagesHistoryHeaders is one side of such a change, in the words of 'pages
+// headers'. A side in another shape is printed as it came.
+func pagesHistoryHeaders(value any) string {
+	settings, isSettings := value.(map[string]any)
+	isIndexingAllowed, hasIndexing := settings["is_indexing_allowed"].(bool)
+	isFramingAllowed, hasFraming := settings["is_framing_allowed"].(bool)
+	if !isSettings || !hasIndexing || !hasFraming {
+		return pagesHistoryValue(value)
+	}
+	word := func(isAllowed bool) string {
+		if isAllowed {
+			return pagesHeadersAllow
+		}
+		return pagesHeadersBlock
+	}
+	return fmt.Sprintf("search engines %s, frames %s", word(isIndexingAllowed), word(isFramingAllowed))
+}
 
 // pagesHistoryNetworks is one side of such a change; a site with no list
 // opened from anywhere.
