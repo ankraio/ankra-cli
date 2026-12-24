@@ -47,7 +47,7 @@ came from and their devices are never counted. "-" means a figure is not known
 or not shown, which is not zero.
 
 --csv writes the page views of every page on every day, to save or to open in
-a spreadsheet. -o json carries every day and the whole of each list.`,
+a spreadsheet. -o json carries every day and longer lists.`,
 	Example: `  ankra pages traffic
   ankra pages traffic docs
   ankra pages traffic docs --days 90 -o json
@@ -93,7 +93,10 @@ func runPagesTraffic(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	if asCSV {
-		if exportError := apiClient.WritePagesSiteTrafficCSV(ctx, args[0], days, cmd.OutOrStdout()); exportError != nil {
+		// A year of a large site takes longer than pagesRequestTimeout over a
+		// slow connection; the client bounds the download.
+		if exportError := apiClient.WritePagesSiteTrafficCSV(cmd.Context(), args[0], days,
+			cmd.OutOrStdout()); exportError != nil {
 			return pagesTrafficError(args[0], exportError)
 		}
 		return nil
@@ -225,13 +228,23 @@ func renderPagesTrafficNotes(out io.Writer, traffic *client.PagesSiteTraffic) {
 		_, _ = fmt.Fprintf(out, "Without today: %s visits, against %s in the same days before.\n",
 			pagesTrafficCount(withoutToday), pagesTrafficCount(traffic.Previous.Visits))
 	}
+	unknownDays := 0
+	for _, visits := range dailyVisits {
+		if visits == nil {
+			unknownDays++
+		}
+	}
+	if traffic.CountedSince != nil && unknownDays > 0 {
+		_, _ = fmt.Fprintf(out, "%d of the %d days are not known or not shown, and the figures leave them out.\n",
+			unknownDays, len(traffic.Daily))
+	}
 	switch {
+	case traffic.CountedSince == nil:
+		_, _ = fmt.Fprintln(out, "Nothing has been counted yet.")
 	case traffic.IsLimited && traffic.ShownThrough != nil:
 		_, _ = fmt.Fprintf(out, "The site is limited, so a day is shown on the third day after it and only with at "+
 			"least %d visits. The latest day that can show is %s.\n", traffic.MinimumVisits,
 			pagesTrafficDate(*traffic.ShownThrough))
-	case traffic.CountedSince == nil:
-		_, _ = fmt.Fprintln(out, "Nothing has been counted yet.")
 	}
 	if traffic.CountedSince != nil && *traffic.CountedSince > traffic.From {
 		_, _ = fmt.Fprintf(out, "Counted since %s.\n", pagesTrafficDate(*traffic.CountedSince))
@@ -250,7 +263,7 @@ func renderPagesTrafficRows(out io.Writer, header table.Row, rows []table.Row) {
 	writer.AppendRows(rows[:min(len(rows), pagesTrafficRows)])
 	writer.Render()
 	if left := len(rows) - pagesTrafficRows; left > 0 {
-		_, _ = fmt.Fprintf(out, "%d more; -o json lists them all.\n", left)
+		_, _ = fmt.Fprintf(out, "%d more; -o json has them.\n", left)
 	}
 }
 

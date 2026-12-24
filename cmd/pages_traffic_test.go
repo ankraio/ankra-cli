@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +64,7 @@ func TestPagesTrafficShowsASite(t *testing.T) {
 			t.Errorf("missing %q\n%s", sentence, stdout)
 		}
 	}
-	for _, sentence := range []string{"limited", "Nothing has been counted", "Counted since"} {
+	for _, sentence := range []string{"limited", "Nothing has been counted", "Counted since", "not known or not shown"} {
 		if strings.Contains(stdout, sentence) {
 			t.Errorf("says %q of a public site counted since before the period\n%s", sentence, stdout)
 		}
@@ -89,7 +91,7 @@ func TestPagesTrafficOfALimitedSiteSaysWhatIsNotShown(t *testing.T) {
 		}
 	}
 	for _, sentence := range []string{"at least 5 visits. The latest day that can show is 21 Dec 2026.",
-		"Counted since 20 Dec 2026."} {
+		"Counted since 20 Dec 2026.", "2 of the 2 days are not known or not shown"} {
 		if !strings.Contains(stdout, sentence) {
 			t.Errorf("missing %q\n%s", sentence, stdout)
 		}
@@ -137,7 +139,7 @@ func TestPagesTrafficSaysHowManyRowsItLeftOut(t *testing.T) {
 		t.Fatal(runError)
 	}
 	if !strings.Contains(stdout, "/page-09") || strings.Contains(stdout, "/page-10") ||
-		!strings.Contains(stdout, "3 more; -o json lists them all.") {
+		!strings.Contains(stdout, "3 more; -o json has them.") {
 		t.Errorf("want ten pages and the number left out\n%s", stdout)
 	}
 }
@@ -194,6 +196,44 @@ func TestPagesTrafficWritesTheCSVAsItComes(t *testing.T) {
 	}
 	if stdout != export.String() {
 		t.Errorf("%d bytes written, want all %d as they came", len(stdout), export.Len())
+	}
+}
+
+// A download cut off on the way fails, and says that the file it was written to
+// is not complete.
+func TestPagesTrafficFailsOnACutCSV(t *testing.T) {
+	platform := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		writer.Header().Set("Content-Length", "1000")
+		_, _ = writer.Write([]byte("day,page,page_views\n"))
+	}))
+	defer platform.Close()
+	fake := pagestest.New(t)
+	fake.URL = platform.URL
+	stdout, _, runError := runPages(t, fake, "", "traffic", "docs", "--csv")
+	if runError == nil || !strings.Contains(runError.Error(), "not complete") || exitCodeFor(runError) != exitError {
+		t.Errorf("error = %v after %q, want one that says the file is not complete", runError, stdout)
+	}
+}
+
+// Without the days before to compare with, the command compares with nothing;
+// a site nothing was counted of says so, limited or not.
+func TestPagesTrafficSaysOnlyWhatIsKnown(t *testing.T) {
+	uncompared, uncounted := publicSiteTraffic(), publicSiteTraffic()
+	uncompared.Previous = nil
+	uncounted.CountedSince, uncounted.IsLimited, uncounted.ShownThrough = nil, true, trafficDay("2026-12-21")
+	for name, testCase := range map[string]struct {
+		traffic client.PagesSiteTraffic
+		says    string
+		isSaid  bool
+	}{"no days before": {uncompared, "Without today", false},
+		"nothing counted": {uncounted, "Nothing has been counted yet.", true}} {
+		fake := pagestest.New(t)
+		fake.CountTraffic(testCase.traffic, "")
+		stdout, _, runError := runPages(t, fake, "", "traffic", "docs")
+		if runError != nil || strings.Contains(stdout, testCase.says) != testCase.isSaid {
+			t.Errorf("%s: %v\n%s", name, runError, stdout)
+		}
 	}
 }
 

@@ -173,7 +173,8 @@ func (c *Client) ListPagesTraffic(ctx context.Context, days int) (*PagesTrafficL
 // WritePagesSiteTrafficCSV writes the page views of every page on every day to
 // out as the platform sends them. It copies the answer instead of reading it
 // whole: a year of a large site is larger than one JSON answer may be, and the
-// shared reader cuts such an answer off without a word.
+// shared reader cuts such an answer off without a word. A download that ends
+// early is an error, with what came already written.
 func (c *Client) WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error {
 	request, requestError := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.pagesSiteURL(siteName)+"/traffic/export"+pagesTrafficQuery(days), nil)
@@ -195,7 +196,7 @@ func (c *Client) WritePagesSiteTrafficCSV(ctx context.Context, siteName string, 
 		return pagesErrorFromResponse(response.StatusCode, body)
 	}
 	if _, copyError := io.Copy(out, response.Body); copyError != nil {
-		return fmt.Errorf("the download stopped before its end: %w", copyError)
+		return fmt.Errorf("the download stopped before its end, so what was written is not complete: %w", copyError)
 	}
 	return nil
 }
