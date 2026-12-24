@@ -385,7 +385,7 @@ deploy:
     - git commit -am "deploy my-app ${TAG}" && git push
 ```
 
-Optional verification afterwards with a scoped token: install the CLI on the runner and run
+Optional verification afterwards with a scoped token, on a runner image that has the Ankra CLI:
 `ankra cluster operations list --cluster prod` with `ANKRA_API_TOKEN` set. Encrypt any secret that
 lands in the GitOps repo with SOPS (`ankra-sops-secrets`).
 
