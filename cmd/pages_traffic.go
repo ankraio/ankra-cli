@@ -7,10 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
-	"unicode"
 
 	"ankra/internal/client"
 
@@ -192,26 +189,26 @@ func renderPagesSiteTraffic(out io.Writer, traffic *client.PagesSiteTraffic) {
 
 	pages := make([]table.Row, 0, len(traffic.Pages))
 	for _, page := range traffic.Pages {
-		pages = append(pages, table.Row{pagesTrafficText(page.Path), pagesTrafficCount(&page.Views)})
+		pages = append(pages, table.Row{pagesTerminalText(page.Path), pagesTrafficCount(&page.Views)})
 	}
 	renderPagesTrafficRows(out, table.Row{"PAGE", "VIEWS"}, pages)
 	sources := make([]table.Row, 0, len(traffic.Sources))
 	for _, source := range traffic.Sources {
-		sources = append(sources, table.Row{pagesTrafficText(source.Source), pagesTrafficCount(&source.Visits)})
+		sources = append(sources, table.Row{pagesTerminalText(source.Source), pagesTrafficCount(&source.Visits)})
 	}
 	renderPagesTrafficRows(out, table.Row{"CAME FROM", "VISITS"}, sources)
 	devices := make([]table.Row, 0, len(traffic.Devices))
 	for _, device := range traffic.Devices {
-		devices = append(devices, table.Row{pagesTrafficText(device.Device), pagesTrafficCount(&device.Visits)})
+		devices = append(devices, table.Row{pagesTerminalText(device.Device), pagesTrafficCount(&device.Visits)})
 	}
 	renderPagesTrafficRows(out, table.Row{"DEVICE", "VISITS"}, devices)
 	missing := make([]table.Row, 0, len(traffic.Missing))
 	for _, page := range traffic.Missing {
 		linkedFrom := pagesTrafficNotKnown
 		if page.LinkedFrom != nil {
-			linkedFrom = pagesTrafficText(*page.LinkedFrom)
+			linkedFrom = pagesTerminalText(*page.LinkedFrom)
 		}
-		missing = append(missing, table.Row{pagesTrafficText(page.Path), pagesTrafficCount(&page.Times), linkedFrom})
+		missing = append(missing, table.Row{pagesTerminalText(page.Path), pagesTrafficCount(&page.Times), linkedFrom})
 	}
 	renderPagesTrafficRows(out, table.Row{"NOT FOUND", "TIMES", "LINKED FROM"}, missing)
 }
@@ -235,7 +232,7 @@ func renderPagesTrafficNotes(out io.Writer, traffic *client.PagesSiteTraffic) {
 		}
 	}
 	if traffic.CountedSince != nil && unknownDays > 0 {
-		_, _ = fmt.Fprintf(out, "%d of the %d days are not known or not shown, and the figures leave them out.\n",
+		_, _ = fmt.Fprintf(out, "Days not known or not shown, and left out of the figures: %d of %d.\n",
 			unknownDays, len(traffic.Daily))
 	}
 	switch {
@@ -306,18 +303,6 @@ func pagesTrafficCount(count *int64) string {
 	return humanize.Comma(*count)
 }
 
-// pagesTrafficText makes a value safe for a terminal. A path nobody has is
-// whatever a visitor asked for, so it can carry an escape sequence that would
-// rewrite the reader's screen: anything that does not print is written as Go
-// writes it in a string.
-func pagesTrafficText(value string) string {
-	if strings.IndexFunc(value, func(character rune) bool { return !unicode.IsPrint(character) }) < 0 {
-		return value
-	}
-	quoted := strconv.Quote(value)
-	return quoted[1 : len(quoted)-1]
-}
-
 func pagesTrafficPeriod(from string, to string) string {
 	return pagesTrafficDate(from) + " to " + pagesTrafficDate(to) + " (UTC)"
 }
@@ -327,7 +312,7 @@ func pagesTrafficPeriod(from string, to string) string {
 func pagesTrafficDate(day string) string {
 	parsed, parseError := time.Parse(time.DateOnly, day)
 	if parseError != nil {
-		return pagesTrafficText(day)
+		return pagesTerminalText(day)
 	}
 	return parsed.Format("2 Jan 2006")
 }

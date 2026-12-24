@@ -91,7 +91,7 @@ func TestPagesTrafficOfALimitedSiteSaysWhatIsNotShown(t *testing.T) {
 		}
 	}
 	for _, sentence := range []string{"at least 5 visits. The latest day that can show is 21 Dec 2026.",
-		"Counted since 20 Dec 2026.", "2 of the 2 days are not known or not shown"} {
+		"Counted since 20 Dec 2026.", "Days not known or not shown, and left out of the figures: 2 of 2."} {
 		if !strings.Contains(stdout, sentence) {
 			t.Errorf("missing %q\n%s", sentence, stdout)
 		}

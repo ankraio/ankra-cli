@@ -96,6 +96,10 @@ type PagesSiteAccess struct {
 	Username string `json:"username,omitempty" yaml:"username,omitempty"`
 	// PasswordRotatedAt is when the password was last minted or chosen.
 	PasswordRotatedAt string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
+	// AllowedNetworks is the site's own list of networks it opens from,
+	// whatever Mode says; empty for anywhere the organisation's Pages rules
+	// allow. Nil when the platform holds no site to networks of its own yet.
+	AllowedNetworks *[]string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 }
 
 // PagesSiteAccessRequest sets who can open a site. Password, RotatePassword
@@ -120,13 +124,16 @@ type PagesSiteAccessChange struct {
 	Username                 string `json:"username,omitempty" yaml:"username,omitempty"`
 	PasswordRotatedAt        string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
 	Password                 string `json:"password,omitempty" yaml:"password,omitempty"`
+	// AllowedNetworks is PagesSiteAccess's: a change of who opens the site
+	// keeps the networks it opens from.
+	AllowedNetworks *[]string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 }
 
 // Access answers the change as the site's access, without the password.
 func (change PagesSiteAccessChange) Access() PagesSiteAccess {
 	return PagesSiteAccess{Mode: change.Mode, DecidedBy: change.DecidedBy,
 		PreviewsOrganisationOnly: change.PreviewsOrganisationOnly, Username: change.Username,
-		PasswordRotatedAt: change.PasswordRotatedAt}
+		PasswordRotatedAt: change.PasswordRotatedAt, AllowedNetworks: change.AllowedNetworks}
 }
 
 // PagesSitePassword is the credential that opens a password-protected site.
@@ -380,6 +387,12 @@ const (
 	// has Pages but not site access settings: its access routes answer 404
 	// without a Pages code, or 405.
 	PagesCodeAccessNotAvailable = "pages_access_not_available"
+	// PagesCodeNetworksInvalid refuses a site's own networks: an entry that is
+	// no network, or a list that lets nobody in.
+	PagesCodeNetworksInvalid = "pages_networks_invalid"
+	// PagesCodeNetworksNotAvailable is the CLI's own code for a platform that
+	// has no networks of a site's own.
+	PagesCodeNetworksNotAvailable = "pages_networks_not_available"
 )
 
 // PagesError is a refusal from the Pages routes with the platform's code and
@@ -535,6 +548,26 @@ func (c *Client) SetPagesSiteAccess(ctx context.Context, siteName string,
 		&out); requestError != nil {
 		return nil, unknownOutcome(pagesAccessRouteError(requestError), "set the access of site "+siteName,
 			"ankra pages access "+siteName, "replace a password Ankra minted in the first call")
+	}
+	return &out, nil
+}
+
+// SetPagesSiteNetworks sets the networks the site opens from, as a whole
+// list, at every alias; an empty list clears it. A platform without them is a
+// PagesError with PagesCodeNetworksNotAvailable.
+func (c *Client) SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*PagesSiteAccess, error) {
+	if networks == nil {
+		networks = []string{}
+	}
+	var out PagesSiteAccess
+	if requestError := c.doPagesJSON(ctx, http.MethodPut, c.pagesSiteURL(siteName)+"/networks",
+		map[string][]string{"allowed_networks": networks}, &out); requestError != nil {
+		if refusal, isRefusal := AsPagesError(pagesAccessRouteError(requestError)); isRefusal && refusal.Code == PagesCodeAccessNotAvailable {
+			return nil, &PagesError{StatusCode: refusal.StatusCode, Code: PagesCodeNetworksNotAvailable,
+				Message: "This Ankra platform cannot hold a Pages site to networks of its own yet."}
+		}
+		return nil, unknownOutcome(requestError, "set the networks of site "+siteName, "ankra pages networks "+siteName,
+			"replace a list somebody else set in between")
 	}
 	return &out, nil
 }

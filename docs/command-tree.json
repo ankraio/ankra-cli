@@ -1081,6 +1081,7 @@
     "ankra pages git disconnect",
     "ankra pages git show",
     "ankra pages list",
+    "ankra pages networks",
     "ankra pages promote",
     "ankra pages read",
     "ankra pages release",

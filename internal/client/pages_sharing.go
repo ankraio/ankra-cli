@@ -291,10 +291,23 @@ type PagesBreakingReleaser struct {
 	Why string `json:"why" yaml:"why"`
 }
 
+// PagesClosedSite is a site nobody can open: its own networks share no
+// address with the networks the rules allow.
+type PagesClosedSite struct {
+	Name            string   `json:"name" yaml:"name"`
+	URL             string   `json:"url" yaml:"url"`
+	AllowedNetworks []string `json:"allowed_networks" yaml:"allowed_networks"`
+	Why             string   `json:"why" yaml:"why"`
+}
+
 // PagesRulesBreaking is what breaks a rule set.
 type PagesRulesBreaking struct {
 	Sites  []PagesBreakingSite  `json:"sites" yaml:"sites"`
 	Guests []PagesBreakingGuest `json:"guests" yaml:"guests"`
+	// ClosedSites are the sites the networks rule leaves open to nobody. They
+	// break no rule: the two lists together let nobody in. A platform where a
+	// site has no networks of its own leaves the field out.
+	ClosedSites []PagesClosedSite `json:"closed_sites,omitempty" yaml:"closed_sites,omitempty"`
 	// Releasers are the members a rule change, dry run or saved, stops from
 	// putting a held version live, the first 100 (cluster#8183). Saving the
 	// first rule of any key puts the default unhold_by (admins) in force, so

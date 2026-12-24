@@ -246,6 +246,7 @@ func TestPagesReadMapsThePlatformsRefusalsToExitCodes(t *testing.T) {
 		exitCode int
 	}{
 		client.PagesCodePageAccessRefused:      {http.StatusForbidden, exitForbidden},
+		client.PagesCodePageNetworksRestricted: {http.StatusForbidden, exitForbidden},
 		client.PagesCodePageNotFound:           {http.StatusNotFound, exitNotFound},
 		client.PagesCodePageAddressInvalid:     {http.StatusBadRequest, exitUsage},
 		client.PagesCodeAliasNotFound:          {http.StatusNotFound, exitNotFound},
