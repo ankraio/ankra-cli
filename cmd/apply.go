@@ -461,7 +461,14 @@ func applyDeclaredEnvironment(cmd *cobra.Command, change *declaredEnvironmentCha
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
-	result, updateError := apiClient.SetClusterEnvironment(ctx, change.clusterID, change.to, change.criticality)
+	result, updateError := apiClient.SetClusterEnvironment(ctx, change.clusterID, change.to, change.criticality, "")
+	if isEnvironmentReasonRequired(updateError) {
+		// In this command's words: the platform's sentence ends "Nothing was
+		// changed.", which is not so once the configuration is applied.
+		return withExitCode(exitUsage, fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): that change would let Ankra upgrade the cluster's add-ons on its own once automatic upgrades start, so it needs a reason, and a cluster file carries none\nTo make the change: ankra cluster update %s --environment %s --reason \"<one line>\"",
+			change.clusterName, describeEnvironmentLabel(change.from), change.to,
+			shellWordOrQuoted(change.clusterName), shellWordOrQuoted(change.to)))
+	}
 	if updateError != nil {
 		return fmt.Errorf("the configuration was applied, but cluster %q kept its environment %s instead of %q (metadata.environment): %w",
 			change.clusterName, describeEnvironmentLabel(change.from), change.to, updateError)
@@ -631,6 +638,15 @@ func buildImportRequestFromBytes(data []byte, baseDirectory string) (client.Crea
 				Endpoint:       endpoint,
 				CredentialName: optString(pm, "credential_name"),
 				Flavor:         optString(pm, "flavor"),
+				// A multi-tenant Mimir answers only queries that name a tenant.
+				TenantID: optString(pm, "tenant_id"),
+			}
+			if rawVerifySSL, present := pm["verify_ssl"]; present && rawVerifySSL != nil {
+				verifySSL, isBool := rawVerifySSL.(bool)
+				if !isBool {
+					return client.CreateImportClusterRequest{}, fmt.Errorf("'spec.prometheus_metrics.verify_ssl' must be true or false, not %v", rawVerifySSL)
+				}
+				prometheusMetrics.VerifySSL = &verifySSL
 			}
 		}
 	}

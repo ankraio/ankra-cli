@@ -40,11 +40,13 @@ func (m *securityTrivyMock) SendSecurityReportNow(clusterID string) (*client.Sec
 	return m.sendResult, nil
 }
 
-func TestSecurityHistory_RefusesMissingCluster(t *testing.T) {
-	mock := &securityTrivyMock{}
-	_, err := runSecurityCommand(t, mock, "security", "history")
-	if err == nil || exitCodeFor(err) != exitUsage {
-		t.Fatalf("expected a usage error, got %v", err)
+func TestSecurityHistory_WithoutClusterReadsTheOrganisationNotACluster(t *testing.T) {
+	mock := &securityDashboardMock{history: &client.OrganisationSecurityHistory{Days: 90, ClustersInScope: 2, Items: []client.OrganisationSecurityHistoryDay{}}}
+	if _, err := runSecurityCommand(t, mock, "security", "history"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mock.historyOptions == nil || mock.historyOptions.Days != securityHistoryDefaultDays || mock.historyOptions.ClusterID != "" {
+		t.Fatalf("expected the organisation read over the default window, got %+v", mock.historyOptions)
 	}
 }
 

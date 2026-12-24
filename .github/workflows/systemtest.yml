@@ -22,6 +22,9 @@
 #   doks / uks / ovh_mks secret SYSTEMTEST_DIGITALOCEAN / _UPCLOUD / _OVH_CREDENTIAL_ID
 #                        (the same credential as the Ankra-managed provider)
 #   gke / aks / eks      secret SYSTEMTEST_GKE / _AKS / _EKS_CREDENTIAL_ID
+#   transip (opt-in)     secret SYSTEMTEST_TRANSIP_CREDENTIAL_ID. Joins the scheduled matrix
+#                        only when the secret exists; a dispatch has to name transip. A
+#                        TransIP cluster can take more than an hour to be handed over
 #   Optional:            variables SYSTEMTEST_GITOPS_CREDENTIAL_NAME + SYSTEMTEST_GITOPS_REPOSITORY
 #                        (without them the GitOps commit step is skipped)
 #
@@ -87,7 +90,7 @@ on:
         required: false
         default: 'hetzner ovh digitalocean'
       managed_providers:
-        description: 'Space-separated cloud-managed providers to exercise (doks gke ovh_mks aks eks uks). Use "none" to skip the family. uks is opt-in (never in the default: UpCloud is too costly to test on routinely).'
+        description: 'Space-separated cloud-managed providers to exercise (doks gke ovh_mks aks eks uks transip). Use "none" to skip the family. uks is opt-in (never in the default: UpCloud is too costly to test on routinely). transip needs SYSTEMTEST_TRANSIP_CREDENTIAL_ID and joins the scheduled default only when it exists.'
         required: false
         default: 'doks gke ovh_mks aks eks'
       parallel:
@@ -141,6 +144,7 @@ jobs:
       GKE_CREDENTIAL_ID: ${{ secrets.SYSTEMTEST_GKE_CREDENTIAL_ID }}
       AKS_CREDENTIAL_ID: ${{ secrets.SYSTEMTEST_AKS_CREDENTIAL_ID }}
       EKS_CREDENTIAL_ID: ${{ secrets.SYSTEMTEST_EKS_CREDENTIAL_ID }}
+      TRANSIP_CREDENTIAL_ID: ${{ secrets.SYSTEMTEST_TRANSIP_CREDENTIAL_ID }}
       # AWS lane (opt-in; see the header comment).
       AWS_CREDENTIAL_ID: ${{ secrets.SYSTEMTEST_AWS_CREDENTIAL_ID }}
       AWS_ROLE_ARN: ${{ secrets.SYSTEMTEST_AWS_ROLE_ARN }}
@@ -187,6 +191,7 @@ jobs:
         id: plan
         env:
           PROVIDERS_INPUT: ${{ github.event.inputs.providers }}
+          MANAGED_PROVIDERS_INPUT: ${{ github.event.inputs.managed_providers }}
         run: |
           # The AWS lane is opt-in: it needs an Ankra aws credential (or a
           # role to register one from), the region, and the account's own
@@ -200,6 +205,10 @@ jobs:
             if [ -z "$PROVIDERS_INPUT" ]; then export ANKRA_SYSTEMTEST_PROVIDERS="$ANKRA_SYSTEMTEST_PROVIDERS aws"; fi
           else
             echo "aws_configured=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The TransIP lane is opt-in in the same way.
+          if [ -z "$MANAGED_PROVIDERS_INPUT" ] && [ -n "$TRANSIP_CREDENTIAL_ID" ]; then
+            export ANKRA_SYSTEMTEST_MANAGED_PROVIDERS="$ANKRA_SYSTEMTEST_MANAGED_PROVIDERS transip"
           fi
           ANKRA_SYSTEMTEST_PLAN_ONLY=1 ./systemtest/lifecycle_systemtest.sh
 
@@ -257,11 +266,15 @@ jobs:
         # cannot become shell with the SYSTEMTEST_* secrets in scope.
         env:
           PROVIDERS_INPUT: ${{ github.event.inputs.providers }}
+          MANAGED_PROVIDERS_INPUT: ${{ github.event.inputs.managed_providers }}
           AWS_CONFIGURED: ${{ steps.plan.outputs.aws_configured }}
         run: |
-          # The same opt-in as the plan step, so both see the same lanes.
+          # The same opt-ins as the plan step, so both see the same lanes.
           if [ -z "$PROVIDERS_INPUT" ] && [ "$AWS_CONFIGURED" = "true" ]; then
             export ANKRA_SYSTEMTEST_PROVIDERS="$ANKRA_SYSTEMTEST_PROVIDERS aws"
+          fi
+          if [ -z "$MANAGED_PROVIDERS_INPUT" ] && [ -n "$TRANSIP_CREDENTIAL_ID" ]; then
+            export ANKRA_SYSTEMTEST_MANAGED_PROVIDERS="$ANKRA_SYSTEMTEST_MANAGED_PROVIDERS transip"
           fi
           ./systemtest/lifecycle_systemtest.sh
 

@@ -253,6 +253,7 @@ version anyone else will depend on.
 ## Related skills
 
 - `ankra-stacks-addons` — the stack a profile is captured from, and dependency ordering.
+- `ankra-one-click-deploy` — a public link or README button that installs a profile version.
 - `ankra-applications` — publishing your own code as an add-on rather than a profile.
 - `ankra-import-cluster` — the ImportCluster document and `ankra cluster draft`.
 - `ankra-sops-secrets` — `encrypted_paths` and sealing the stack before capture.

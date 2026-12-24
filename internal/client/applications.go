@@ -14,8 +14,15 @@ import (
 // declared: an application created without one publishes into the
 // organisation's own Ankra registry project, and an empty declaration is not
 // the same as none.
+//
+// RepositoryProvider is the repository's host: empty for GitHub, which the
+// platform assumes when the key is absent, or "bitbucket_cloud", for which
+// RepositoryOwner is the Bitbucket workspace, RepositoryName the repository
+// slug and RepositoryCredentialName a Bitbucket Cloud credential. It is
+// omitted when empty, so a GitHub request is the body it has always been.
 type CreateApplicationRequest struct {
 	Name                     string                    `json:"name"`
+	RepositoryProvider       string                    `json:"app_repo_provider,omitempty"`
 	RepositoryCredentialName string                    `json:"app_repo_credential_name"`
 	RepositoryOwner          string                    `json:"app_repo_owner"`
 	RepositoryName           string                    `json:"app_repo_name"`

@@ -92,7 +92,16 @@ type StackVersionHistoryEntry struct {
 	UserID       string           `json:"user_id"`
 	UserName     *string          `json:"user_name"`
 	ExternalUser *string          `json:"external_user"`
-	ChangeType   *string          `json:"change_type"`
+	// ChangeType is "metadata" or "configuration" on an addon's versions,
+	// which merge the addon's own history with its configuration's. The
+	// platform sends none for a manifest's versions.
+	ChangeType *string `json:"change_type"`
+	// Provenance is who made the write that created this version, through
+	// which channel and why, as the platform recorded it: channel, actor and,
+	// where the write had one, reason (a GitOps sync's reason is the commit it
+	// applied). Nil means the version records none, which is unknown rather
+	// than nobody.
+	Provenance map[string]any `json:"provenance"`
 }
 
 // StackHistoryItem mirrors the backend's StackHistoryItem: the history is

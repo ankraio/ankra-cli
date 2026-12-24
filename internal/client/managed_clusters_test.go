@@ -393,6 +393,32 @@ func TestCreateManagedCluster_SendsAnkraCloudK8sOptions(t *testing.T) {
 	}
 }
 
+func TestDisconnectManagedCluster_LeavesTheProviderClusterForEveryProvider(t *testing.T) {
+	for _, provider := range []ManagedK8sProvider{ManagedK8sProviderAnkraCloudK8s, ManagedK8sProviderKapsule, ManagedK8sProviderEks, ManagedK8sProviderTransIP} {
+		for _, isForced := range []bool{false, true} {
+			var receivedRequest string
+			testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
+				receivedRequest = request.Method + " " + request.URL.RequestURI()
+				jsonResponse(t, responseWriter, http.StatusOK, DeprovisionManagedClusterResponse{Success: true, ClusterID: "cluster-1"})
+			})
+			response, disconnectError := testClient.DisconnectManagedCluster(provider, "cluster-1", isForced)
+			if disconnectError != nil {
+				t.Fatalf("DisconnectManagedCluster(%s): %v", provider, disconnectError)
+			}
+			wantRequest := "POST /api/v1/clusters/managed/" + string(provider) + "/cluster-1/disconnect"
+			if isForced {
+				wantRequest += "?force=true"
+			}
+			if receivedRequest != wantRequest {
+				t.Errorf("request = %s, want %s", receivedRequest, wantRequest)
+			}
+			if !response.Success || response.ClusterID != "cluster-1" {
+				t.Errorf("response = %+v, want the decoded success for cluster-1", response)
+			}
+		}
+	}
+}
+
 func TestDeprovisionManagedCluster_DeletesProviderClusterExplicitly(t *testing.T) {
 	testCases := []struct {
 		provider       ManagedK8sProvider
@@ -402,6 +428,7 @@ func TestDeprovisionManagedCluster_DeletesProviderClusterExplicitly(t *testing.T
 		{ManagedK8sProviderAnkraCloudK8s, http.MethodPost, "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderKapsule, http.MethodPost, "/api/v1/clusters/managed/kapsule/cluster-1/delete-provider-cluster"},
 		{ManagedK8sProviderDoks, http.MethodDelete, "/api/v1/clusters/managed/doks/cluster-1"},
+		{ManagedK8sProviderTransIP, http.MethodDelete, "/api/v1/clusters/managed/transip/cluster-1"},
 	}
 	for _, testCase := range testCases {
 		t.Run(string(testCase.provider), func(t *testing.T) {
@@ -464,5 +491,367 @@ func TestUpgradeManagedK8sVersion_DecodesOperationID(t *testing.T) {
 	}
 	if !strings.Contains(string(rendered), `"operation_id":"`+operationID+`"`) {
 		t.Errorf("the JSON rendering lost the operation: %s", rendered)
+	}
+}
+
+func TestChangeManagedControlPlane_SendsTierAndConfirmation(t *testing.T) {
+	const operationID = "6a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	var receivedBody map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		wantPath := "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/control-plane"
+		if r.URL.Path != wantPath {
+			t.Errorf("path = %s, want %s", r.URL.Path, wantPath)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&receivedBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","tier":"development","operation_id":"` + operationID + `"}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.ChangeManagedControlPlane(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ChangeManagedControlPlaneRequest{
+		Tier:                         ManagedControlPlaneTierDevelopment,
+		ConfirmAvailabilityReduction: true,
+	})
+	if err != nil {
+		t.Fatalf("ChangeManagedControlPlane: %v", err)
+	}
+	if receivedBody["tier"] != "development" || receivedBody["confirm_availability_reduction"] != true {
+		t.Errorf("request body = %v, want tier development with confirm_availability_reduction true", receivedBody)
+	}
+	if result.OperationID != operationID || result.Tier != "development" {
+		t.Errorf("result = %+v, want tier development and operation %s", result, operationID)
+	}
+}
+
+func TestChangeManagedControlPlane_AlwaysSendsConfirmation(t *testing.T) {
+	var receivedBody map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&receivedBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		jsonResponse(t, w, http.StatusOK, ChangeManagedControlPlaneResponse{ClusterID: "cluster-1"})
+	}
+	testClient := newTestClient(t, handler)
+
+	if _, err := testClient.ChangeManagedControlPlane(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ChangeManagedControlPlaneRequest{
+		Tier: ManagedControlPlaneTierProduction,
+	}); err != nil {
+		t.Fatalf("ChangeManagedControlPlane: %v", err)
+	}
+	confirmation, present := receivedBody["confirm_availability_reduction"]
+	if !present || confirmation != false {
+		t.Errorf("request body = %v, want confirm_availability_reduction false sent explicitly", receivedBody)
+	}
+}
+
+func TestGetManagedClusterStatus_DecodesPlacement(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		wantPath := "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/status"
+		if r.URL.Path != wantPath {
+			t.Errorf("path = %s, want %s", r.URL.Path, wantPath)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":"1.33.2","endpoint":null,"cni":"cilium","node_pools":[{"name":"workers","size":"c2-m4","count":2}],"ownership":{},"placement":{"state":"pending_spread","reasons":["one host free"],"since":"2026-11-30T08:00:00Z","billing_note":"Billed as development until spread."}}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderAnkraCloudK8s, "cluster-1")
+	if err != nil {
+		t.Fatalf("GetManagedClusterStatus: %v", err)
+	}
+	if result.Placement == nil || result.Placement.State != "pending_spread" {
+		t.Fatalf("Placement = %+v, want state pending_spread", result.Placement)
+	}
+	if result.Placement.BillingNote == nil || *result.Placement.BillingNote != "Billed as development until spread." {
+		t.Errorf("BillingNote = %v", result.Placement.BillingNote)
+	}
+	if len(result.Placement.Reasons) != 1 || len(result.NodePools) != 1 {
+		t.Errorf("result = %+v, want one reason and one node pool", result)
+	}
+}
+
+func TestGetManagedClusterStatus_OlderPlatformHasNoPlacement(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":null,"endpoint":null,"cni":null,"node_pools":[]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderDoks, "cluster-1")
+	if err != nil {
+		t.Fatalf("GetManagedClusterStatus: %v", err)
+	}
+	if result.Placement != nil {
+		t.Errorf("Placement = %+v, want nil from a platform that sends none", result.Placement)
+	}
+	rendered, _ := json.Marshal(result)
+	if strings.Contains(string(rendered), "placement") {
+		t.Errorf("the JSON rendering invented a placement: %s", rendered)
+	}
+}
+
+func TestGetManagedOptions_SendsQueryAndDecodesEarlyAccess(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/clusters/managed/ankracloud_k8s/options" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.URL.Query().Has("credential_id") {
+			t.Errorf("credential_id sent although none was given: %s", r.URL.RawQuery)
+		}
+		if r.URL.Query().Get("region") != "se-sto1" {
+			t.Errorf("region = %q, want se-sto1", r.URL.Query().Get("region"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"locations":[{"slug":"se-sto1","name":"se-sto1"}],"version_options":[{"version":"1.33.2","is_default":true,"available_cnis":[]}],"sizes":[],"control_planes":[{"control_plane":"development","replicas":1,"high_availability":false,"fee_monthly":0,"is_default":false,"production_recommended":false,"description":"One replica"},{"control_plane":"production","replicas":3,"high_availability":true,"fee_monthly":29,"is_default":true,"production_recommended":true,"description":"Three replicas","early_access":true}],"pricing_unavailable":false,"incomplete":false,"incomplete_regions":[]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedOptions(ManagedK8sProviderAnkraCloudK8s, "", "se-sto1")
+	if err != nil {
+		t.Fatalf("GetManagedOptions: %v", err)
+	}
+	if len(result.ControlPlanes) != 2 {
+		t.Fatalf("ControlPlanes = %+v, want two tiers", result.ControlPlanes)
+	}
+	if result.ControlPlanes[0].EarlyAccess || !result.ControlPlanes[1].EarlyAccess {
+		t.Errorf("EarlyAccess = %v/%v, want false/true", result.ControlPlanes[0].EarlyAccess, result.ControlPlanes[1].EarlyAccess)
+	}
+	if !strings.Contains(string(result.RawJSON()), `"available_cnis"`) {
+		t.Errorf("the platform's whole answer was not kept for -o json: %s", result.RawJSON())
+	}
+}
+
+func TestCreateManagedCluster_DecodesWarnings(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","name":"demo","provenance":{},"warnings":[{"code":"credit_runway_short","message":"Your credit runs out in 3 days."}]}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.CreateManagedCluster(ManagedK8sProviderAnkraCloudK8s, CreateManagedClusterRequest{Name: "demo"})
+	if err != nil {
+		t.Fatalf("CreateManagedCluster: %v", err)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != "credit_runway_short" {
+		t.Errorf("Warnings = %+v, want the credit_runway_short warning", result.Warnings)
+	}
+}
+
+func TestSetManagedAPIFirewall_PutsTheWholeSettingAndDecodesTheAnswer(t *testing.T) {
+	var receivedBody map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			t.Errorf("method = %s, want PUT", r.Method)
+		}
+		wantPath := "/api/v1/clusters/managed/ankracloud_k8s/cluster-1/api-firewall"
+		if r.URL.Path != wantPath {
+			t.Errorf("path = %s, want %s", r.URL.Path, wantPath)
+		}
+		if r.Header.Get(csrfHeaderName) == "" {
+			t.Error("the change carries no CSRF header")
+		}
+		if err := json.NewDecoder(r.Body).Decode(&receivedBody); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","api_firewall":{"enabled":true,"allowed_networks":["203.0.113.0/24","2001:db8::/48"]},"applied_at":"2026-12-18T10:00:00Z"}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.SetManagedAPIFirewall(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ManagedAPIFirewall{
+		Enabled:         true,
+		AllowedNetworks: []string{"203.0.113.9/24", "2001:db8::/48"},
+	})
+	if err != nil {
+		t.Fatalf("SetManagedAPIFirewall: %v", err)
+	}
+	networks, _ := receivedBody["allowed_networks"].([]any)
+	if receivedBody["enabled"] != true || len(networks) != 2 || networks[0] != "203.0.113.9/24" || networks[1] != "2001:db8::/48" {
+		t.Errorf("request body = %v, want enabled with the two networks as given", receivedBody)
+	}
+	if len(receivedBody) != 2 {
+		t.Errorf("request body = %v, want only enabled and allowed_networks", receivedBody)
+	}
+	if result.ClusterID != "cluster-1" || result.APIFirewall == nil || !result.APIFirewall.Enabled {
+		t.Fatalf("result = %+v, want cluster-1 with the firewall on", result)
+	}
+	if len(result.APIFirewall.AllowedNetworks) != 2 || result.APIFirewall.AllowedNetworks[0] != "203.0.113.0/24" {
+		t.Errorf("allowed networks = %v, want the platform's canonical form", result.APIFirewall.AllowedNetworks)
+	}
+	if !strings.Contains(string(result.RawJSON()), "applied_at") {
+		t.Errorf("the platform's answer was not kept for -o json: %s", result.RawJSON())
+	}
+}
+
+func TestSetManagedAPIFirewall_SendsAnEmptyListNotNull(t *testing.T) {
+	for name, firewall := range map[string]ManagedAPIFirewall{
+		"off":                 {Enabled: false},
+		"on with no networks": {Enabled: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var rawBody string
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				var decoded json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&decoded); err != nil {
+					t.Fatalf("decode request body: %v", err)
+				}
+				rawBody = string(decoded)
+				jsonResponse(t, w, http.StatusOK, ManagedAPIFirewallResponse{ClusterID: "cluster-1", APIFirewall: &firewall})
+			}
+			testClient := newTestClient(t, handler)
+
+			if _, err := testClient.SetManagedAPIFirewall(ManagedK8sProviderAnkraCloudK8s, "cluster-1", firewall); err != nil {
+				t.Fatalf("SetManagedAPIFirewall: %v", err)
+			}
+			if !strings.Contains(rawBody, `"allowed_networks":[]`) {
+				t.Errorf("request body = %s, want allowed_networks sent as an empty list", rawBody)
+			}
+			if firewall.Enabled != strings.Contains(rawBody, `"enabled":true`) {
+				t.Errorf("request body = %s, want enabled %v", rawBody, firewall.Enabled)
+			}
+		})
+	}
+}
+
+func TestSetManagedAPIFirewall_AnAnswerWithoutTheSettingIsNotReadAsOff(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent":        `{"cluster_id":"cluster-1"}`,
+		"null":          `{"cluster_id":"cluster-1","api_firewall":null}`,
+		"an empty body": ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}
+			testClient := newTestClient(t, handler)
+
+			result, err := testClient.SetManagedAPIFirewall(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ManagedAPIFirewall{
+				Enabled: true, AllowedNetworks: []string{"203.0.113.0/24"},
+			})
+			if err != nil {
+				t.Fatalf("SetManagedAPIFirewall: %v", err)
+			}
+			if result.APIFirewall != nil {
+				t.Errorf("APIFirewall = %+v, want nil when the answer carries no setting", result.APIFirewall)
+			}
+		})
+	}
+}
+
+func TestSetManagedAPIFirewall_CarriesThePlatformsReason(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		statusCode int
+		detail     string
+	}{
+		"a private range":       {http.StatusBadRequest, "10.0.0.0/8 is a private range and cannot be allowed"},
+		"an unknown cluster":    {http.StatusNotFound, "Cluster not found"},
+		"a cluster in a change": {http.StatusConflict, "The cluster cannot be changed right now"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				jsonResponse(t, w, testCase.statusCode, map[string]string{"detail": testCase.detail})
+			}
+			testClient := newTestClient(t, handler)
+
+			result, err := testClient.SetManagedAPIFirewall(ManagedK8sProviderAnkraCloudK8s, "cluster-1", ManagedAPIFirewall{
+				Enabled: true, AllowedNetworks: []string{"10.0.0.0/8"},
+			})
+			if err == nil || result != nil {
+				t.Fatalf("result = %+v, err = %v, want the refusal as an error", result, err)
+			}
+			if !strings.Contains(err.Error(), testCase.detail) {
+				t.Errorf("error = %v, want it to carry %q", err, testCase.detail)
+			}
+		})
+	}
+}
+
+func TestCreateManagedCluster_SendsTheAPIFirewallInTheAnkraCloudBlock(t *testing.T) {
+	var rawBody string
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var decoded json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&decoded); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		rawBody = string(decoded)
+		jsonResponse(t, w, http.StatusOK, CreateManagedClusterResponse{ClusterID: "cluster-1", Name: "demo"})
+	}
+	testClient := newTestClient(t, handler)
+
+	request := CreateManagedClusterRequest{
+		Name:      "demo",
+		Location:  "se-sto1",
+		NodePools: []ManagedClusterNodePoolRequest{{Name: "workers", Size: "c2-m4", Count: 2}},
+		AnkraCloudK8s: &AnkraCloudK8sClusterOptions{
+			APIFirewall: &ManagedAPIFirewall{Enabled: true, AllowedNetworks: []string{"203.0.113.0/24"}},
+		},
+	}
+	if _, err := testClient.CreateManagedCluster(ManagedK8sProviderAnkraCloudK8s, request); err != nil {
+		t.Fatalf("CreateManagedCluster: %v", err)
+	}
+	want := `"ankracloud_k8s":{"api_firewall":{"enabled":true,"allowed_networks":["203.0.113.0/24"]}}`
+	if !strings.Contains(rawBody, want) {
+		t.Errorf("request body = %s, want %s", rawBody, want)
+	}
+
+	request.AnkraCloudK8s = &AnkraCloudK8sClusterOptions{ControlPlane: ManagedControlPlaneTierProduction}
+	if _, err := testClient.CreateManagedCluster(ManagedK8sProviderAnkraCloudK8s, request); err != nil {
+		t.Fatalf("CreateManagedCluster: %v", err)
+	}
+	if strings.Contains(rawBody, "api_firewall") {
+		t.Errorf("request body = %s, want no api_firewall when none was asked for", rawBody)
+	}
+}
+
+func TestGetManagedClusterStatus_DecodesTheAPIFirewall(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":"1.33.2","endpoint":null,"cni":"cilium","node_pools":[],"api_firewall":{"enabled":true,"allowed_networks":["203.0.113.0/24"]}}`))
+	}
+	testClient := newTestClient(t, handler)
+
+	result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderAnkraCloudK8s, "cluster-1")
+	if err != nil {
+		t.Fatalf("GetManagedClusterStatus: %v", err)
+	}
+	if result.APIFirewall == nil || !result.APIFirewall.Enabled {
+		t.Fatalf("APIFirewall = %+v, want it on", result.APIFirewall)
+	}
+	if len(result.APIFirewall.AllowedNetworks) != 1 || result.APIFirewall.AllowedNetworks[0] != "203.0.113.0/24" {
+		t.Errorf("allowed networks = %v, want 203.0.113.0/24", result.APIFirewall.AllowedNetworks)
+	}
+}
+
+func TestGetManagedClusterStatus_APIFirewallNotKnown(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent": `{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":null,"endpoint":null,"cni":null,"node_pools":[]}`,
+		"null":   `{"cluster_id":"cluster-1","provider_cluster_id":"k-1","status":"running","version":null,"endpoint":null,"cni":null,"node_pools":[],"api_firewall":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+			}
+			testClient := newTestClient(t, handler)
+
+			result, err := testClient.GetManagedClusterStatus(ManagedK8sProviderAnkraCloudK8s, "cluster-1")
+			if err != nil {
+				t.Fatalf("GetManagedClusterStatus: %v", err)
+			}
+			if result.APIFirewall != nil {
+				t.Errorf("APIFirewall = %+v, want nil when the platform reports none", result.APIFirewall)
+			}
+			rendered, _ := json.Marshal(result)
+			if strings.Contains(string(rendered), "api_firewall") {
+				t.Errorf("the JSON rendering invented an API firewall: %s", rendered)
+			}
+		})
 	}
 }

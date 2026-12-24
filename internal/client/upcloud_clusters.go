@@ -13,8 +13,11 @@ type CreateUpcloudClusterRequest struct {
 	Name               string  `json:"name"`
 	Description        *string `json:"description,omitempty"`
 	CredentialID       string  `json:"credential_id"`
-	SSHKeyCredentialID string  `json:"ssh_key_credential_id"`
-	Zone               string  `json:"zone"`
+	SSHKeyCredentialID string  `json:"ssh_key_credential_id,omitempty"`
+	// SSHKeyCredentialIDs are further SSH key credentials installed beside
+	// SSHKeyCredentialID, each once.
+	SSHKeyCredentialIDs []string `json:"ssh_key_credential_ids,omitempty"`
+	Zone                string   `json:"zone"`
 	// Zones is the multi-zone pool (primary first, at least three zones with
 	// three control planes); NetworkMode is private_network or
 	// wireguard_mesh (derived when empty). Both need the organisation's
@@ -23,10 +26,21 @@ type CreateUpcloudClusterRequest struct {
 	NetworkMode    string   `json:"network_mode,omitempty"`
 	NetworkIPRange string   `json:"network_ip_range,omitempty"`
 	BastionPlan    string   `json:"bastion_plan,omitempty"`
+	// GatewayPlan is the UpCloud NAT gateway plan; omitted takes the
+	// platform default (standard, two servers).
+	GatewayPlan string `json:"gateway_plan,omitempty"`
+	// LoadBalancerPlan is the plan of the ingress load balancer; omitted takes
+	// the platform default for the cluster's reporting level.
+	LoadBalancerPlan string `json:"load_balancer_plan,omitempty"`
 	// BastionAllowedIPs narrows the bastion's SSH port to these IPv4
 	// addresses or CIDRs, plus the platform's own egress. Omitted (nil)
-	// keeps the bastion open, as on every platform before the field existed.
+	// keeps the bastion open, as on every platform before the field existed,
+	// unless BastionSSHRestricted is true: that restricts the port to the
+	// platform's own egress and the private networks with no address of the
+	// caller's own. False stays off the wire, and a platform that predates
+	// the member ignores it.
 	BastionAllowedIPs     []string `json:"bastion_allowed_ips,omitempty"`
+	BastionSSHRestricted  bool     `json:"bastion_ssh_restricted,omitempty"`
 	ControlPlaneCount     int      `json:"control_plane_count"`
 	ControlPlanePlan      string   `json:"control_plane_plan,omitempty"`
 	WorkerCount           int      `json:"worker_count"`
@@ -46,6 +60,19 @@ type CreateUpcloudClusterRequest struct {
 	GitopsBranch          *string  `json:"gitops_branch,omitempty"`
 	Environment           *string  `json:"environment,omitempty"`
 	Criticality           *string  `json:"criticality,omitempty"`
+
+	CNIFeatures           *CNIFeatures `json:"cni_features,omitempty"`
+	K3sDisabledComponents []string     `json:"k3s_disabled_components,omitempty"`
+	// NodeGroups names the cluster's workers as groups instead of the
+	// worker_count pool. A group may pin a zone of a multi-zone pool.
+	NodeGroups []AddNodeGroupRequest `json:"node_groups,omitempty"`
+
+	// The GitOps source's provider: github when omitted, or bitbucket_cloud,
+	// whose repository is named by GitopsWorkspace and GitopsRepoSlug
+	// (GitopsRepository is then their "workspace/repo_slug").
+	GitopsProvider  *string `json:"gitops_provider,omitempty"`
+	GitopsWorkspace *string `json:"gitops_workspace,omitempty"`
+	GitopsRepoSlug  *string `json:"gitops_repo_slug,omitempty"`
 }
 
 type CreateUpcloudClusterResponse struct {
@@ -189,7 +216,7 @@ func (c *Client) AddUpcloudNodeGroup(ctx context.Context, clusterID string, req 
 
 func (c *Client) ScaleUpcloudNodeGroup(ctx context.Context, clusterID, groupName string, count int, drainOptions DrainOptions, wait bool) (*ScaleNodeGroupResult, bool, error) {
 	endpoint := fmt.Sprintf("%s/api/v1/clusters/upcloud/%s/node-groups/%s/scale", c.BaseURL, url.PathEscape(clusterID), url.PathEscape(groupName))
-	payload, err := json.Marshal(ScaleNodeGroupRequest{Count: count, ForceDrain: drainOptions.ForceDrain})
+	payload, err := json.Marshal(drainOptions.scaleNodeGroupRequest(count))
 	if err != nil {
 		return nil, false, fmt.Errorf("marshal request: %w", err)
 	}

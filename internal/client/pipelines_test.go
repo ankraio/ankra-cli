@@ -965,6 +965,11 @@ func TestSetPipelineMergeTrainSettingsSendsOnlyWhatIsNamed(t *testing.T) {
 	defaultList := []string(nil)
 	nothing := []string{}
 	patterns := []string{"alembic/**", "!alembic/docs/**"}
+	labels := []string{"security", "needs-review"}
+	maxChangedFiles := 40
+	bound := &maxChangedFiles
+	var noBound *int
+	staleGreen := PipelineMergeTrainStaleGreenAdmit
 	cases := map[string]struct {
 		request SetPipelineMergeTrainSettingsRequest
 		want    string
@@ -988,6 +993,50 @@ func TestSetPipelineMergeTrainSettingsSendsOnlyWhatIsNamed(t *testing.T) {
 		"a list": {
 			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitProtectedPaths: &patterns},
 			want:    `{"enabled":true,"auto_admit_protected_paths":["alembic/**","!alembic/docs/**"]}`,
+		},
+		"excluded paths": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedPaths: &patterns},
+			want:    `{"enabled":true,"auto_admit_excluded_paths":["alembic/**","!alembic/docs/**"]}`,
+		},
+		"no excluded path is an empty list": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedPaths: &nothing},
+			want:    `{"enabled":true,"auto_admit_excluded_paths":[]}`,
+		},
+		"excluded labels": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedLabels: &labels},
+			want:    `{"enabled":true,"auto_admit_excluded_labels":["security","needs-review"]}`,
+		},
+		"no excluded label is an empty list": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitExcludedLabels: &nothing},
+			want:    `{"enabled":true,"auto_admit_excluded_labels":[]}`,
+		},
+		"a changed-file bound": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitMaxChangedFiles: &bound},
+			want:    `{"enabled":true,"auto_admit_max_changed_files":40}`,
+		},
+		"no changed-file bound is null": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitMaxChangedFiles: &noBound},
+			want:    `{"enabled":true,"auto_admit_max_changed_files":null}`,
+		},
+		"the stale green rule": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, AutoAdmitStaleGreen: &staleGreen},
+			want:    `{"enabled":true,"auto_admit_stale_green":"admit"}`,
+		},
+		"max cars as a number": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, MaxCars: PipelineMergeTrainNumber(4)},
+			want:    `{"enabled":true,"max_cars":4}`,
+		},
+		"max cars in auto": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, MaxCars: PipelineMergeTrainAutoCount()},
+			want:    `{"enabled":true,"max_cars":"auto"}`,
+		},
+		"no side lane is 0, not dropped": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: PipelineMergeTrainNumber(0)},
+			want:    `{"enabled":true,"side_lanes":0}`,
+		},
+		"side lanes in auto": {
+			request: SetPipelineMergeTrainSettingsRequest{Enabled: true, SideLanes: PipelineMergeTrainAutoCount()},
+			want:    `{"enabled":true,"side_lanes":"auto"}`,
 		},
 	}
 	for name, testCase := range cases {
@@ -1036,6 +1085,20 @@ func TestPipelineMergeTrainSettingsTellsAnEmptyListFromAMissingOne(t *testing.T)
 			body: `{"enabled":true,"max_cars":1}`,
 			want: `{"enabled":true,"max_cars":1}`,
 		},
+		"a platform with exclusions set": {
+			body: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":["deploy/**"],` +
+				`"auto_admit_excluded_labels":["security"],"auto_admit_max_changed_files":40,` +
+				`"auto_admit_stale_green":"admit"}`,
+			want: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":["deploy/**"],` +
+				`"auto_admit_excluded_labels":["security"],"auto_admit_max_changed_files":40,` +
+				`"auto_admit_stale_green":"admit"}`,
+		},
+		"a platform that excludes nothing": {
+			body: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":[],"auto_admit_excluded_labels":[],` +
+				`"auto_admit_max_changed_files":null,"auto_admit_stale_green":"hold"}`,
+			want: `{"enabled":true,"max_cars":1,"auto_admit_excluded_paths":[],"auto_admit_excluded_labels":[],` +
+				`"auto_admit_stale_green":"hold"}`,
+		},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1074,5 +1137,50 @@ func TestSetPipelineMergeTrainSettingsSurfacesThePlatformsRefusal(t *testing.T) 
 		if errors.As(err, &permissionDenied) {
 			t.Errorf("decoded as *PermissionDeniedError: %+v, which would replace the sentence", permissionDenied)
 		}
+	}
+}
+
+// TestPipelineDefinitionNamesTheStoredDefinitionID pins how the definition
+// GET and PUT answers name the stored definition: definition_id (the key the
+// connect response's definition.definition_id uses) first, then id, then
+// nothing for a platform that names neither.
+func TestPipelineDefinitionNamesTheStoredDefinitionID(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"definition_id", `{"definition_id":"def-1","source":"generated","spec_yaml":"","spec_hash":"h","repository":{"id":"repo-1"}}`, "def-1"},
+		{"definition_id wins over id", `{"definition_id":"def-1","id":"def-2","source":"generated","repository":{"id":"repo-1"}}`, "def-1"},
+		{"id", `{"id":"def-2","source":"generated","repository":{"id":"repo-1"}}`, "def-2"},
+		{"neither", `{"source":"generated","repository":{"id":"repo-1"}}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testClient := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, tc.body)
+			})
+			selector := PipelineSelector{RepositoryID: "repo-1"}
+			stored, putError := testClient.PutPipelineDefinition(context.Background(), selector, "kind: Pipeline\n")
+			if putError != nil {
+				t.Fatalf("PutPipelineDefinition error = %v", putError)
+			}
+			current, getError := testClient.GetPipelineDefinition(context.Background(), selector)
+			if getError != nil {
+				t.Fatalf("GetPipelineDefinition error = %v", getError)
+			}
+			for answer, definition := range map[string]*PipelineDefinition{"PUT": stored, "GET": current} {
+				if got := definition.StoredDefinitionID(); got != tc.want {
+					t.Errorf("%s StoredDefinitionID() = %q, want %q", answer, got, tc.want)
+				}
+				if definition.Repository.ID != "repo-1" {
+					t.Errorf("%s repository.id = %q: the nested id must not be read as the definition's", answer, definition.Repository.ID)
+				}
+			}
+		})
+	}
+	var absent *PipelineDefinition
+	if got := absent.StoredDefinitionID(); got != "" {
+		t.Errorf("nil StoredDefinitionID() = %q", got)
 	}
 }

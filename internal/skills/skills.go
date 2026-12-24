@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed all:embedded/skills
@@ -185,10 +187,26 @@ func parseFrontmatter(content string) (name, description string) {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return "", ""
 	}
-	for _, line := range lines[1:] {
+	end := len(lines)
+	for i, line := range lines[1:] {
 		if strings.TrimSpace(line) == "---" {
+			end = i + 1
 			break
 		}
+	}
+	block := lines[1:end]
+
+	// Read the block as YAML so a quoted value comes back unquoted. A skill
+	// from --source whose frontmatter is not valid YAML still lists, through
+	// the line-by-line read below.
+	var meta struct {
+		Name        string `yaml:"name"`
+		Description string `yaml:"description"`
+	}
+	if err := yaml.Unmarshal([]byte(strings.Join(block, "\n")), &meta); err == nil {
+		return strings.TrimSpace(meta.Name), strings.TrimSpace(meta.Description)
+	}
+	for _, line := range block {
 		switch {
 		case strings.HasPrefix(line, "name:"):
 			name = strings.TrimSpace(strings.TrimPrefix(line, "name:"))

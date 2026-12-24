@@ -10,7 +10,7 @@ cluster families the platform supports:
   network Ankra creates), which runs its own shorter lane focused on the
   network the provider owns and must remove again (see below).
 - **Cloud-managed** (provider-native managed Kubernetes): DOKS, UKS, GKE,
-  OVH MKS, AKS and EKS, via `ankra cluster managed`.
+  OVH MKS, AKS and EKS - plus, opt-in, **TransIP** - via `ankra cluster managed`.
 
 ## Ankra-managed lifecycle (per provider x distribution)
 
@@ -205,7 +205,7 @@ or registered for the run with `ankra credentials aws create-role` from
 3. **node pool scale** up (1 → 3) and down (3 → 1)
 4. **node pool** add (`pool-b`, 2 nodes) then delete
 5. **Kubernetes upgrade** — only when `MANAGED_UPGRADE_K8S_VERSION_<PROVIDER>`
-   is set (the CLI has no managed version listing, so the target is explicit);
+   is set, so the target is explicit (the TransIP lane picks its own, see below);
    otherwise the step is recorded as `SKIP`. It passes only when the
    `managed_k8s_upgrade` operation the answer names (`Operation: <id>`) ended
    in success and the cluster's version then reads the target. That operation
@@ -214,6 +214,37 @@ or registered for the run with `ankra credentials aws create-role` from
    plane is the provider's and its own version is not readable through the
    CLI, so the pool's kubelets are logged, not asserted
 6. **delete** and confirm the cluster record is removed
+
+### TransIP lane (opt-in)
+
+`transip` runs the lifecycle above and adds the steps in `transip_lane.sh`:
+
+- **Before the create** it removes what an earlier run left: clusters under
+  its name in Ankra, and clusters that only the TransIP account still has,
+  which it imports so that it can delete them. A run killed between the
+  disconnect and the import leaves one of the second kind. It also picks the
+  Kubernetes versions from TransIP's list, the newest to upgrade to and the
+  newest of the minor before it to create on, unless `MANAGED_CREATE_K8S_VERSION_TRANSIP` or
+  `MANAGED_UPGRADE_K8S_VERSION_TRANSIP` is set.
+- **After the upgrade** it disconnects the cluster, finds it in the TransIP
+  account with `ankra cluster managed discover`, imports it and waits for it
+  to come online. A plain delete of the imported cluster has to be refused,
+  because only `--force` may delete a cluster Ankra did not create.
+- **After the delete** the TransIP account must hold nothing of the run. What
+  is still there after `TRANSIP_LEAK_TIMEOUT` fails the run and is removed. A
+  cluster without a name that is not in Ankra fails the run too: a create that
+  was cut short can leave one. The lane does not remove it, because it may be
+  somebody else's. An account that cannot be read, or is read in part, is
+  `UNASSERTED`.
+
+Only clusters whose name starts with `<NAME_PREFIX>-transip-` are ever
+removed, so the account can hold others. Two runs with the same `NAME_PREFIX`
+must not overlap on one account: each would remove the other's cluster. The
+workflow's concurrency group keeps scheduled runs apart; give a run from your
+own machine its own `NAME_PREFIX`.
+
+TransIP can hold an order for more than an hour before it hands the cluster
+over, so this lane alone waits up to `TRANSIP_ONLINE_TIMEOUT` (6600 s) for it.
 
 It is deliberately a thin wrapper over the exact CLI commands a customer runs, so
 it is "as real as possible". It tolerates the real behaviours of the platform:
@@ -271,7 +302,7 @@ Required:
 | `ANKRA_API_TOKEN` (or a saved login in `ANKRA_CONFIG_FILE`) | every lane |
 | `SSH_KEY_CREDENTIAL_ID` | SSH-key credential ID (every Ankra-managed lane, `aws` included) |
 | `HETZNER_CREDENTIAL_ID` / `OVH_CREDENTIAL_ID` / `UPCLOUD_CREDENTIAL_ID` / `DIGITALOCEAN_CREDENTIAL_ID` | provider API credential ID (per selected Ankra-managed provider) |
-| `GKE_CREDENTIAL_ID` / `AKS_CREDENTIAL_ID` / `EKS_CREDENTIAL_ID` | cloud credential ID (per selected hyperscaler managed provider) |
+| `GKE_CREDENTIAL_ID` / `AKS_CREDENTIAL_ID` / `EKS_CREDENTIAL_ID` / `TRANSIP_CREDENTIAL_ID` | cloud credential ID (per selected managed provider) |
 | `AWS_CREDENTIAL_ID`, or `AWS_ROLE_ARN` + `AWS_EXTERNAL_ID` | (aws only) an Ankra aws credential id - a role onboarded with scope `self_managed`, or keys - or the role to register one from for the run |
 | `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (or any AWS CLI credential source) | (aws only) the account's own read-only keys for the leak check that proves the created network is gone; the lane refuses to run without a working AWS CLI |
 | `AWS_REGION` | (aws only) the region to build in; the script defaults to `eu-west-1`, the CI workflow requires `SYSTEMTEST_AWS_REGION` explicitly |
@@ -292,7 +323,7 @@ Common optional (defaults in parentheses):
 | Variable | Default |
 |---|---|
 | `ANKRA_SYSTEMTEST_PROVIDERS` | `hetzner ovh digitalocean` (set to `""` to skip the Ankra-managed family; `upcloud` is opt-in only, as UpCloud is too costly to test on routinely; add `aws` for the opt-in AWS lane) |
-| `ANKRA_SYSTEMTEST_MANAGED_PROVIDERS` | `doks gke ovh_mks aks eks` (set to `""` to skip the cloud-managed family; `uks` is opt-in only, for the same cost reason as `upcloud`) |
+| `ANKRA_SYSTEMTEST_MANAGED_PROVIDERS` | `doks gke ovh_mks aks eks` (set to `""` to skip the cloud-managed family; `uks` is opt-in only, for the same cost reason as `upcloud`; add `transip` for the opt-in TransIP lane) |
 | `ANKRA_SYSTEMTEST_DISTRIBUTIONS` | `k3s` (Ankra-managed only; set `"k3s kubeadm"` to matrix-test both) |
 | `ANKRA_SYSTEMTEST_PARALLEL` | `1` (run selected targets concurrently; set `0` for one-at-a-time) |
 | `ANKRA_SYSTEMTEST_PLAN_ONLY` | `0` (`1`: print which lanes would run and what each skipped lane is missing, then stop; under GitHub Actions also writes the job summary and the `requested_lanes`/`skipped_lanes`/`runnable_lanes` step outputs) |
@@ -313,8 +344,9 @@ Common optional (defaults in parentheses):
 | `AWS_EGRESS_MODE` (created network: `bastion_nat` or `nat_gateway`; adopted VPC: `existing` or `bastion_nat`) | `bastion_nat` for a created network / resolved by preflight for an adopted VPC |
 | `AWS_NETWORK_IP_RANGE` / `AWS_AVAILABILITY_ZONES` (comma-separated) / `AWS_NAT_GATEWAY_SINGLE_ZONE` (`1`) | created network only: server's `10.0.0.0/16` / server's choice (one zone for this cluster; three only when asked) / `0` |
 | `AWS_VPC_ID` + `AWS_NODE_SUBNET_IDS` (comma-separated private subnets) + `AWS_BASTION_SUBNET_ID` (a public subnet) | unset (Ankra creates the network); set all three to adopt a VPC you own instead |
-| `DOKS_LOCATION` / `UKS_LOCATION` / `OVH_MKS_LOCATION` / `GKE_LOCATION` / `AKS_LOCATION` / `EKS_LOCATION` | `$DIGITALOCEAN_REGION` / `$UPCLOUD_ZONE` / `$OVH_REGION` / `europe-west1` / `westeurope` / `eu-west-1` |
-| `DOKS_NODE_POOL_SIZE` / `UKS_NODE_POOL_SIZE` / `OVH_MKS_NODE_POOL_SIZE` / `GKE_NODE_POOL_SIZE` / `AKS_NODE_POOL_SIZE` / `EKS_NODE_POOL_SIZE` | `s-2vcpu-4gb` / `2xCPU-4GB` / `b2-15` / `e2-standard-2` / `Standard_D2s_v3` / `t3.medium` |
+| `DOKS_LOCATION` / `UKS_LOCATION` / `OVH_MKS_LOCATION` / `GKE_LOCATION` / `AKS_LOCATION` / `EKS_LOCATION` / `TRANSIP_LOCATION` | `$DIGITALOCEAN_REGION` / `$UPCLOUD_ZONE` / `$OVH_REGION` / `europe-west1` / `westeurope` / `eu-west-1` / `rtm0` |
+| `DOKS_NODE_POOL_SIZE` / `UKS_NODE_POOL_SIZE` / `OVH_MKS_NODE_POOL_SIZE` / `GKE_NODE_POOL_SIZE` / `AKS_NODE_POOL_SIZE` / `EKS_NODE_POOL_SIZE` / `TRANSIP_NODE_POOL_SIZE` | `s-2vcpu-4gb` / `2xCPU-4GB` / `b2-15` / `e2-standard-2` / `Standard_D2s_v3` / `t3.medium` / `node-k4` |
+| `TRANSIP_ONLINE_TIMEOUT` / `TRANSIP_LEAK_TIMEOUT` | `6600` / `900` |
 | `MANAGED_CREATE_K8S_VERSION_<PROVIDER>` / `MANAGED_UPGRADE_K8S_VERSION_<PROVIDER>` | unset (e.g. `MANAGED_UPGRADE_K8S_VERSION_DOKS`; upgrade step is skipped without a target) |
 | `K8S_UPGRADE_TARGET` | highest version from `ankra cluster k3s-versions` / `kubeadm-versions` (Ankra-managed only) |
 | `ETCD_TOPOLOGY` | `stacked` (kubeadm only; `stacked` or `external`) |
@@ -426,6 +458,10 @@ The AWS lane joins the scheduled matrix only when its credential (or role),
 region and leak-check keys exist - no VPC is needed, Ankra creates the
 network; a manual dispatch that fills in `providers` has to name `aws`
 itself.
+
+The TransIP lane joins the scheduled matrix only when the secret
+`SYSTEMTEST_TRANSIP_CREDENTIAL_ID` exists; a manual dispatch that fills in
+`managed_providers` has to name `transip` itself.
 
 The node-group autoscaling step runs only on a manual dispatch with
 `autoscaling: 1` (it needs no extra secrets). The scheduled run has no

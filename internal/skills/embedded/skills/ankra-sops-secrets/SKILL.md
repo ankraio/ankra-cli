@@ -1,6 +1,6 @@
 ---
 name: ankra-sops-secrets
-description: Encrypt Kubernetes Secrets and sensitive addon values with SOPS and AGE so they can live in an Ankra GitOps repo, using `ankra cluster encrypt`/`decrypt` in cluster mode or file mode, glob key patterns that keep covering keys added later, `--all-data` for a whole Secret, and `encrypted_paths` so Ankra decrypts at deploy time. Use when the user needs to store a secret in Git, mentions SOPS, AGE, `encrypted_paths`, `ankra cluster encrypt`/`decrypt`/`sops-config`, or asks how to change a secret value without committing plaintext. Also covers `ankra secrets` (organisation secret slots), the home for a value that must never pass through a terminal, a committed file or a model: generated or piped in, referenced by a `${SECRET_SLOT:<id>}` sentinel, rotated in place.
+description: "Encrypt Kubernetes Secrets and sensitive addon values with SOPS and AGE so they can live in an Ankra GitOps repo, using `ankra cluster encrypt`/`decrypt` in cluster mode or file mode, glob key patterns that keep covering keys added later, `--all-data` for a whole Secret, and `encrypted_paths` so Ankra decrypts at deploy time. Use when the user needs to store a secret in Git, mentions SOPS, AGE, `encrypted_paths`, `ankra cluster encrypt`/`decrypt`/`sops-config`, or asks how to change a secret value without committing plaintext. Also covers `ankra secrets` (organisation secret slots), the home for a value that must never pass through a terminal, a committed file or a model: generated or piped in, referenced by a `${SECRET_SLOT:<id>}` sentinel, rotated in place."
 ---
 
 # Ankra secrets with SOPS
@@ -65,8 +65,10 @@ ankra cluster encrypt addon --name my-app --key 'glob:*Password' -f cluster.yaml
 Key semantics worth knowing before you write a `--key`:
 
 - `--key` takes the **YAML key name**, not a dotted path: for `data.password`, that is `password`.
-  A dotted `--key` is normalised to its last segment. SOPS matches key names anywhere in the
-  document.
+  SOPS matches key names anywhere in the document, so a dotted `--key` is read against the
+  document: a key whose own name is exactly the value is sealed by that name (`tls.key` in a TLS
+  Secret, `opensearch_security.openid.client_secret`), a full path to such a key seals that key,
+  and any other dotted `--key` means its last segment.
 - A key whose own name starts with a dot (`.dockerconfigjson` in a `kubernetes.io/dockerconfigjson`
   Secret) is kept literally.
 - Repeating `--key` encrypts several keys in one SOPS pass and one write.

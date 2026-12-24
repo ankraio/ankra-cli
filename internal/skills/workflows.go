@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -345,13 +346,22 @@ func workflowExtension(format string) string {
 	}
 }
 
+// yamlString renders s as a YAML double-quoted scalar. Descriptions such as
+// "Stand up a new Ankra cluster: provider, region, ..." hold ": ", which a
+// plain scalar reads as a nested mapping, and the Claude plugin directory flags
+// it. strconv.Quote's escapes (\\, \", \n, \t, \xNN, \uNNNN) are all valid in
+// a YAML double-quoted string.
+func yamlString(s string) string {
+	return strconv.Quote(s)
+}
+
 // renderWorkflow renders one workflow in a client's command file format.
 func renderWorkflow(format string, workflow Workflow) (string, error) {
 	switch format {
 	case "markdown":
-		return fmt.Sprintf("---\ndescription: %s\n---\n\n%s\n", workflow.Description, workflow.Body), nil
+		return fmt.Sprintf("---\ndescription: %s\n---\n\n%s\n", yamlString(workflow.Description), workflow.Body), nil
 	case "copilot":
-		return fmt.Sprintf("---\nmode: agent\ndescription: %s\n---\n\n%s\n", workflow.Description, workflow.Body), nil
+		return fmt.Sprintf("---\nmode: agent\ndescription: %s\n---\n\n%s\n", yamlString(workflow.Description), workflow.Body), nil
 	case "toml":
 		return fmt.Sprintf("description = %s\nprompt = \"\"\"\n%s\n\"\"\"\n",
 			tomlString(workflow.Description), escapeTOMLBlock(workflow.Body)), nil

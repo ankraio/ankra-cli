@@ -34,6 +34,29 @@ type AlertDestination struct {
 	OrganisationID  *string `json:"organisation_id" yaml:"organisation_id"`
 	CreatedAt       string  `json:"created_at" yaml:"created_at"`
 	UpdatedAt       string  `json:"updated_at" yaml:"updated_at"`
+	// Health is whether the destination is delivering, as the platform's
+	// destination health check last judged it. Nil from a platform that
+	// predates the field, which says nothing either way.
+	Health *AlertDestinationHealth `json:"health,omitempty" yaml:"health,omitempty"`
+}
+
+// Destination health states. Unknown is not healthy: a destination with no
+// evidence either way, one not judged yet, or one whose verdict is more than
+// an hour old. A client must not count it as delivering.
+const (
+	AlertDestinationHealthy = "healthy"
+	AlertDestinationFailing = "failing"
+	AlertDestinationUnknown = "unknown"
+)
+
+// AlertDestinationHealth is the platform's verdict on one destination.
+// Reason is set only while State is failing; LastFailureAt is the latest
+// failed delivery the check saw, whatever the current State.
+type AlertDestinationHealth struct {
+	State         string  `json:"state" yaml:"state"`
+	Reason        *string `json:"reason" yaml:"reason"`
+	LastFailureAt *string `json:"last_failure_at" yaml:"last_failure_at"`
+	JudgedAt      *string `json:"judged_at" yaml:"judged_at"`
 }
 
 // AlertDestinationPagination is the page envelope of the destinations list.

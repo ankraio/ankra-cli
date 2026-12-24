@@ -97,6 +97,13 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &invalidCloudPolicy) {
 		return exitUsage
 	}
+	if errors.Is(err, client.ErrWAFNotFound) {
+		return exitNotFound
+	}
+	var wafRefusal *client.WAFRefusalError
+	if errors.As(err, &wafRefusal) {
+		return exitUsage
+	}
 	// A cluster access request the organisation access policy refused (a
 	// role above the ceiling, a missing or too long --expires, a missing
 	// --reason) is fixed by changing the invocation, not the caller's role:
@@ -121,6 +128,12 @@ func exitCodeFor(err error) int {
 	}
 	var roleGrant *client.ClusterAccessRoleGrantError
 	if errors.As(err, &roleGrant) {
+		return exitUsage
+	}
+	// An environment change the platform refused for want of a reason (422
+	// ADDON_AUTOFIX_REASON_REQUIRED) is fixed by adding --reason. Sent again
+	// as it is, it gets the same answer.
+	if isEnvironmentReasonRequired(err) {
 		return exitUsage
 	}
 	// RBAC denials (403 permission_denied, with or without a named

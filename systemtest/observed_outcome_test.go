@@ -204,7 +204,7 @@ func testdataFile(t *testing.T, name string) string {
 }
 
 // sourceableScript copies lifecycle_systemtest.sh without its closing
-// `main "$@"` line, next to reconcile_failure.sh, so a test can source every
+// `main "$@"` line, next to the files it sources, so a test can source every
 // helper exactly as the script defines it and run one step.
 func sourceableScript(t *testing.T, dir string) string {
 	t.Helper()
@@ -216,16 +216,18 @@ func sourceableScript(t *testing.T, dir string) string {
 	if !mainCall.Match(script) {
 		t.Fatal(`lifecycle_systemtest.sh no longer ends with main "$@"`)
 	}
-	reconcile, err := os.ReadFile("reconcile_failure.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, "lifecycle_systemtest.sh")
 	if err := os.WriteFile(path, mainCall.ReplaceAll(script, nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "reconcile_failure.sh"), reconcile, 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"reconcile_failure.sh", "transip_lane.sh"} {
+		sourced, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), sourced, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return path
 }
@@ -250,6 +252,8 @@ type laneRun struct {
 	results    []string
 	reconciles int
 	calls      string
+	// fakeDir is where the fake ankra keeps what it was asked to change.
+	fakeDir string
 }
 
 func requireBashAndJq(t *testing.T) string {
@@ -265,6 +269,12 @@ func requireBashAndJq(t *testing.T) string {
 // from files, fast timeouts, and RESULT_FILE collecting the PASS/FAIL lines.
 func runLane(t *testing.T, files map[string]string, env map[string]string, body string) laneRun {
 	t.Helper()
+	return runLaneOn(t, fakeLaneAnkra, files, env, body)
+}
+
+// runLaneOn is runLane with the fake ankra to answer.
+func runLaneOn(t *testing.T, fakeAnkra string, files map[string]string, env map[string]string, body string) laneRun {
+	t.Helper()
 	bash := requireBashAndJq(t)
 	dir := t.TempDir()
 	fakeDir := filepath.Join(dir, "fake")
@@ -277,7 +287,7 @@ func runLane(t *testing.T, files map[string]string, env map[string]string, body 
 		}
 	}
 	bin := filepath.Join(dir, "ankra")
-	if err := os.WriteFile(bin, []byte(fakeLaneAnkra), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte(fakeAnkra), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	script := sourceableScript(t, dir)
@@ -306,7 +316,7 @@ trap - EXIT INT TERM
 	if err != nil && !errors.As(err, &exitErr) {
 		t.Fatalf("running the lane step: %v", err)
 	}
-	run := laneRun{output: string(out)}
+	run := laneRun{output: string(out), fakeDir: fakeDir}
 	if results, err := os.ReadFile(resultFile); err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(results)), "\n") {
 			if line != "" {

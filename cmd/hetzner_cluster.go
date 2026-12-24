@@ -14,7 +14,9 @@ import (
 var hetznerCmd = &cobra.Command{
 	Use:   "hetzner",
 	Short: "Manage Hetzner clusters",
-	Long:  "Commands to create, deprovision, and scale Hetzner clusters.",
+	Long: providerGroupLong(`Create Hetzner clusters, read the Hetzner catalog a create needs, stop and
+start a cluster, and manage its bastion, control plane, etcd members, nodes
+and OS patches.`, true),
 }
 
 var hetznerCreateCmd = &cobra.Command{
@@ -30,6 +32,7 @@ var hetznerCreateCmd = &cobra.Command{
 		subnetRange, _ := cmd.Flags().GetString("subnet-range")
 		bastionServerType, _ := cmd.Flags().GetString("bastion-server-type")
 		bastionAllowedIPs, _ := cmd.Flags().GetStringSlice("bastion-allowed-ips")
+		isBastionSSHRestricted, _ := cmd.Flags().GetBool("bastion-ssh-restricted")
 		cpCount, _ := cmd.Flags().GetInt("control-plane-count")
 		cpServerType, _ := cmd.Flags().GetString("control-plane-server-type")
 		workerCount, _ := cmd.Flags().GetInt("worker-count")
@@ -48,9 +51,26 @@ var hetznerCreateCmd = &cobra.Command{
 			return err
 		}
 		includeDNS, _ := cmd.Flags().GetBool("include-dns")
-		gitopsCredentialName, _ := cmd.Flags().GetString("gitops-credential-name")
-		gitopsRepository, _ := cmd.Flags().GetString("gitops-repository")
-		gitopsBranch, _ := cmd.Flags().GetString("gitops-branch")
+		cni, _ := cmd.Flags().GetString("cni")
+		cniFeatures, err := cniFeaturesFromFlags(cmd)
+		if err != nil {
+			return err
+		}
+		k3sDisabledComponents, err := k3sDisabledComponentsFromFlags(cmd, distribution)
+		if err != nil {
+			return err
+		}
+		nodeGroups, err := createNodeGroupsFromFlags(cmd, hetznerNodeGroupRules, distribution)
+		if err != nil {
+			return err
+		}
+		if err := checkCreateWorkers(cmd, hetznerNodeGroupRules, nodeGroups, distribution); err != nil {
+			return err
+		}
+		gitops, err := createGitopsSourceFromFlags(cmd)
+		if err != nil {
+			return err
+		}
 
 		sshKeyCredentialIDs = mergeSSHKeyCredentialIDs(sshKeyCredentialIDs, sshKeyCredentialID)
 
@@ -63,6 +83,7 @@ var hetznerCreateCmd = &cobra.Command{
 			SubnetRange:            subnetRange,
 			BastionServerType:      bastionServerType,
 			BastionAllowedIPs:      bastionAllowedIPs,
+			BastionSSHRestricted:   isBastionSSHRestricted,
 			ControlPlaneCount:      cpCount,
 			ControlPlaneServerType: cpServerType,
 			WorkerCount:            workerCount,
@@ -79,15 +100,19 @@ var hetznerCreateCmd = &cobra.Command{
 		if kubeVersion != "" {
 			req.KubernetesVersion = &kubeVersion
 		}
-		if gitopsCredentialName != "" {
-			req.GitopsCredentialName = &gitopsCredentialName
+		req.Description = createDescriptionFromFlags(cmd)
+		req.CNI = cni
+		req.CNIFeatures = cniFeatures
+		req.K3sDisabledComponents = k3sDisabledComponents
+		if len(nodeGroups) > 0 {
+			// The groups are the workers: the default pool's fields are
+			// cleared so the request says one thing.
+			req.NodeGroups = createNodeGroupRequests(nodeGroups)
+			req.WorkerCount = 0
+			req.WorkerServerType = ""
 		}
-		if gitopsRepository != "" {
-			req.GitopsRepository = &gitopsRepository
-			if gitopsBranch != "" {
-				req.GitopsBranch = &gitopsBranch
-			}
-		}
+		req.GitopsCredentialName, req.GitopsRepository, req.GitopsBranch = gitops.CredentialName, gitops.Repository, gitops.Branch
+		req.GitopsProvider, req.GitopsWorkspace, req.GitopsRepoSlug = gitops.Provider, gitops.Workspace, gitops.RepoSlug
 
 		environment, criticality, classificationError := clusterClassificationFromFlags(cmd)
 		if classificationError != nil {
@@ -96,6 +121,11 @@ var hetznerCreateCmd = &cobra.Command{
 		req.Environment = environment
 		req.Criticality = criticality
 
+		if isCreatePreflight(cmd) {
+			return runCreatePreflight(cmd, "Hetzner", func() (*client.CreatePreflightResult, error) {
+				return apiClient.PreflightHetznerCluster(req)
+			})
+		}
 		result, err := apiClient.CreateHetznerCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating Hetzner cluster: %w", err)
@@ -120,7 +150,12 @@ var hetznerCreateCmd = &cobra.Command{
 	},
 }
 
-// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner create installs: every
+// hetznerPreflightCmd runs the Hetzner create's checks over the create's own
+// flags and request, without creating anything.
+var hetznerPreflightCmd = newCreatePreflightCommand(hetznerCreateCmd, "Hetzner",
+	"the request's shape, the organisation's billing standing, the cluster name, the credential, whether the location offers every server type the cluster uses, and a Hetzner project limit the same credential met recently")
+
+// mergeSSHKeyCredentialIDs is the SSH keys a Hetzner or UpCloud create installs: every
 // id --ssh-key-credential-ids names and the one --ssh-key-credential-id
 // names, each once, in the order given. The single flag used to be dropped
 // whenever the list flag was also set, so a key the user asked for was
@@ -532,7 +567,7 @@ var nodeGroupScaleCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		} else if handled {
 			return nil
 		}
-		printNodeGroupScaled(result, clusterID)
+		printNodeGroupScaled(result, clusterID, count)
 		return nil
 	},
 })
@@ -636,6 +671,9 @@ var hetznerLocationsCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("listing locations: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, catalogItems(locations)); renderError != nil || handled {
+			return renderError
+		}
 		if len(locations) == 0 {
 			fmt.Println("No locations available for this credential.")
 			return nil
@@ -651,26 +689,50 @@ var hetznerLocationsCmd = &cobra.Command{
 var hetznerServerTypesCmd = &cobra.Command{
 	Use:   "server-types",
 	Short: "List Hetzner server types and availability",
-	Long:  "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest.",
+	Long: "List Hetzner Cloud server types. Pass --location to see which types are currently available for provisioning there, and --available-only to hide the rest. " +
+		"CPU TYPE is Hetzner's shared or dedicated vCPU; CPU and X86 are the CPU maker and the x86-64 level Hetzner's documentation gives for the type's family " +
+		"(v3 and up have AVX2), '-' where it gives none. A price of '-' is unknown, not free; -o json carries the CPU model in Hetzner's words.\n\n" +
+		"Pass --cluster instead of --credential-id to list the server types under an existing cluster's own credential, " +
+		"with availability in the cluster's own location: the types its node groups can take.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credentialID, _ := cmd.Flags().GetString("credential-id")
+		credentialID, clusterID, sourceError := catalogCredentialOrCluster(cmd, "location")
+		if sourceError != nil {
+			return sourceError
+		}
 		location, _ := cmd.Flags().GetString("location")
 		availableOnly, _ := cmd.Flags().GetBool("available-only")
 
-		serverTypes, err := apiClient.ListHetznerServerTypes(credentialID, location)
+		var serverTypes []client.HetznerServerType
+		var err error
+		if clusterID != "" {
+			serverTypes, err = apiClient.ListHetznerClusterServerTypes(clusterID)
+		} else {
+			serverTypes, err = apiClient.ListHetznerServerTypes(credentialID, location)
+		}
 		if err != nil {
 			return fmt.Errorf("listing server types: %w", err)
 		}
+		if handled, renderError := renderStructured(cmd, availableCatalogItems(serverTypes, availableOnly,
+			func(serverType client.HetznerServerType) bool { return serverType.Available })); renderError != nil || handled {
+			return renderError
+		}
 		if len(serverTypes) == 0 {
-			fmt.Println("No server types available for this credential.")
+			if clusterID != "" {
+				fmt.Println("No server types available to this cluster in its location.")
+			} else {
+				fmt.Println("No server types available for this credential.")
+			}
 			return nil
 		}
 		header := "Server types"
-		if location != "" {
+		if clusterID != "" {
+			header = "Server types for the cluster's location"
+		} else if location != "" {
 			header = fmt.Sprintf("Server types for location %s", location)
 		}
 		fmt.Printf("%s:\n", header)
-		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %s\n", "NAME", "CORES", "MEMORY", "DISK", "ARCH", "PRICE/MO", "AVAILABLE")
+		fmt.Printf("  %-12s %-6s %-8s %-7s %-6s %-10s %-13s %-4s %-10s %s\n",
+			"NAME", "CORES", "MEMORY", "DISK", "ARCH", "CPU TYPE", "CPU", "X86", "PRICE/MO", "AVAILABLE")
 		for _, st := range serverTypes {
 			if availableOnly && !st.Available {
 				continue
@@ -679,8 +741,9 @@ var hetznerServerTypesCmd = &cobra.Command{
 			if !st.Available {
 				available = "no"
 			}
-			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10.2f %s\n",
-				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, st.PriceMonthly, available)
+			fmt.Printf("  %-12s %-6d %-6.0fGB %-5dGB %-6s %-10s %-13s %-4s %-10s %s\n",
+				st.Name, st.Cores, st.Memory, st.Disk, st.Architecture, orDash(st.CPUType),
+				documentedCPUVendor(st.CPUVendor), x86LevelLabel(st.X86_64Level), formatOptionalPrice(st.PriceMonthly), available)
 		}
 		return nil
 	},
@@ -689,6 +752,7 @@ var hetznerServerTypesCmd = &cobra.Command{
 func init() {
 	hetznerCreateCmd.Flags().String("name", "", "Cluster name (required)")
 	hetznerCreateCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
+	hetznerCreateCmd.Flags().String("description", "", "Cluster description")
 	hetznerCreateCmd.Flags().String("ssh-key-credential-id", "", "SSH key credential ID; installed together with any --ssh-key-credential-ids")
 	hetznerCreateCmd.Flags().StringSlice("ssh-key-credential-ids", nil, "SSH key credential IDs (comma-separated or repeated); --ssh-key-credential-id adds one more")
 	hetznerCreateCmd.Flags().String("location", "", "Hetzner location (required)")
@@ -696,6 +760,7 @@ func init() {
 	hetznerCreateCmd.Flags().String("subnet-range", "10.0.1.0/24", "Subnet range")
 	hetznerCreateCmd.Flags().String("bastion-server-type", "", "Bastion server type (server default: the cheapest x86 type the location can provision with at least 2 vCPU and 4 GB; see 'ankra cluster hetzner server-types')")
 	hetznerCreateCmd.Flags().StringSlice("bastion-allowed-ips", nil, bastionAllowedIPsFlagUsage)
+	hetznerCreateCmd.Flags().Bool("bastion-ssh-restricted", false, bastionSSHRestrictedFlagUsage)
 	hetznerCreateCmd.Flags().Int("control-plane-count", 1, "Number of control plane nodes")
 	hetznerCreateCmd.Flags().String("control-plane-server-type", "", "Control plane server type (server default: the cheapest x86 type the location can provision with at least 4 vCPU and 8 GB)")
 	hetznerCreateCmd.Flags().Int("worker-count", 1, "Number of worker nodes")
@@ -710,9 +775,11 @@ func init() {
 	registerIncludeDNSFlag(hetznerCreateCmd)
 	registerGatewayAPIFlag(hetznerCreateCmd)
 	registerClusterClassificationFlags(hetznerCreateCmd)
-	hetznerCreateCmd.Flags().String("gitops-credential-name", "", "GitOps GitHub credential name; when set with --gitops-repository, the generated hcloud stack is committed to Git (optional)")
-	hetznerCreateCmd.Flags().String("gitops-repository", "", "GitOps repository (e.g. org/repo) to commit the generated stack to (optional)")
-	hetznerCreateCmd.Flags().String("gitops-branch", "master", "GitOps branch to commit to")
+	hetznerCreateCmd.Flags().String("cni", "", createCNIFlagUsage)
+	registerCreateGitopsFlags(hetznerCreateCmd)
+	registerCNIFeaturesFlag(hetznerCreateCmd)
+	registerK3sDisabledComponentsFlag(hetznerCreateCmd)
+	registerCreateNodeGroupFlag(hetznerNodeGroupRules, hetznerCreateCmd)
 
 	_ = hetznerCreateCmd.MarkFlagRequired("name")
 	_ = hetznerCreateCmd.MarkFlagRequired("credential-id")
@@ -725,10 +792,9 @@ func init() {
 
 	hetznerLocationsCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
 	_ = hetznerLocationsCmd.MarkFlagRequired("credential-id")
-	hetznerServerTypesCmd.Flags().String("credential-id", "", "Hetzner API credential ID (required)")
+	registerCatalogSourceFlags("Hetzner API credential ID", hetznerServerTypesCmd)
 	hetznerServerTypesCmd.Flags().String("location", "", "Filter availability by location")
-	hetznerServerTypesCmd.Flags().Bool("available-only", false, "Only show server types available for provisioning (use with --location)")
-	_ = hetznerServerTypesCmd.MarkFlagRequired("credential-id")
+	hetznerServerTypesCmd.Flags().Bool("available-only", false, "Only show server types available for provisioning (use with --location or --cluster)")
 
 	nodeGroupAddCmd.Flags().String("name", "", "Node group name (required)")
 	// No default: the old cx33 is retired and refused, and Hetzner has no one
@@ -751,6 +817,8 @@ func init() {
 
 	registerStructuredOutputFlags(
 		hetznerCreateCmd,
+		hetznerLocationsCmd,
+		hetznerServerTypesCmd,
 		hetznerDeprovisionCmd,
 		hetznerWorkersCmd,
 		hetznerScaleCmd,
@@ -789,6 +857,8 @@ func init() {
 	hetznerCmd.AddCommand(hetznerStopCmd)
 	hetznerCmd.AddCommand(hetznerStartCmd)
 	hetznerCmd.AddCommand(nodeGroupCmd)
+
+	attachCreatePreflight(hetznerCmd, hetznerCreateCmd, hetznerPreflightCmd)
 
 	clusterCmd.AddCommand(hetznerCmd)
 }

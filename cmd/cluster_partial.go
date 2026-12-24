@@ -415,7 +415,9 @@ func renderPatchResourceErrors(w io.Writer, resourceErrors []client.PatchStackRe
 //   - 400: validation (stack mismatch, count != 1) — should be unreachable
 //     via CLI preflight; print as-is so users see the underlying issue.
 //   - 403: sandbox cluster — cannot be modified through the CLI.
-//   - 409: stack pending deletion — orphaned resources marked for cleanup.
+//   - 409: a refusal the platform explains in its own sentence (a stack
+//     pending deletion, a draft an Ankra AI answer is still changing, ...),
+//     surfaced verbatim; none of them means the cluster is gone.
 //   - 422: a git push failure when the platform marks it GIT_PUSH_FAILED;
 //     every other refusal on this status (SOPS store guard, spec
 //     validation, secret slots, circular dependency, rejected name) is
@@ -449,7 +451,29 @@ func mapPatchError(perr *client.PatchStackError) error {
 		// preserving the historical default-branch message shape.
 		return withExitCode(exitNotFound, fmt.Errorf("update stack failed: status %d, body: %s", perr.StatusCode, detail))
 	case http.StatusConflict:
-		return fmt.Errorf("cluster is not available — stack may be pending deletion or cluster is deprovisioned: %s", detail)
+		// 409 on the stack-write routes is six different refusals, each a
+		// complete sentence in `detail`, some with an `error_code`: a stack
+		// pending deletion, a member a managed service owns, a stack name
+		// stored as more than one record, repeated records the cluster file
+		// cannot declare once, an uninstall still deleting the members
+		// (STACK_UNINSTALL_IN_PROGRESS), and a draft an Ankra AI answer is
+		// still changing (DRAFT_HELD_BY_AI_TURN). None of them means the
+		// cluster is gone: a removed cluster answers 404. Calling every 409
+		// "cluster is not available" told the person deploying a held draft
+		// that their cluster had been deprovisioned (ankra-eup5n4), so the
+		// platform's sentence is the message.
+		//
+		// Only a sentence is printed bare. A body without one (an HTML page
+		// from a proxy, a null or blank detail) keeps the status, so the
+		// reader still knows a refusal happened and which code it was.
+		if sentence := platformSentence(perr.Body); sentence != "" {
+			return errors.New(sentence)
+		}
+		body := strings.TrimSpace(detail)
+		if body == "" {
+			return fmt.Errorf("update stack refused: status %d", perr.StatusCode)
+		}
+		return fmt.Errorf("update stack refused: status %d, body: %s", perr.StatusCode, body)
 	case http.StatusUnprocessableEntity:
 		// 422 on the stack-write routes is seven different refusals, and only
 		// one of them is a git push failure: the store-time SOPS guards, the
@@ -481,6 +505,21 @@ func mapPatchError(perr *client.PatchStackError) error {
 	// message text is unchanged from the historical default branch.
 	return client.NewUnexpectedResponseError(perr.StatusCode,
 		fmt.Sprintf("update stack failed: status %d, body: %s", perr.StatusCode, detail))
+}
+
+// platformSentence answers the refusal sentence the platform put in a JSON
+// body's `detail`, trimmed, or "" when the body carries none: not JSON, no
+// `detail`, a `detail` that is not a string (a validation list, an object,
+// null), or a blank one.
+func platformSentence(body []byte) string {
+	var payload struct {
+		Detail any `json:"detail"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	sentence, _ := payload.Detail.(string)
+	return strings.TrimSpace(sentence)
 }
 
 // extractDetail tries to surface the FastAPI `detail` field; falls back to

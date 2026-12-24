@@ -39,11 +39,13 @@ Secret, ConfigMap, custom resource and PersistentVolume binding - every six
 hours, encrypted, to your organisation's backup vault (or the Ankra-managed
 default vault). A start that finds the cluster's etcd lost restores the newest
 backup.`,
-		Example: `  ankra cluster state-snapshots retention
+		Example: `  ankra cluster state-snapshots list
+  ankra cluster state-snapshots retention
   ankra cluster state-snapshots retention --days 30 --cluster prod`,
 	}
 	command.AddCommand(newClusterStateSnapshotsRetentionCommand())
 	command.AddCommand(newClusterStateSnapshotsLatestCommand())
+	command.AddCommand(newClusterStateSnapshotsListCommand())
 	return command
 }
 

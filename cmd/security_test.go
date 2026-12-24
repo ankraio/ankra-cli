@@ -55,6 +55,7 @@ func securityCommandTree() []*cobra.Command {
 		securityStacksCmd, securityStackCmd, securityPodCmd, securityAccessCmd,
 		securityHistoryCmd, securityReportScheduleCmd, securityReportScheduleSetCmd, securityReportScheduleSendCmd,
 		securityFixCandidatesCmd, securityImagesCmd, securityImagesDeclaredCmd,
+		securityFixPerformanceCmd, securitySettingsCmd, securitySettingsGetCmd, securitySettingsSetCmd,
 	}
 }
 
@@ -452,7 +453,8 @@ func TestSecurityAllProjectsSameClusterNameInTwoProjectsIsAmbiguous(t *testing.T
 
 func TestSecurityOrganisationDocumentsDoNotTakeAllProjects(t *testing.T) {
 	for _, command := range []*cobra.Command{securityComplianceCmd, securityComplianceFrameworksCmd, securityComplianceFrameworkReportCmd,
-		securityComplianceExportCmd, securityHistoryCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd} {
+		securityComplianceExportCmd, securityReportScheduleCmd, securityDispositionsCreateCmd, securityPolicyModeCmd,
+		securitySettingsGetCmd, securitySettingsSetCmd} {
 		if command.Flags().Lookup(securityAllProjectsFlag) != nil {
 			t.Errorf("%s takes --all-projects, but its route takes no project scope", command.CommandPath())
 		}
@@ -472,5 +474,50 @@ func TestSecurityAllProjectsRefusalSaysWhyAndKeepsTheExitCode(t *testing.T) {
 	}
 	if securityScopeRefusal(cmd, nil) != nil {
 		t.Fatal("a read that succeeded has nothing to say")
+	}
+}
+
+func TestSecurityOverviewUnknownFreshness(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		count      *int
+		want       string
+		structured string
+	}{
+		{"reported", intPointer(1), "2 fresh · 0 stale · 1 unknown · 1 unscanned of 4 clusters", "1"},
+		{"zero", intPointer(0), "2 fresh · 0 stale · 0 unknown · 1 unscanned of 3 clusters", "0"},
+		{"legacy", nil, "2 fresh · 0 stale · 1 unscanned of 3 clusters", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			total := 3
+			if tc.count != nil {
+				total += *tc.count
+			}
+			mock := &securityMock{overview: &client.SecurityOverview{
+				Coverage: client.SecurityCoverage{TotalClusters: total, ScannedClusters: total - 1, FreshClusters: 2, UnknownClusters: tc.count, UnscannedClusters: 1},
+				Scanner:  client.SecurityScanner{Status: "degraded", FreshClusters: 2, UnknownClusters: tc.count, UnscannedClusters: 1},
+			}}
+			out, err := runSecurityCommand(t, mock, "security", "overview")
+			if err != nil || !strings.Contains(out, tc.want) || strings.Contains(out, "Fleet is clear") {
+				t.Fatalf("overview = %q, err = %v", out, err)
+			}
+			out, err = runSecurityCommand(t, mock, "security", "overview", "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(out), &doc); err != nil {
+				t.Fatal(err)
+			}
+			for _, section := range []string{"scanner", "coverage"} {
+				var values map[string]json.RawMessage
+				if err := json.Unmarshal(doc[section], &values); err != nil {
+					t.Fatal(err)
+				}
+				if got := string(values["unknown_clusters"]); got != tc.structured {
+					t.Fatalf("%s unknown_clusters = %q, want %q", section, got, tc.structured)
+				}
+			}
+		})
 	}
 }

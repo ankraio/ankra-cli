@@ -119,6 +119,35 @@ func TestListExecutionsIncludeInternalIsSentOnlyWhenSet(t *testing.T) {
 	}
 }
 
+// TestListExecutionsIncludePipelineStepsIsSentOnlyWhenSet pins the wire
+// contract for --include-pipeline-steps: the server leaves a CI cluster's
+// pipeline steps out of the listing by default and reads
+// include_pipeline_steps as an explicit opt-in, so it is sent as true when
+// asked for and omitted otherwise.
+func TestListExecutionsIncludePipelineStepsIsSentOnlyWhenSet(t *testing.T) {
+	var capturedQueries []string
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		capturedQueries = append(capturedQueries, r.URL.RawQuery)
+		jsonResponse(t, w, http.StatusOK, ExecutionListResponse{})
+	})
+
+	if _, err := testClient.ListExecutions(ListExecutionsOptions{ClusterID: "cluster-uuid"}); err != nil {
+		t.Fatalf("ListExecutions (default) error = %v", err)
+	}
+	if _, err := testClient.ListExecutions(ListExecutionsOptions{ClusterID: "cluster-uuid", IncludePipelineSteps: true}); err != nil {
+		t.Fatalf("ListExecutions (include pipeline steps) error = %v", err)
+	}
+	if len(capturedQueries) != 2 {
+		t.Fatalf("expected 2 requests, got %d", len(capturedQueries))
+	}
+	if strings.Contains(capturedQueries[0], "include_pipeline_steps") {
+		t.Errorf("default listing must not send include_pipeline_steps, got: %s", capturedQueries[0])
+	}
+	if !strings.Contains(capturedQueries[1], "include_pipeline_steps=true") {
+		t.Errorf("expected include_pipeline_steps=true in query, got: %s", capturedQueries[1])
+	}
+}
+
 func TestGetExecutionReturnsDetail(t *testing.T) {
 	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/exec-1") {

@@ -99,6 +99,9 @@ type fakeServicesPlatform struct {
 	// foreignPackagePublisher adds a postgresql package from another
 	// publisher, so a bare "postgresql" names two different packages.
 	foreignPackagePublisher bool
+	// betaPackage adds Ankra's valkey package with its Beta label, as a
+	// platform that sends package labels lists and reads it.
+	betaPackage bool
 	// probeVerdict is the verdict a probe settles with ("" keeps it queued
 	// for ever); probeReads counts the probe reads, the first answering
 	// queued.
@@ -131,6 +134,35 @@ type fakeServicesPlatform struct {
 	disconnectionNetworkReason   string
 	disconnections               map[string]map[string]any
 	disconnectionPrepares        int
+	// The credential rotation lane (managed_services_rotate_test.go):
+	// rotationMethod is the method every plan names ("" for PostgreSQL's);
+	// rotationConfirmConflict answers every confirm with the platform's 409;
+	// rotationProgress are the successive state and effect pairs the
+	// confirmations answer, the last one repeating.
+	rotationMethod          string
+	rotationConfirmConflict bool
+	rotationProgress        [][2]string
+	rotations               map[string]map[string]any
+	rotationConfirms        int
+	// rotationAskFailures answers that many repeated confirmations with a
+	// 502 before answering them.
+	rotationAskFailures int
+	// The reconfiguration lane (managed_services_reconfigure_test.go):
+	// reconfigurationRefusal makes every prepare answer the platform's 422
+	// with this detail; reconfigurationConfirmConflict answers every confirm
+	// with the platform's 409; reconfigurationConfirmStatus, when set,
+	// answers every confirm with that status instead;
+	// reconfigurationNoDigest prepares reviews that carry no digest;
+	// reconfigurationNoOperation answers a confirm that started no
+	// operation; parametersUnchangeable answers the parameters read of a
+	// service whose package version has no input for them.
+	reconfigurationRefusal         string
+	reconfigurationConfirmConflict bool
+	reconfigurationConfirmStatus   int
+	reconfigurationNoDigest        bool
+	reconfigurationNoOperation     bool
+	reconfigurations               map[string]map[string]any
+	parametersUnchangeable         bool
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
@@ -160,6 +192,10 @@ type fakeServicesPlatform struct {
 	// connectConflict makes connecting an application answer the platform's
 	// 409 for a service that changed since it was read.
 	connectConflict bool
+	// consumerCredential is the credential the first consumer reads with,
+	// as a PostgreSQL service's instance answers it. Nil sends none, as a
+	// platform from before per-application credentials does.
+	consumerCredential map[string]any
 }
 
 // fakeServiceSourceStatement is the sentence a plan carries for a service
@@ -243,6 +279,10 @@ func (platform *fakeServicesPlatform) instance() map[string]any {
 		consumer := instance["consumers"].([]any)[0].(map[string]any)
 		consumer["connection_delivery"] = platform.connectionDelivery
 	}
+	if platform.consumerCredential != nil {
+		consumer := instance["consumers"].([]any)[0].(map[string]any)
+		consumer["credential"] = platform.consumerCredential
+	}
 	if len(platform.extraConsumers) > 0 {
 		instance["consumers"] = append(instance["consumers"].([]any), platform.extraConsumers...)
 	}
@@ -270,6 +310,9 @@ func newFakeServicesPlatform(t *testing.T) *fakeServicesPlatform {
 	previousProbeInterval := connectionProbePollInterval
 	connectionProbePollInterval = 0
 	t.Cleanup(func() { connectionProbePollInterval = previousProbeInterval })
+	previousRotationInterval := serviceRotationPollInterval
+	serviceRotationPollInterval = 0
+	t.Cleanup(func() { serviceRotationPollInterval = previousRotationInterval })
 	return platform
 }
 
@@ -436,7 +479,20 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 				"capability": "database", "digest": "sha256:" + strings.Repeat("f", 64), "first_party": false,
 				"created_at": "2026-10-01T10:00:00Z"})
 		}
+		if platform.betaPackage {
+			packages = append(packages, fakeBetaPackageSummary())
+		}
 		fakeServiceJSON(t, writer, http.StatusOK, map[string]any{"next_cursor": nil, "items": packages})
+	case request.Method == http.MethodGet && path == "/api/v1/org/service-packages/"+fakeBetaPackageID && platform.betaPackage:
+		detail := fakeBetaPackageSummary()
+		detail["contract"] = map[string]any{"schema_version": 1, "name": "valkey", "version": "1.4.0", "capability": "cache",
+			"publisher_id": "a11b7a00-0000-4000-a000-000000000001",
+			"profiles": map[string]any{"customer": map[string]any{"id": "c8a9b817-9147-416c-9117-f1bee03c6880",
+				"version_id": "4bd1b3a1-d800-4747-afa5-3e0667f17e30", "digest": "sha256:" + strings.Repeat("e", 64)}},
+			"parameters": []any{}, "secrets": []any{}, "outputs": []any{},
+			"lifecycle": map[string]any{"verify": "stack-profile-verify", "upgrade": "stack-profile-upgrade",
+				"recovery": "stack-profile-recovery", "delete": "stack-profile-delete"}}
+		fakeServiceJSON(t, writer, http.StatusOK, detail)
 	case request.Method == http.MethodGet && path == "/api/v1/org/service-packages/"+fakeServicePackageID:
 		fakeServiceJSON(t, writer, http.StatusOK, map[string]any{"id": fakeServicePackageID, "publisher_id": "a11b7a00-0000-4000-a000-000000000001",
 			"name": "postgresql", "version": "1.0.0", "capability": "database", "digest": "sha256:" + strings.Repeat("c", 64),
@@ -596,6 +652,16 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		platform.servePrepareDisconnection(writer, bodyBytes)
 	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/disconnections/") && strings.HasSuffix(path, "/confirm"):
 		platform.serveConfirmDisconnection(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/disconnections/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodPost && path == instancePath+"/credential-rotations":
+		platform.servePrepareRotation(writer, bodyBytes)
+	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/credential-rotations/") && strings.HasSuffix(path, "/confirm"):
+		platform.serveConfirmRotation(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/credential-rotations/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodPost && path == instancePath+"/reconfigurations":
+		platform.servePrepareReconfiguration(writer, bodyBytes)
+	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/reconfigurations/") && strings.HasSuffix(path, "/confirm"):
+		platform.serveConfirmReconfiguration(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/reconfigurations/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodGet && path == instancePath+"/postgresql-parameters":
+		platform.servePostgreSQLParameters(writer)
 	case request.Method == http.MethodPost && path == instancePath+"/retirements":
 		var body client.ServiceRetirementRequest
 		_ = json.Unmarshal(bodyBytes, &body)
@@ -784,7 +850,8 @@ func runServicesCommand(t *testing.T, platform *fakeServicesPlatform, input stri
 
 func TestServicesCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
-		"":            {"list", "get", "setup", "delete", "connect", "disconnect", "packages", "policy", "consumers", "reviews", "retirements"},
+		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "postgresql-parameters", "packages", "policy",
+			"consumers", "reviews", "retirements"},
 		"packages":    {"list", "get", "init", "publish", "propose", "probe", "collisions"},
 		"policy":      {"get", "set"},
 		"consumers":   {"list", "get", "bind", "unbind"},
@@ -2431,6 +2498,80 @@ func TestServicesGetExplainsAFailedDeployment(t *testing.T) {
 	}
 }
 
+// fakeBetaPackageID is Ankra's valkey package, the one the fake platform
+// labels Beta when betaPackage is set.
+const fakeBetaPackageID = "a5e62beb-0000-4000-8000-000000000300"
+
+// fakeBetaPackageMeaning is the sentence the platform sends with valkey's
+// Beta label.
+const fakeBetaPackageMeaning = "Beta means Ankra sets up Valkey, connects your applications and checks its health, " +
+	"but cannot yet resize, upgrade or back it up as a service, or change its password."
+
+func fakeBetaPackageSummary() map[string]any {
+	return map[string]any{"id": fakeBetaPackageID, "publisher_id": "a11b7a00-0000-4000-a000-000000000001", "name": "valkey",
+		"version": "1.4.0", "capability": "cache", "digest": "sha256:" + strings.Repeat("a", 64), "first_party": true,
+		"label":      map[string]any{"name": "beta", "text": "Beta", "meaning": fakeBetaPackageMeaning},
+		"created_at": "2026-12-11T10:00:00Z"}
+}
+
+// The catalogue names a package's label where the platform sends one: the
+// list shows it in its own column and get prints it with what it means. A
+// platform that sends no label (postgresql here, and every package before the
+// platform sends labels) leaves the column empty and prints no Label line,
+// rather than claiming the package is not Beta.
+func TestServicesPackagesShowTheLabelThePlatformSends(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	stdout, _, runError := runServicesCommand(t, platform, "", "packages", "list")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if !strings.Contains(stdout, "LABEL") || strings.Contains(stdout, "Beta") {
+		t.Fatalf("an unlabelled catalogue shows the column and no label:\n%s", stdout)
+	}
+
+	platform.betaPackage = true
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "list")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.Contains(line, "valkey") && !strings.Contains(line, "Beta") {
+			t.Errorf("valkey's row must show Beta: %q", line)
+		}
+		if strings.Contains(line, "postgresql") && strings.Contains(line, "Beta") {
+			t.Errorf("postgresql's row carries no label: %q", line)
+		}
+	}
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "list", "-o", "json")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	var listed []client.ServicePackageSummary
+	if decodeError := json.Unmarshal([]byte(stdout), &listed); decodeError != nil {
+		t.Fatalf("%v\n%s", decodeError, stdout)
+	}
+	for _, servicePackage := range listed {
+		if (servicePackage.Name == "valkey") != (servicePackage.Label != nil && servicePackage.Label.Name == "beta") {
+			t.Errorf("%s carries label %+v in the JSON output", servicePackage.Name, servicePackage.Label)
+		}
+	}
+
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "get", "valkey")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if !strings.Contains(stdout, "  Label:       Beta\n               "+fakeBetaPackageMeaning+"\n") {
+		t.Errorf("get must print the label with what it means:\n%s", stdout)
+	}
+	stdout, _, runError = runServicesCommand(t, platform, "", "packages", "get", "postgresql")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if strings.Contains(stdout, "Label:") {
+		t.Errorf("a package with no label prints no Label line:\n%s", stdout)
+	}
+}
+
 // A bare package name picks the newest version when one publisher publishes
 // it, and says so on stderr so -o output stays parseable; a name two
 // publishers share is still refused rather than guessed.
@@ -2561,5 +2702,122 @@ func TestServicesOnADeletedClusterSayWhatRetirementDoes(t *testing.T) {
 		ClusterName: "playground", ClusterDeleted: true, DeploymentState: "verification_pending", Readiness: "stale"})
 	if !strings.Contains(out.String(), "Cluster:     playground ("+fakeServiceClusterID+"), deleted;") {
 		t.Errorf("get must name a deleted cluster it still knows the name of:\n%s", out.String())
+	}
+}
+
+func TestServicesGetSaysWhichDayTwoActionsThePlatformServes(t *testing.T) {
+	names := &serviceNames{clustersLoaded: true, clusters: map[string]string{}, packagesLoaded: true, packages: map[string]string{},
+		applicationsLoaded: true, applications: map[string]string{}}
+	instance := client.ServiceInstance{ID: fakeServiceInstanceID, Name: "orders-db", ClusterID: fakeServiceClusterID,
+		DeploymentState: "deployed", Readiness: "ready"}
+	released := "2026-12-01T10:00:00Z"
+	settled := "2026-12-01T10:00:00Z"
+	postgreSQL := &client.ServiceInstanceCapabilities{Resize: []string{"instances"}, Upgrade: true}
+	for _, testCase := range []struct {
+		name         string
+		capabilities *client.ServiceInstanceCapabilities
+		releasedAt   *string
+		retirement   *client.ServiceInstanceRetirement
+		want         string
+	}{
+		{name: "an older platform", capabilities: nil, want: ""},
+		{name: "a retired service", capabilities: postgreSQL, releasedAt: &released, want: ""},
+		{name: "a service being retired", capabilities: postgreSQL, retirement: &client.ServiceInstanceRetirement{State: "in_progress"},
+			want: "  Day 2:       none while the service is being retired\n"},
+		{name: "a service with a retirement prepared and not confirmed", capabilities: postgreSQL,
+			retirement: &client.ServiceInstanceRetirement{State: "pending"},
+			want:       "  Day 2:       resize (instances), upgrade\n"},
+		{name: "a service whose retirement settled without retiring it", capabilities: postgreSQL,
+			retirement: &client.ServiceInstanceRetirement{State: "settled", SettledAt: &settled},
+			want:       "  Day 2:       resize (instances), upgrade\n"},
+		{name: "an action from a newer platform", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{},
+			Other: map[string]json.RawMessage{"restore": json.RawMessage(`true`), "failover": json.RawMessage(`false`),
+				"scale_out": json.RawMessage(`["replicas"]`), "maintenance": json.RawMessage(`null`),
+				"window": json.RawMessage(`{ "day" : "sunday", "notes": "` + strings.Repeat("x", 80) + `" }`)}},
+			want: "  Day 2:       restore, scale_out (replicas), window ({\"day\":\"sunday\",\"notes\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)\n"},
+		{name: "an engine with nothing served", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{}},
+			want: "  Day 2:       none served for this engine and mode yet\n"},
+		{name: "PostgreSQL in customer mode", capabilities: &client.ServiceInstanceCapabilities{
+			Resize: []string{"instances", "storage_gib"}, StorageGrow: true, Upgrade: true, Rollback: true, Rotation: true, Backups: true},
+			want: "  Day 2:       resize (instances, storage_gib), storage growth, upgrade, rollback of a failed upgrade, owner credential rotation, backups\n"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			instance.Capabilities = testCase.capabilities
+			instance.ReleasedAt = testCase.releasedAt
+			instance.Retirement = testCase.retirement
+			var out bytes.Buffer
+			printServiceInstance(&out, names, instance)
+			if testCase.want == "" {
+				if strings.Contains(out.String(), "Day 2:") {
+					t.Errorf("%s must print no Day 2 line:\n%s", testCase.name, out.String())
+				}
+				return
+			}
+			if !strings.Contains(out.String(), testCase.want) {
+				t.Errorf("get must print %q:\n%s", testCase.want, out.String())
+			}
+		})
+	}
+}
+
+// TestServiceCapabilitiesCarryAMemberFromANewerPlatformThroughStructuredOutput
+// pins that -o json and -o yaml carry a capability this CLI does not know, as
+// the platform sent it, and that a platform sending only the known members
+// keeps their order.
+func TestServiceCapabilitiesCarryAMemberFromANewerPlatformThroughStructuredOutput(t *testing.T) {
+	var newer client.ServiceInstanceCapabilities
+	if err := json.Unmarshal([]byte(`{"resize":["instances"],"storage_grow":false,"upgrade":true,"rollback":true,"rotation":false,"backups":false,"restore":{"points":3}}`), &newer); err != nil {
+		t.Fatal(err)
+	}
+	if !newer.Upgrade || len(newer.Resize) != 1 || string(newer.Other["restore"]) != `{"points":3}` || len(newer.Other) != 1 {
+		t.Fatalf("decoded %+v", newer)
+	}
+	encoded, err := json.Marshal(newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]interface{}
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 7 || members["upgrade"] != true || fmt.Sprint(members["restore"]) != "map[points:3]" {
+		t.Fatalf("-o json carries %s", encoded)
+	}
+	var yamlOut bytes.Buffer
+	if _, err := encodeStructuredCounting(&yamlOut, outputYAML, newer); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(yamlOut.String(), "restore:\n") || !strings.Contains(yamlOut.String(), "points: 3") || !strings.Contains(yamlOut.String(), "upgrade: true") {
+		t.Fatalf("-o yaml carries:\n%s", yamlOut.String())
+	}
+	var known client.ServiceInstanceCapabilities
+	if err := json.Unmarshal([]byte(`{"resize":[],"storage_grow":false,"upgrade":false,"rollback":false,"rotation":false,"backups":true}`), &known); err != nil {
+		t.Fatal(err)
+	}
+	if known.Other != nil {
+		t.Fatalf("a platform sending only the known members leaves %v", known.Other)
+	}
+	if encoded, err := json.Marshal(known); err != nil ||
+		string(encoded) != `{"resize":[],"storage_grow":false,"upgrade":false,"rollback":false,"rotation":false,"backups":true}` {
+		t.Fatalf("-o json of the known members: %s %v", encoded, err)
+	}
+}
+
+// TestServicePackageLabelTextNeverHidesALabelThePlatformSent pins what a
+// package shows for its label: the text when the platform sends one, the name
+// when it sends no text, and nothing only when there is no label at all.
+func TestServicePackageLabelTextNeverHidesALabelThePlatformSent(t *testing.T) {
+	cases := []struct {
+		label *client.ServicePackageLabel
+		want  string
+	}{
+		{label: nil, want: ""},
+		{label: &client.ServicePackageLabel{Name: "beta", Text: "Beta", Meaning: fakeBetaPackageMeaning}, want: "Beta"},
+		{label: &client.ServicePackageLabel{Name: "beta"}, want: "beta"},
+	}
+	for _, testCase := range cases {
+		if got := servicePackageLabelText(testCase.label); got != testCase.want {
+			t.Fatalf("servicePackageLabelText(%+v) = %q, want %q", testCase.label, got, testCase.want)
+		}
 	}
 }

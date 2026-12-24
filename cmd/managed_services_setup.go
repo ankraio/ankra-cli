@@ -455,6 +455,13 @@ region and data boundary default to the cluster's placement policy. Parameters
 (--param) default to the package's defaults; 'ankra services packages get
 <package>' lists them with their bounds.
 
+--package with a name alone sets up the package's newest version; a name two
+publishers share is refused, so pass name@version or the id. A version
+of an Ankra package older than the oldest one a new service can use is
+refused, and the refusal names that oldest version. So is a cluster whose Ankra
+agent is older than 2.1.1347 or has not reported its version: upgrade it with
+'ankra cluster agent upgrade'. A service that already runs is not changed.
+
 --from creates a PostgreSQL service from the backups of another PostgreSQL
 service of the organisation, named by its name or id. The new service starts
 with the other's data as of --at (a time in RFC 3339, for example
@@ -479,7 +486,7 @@ The review names the vault before anything is set up.
 Confirming starts the deployment; it is not proof that the service is ready.
 Follow it with 'ankra services get <name>'.`,
 		Example: `  ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f
-  ankra services setup orders-db --package postgresql@1.0.0 --consumer <id> --param storage_gib=20 --param instances=3
+  ankra services setup orders-db --package postgresql@1.11.0 --consumer <id> --param storage_gib=20 --param instances=3
   ankra services setup orders-db --package postgresql --consumer <id> --review-only
   ankra services setup orders-db --package postgresql --consumer <id> --yes -o json
   ankra services setup orders-db-copy --package postgresql --cluster prod --from orders-db --at 2026-11-18T09:30:00Z

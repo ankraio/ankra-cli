@@ -21,6 +21,7 @@ type orgCIPoolMock struct {
 	poolError     error
 	setClusterIDs []string
 	setWeights    []*int
+	setPriorities []*int
 	removed       []string
 }
 
@@ -33,12 +34,13 @@ func (m *orgCIPoolMock) GetOrganisationCIPool(ctx context.Context) (*client.Orga
 }
 
 func (m *orgCIPoolMock) SetOrganisationCIPoolMember(ctx context.Context, clusterID string,
-	weight *int) (*client.OrganisationCIPool, error) {
+	weight *int, priority *int) (*client.OrganisationCIPool, error) {
 	if m.poolError != nil {
 		return nil, m.poolError
 	}
 	m.setClusterIDs = append(m.setClusterIDs, clusterID)
 	m.setWeights = append(m.setWeights, weight)
+	m.setPriorities = append(m.setPriorities, priority)
 	pool := m.pool
 	return &pool, nil
 }
@@ -62,6 +64,17 @@ func twoMemberPool() client.OrganisationCIPool {
 	return client.OrganisationCIPool{IsPooled: true, Members: []client.OrganisationCIPoolMember{
 		{ClusterID: poolPrimaryID, ClusterName: "ci-hel1", Weight: 100, IsPrimary: true},
 		{ClusterID: poolSecondID, ClusterName: "ci-hel1-b", Weight: 200, IsListed: true},
+	}}
+}
+
+// tieredPool is a pool whose listed member is filled first: the shape a
+// customer (Support ticket 1353) asked for, an imported cluster at priority
+// 10 and a cloud cluster at the default 0 for the overflow.
+func tieredPool() client.OrganisationCIPool {
+	preferred, overflow := 10, 0
+	return client.OrganisationCIPool{IsPooled: true, Members: []client.OrganisationCIPoolMember{
+		{ClusterID: poolPrimaryID, ClusterName: "ci-cloud", Weight: 100, Priority: &overflow, IsPrimary: true},
+		{ClusterID: poolSecondID, ClusterName: "ci-office", Weight: 100, Priority: &preferred, IsListed: true},
 	}}
 }
 
@@ -147,7 +160,8 @@ func TestRunOrgCIPoolAdd_ResolvesTheClusterNameAndSendsTheWeight(t *testing.T) {
 }
 
 // An add without --weight must not send one: a member already listed keeps
-// its weight, and a default sent by the CLI would reset it.
+// its weight, and a default sent by the CLI would reset it. The same holds
+// for --priority.
 func TestRunOrgCIPoolAdd_WithoutAWeightSendsNone(t *testing.T) {
 	mock := &orgCIPoolMock{pool: twoMemberPool()}
 	_, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "add", poolSecondID)
@@ -156,6 +170,77 @@ func TestRunOrgCIPoolAdd_WithoutAWeightSendsNone(t *testing.T) {
 	}
 	if len(mock.setWeights) != 1 || mock.setWeights[0] != nil {
 		t.Errorf("expected no weight sent, got %v", mock.setWeights)
+	}
+	if len(mock.setPriorities) != 1 || mock.setPriorities[0] != nil {
+		t.Errorf("expected no priority sent, got %v", mock.setPriorities)
+	}
+}
+
+func TestRunOrgCIPoolAdd_SendsThePriorityAlone(t *testing.T) {
+	mock := &orgCIPoolMock{pool: tieredPool()}
+	output, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "add", poolSecondID,
+		"--priority", "10")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if mock.setPriorities[0] == nil || *mock.setPriorities[0] != 10 {
+		t.Errorf("expected priority 10, got %v", mock.setPriorities[0])
+	}
+	if mock.setWeights[0] != nil {
+		t.Errorf("a priority-only add sends no weight, got %v", *mock.setWeights[0])
+	}
+}
+
+// A priority 0 is a value to send, not an absent flag: it is how a member is
+// moved back to the default tier.
+func TestRunOrgCIPoolAdd_SendsAnExplicitPriorityZero(t *testing.T) {
+	mock := &orgCIPoolMock{pool: tieredPool()}
+	_, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "add", poolSecondID,
+		"--priority", "0", "--weight", "150")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v", executeError)
+	}
+	if mock.setPriorities[0] == nil || *mock.setPriorities[0] != 0 || mock.setWeights[0] == nil ||
+		*mock.setWeights[0] != 150 {
+		t.Errorf("expected priority 0 and weight 150, got %v and %v", mock.setPriorities[0], mock.setWeights[0])
+	}
+}
+
+func TestRunOrgCIPoolList_ShowsEachMembersPriority(t *testing.T) {
+	mock := &orgCIPoolMock{pool: tieredPool()}
+	output, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "list")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v\noutput: %s", executeError, output)
+	}
+	if !strings.Contains(output, "PRIORITY") {
+		t.Errorf("expected a priority column in %s", output)
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, "ci-office") && !strings.Contains(line, " 10 ") {
+			t.Errorf("expected ci-office at priority 10, got %q", line)
+		}
+	}
+}
+
+// A platform that predates priorities answers no priority, which is shown as
+// unknown rather than as priority 0.
+func TestRunOrgCIPoolList_AnOlderPlatformShowsNoPriority(t *testing.T) {
+	mock := &orgCIPoolMock{pool: twoMemberPool()}
+	output, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "list")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v", executeError)
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, "ci-hel1-b") && !strings.Contains(line, " - ") {
+			t.Errorf("expected an unknown priority for ci-hel1-b, got %q", line)
+		}
+	}
+	jsonOutput, jsonError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "pool", "list", "-o", "json")
+	if jsonError != nil {
+		t.Fatalf("execute failed: %v", jsonError)
+	}
+	if strings.Contains(jsonOutput, "priority") {
+		t.Errorf("an older platform's pool must not grow a priority key: %s", jsonOutput)
 	}
 }
 
@@ -201,6 +286,36 @@ func TestRunOrgCISettingsGet_ShowsEveryPoolMembersLoad(t *testing.T) {
 		t.Fatalf("execute failed: %v", executeError)
 	}
 	for _, fragment := range []string{"CI pool:", "2 clusters", "4 of 4 in use", "(full)", "1 of 8 in use"} {
+		if !strings.Contains(output, fragment) {
+			t.Errorf("expected %q in %s", fragment, output)
+		}
+	}
+	if strings.Contains(output, "priority") {
+		t.Errorf("a platform that predates priorities prints none: %s", output)
+	}
+}
+
+func TestRunOrgCISettingsGet_SaysAPoolFillsItsHighestPriorityFirst(t *testing.T) {
+	clusterName := "ci-cloud"
+	clusterID := poolPrimaryID
+	preferred, overflow := 10, 0
+	mock := &orgCIPoolMock{}
+	mock.settings = defaultCISettings()
+	mock.capacity = &client.OrganisationCICapacity{
+		ClusterID: &clusterID, ClusterName: &clusterName, CIWorkerCount: 4, IsPooled: true,
+		PoolMembers: []client.OrganisationCICapacityMember{
+			{ClusterID: poolPrimaryID, ClusterName: "ci-cloud", Weight: 100, Priority: &overflow, IsPrimary: true,
+				CIWorkerCount: 4, CanRunSteps: true},
+			{ClusterID: poolSecondID, ClusterName: "ci-office", Weight: 100, Priority: &preferred, IsListed: true,
+				CIWorkerCount: 4, StepsInFlight: 3, CanRunSteps: true},
+		},
+	}
+	output, executeError := runOrgCIPoolWith(t, mock, "org", "ci-settings", "get")
+	if executeError != nil {
+		t.Fatalf("execute failed: %v", executeError)
+	}
+	for _, fragment := range []string{"the highest priority with a free worker", "weight 100, priority 10",
+		"weight 100, priority 0, primary"} {
 		if !strings.Contains(output, fragment) {
 			t.Errorf("expected %q in %s", fragment, output)
 		}

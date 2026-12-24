@@ -43,11 +43,63 @@ const (
 // not change again, so a --watch loop knows when to stop polling.
 func isTerminalExecutionStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "success", "succeeded", "failed", "critical", "error", "cancelled", "canceled", "timeout":
+	case "success", "succeeded", "failed", "critical", "error", "cancelled", "canceled", "timeout", executionRefusedStatus:
 		return true
 	default:
 		return false
 	}
+}
+
+// executionIntentClusterCreate is the intent of the execution that creates
+// a cluster.
+const executionIntentClusterCreate = "cluster_create"
+
+// createRefusalPrefix opens the step error of a create the provider refused
+// before it created anything (no room in the region, or a region that does
+// not offer the cluster). Such a create is shown as refused rather than as a
+// platform failure.
+const createRefusalPrefix = "Refused by the provider"
+
+// executionRefusedStatus is the status shown for a refused create.
+const executionRefusedStatus = "refused"
+
+// isRefusedClusterCreate reports whether an execution is a cluster create
+// the provider refused: its intent is cluster_create, it failed, and its own
+// error excerpt or one of its steps' errors starts with createRefusalPrefix.
+// steps may be nil, as in a listing, which carries only the execution's own
+// excerpt.
+func isRefusedClusterCreate(execution client.ExecutionSummary, steps []client.ExecutionStep) bool {
+	if execution.Intent == nil || *execution.Intent != executionIntentClusterCreate {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(execution.Status)) {
+	case "failed", "critical", "error":
+	default:
+		return false
+	}
+	if isCreateRefusalError(execution.ErrorExcerpt) {
+		return true
+	}
+	for _, step := range steps {
+		if isCreateRefusalError(step.ErrorExcerpt) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCreateRefusalError(errorExcerpt *string) bool {
+	return errorExcerpt != nil && strings.HasPrefix(strings.TrimSpace(*errorExcerpt), createRefusalPrefix)
+}
+
+// displayedExecutionStatus is the status a person reads for an execution:
+// "refused" for a create the provider refused, the recorded status
+// otherwise.
+func displayedExecutionStatus(execution client.ExecutionSummary, steps []client.ExecutionStep) string {
+	if isRefusedClusterCreate(execution, steps) {
+		return executionRefusedStatus
+	}
+	return execution.Status
 }
 
 // clampWatchInterval keeps the watch poll cadence at a sane floor: non-positive
@@ -119,6 +171,7 @@ var clusterOperationsListCmd = &cobra.Command{
 			return err
 		}
 		includeInternal, _ := cmd.Flags().GetBool("include-internal")
+		includePipelineSteps, _ := cmd.Flags().GetBool("include-pipeline-steps")
 		limit, _ := cmd.Flags().GetInt("limit")
 		if limit <= 0 {
 			limit = defaultExecutionsPageSize
@@ -148,6 +201,7 @@ var clusterOperationsListCmd = &cobra.Command{
 				ClusterID:                 clusterID,
 				StatusList:                statusList,
 				IncludeInternalExecutions: includeInternal,
+				IncludePipelineSteps:      includePipelineSteps,
 				AttentionState:            attentionState,
 				Page:                      1,
 				PageSize:                  limit,
@@ -521,7 +575,7 @@ printed under each step, and merged into the steps in -o json|yaml output.`,
 
 		fmt.Printf("Execution: %s  Status: %s\n",
 			detail.Execution.DisplayName,
-			renderColouredStatus(detail.Execution.Status),
+			renderColouredStatus(displayedExecutionStatus(detail.Execution, detail.Steps)),
 		)
 		if detail.Execution.ErrorExcerpt != nil && *detail.Execution.ErrorExcerpt != "" {
 			fmt.Printf("Error: %s\n", *detail.Execution.ErrorExcerpt)
@@ -546,21 +600,26 @@ printed under each step, and merged into the steps in -o json|yaml output.`,
 			{Number: 6, WidthMin: 20},
 		})
 
+		errorsCutShort := []errorCutShort{}
 		for _, step := range detail.Steps {
-			errExcerpt := ""
+			shownError := ""
 			if step.ErrorExcerpt != nil {
-				errExcerpt = truncateString(*step.ErrorExcerpt, 80)
+				shownError = truncateString(*step.ErrorExcerpt, errorColumnLimit)
+				if shownError != *step.ErrorExcerpt {
+					errorsCutShort = append(errorsCutShort, errorCutShort{subject: step.ID + "  " + step.Name, text: *step.ErrorExcerpt})
+				}
 			}
 			t.AppendRow(table.Row{
 				step.ID,
 				step.Name,
 				renderColouredStatus(step.Status),
-				errExcerpt,
+				shownError,
 				formatOptionalTime(step.CreatedAt),
 				formatOptionalTime(step.UpdatedAt),
 			})
 		}
 		t.Render()
+		printErrorsCutShort(os.Stdout, errorsCutShort)
 		printExecutionStepDrift(detail)
 		if includeResults {
 			printExecutionStepResults(detail, resultsByStep)
@@ -783,6 +842,7 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 		{Number: 8, WidthMin: 20},
 	})
 
+	errorsCutShort := []errorCutShort{}
 	for _, run := range runs {
 		execution := run.execution
 		summary := fmt.Sprintf("%d/%d/%d",
@@ -790,9 +850,12 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 			execution.StepSummary.Failed,
 			execution.StepSummary.Running,
 		)
-		errExcerpt := ""
+		shownError := ""
 		if execution.ErrorExcerpt != nil {
-			errExcerpt = truncateString(*execution.ErrorExcerpt, 80)
+			shownError = truncateString(*execution.ErrorExcerpt, errorColumnLimit)
+			if shownError != *execution.ErrorExcerpt {
+				errorsCutShort = append(errorsCutShort, errorCutShort{subject: execution.ID + "  " + execution.DisplayName, text: *execution.ErrorExcerpt})
+			}
 		}
 		displayName := execution.DisplayName
 		if run.count > 1 {
@@ -801,16 +864,64 @@ func renderExecutionsTable(executions []client.ExecutionSummary, collapseRepeats
 		t.AppendRow(table.Row{
 			execution.ID,
 			displayName,
-			renderColouredStatus(execution.Status),
+			renderColouredStatus(displayedExecutionStatus(execution, nil)),
 			renderAttention(execution),
 			summary,
-			errExcerpt,
+			shownError,
 			formatOptionalTime(run.earliest),
 			formatOptionalTime(run.latest),
 		})
 	}
 	t.Render()
+	printErrorsCutShort(os.Stdout, errorsCutShort)
 	printCollapsedExecutionsNotice(os.Stdout, runs)
+}
+
+// errorColumnLimit is how much of an error the Error column of the
+// executions and steps tables shows before cutting it short.
+const errorColumnLimit = 80
+
+// errorCutShort is one error a table cut short: the row it belongs to and
+// the whole text the platform sent.
+type errorCutShort struct {
+	subject string
+	text    string
+}
+
+// printErrorsCutShort prints, under a table, the whole text of every error
+// its Error column cut short, so the part that says what failed is readable
+// without -o json. Rows that failed with the same text are named together
+// and the text is printed once: a reconcile loop fails the same way every
+// time, and repeating it would bury the table.
+func printErrorsCutShort(out io.Writer, entries []errorCutShort) {
+	if len(entries) == 0 {
+		return
+	}
+	subjectsByText := map[string][]string{}
+	texts := []string{}
+	isCutByPlatform := false
+	for _, entry := range entries {
+		if _, isSeen := subjectsByText[entry.text]; !isSeen {
+			texts = append(texts, entry.text)
+		}
+		subjectsByText[entry.text] = append(subjectsByText[entry.text], entry.subject)
+		if strings.HasSuffix(entry.text, "…") {
+			isCutByPlatform = true
+		}
+	}
+	_, _ = fmt.Fprintln(out, "\nErrors the table cut short, in full:")
+	for _, errorText := range texts {
+		for _, subject := range subjectsByText[errorText] {
+			_, _ = fmt.Fprintf(out, "  %s\n", subject)
+		}
+		for _, line := range strings.Split(errorText, "\n") {
+			_, _ = fmt.Fprintf(out, "    %s\n", line)
+		}
+	}
+	if isCutByPlatform {
+		_, _ = fmt.Fprintln(out, "\nAn error ending in … is as much as the platform keeps of it. "+
+			"'ankra cluster operations steps <execution id> --results' prints what each step recorded.")
+	}
 }
 
 // printCollapsedExecutionsNotice says what the table folded away and names
@@ -886,7 +997,7 @@ func printExecutionDetail(detail client.ExecutionDetail) {
 	fmt.Printf("  Type: %s\n", detail.Execution.Type)
 	fmt.Printf("  Scope: %s\n", detail.Execution.Scope)
 	fmt.Printf("  Initiated By: %s\n", executionInitiator(detail.Execution))
-	fmt.Printf("  Status: %s\n", renderColouredStatus(detail.Execution.Status))
+	fmt.Printf("  Status: %s\n", renderColouredStatus(displayedExecutionStatus(detail.Execution, detail.Steps)))
 	if attention := renderAttention(detail.Execution); attention != "" {
 		fmt.Printf("  Attention: %s\n", attention)
 	}
@@ -902,6 +1013,27 @@ func printExecutionDetail(detail client.ExecutionDetail) {
 	)
 	fmt.Printf("  Created At: %s\n", formatOptionalTime(detail.Execution.CreatedAt))
 	fmt.Printf("  Updated At: %s\n", formatOptionalTime(detail.Execution.UpdatedAt))
+	printExecutionStepErrors(os.Stdout, detail.Steps)
+}
+
+// printExecutionStepErrors names each step that recorded an error, with the
+// whole text. The execution's own Error line carries only the first failing
+// step's, and does not say which step that was.
+func printExecutionStepErrors(out io.Writer, steps []client.ExecutionStep) {
+	hasHeading := false
+	for _, step := range steps {
+		if step.ErrorExcerpt == nil || strings.TrimSpace(*step.ErrorExcerpt) == "" {
+			continue
+		}
+		if !hasHeading {
+			_, _ = fmt.Fprintln(out, "  Step errors:")
+			hasHeading = true
+		}
+		_, _ = fmt.Fprintf(out, "    %s (%s):\n", step.Name, step.Status)
+		for _, line := range strings.Split(*step.ErrorExcerpt, "\n") {
+			_, _ = fmt.Fprintf(out, "      %s\n", line)
+		}
+	}
 }
 
 // executionInitiator says who started an execution, as far as the platform
@@ -927,6 +1059,8 @@ func renderColouredStatus(status string) string {
 		return text.FgRed.Sprint("✗ " + status)
 	case "cancelled", "cancelling", "stopping":
 		return text.FgHiBlack.Sprint("⊘ " + status)
+	case executionRefusedStatus:
+		return text.FgYellow.Sprint("⊘ " + status)
 	default:
 		return text.FgYellow.Sprint("⟳ " + status)
 	}
@@ -958,6 +1092,8 @@ func init() {
 		"Maximum number of executions to return. Above 100, or with --name, the listing walks the API's pages instead of asking for one oversized page")
 	clusterOperationsListCmd.Flags().Bool("include-internal", false,
 		"Also list the platform's internal maintenance executions, such as the GitOps reconcile snapshot push, which the default listing hides")
+	clusterOperationsListCmd.Flags().Bool("include-pipeline-steps", false,
+		"Also list the steps and workspace cleanups of the Ankra Pipelines runs a CI cluster hosts, which the default listing leaves out because they are not changes to the cluster")
 	clusterOperationsListCmd.Flags().BoolP("watch", "w", false,
 		"Continuously poll and refresh until all executions reach a terminal state")
 	clusterOperationsListCmd.Flags().Duration("interval", defaultWatchInterval,

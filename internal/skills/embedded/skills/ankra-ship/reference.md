@@ -287,16 +287,20 @@ empty clears; unset falls back to the AI staging cluster), `--build-fallback pla
 app|all|off`, `--ignore-unfixed` (default true; `=false` makes every unfixed finding block),
 `--allowed-image-prefix` (replaces the list; organisation registry and platform images are always
 allowed), `--egress-allowed-cidr` (replaces the list, ≤ 32), `--max-parallel-runs` (default 16, ≤ 64,
-per organisation), `--max-parallel-steps` (default 8, ≤ 256, per run),
+per organisation), `--max-parallel-steps auto|<n>` (per run; `auto`, the default, gives each run its share of the
+CI pool on every pass, a number from 1 to 256 switches auto off; `get` prints the cap in force with
+`(auto: <reason>)`),
 `--run-retention-days` (90; 7–365), `--artifact-retention-days` (30), `--cache-retention-days` (14).
 Portal and API only (no CLI flag yet): `ci_always_run_stages` (stage names no path filter can skip;
 a pull request cannot change it), `ci_full_run_on_default_branch`, and `ci_skip_markers`
 (`except_default_branch` default, `everywhere`, `never` - where `[skip ci]` skips a branch push).
 
-CI cluster pool: `ankra org ci-settings pool list|add <cluster> [--weight N]|remove <cluster>` spreads
+CI cluster pool: `ankra org ci-settings pool list|add <cluster> [--priority N] [--weight N]|remove <cluster>` spreads
 runs over more clusters than `--cluster` (the primary, always a member). Each run is pinned at its
 first step to the least-loaded member whose agent runs steps (in-flight steps over workers, scaled by
-weight 1–1000, default 100), preferring the member where the repository ran last; a run never moves.
+weight 1–1000, default 100), preferring the member where the repository ran last; a run never moves
+once it has started a step. A higher `--priority` (0–100, default 0) is filled first: a lower one gets
+a run only when no member of a higher one can take it.
 No listed members = everything on `--cluster`, as before. Move one repository without
 disconnecting: `ankra pipeline repositories set-cluster <repository-id> --cluster <cluster>` (`""`
 clears); queued and running runs keep their cluster.
@@ -330,7 +334,7 @@ All under `/api/v1/org/applications/{application_id}` with a bearer token (the s
 | Approve authority | `POST /api/v1/org/pipelines/definitions/{id}/approve` | no body; human actor with `pipelines.manage` |
 | Cluster CI workers | `PUT /api/v1/org/clusters/{cluster_id}/agent/ci-settings` | `{"ci_worker_count": 2}` |
 | Org CI settings | `GET` / `PUT /api/v1/org/ci-settings` | the `ci_*` fields above |
-| Org CI pool | `GET` / `PUT /api/v1/org/ci-settings/pool`, `PUT` / `DELETE …/pool/{cluster_id}` | `{"members": [{"cluster_id", "weight"}]}`; `{"weight": 150}`; admin |
+| Org CI pool | `GET` / `PUT /api/v1/org/ci-settings/pool`, `PUT` / `DELETE …/pool/{cluster_id}` | `{"members": [{"cluster_id", "weight", "priority"}]}` replaces the whole pool: send every member with both values, an omitted `priority` is stored as 0 and an omitted `weight` as 100; `{"priority": 10}` or `{"weight": 150}` on one cluster keeps the value you leave out; admin |
 | Repository CI cluster | `PATCH /api/v1/org/pipelines/repositories/{repository_id}` | `{"cluster_id": "…"}` or `null` to clear; `pipelines.manage` |
 | Step log stream | `GET …/pipeline-runs/{run_id}/steps/{step_id}/logs` | SSE; frames are `{"stream","line"}` plus `seq`; `410` past 24 h — read the `step_log` artifact |
 

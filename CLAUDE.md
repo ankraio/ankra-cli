@@ -125,7 +125,11 @@ the annotated tag on that commit. It refuses a heading that is not newer than
 every existing `v*` tag and never moves a tag. The tag starts
 `.github/workflows/release.yml`, which builds all six OS/arch binaries and
 creates the GitHub release, extracting notes from the CHANGELOG section whose
-heading matches the tag. A prerelease (a tag containing a hyphen, e.g.
+heading matches the tag. It also starts `.github/workflows/docs-sync.yml`,
+whose ankra-docs pull request carries the regenerated reference and
+`latestStableCli` in `snippets/cli-version.jsx`: every ankra-docs pull request
+and push to master fails `check_cli_version` from the moment the release is
+published until that pull request merges. A prerelease (a tag containing a hyphen, e.g.
 `v0.5.0-rc1`, marked prerelease automatically) is still tagged by hand.
 
 ## Commit style

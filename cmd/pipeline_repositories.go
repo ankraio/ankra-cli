@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"ankra/internal/client"
@@ -75,6 +76,9 @@ its own repository automatically.`,
 		newPipelineRepositoriesDisconnectCommand(),
 		newPipelineRepositoriesSetClusterCommand(),
 		newPipelineRepositoriesSetModeCommand(),
+		newPipelineRepositoriesSetAutomaticRerunCommand(),
+		newPipelineRepositoriesSetActionCacheCommand(),
+		newPipelineRepositoriesSetCarProofCommand(),
 	)
 	return repositoriesCommand
 }
@@ -199,6 +203,9 @@ func printPipelineRepository(out io.Writer, repository *client.PipelineRepositor
 	_, _ = fmt.Fprintf(out, "  Credential:     %s\n", credentialName)
 	_, _ = fmt.Fprintf(out, "  Default branch: %s\n", repository.DefaultBranch)
 	_, _ = fmt.Fprintf(out, "  Mode:           %s\n", pipelineRepositoryMode(repository.WorkspacesOnly))
+	_, _ = fmt.Fprintf(out, "  Auto re-run:    %s\n", pipelineRepositoryOnOff(repository.AutomaticInfrastructureRerun))
+	_, _ = fmt.Fprintf(out, "  Action cache:   %s\n", pipelineRepositoryOnOff(repository.ActionCache))
+	_, _ = fmt.Fprintf(out, "  Car proof:      %s\n", pipelineOptionalString(repository.CarProof))
 	_, _ = fmt.Fprintf(out, "  Application:    %s\n", pipelineOptionalString(repository.ApplicationID))
 	_, _ = fmt.Fprintf(out, "  CI cluster:     %s\n", pipelineOptionalString(repository.ClusterID))
 	_, _ = fmt.Fprintf(out, "  Created:        %s\n", formatTimeAgo(repository.CreatedAt))
@@ -216,6 +223,20 @@ func pipelineRepositoryMode(isWorkspacesOnly *bool) string {
 		return "workspaces only"
 	default:
 		return "pipelines"
+	}
+}
+
+// pipelineRepositoryOnOff names a repository's on/off setting, such
+// as its automatic infrastructure re-run or its action cache: "on", "off", or
+// "-" when the platform predates the setting.
+func pipelineRepositoryOnOff(isOn *bool) string {
+	switch {
+	case isOn == nil:
+		return "-"
+	case *isOn:
+		return "on"
+	default:
+		return "off"
 	}
 }
 
@@ -539,4 +560,238 @@ func runPipelineRepositoriesSetMode(command *cobra.Command, repositoryID string,
 	}
 	printPipelineRepository(command.OutOrStdout(), repository)
 	return nil
+}
+
+// pipelineAutomaticRerunOnSentence says what an automatic infrastructure
+// re-run that is on does, once a change turned it on.
+const pipelineAutomaticRerunOnSentence = "Ankra now re-runs the failed steps of a push run of the default " +
+	"branch that ended without a verdict on the code, at most twice per commit. A run that failed on its own " +
+	"work, a cancelled run and a commit with a newer push are left alone."
+
+func newPipelineRepositoriesSetAutomaticRerunCommand() *cobra.Command {
+	setAutomaticRerunCommand := &cobra.Command{
+		Use:     "set-automatic-rerun <repository-id> <on|off>",
+		Aliases: []string{"set-automatic-infrastructure-rerun"},
+		Short:   "Re-run a default-branch push run that ended without a verdict on the code",
+		Long: `Turn a connected repository's automatic infrastructure re-run on or off.
+
+  ankra pipeline repositories set-automatic-rerun <repository-id> on
+  ankra pipeline repositories set-automatic-rerun <repository-id> off
+
+On, when a push run of the repository's default branch ends without a verdict
+on the code (Ankra failed a step, a step was never placed on a CI node, or a
+step timed out on a starved CI pool, and no step failed on its own work), Ankra
+re-runs the failed steps by itself, as 'ankra pipeline rerun --failed-only'
+would, at most twice per commit. The run's check says the re-run follows, so
+anything waiting on that check, such as a production deploy gate, keeps
+waiting instead of reading a failure.
+
+It never re-runs a run that failed on its own work, a cancelled or superseded
+run, a pull request's or a fork's run, or a commit whose branch has a newer
+push. Off by default. Switching it changes no run that already ended.
+'ankra pipeline repositories get' prints it on the 'Auto re-run' line and
+-o json carries automatic_infrastructure_rerun. Requires the pipelines.manage
+permission.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			return runPipelineRepositoriesSetAutomaticRerun(command, arguments[0], arguments[1])
+		},
+	}
+	registerStructuredOutputFlags(setAutomaticRerunCommand)
+	return setAutomaticRerunCommand
+}
+
+func runPipelineRepositoriesSetAutomaticRerun(command *cobra.Command, repositoryID string, value string) error {
+	format, formatError := structuredFormatFromFlags(command)
+	if formatError != nil {
+		return formatError
+	}
+	repositoryID = strings.TrimSpace(repositoryID)
+	if !looksLikeUUID(repositoryID) {
+		return withExitCode(exitUsage, fmt.Errorf(
+			"%q is not a repository id - there is no lookup by owner/name yet, "+
+				"run 'ankra pipeline repositories list' to find it", repositoryID))
+	}
+	var isOn bool
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on":
+		isOn = true
+	case "off":
+		isOn = false
+	default:
+		return withExitCode(exitUsage, fmt.Errorf("%q is not one of on, off", value))
+	}
+	repository, setError := apiClient.SetPipelineRepositoryAutomaticInfrastructureRerun(command.Context(),
+		repositoryID, isOn)
+	if setError != nil {
+		return setError
+	}
+	if repository.AutomaticInfrastructureRerun == nil || *repository.AutomaticInfrastructureRerun != isOn {
+		return fmt.Errorf("the platform answered without storing the automatic re-run (it reads %s); it may "+
+			"predate the setting", pipelineRepositoryOnOff(repository.AutomaticInfrastructureRerun))
+	}
+	if format != outputDefault {
+		return encodeStructured(command.OutOrStdout(), format, repository)
+	}
+	printPipelineRepository(command.OutOrStdout(), repository)
+	if isOn {
+		_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineAutomaticRerunOnSentence)
+	}
+	return nil
+}
+
+// pipelineActionCacheOnSentence says what an action cache that is on does,
+// once a change turned it on.
+const pipelineActionCacheOnSentence = "Ankra now answers a step from a passing result this repository already " +
+	"produced on exactly the same checked-out tree, step definition, pipeline definition and authority, " +
+	"instead of running it again. Runs already planned are unchanged."
+
+// pipelineCarProofNeedsActionCacheSentence warns that a car proof setting has
+// no effect while the repository's action cache is off.
+const pipelineCarProofNeedsActionCacheSentence = "The action cache is off, so no step is answered from a merge " +
+	"train car until 'ankra pipeline repositories set-action-cache <repository-id> on'."
+
+// pipelineCarProofValues are the car proof settings the platform accepts.
+var pipelineCarProofValues = []string{"auto", "declared", "off"}
+
+func newPipelineRepositoriesSetActionCacheCommand() *cobra.Command {
+	setActionCacheCommand := &cobra.Command{
+		Use:   "set-action-cache <repository-id> <on|off>",
+		Short: "Answer a step from a passing result on exactly the same inputs",
+		Long: `Turn a connected repository's action cache on or off.
+
+  ankra pipeline repositories set-action-cache <repository-id> on
+  ankra pipeline repositories set-action-cache <repository-id> off
+
+On, Ankra answers a step from a passing result the repository already produced
+on exactly the same checked-out tree, step definition, pipeline definition and
+authority, instead of running it again. The step is reported as reused, with
+the run that proved it. A merge train car's passing result answers the default
+branch's push run only for the steps 'set-car-proof' allows.
+
+Off by default, and off runs every step. Switching it changes no run already
+planned. 'ankra pipeline repositories get' prints it on the 'Action cache' line
+and -o json carries action_cache. Requires the pipelines.manage permission.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			return runPipelineRepositoriesSetActionCache(command, arguments[0], arguments[1])
+		},
+	}
+	registerStructuredOutputFlags(setActionCacheCommand)
+	return setActionCacheCommand
+}
+
+func runPipelineRepositoriesSetActionCache(command *cobra.Command, repositoryID string, value string) error {
+	format, formatError := structuredFormatFromFlags(command)
+	if formatError != nil {
+		return formatError
+	}
+	repositoryID, repositoryError := pipelineRepositoryIDArgument(repositoryID)
+	if repositoryError != nil {
+		return repositoryError
+	}
+	var isOn bool
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "on":
+		isOn = true
+	case "off":
+		isOn = false
+	default:
+		return withExitCode(exitUsage, fmt.Errorf("%q is not one of on, off", value))
+	}
+	repository, setError := apiClient.SetPipelineRepositoryActionCache(command.Context(), repositoryID, isOn)
+	if setError != nil {
+		return setError
+	}
+	if repository.ActionCache == nil || *repository.ActionCache != isOn {
+		return fmt.Errorf("the platform answered without storing the action cache (it reads %s); it may "+
+			"predate the setting", pipelineRepositoryOnOff(repository.ActionCache))
+	}
+	if format != outputDefault {
+		return encodeStructured(command.OutOrStdout(), format, repository)
+	}
+	printPipelineRepository(command.OutOrStdout(), repository)
+	if isOn {
+		_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineActionCacheOnSentence)
+	}
+	return nil
+}
+
+func newPipelineRepositoriesSetCarProofCommand() *cobra.Command {
+	setCarProofCommand := &cobra.Command{
+		Use:   "set-car-proof <repository-id> <auto|declared|off>",
+		Short: "Choose which push-run steps a merge train car's passing result answers",
+		Long: `Set which steps of the default branch's push run a merge train car's
+passing result may answer.
+
+  ankra pipeline repositories set-car-proof <repository-id> auto
+  ankra pipeline repositories set-car-proof <repository-id> declared
+  ankra pipeline repositories set-car-proof <repository-id> off
+
+A merge train car runs the pull request merged onto the default branch, the
+tree the push of that merge then checks out. With the repository's action cache
+on, a step the car passed need not run again on the push:
+
+  auto      every main-phase stage whose scripts read nothing that differs
+            between a car and a push (the platform's default for repositories
+            connected since the setting exists)
+  declared  only the stages that declare event_independent: true
+  off       none; the push runs every step
+
+It matters only with the action cache on ('set-action-cache'). Switching it
+changes no run already planned. 'ankra pipeline repositories get' prints it on
+the 'Car proof' line and -o json carries car_proof. Requires the
+pipelines.manage permission.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			return runPipelineRepositoriesSetCarProof(command, arguments[0], arguments[1])
+		},
+	}
+	registerStructuredOutputFlags(setCarProofCommand)
+	return setCarProofCommand
+}
+
+func runPipelineRepositoriesSetCarProof(command *cobra.Command, repositoryID string, value string) error {
+	format, formatError := structuredFormatFromFlags(command)
+	if formatError != nil {
+		return formatError
+	}
+	repositoryID, repositoryError := pipelineRepositoryIDArgument(repositoryID)
+	if repositoryError != nil {
+		return repositoryError
+	}
+	carProof := strings.ToLower(strings.TrimSpace(value))
+	if !slices.Contains(pipelineCarProofValues, carProof) {
+		return withExitCode(exitUsage, fmt.Errorf("%q is not one of %s", value,
+			strings.Join(pipelineCarProofValues, ", ")))
+	}
+	repository, setError := apiClient.SetPipelineRepositoryCarProof(command.Context(), repositoryID, carProof)
+	if setError != nil {
+		return setError
+	}
+	if repository.CarProof == nil || *repository.CarProof != carProof {
+		return fmt.Errorf("the platform answered without storing the car proof (it reads %s); it may "+
+			"predate the setting", pipelineOptionalString(repository.CarProof))
+	}
+	if format != outputDefault {
+		return encodeStructured(command.OutOrStdout(), format, repository)
+	}
+	printPipelineRepository(command.OutOrStdout(), repository)
+	if carProof != "off" && repository.ActionCache != nil && !*repository.ActionCache {
+		_, _ = fmt.Fprintln(command.OutOrStdout(), pipelineCarProofNeedsActionCacheSentence)
+	}
+	return nil
+}
+
+// pipelineRepositoryIDArgument trims a repository id argument and refuses
+// anything that is not a UUID with a usage error, since there is no lookup by
+// owner/name.
+func pipelineRepositoryIDArgument(repositoryID string) (string, error) {
+	repositoryID = strings.TrimSpace(repositoryID)
+	if !looksLikeUUID(repositoryID) {
+		return "", withExitCode(exitUsage, fmt.Errorf(
+			"%q is not a repository id - there is no lookup by owner/name yet, "+
+				"run 'ankra pipeline repositories list' to find it", repositoryID))
+	}
+	return repositoryID, nil
 }

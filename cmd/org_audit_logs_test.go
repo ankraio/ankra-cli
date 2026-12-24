@@ -275,6 +275,35 @@ func TestClusterAuditLogsNarrowsToTheCluster(t *testing.T) {
 	}
 }
 
+// TestAuditLogsSendACancelledOutcome proves --outcome cancelled reaches the
+// platform from every audit-log command, whatever its case: the platform
+// filters on it, and the CLI used to refuse it before sending anything.
+func TestAuditLogsSendACancelledOutcome(t *testing.T) {
+	for _, args := range [][]string{
+		{"org", "audit-logs", "list", "--outcome", "cancelled"},
+		{"org", "audit-logs", "list", "--outcome", "Cancelled"},
+		{"cluster", "audit-logs", "prod", "--outcome", "cancelled"},
+	} {
+		mock := &auditLogsMock{trail: sampleAuditTrail()}
+		if _, _, runError := runAuditLogsCommand(t, mock, args...); runError != nil {
+			t.Fatalf("%v: %v", args, runError)
+		}
+		if mock.listFilters == nil || mock.listFilters.Outcome != "cancelled" {
+			t.Fatalf("%v: filters = %+v", args, mock.listFilters)
+		}
+	}
+
+	filePath := filepath.Join(t.TempDir(), "audit.csv")
+	mock := &auditLogsMock{exportBody: "timestamp\n"}
+	if _, _, runError := runAuditLogsCommand(t, mock, "org", "audit-logs", "export", "--outcome", "cancelled",
+		"--file", filePath); runError != nil {
+		t.Fatalf("export: %v", runError)
+	}
+	if mock.exportFilters == nil || mock.exportFilters.Outcome != "cancelled" {
+		t.Fatalf("export filters = %+v", mock.exportFilters)
+	}
+}
+
 func TestParseAuditTimeBound(t *testing.T) {
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	cases := map[string]time.Time{

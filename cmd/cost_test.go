@@ -379,7 +379,7 @@ func TestCostClusterRendersBreakdownAndNamespaces(t *testing.T) {
 		t.Fatalf("cost cluster failed: %v", executeError)
 	}
 	for _, expected := range []string{
-		"€860.00 projected month end", "€1.15/hr", "4 of 4 nodes priced", "10.0% discount applied",
+		"€860.00 projected month end", "€1.15/hr", "4 of 4 nodes priced", "10% discount applied",
 		"Compute (on-demand)", "€730.00", "Bastion & VMs", "€36.50",
 		"payments", "€300.00", "40.0%", "35.0%", "requests",
 		"Trend: 2 daily points",
@@ -504,7 +504,7 @@ func TestCostSettingsGetRendersEverySetting(t *testing.T) {
 	if executeError != nil {
 		t.Fatalf("cost settings get failed: %v", executeError)
 	}
-	for _, expected := range []string{"Display currency: GBP", "Effective discount: 7.5%", "Network egress estimate: on"} {
+	for _, expected := range []string{"Display currency: GBP", "Discount off list price: 7.5% on every cluster's figures", "Network egress estimate: on"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("output lacks %q:\n%s", expected, output)
 		}
@@ -540,7 +540,7 @@ func TestCostSettingsSetChangesOnlyThePassedFlags(t *testing.T) {
 	if sent.Currency != "usd" || sent.EffectiveDiscountPct != 12.5 || !sent.IncludeNetworkEgressEstimate {
 		t.Fatalf("update must keep the unchanged settings: %+v", sent)
 	}
-	if !strings.Contains(output, "Cost settings updated.") || !strings.Contains(output, "Effective discount: 12.5%") {
+	if !strings.Contains(output, "Cost settings updated.") || !strings.Contains(output, "Discount off list price: 12.5%") {
 		t.Fatalf("output lacks the confirmation:\n%s", output)
 	}
 }

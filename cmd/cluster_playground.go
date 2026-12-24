@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -75,34 +77,57 @@ var clusterPlaygroundPlansCmd = &cobra.Command{
 }
 
 var clusterPlaygroundResizeSize string
+var clusterPlaygroundResizeDisk int
 
 var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
 	Use:   "resize <cluster_id|name>",
-	Short: "Move a playground to another Ankra Cloud plan",
+	Short: "Move a playground to another Ankra Cloud plan, or grow its disk",
 	Long: "Move the playground to another Ankra Cloud plan in place. For a playground that runs on " +
 		"an Ankra Cloud dev cluster, Ankra Cloud stops its server, moves it to the new plan and " +
 		"starts it again, so nothing on the playground answers for a few minutes (Ankra Cloud " +
-		"allows up to 30). A playground that runs on Ankra Cloud Kubernetes cannot be resized yet, " +
+		"allows up to 30). The server's disk grows to the new plan's disk with it. A playground that " +
+		"runs on Ankra Cloud Kubernetes cannot be resized yet, " +
 		"and the command says so. `ankra cluster playground status` shows which one a playground " +
 		"runs on. Ankra Cloud bills the new plan to your Ankra Cloud account from the change. A plan " +
 		"the playground cannot move to is refused with the plans it can. A free trial keeps its " +
 		"size: add a payment method to your Ankra Cloud account and it becomes an ordinary " +
-		"playground you can resize. Requires permission to manage the organisation's billing.",
+		"playground you can resize. Requires permission to manage the organisation's billing.\n\n" +
+		"--disk <GB> instead of --size grows the playground's disk without changing its plan, for a " +
+		"node that runs short of storage (pods evicted under disk pressure). Ankra Cloud grows the disk " +
+		"while the playground runs, then restarts its server so the node sees the new size; nothing on " +
+		"the playground answers for that restart, usually a minute. The disk only grows, and Ankra " +
+		"Cloud bills the disk beyond what the plan includes to your Ankra Cloud account.",
+	Example: "  ankra cluster playground resize my-playground --size starter-8c-16g\n" +
+		"  ankra cluster playground resize my-playground --disk 160",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if clusterPlaygroundResizeSize == "" {
+		isDisk := cmd.Flags().Changed("disk")
+		switch {
+		case isDisk && clusterPlaygroundResizeSize != "":
+			return withExitCode(exitUsage, fmt.Errorf("give --size or --disk, not both: a plan change already grows the disk to the new plan's disk"))
+		case isDisk && clusterPlaygroundResizeDisk <= 0:
+			return withExitCode(exitUsage, fmt.Errorf("--disk must be a whole number of GB larger than the playground's disk"))
+		case !isDisk && clusterPlaygroundResizeSize == "":
 			return fmt.Errorf("--size is required: name the Ankra Cloud plan to move to; " +
-				"a plan this playground cannot move to is refused with the plans it can")
+				"a plan this playground cannot move to is refused with the plans it can. " +
+				"--disk <GB> grows the disk without changing the plan")
 		}
 		clusterID, err := resolveClusterArg(args[0])
 		if err != nil {
 			return err
 		}
+		writer := cmd.OutOrStdout()
+		if isDisk {
+			result, diskError := apiClient.ResizePlaygroundDisk(clusterID, clusterPlaygroundResizeDisk)
+			if diskError != nil {
+				return fmt.Errorf("growing the playground's disk: %w", diskError)
+			}
+			return printPlaygroundDiskGrowth(writer, result, clusterPlaygroundResizeDisk)
+		}
 		result, err := apiClient.ResizePlayground(clusterID, clusterPlaygroundResizeSize)
 		if err != nil {
 			return fmt.Errorf("resizing the playground: %w", err)
 		}
-		writer := cmd.OutOrStdout()
 		_, _ = fmt.Fprintf(writer, "Playground resize started: %s\n", playgroundResizeRestart(readPlaygroundShape(clusterID)))
 		_, _ = fmt.Fprintf(writer, "  Cluster ID: %s\n", result.ClusterID)
 		_, _ = fmt.Fprintf(writer, "  Size:       %s (%d vCPU / %.0f GB)\n",
@@ -114,6 +139,32 @@ var clusterPlaygroundResizeCmd = withClusterArgument(clusterMustBeNamed, &cobra.
 		return nil
 	},
 })
+
+// errPlaygroundDiskGrowthUnconfirmed is a resize answer without the disk
+// growth: a platform that does not know --disk read the ask as something
+// else, so nothing says the disk grows.
+var errPlaygroundDiskGrowthUnconfirmed = errors.New("the platform did not confirm the disk growth; " +
+	"check `ankra cluster playground status` before trying again, and update the platform if it does not know --disk")
+
+// printPlaygroundDiskGrowth prints a started disk growth, and refuses an
+// answer that does not carry one to the size asked for.
+func printPlaygroundDiskGrowth(writer io.Writer, result *client.ResizePlaygroundResult, requestedGB int) error {
+	if result == nil || result.Disk == nil || result.Disk.ToGB != requestedGB {
+		return errPlaygroundDiskGrowthUnconfirmed
+	}
+	_, _ = fmt.Fprintf(writer, "Playground disk growth started: Ankra Cloud grows the disk, then restarts the server so the node sees the new size.\n")
+	_, _ = fmt.Fprintf(writer, "  Cluster ID: %s\n", result.ClusterID)
+	if result.Disk.FromGB > 0 {
+		_, _ = fmt.Fprintf(writer, "  Disk:       %d GB to %d GB\n", result.Disk.FromGB, result.Disk.ToGB)
+	} else {
+		_, _ = fmt.Fprintf(writer, "  Disk:       to %d GB\n", result.Disk.ToGB)
+	}
+	if result.Disk.OperationID != "" {
+		_, _ = fmt.Fprintf(writer, "  Operation:  %s (Ankra Cloud)\n", result.Disk.OperationID)
+	}
+	_, _ = fmt.Fprintf(writer, "  Billing:    Ankra Cloud bills the disk beyond what the plan includes to your Ankra Cloud account\n")
+	return nil
+}
 
 // readPlaygroundShape answers what the playground runs on, "" when the
 // status cannot be read or does not say.
@@ -322,6 +373,8 @@ func init() {
 		"size to create at (default: the size 'ankra cluster playground plans' lists)")
 	clusterPlaygroundResizeCmd.Flags().StringVar(&clusterPlaygroundResizeSize, "size", "",
 		"the Ankra Cloud plan to move to, for example starter-4c-8g")
+	clusterPlaygroundResizeCmd.Flags().IntVar(&clusterPlaygroundResizeDisk, "disk", 0,
+		"grow the playground's disk to this many GB without changing its plan, for example 160")
 	clusterPlaygroundDestroyCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(clusterPlaygroundStatusCmd, clusterPlaygroundDestroyCmd)
 	clusterPlaygroundCmd.AddCommand(clusterPlaygroundCreateCmd)

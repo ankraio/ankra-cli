@@ -20,8 +20,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -114,6 +116,12 @@ workspace.mode: per_step gets a workspace for each step, so its steps can run
 on different nodes, rather than one volume that keeps the whole run on one
 node: off (the default), shadow (recorded, nothing changes) or on.
 
+The node-local cache decides whether each CI node keeps a read-through cache
+of pipeline cache archives that steps restore from before the vault: off (the
+default) or on. In-place CPU resize decides whether a step's pod starts at a
+low CPU request and is raised to its full request when the step's own work
+starts: off (the default) or on.
+
 The Ankra Workspace class is the storage class the cluster's Ankra Workspaces
 cut their volume from, when they cannot share the one pipeline steps use. Left
 empty, they inherit it.`,
@@ -130,8 +138,8 @@ func newClusterAgentCIGetCommand() *cobra.Command {
 that has to honour them, whether that agent currently advertises it can run
 pipeline steps, and how the last write was applied. The placement block names
 the node group, node selector, tolerations and mode, and how many Ready nodes
-it admits right now. The run reservation, image pre-pull and step workspaces
-modes are shown with whether the agent advertises each; a platform that
+it admits right now. The run reservation, image pre-pull, step workspaces,
+node-local cache and in-place CPU resize modes are shown with whether the agent advertises each; a platform that
 predates a setting shows neither of its lines. The Ankra Workspace class is
 the storage class the cluster's Ankra Workspaces use, and says when they
 inherit it; a platform that predates it shows no such line. Run workspaces
@@ -139,9 +147,23 @@ says where a new run's workspace is kept: the storage class set for
 pipelines, the cluster's default StorageClass, or the disk of each run's
 node on a cluster with no StorageClass that creates volumes.
 
+In auto or shadow worker mode get also shows the worker ceiling and Ankra's
+newest decision: the count chosen, the count allowed (in shadow the number
+set), the room the CI nodes have in steps, the floor and ceiling, what limited
+it, the warnings that backed it off, the reason, what would raise or lower
+it, and when it last changed. -o json carries the same as ci_worker_mode,
+ci_worker_ceiling and ci_auto_workers.
+
 An agent that has not yet re-rendered its release reports pipeline steps as
 not advertised even with a non-zero worker count stored: the capability is
-what the agent reported on its last check-in, not what the settings ask for.`,
+what the agent reported on its last check-in, not what the settings ask for.
+
+On a cluster that runs pipeline steps, get also lists the CI nodes the
+platform quarantined because they did not start pipeline step pods (the
+ankra.io/ci-quarantined label, for an organisation whose CI node quarantine is
+on), with the reason and since when: steps are kept off them and retried on
+other nodes, and the platform replaces such a node or returns it to rotation
+once pods start there again.`,
 		Example: `  ankra cluster agent ci get
   ankra cluster agent ci get --cluster edge-01 -o json`,
 		Args: cobra.NoArgs,
@@ -180,6 +202,7 @@ func runClusterAgentCIGet(command *cobra.Command) error {
 	out := command.OutOrStdout()
 	_, _ = fmt.Fprintf(out, "Agent CI settings for cluster '%s':\n\n", cluster.Name)
 	printAgentCISettings(out, settings, agentCIApplyStateSentence(settings))
+	printAgentCIQuarantinedNodes(out, settings, cluster.ID)
 	return nil
 }
 
@@ -215,6 +238,27 @@ once. A slot is not a node; the nodes steps run on come from the cluster's
 node group autoscaler. Agents that support live resize accept up to 128
 workers, older agents up to 32.
 
+--workers auto has Ankra keep the slots in step with the room the cluster's
+CI nodes have: how many steps of the size of the steps in flight the nodes
+hold, nodes its node groups may still add included. Once a minute the count
+moves in bounded steps: up by at most a fifth every 5 minutes after 15
+minutes with no warning, down towards a smaller room by at most a quarter
+every 2 minutes, and back by a fifth every 3 minutes when step pods wait
+unscheduled, start slowly, end as infrastructure errors or are handed back.
+It never goes below a floor that keeps the merge train's front car running,
+nor above --workers-ceiling. The agent takes each new count on its next job
+pull without restarting, so auto needs an agent that supports live resize and
+workers already switched on.
+
+--workers shadow keeps the count you set and records beside it what auto
+would choose and why, so the two can be compared before auto is switched on.
+It changes nothing the agent reads. 'get' shows the decision in both modes
+(chosen, allowed, room, floor, ceiling, what limited it, the reason, and when
+it last changed). Pass a number to go back to a fixed count.
+
+--workers-ceiling <n> is the most auto or shadow may choose, 1 to 128; 0
+clears it, which leaves 128. It may be named alone or beside --workers.
+
 The write always stores the values. Whether they reach the agent now depends
 on the agent: an agent that supports live resize takes a new worker count on
 its next job pull without restarting, an online agent new enough to accept
@@ -230,7 +274,14 @@ every taint the group carries, so a dedicated, tainted pool needs nothing
 else. --node-selector and --toleration add to it, or stand alone on a cluster
 without Ankra node groups. --placement required (the default) keeps pods on
 those nodes; preferred favours them and lets pods run elsewhere when they have
-no room, and still carries the tolerations. The placement is replaced whole by
+no room, and still carries the tolerations. --fallback-node-groups names, in
+order, the node groups pipeline pods may also run on when --node-group cannot
+add a node, for example while its provider has no stock of its server type: the
+scheduler prefers the node group first, then each fallback in turn, and the
+cluster autoscaler grows the first one in that order that can grow. A fallback
+may cost more than the node group, so it is off until you name one; it needs
+--node-group, takes up to 4 groups the cluster has, and is replaced with the
+rest of the placement. The placement is replaced whole by
 any placement flag, applies to the next step dispatched with no agent restart,
 and is never held to the organisation's runs_on allow-lists. --clear-placement
 removes it. --workers is optional when only the storage class or the placement
@@ -274,6 +325,38 @@ never changes. A run takes its mode at its first step, with no agent restart,
 and keeps it, so off is the way back for new runs and a run already started
 finishes in the mode it has.
 
+--node-local-cache off|on decides whether each CI node keeps a read-through
+cache of the run's cache archives. With on, a step restores its caches from
+the cache on its own node before it goes to the vault, and a cache save fills
+the node's cache too, so a step that lands where an earlier step saved reads
+its caches at disk speed instead of downloading them. The cache is one
+DaemonSet and Service of the agent's in the ankra-ci-node-local namespace and
+takes disk on every CI node. It needs an agent that advertises the node-local
+cache; until it does, on restores from the vault as under off. It applies to
+the next step dispatched with no agent restart, and off (the default) is the
+way back.
+
+--in-place-cpu-resize off|on decides whether a step's pod starts at a low CPU
+request and the agent raises it to the step's full request, in place, when the
+step's own work starts, so the checkout and cache restore before it do not hold
+a node's CPU and a step is scheduled as soon as the low request fits. The pod
+is scheduled at the low request, so a node that later cannot grant the full
+request ends the step as an infrastructure failure that is retried, where the
+pod would otherwise have waited Pending until the full request fit. It needs
+an agent that advertises in-place CPU resize and a Kubernetes that serves pod
+resize; without either, steps get their full request from the start. It
+applies to the next step dispatched, and off (the default) is the way back.
+
+--step-packing off|on decides which CI node a step's pod prefers. on (the
+default) has each step prefer the node that already runs the most pipeline
+pods, so the others empty and the autoscaler can remove them. off leaves it to
+the Kubernetes scheduler, which favours the emptiest node, so a few steps can
+hold every node of an autoscaled node group. It is a preference: a step
+goes to another node when that one has no room and never waits for it. Steps
+that run in parallel on one shared workspace keep choosing the emptiest node,
+because they must all fit beside each other. It needs an agent that advertises
+step packing; it applies to the next step dispatched with no agent restart.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -285,27 +368,48 @@ without it makes the build wait rather than run. The name is a DNS-1123
 subdomain other than unconfined; pass an empty value to go back to the
 runtime's default. It needs an agent that advertises the capability, applies
 to the next build dispatched with no agent restart, and the next build is
-probed in-cluster again even if the cluster was known to confine the builder.`,
+probed in-cluster again even if the cluster was known to confine the builder.
+
+--build-apparmor-profile ankra-managed is the recommended value: Ankra ships
+the profile (ankra-managed-rootless-buildkit), the agent loads it on every
+node builds can run on and keeps builds on the nodes where it is loaded, so
+nothing has to be installed by hand. It needs an agent that advertises
+managed AppArmor support; until it does, builds get no profile at all. get
+shows on how many nodes the profile is loaded and why it is not on the rest.
+Pass an empty value to turn it off: the agent removes its loader and builds
+go back to the runtime's default.`,
 		Example: `  ankra cluster agent ci set
   ankra cluster agent ci set --workers 50 --storage-class proxmox-csi
+  ankra cluster agent ci set --workers auto --workers-ceiling 24 --cluster ci-01
+  ankra cluster agent ci set --workers shadow --cluster ci-01
   ankra cluster agent ci set --workers 0 --cluster edge-01
   ankra cluster agent ci set --ankra-workspace-storage-class ankra-ci-disposable --cluster ci-01
   ankra cluster agent ci set --node-group pipelines
+  ankra cluster agent ci set --node-group ci-b3-128 --fallback-node-groups ci-c3-128,ci-b3-64
   ankra cluster agent ci set --node-selector pool=ci --toleration dedicated=ci:NoSchedule --placement preferred
   ankra cluster agent ci set --clear-placement
   ankra cluster agent ci set --run-reservation shadow --cluster ci-01
   ankra cluster agent ci set --image-prepull on --cluster ci-01
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
-  ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01`,
+  ankra cluster agent ci set --node-local-cache on --cluster ci-01
+  ankra cluster agent ci set --in-place-cpu-resize on --cluster ci-01
+  ankra cluster agent ci set --step-packing on --cluster ci-01
+  ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
+  ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
+  ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			return runClusterAgentCISet(command)
 		},
 	}
-	setCommand.Flags().Int("workers", 0,
+	setCommand.Flags().String("workers", "",
 		"CI slots: pipeline steps the agent watches at once, not nodes (nodes come from the node group "+
 			"autoscaler); up to 128 on agents that support live resize, 32 otherwise; 0 disables the scheduler; "+
+			"auto has Ankra keep them in step with the room the CI nodes have; shadow keeps the count and records "+
+			"what auto would choose; "+
 			"omitted with no other flag on a cluster with pipeline steps off, 50")
+	setCommand.Flags().Int("workers-ceiling", 0,
+		"Most workers auto or shadow mode may choose, 1 to 128; 0 clears it (128)")
 	setCommand.Flags().String("storage-class", "",
 		"Storage class for pipeline step workspaces: pipeline steps take it at the next agent re-render, and "+
 			"Ankra Workspaces on the cluster that have no workspace class of their own are replaced on next use; "+
@@ -315,6 +419,9 @@ probed in-cluster again even if the cluster was known to confine the builder.`,
 			"each workspace on next use; pass empty to inherit --storage-class (omit the flag to keep the stored value)")
 	setCommand.Flags().String("node-group", "",
 		"Run every pipeline pod on this Ankra node group: selects its nodes and tolerates its taints")
+	setCommand.Flags().StringSlice("fallback-node-groups", nil,
+		"Node groups, in order, pipeline pods may run on when --node-group cannot add a node "+
+			"(comma-separated, up to 4; needs --node-group)")
 	setCommand.Flags().StringArray("node-selector", nil,
 		"Node label every pipeline pod selects, as key=value (repeatable)")
 	setCommand.Flags().StringArray("toleration", nil,
@@ -332,15 +439,25 @@ probed in-cluster again even if the cluster was known to confine the builder.`,
 	setCommand.Flags().String("step-workspaces", "",
 		"Step workspaces: off (default) runs every pipeline on one shared volume, shadow records the mode each "+
 			"per_step run would take without changing it, on gives each step of a per_step pipeline its own workspace")
+	setCommand.Flags().String("node-local-cache", "",
+		"Node-local cache: off (default) restores cache archives from the vault, on restores them first from a "+
+			"read-through cache on the step's node and fills it on save")
+	setCommand.Flags().String("in-place-cpu-resize", "",
+		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
+			"raises it to the full request in place when the step's own work starts")
+	setCommand.Flags().String("step-packing", "",
+		"Step packing: on (default) has each step prefer the CI node that already runs the most pipeline pods, "+
+			"so an autoscaler can remove the emptied nodes; off leaves each step's node to the Kubernetes scheduler")
 	setCommand.Flags().String("build-apparmor-profile", "",
-		"Node-installed AppArmor profile the rootless image builder runs under (Localhost); pass empty to "+
-			"use the runtime's default (omit the flag to keep the stored value)")
+		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
+			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
+			"nodes; pass empty to use the runtime's default (omit the flag to keep the stored value)")
 	registerStructuredOutputFlags(setCommand)
 	return setCommand
 }
 
 // agentCIPlacementFlags are the flags that write the placement block.
-var agentCIPlacementFlags = []string{"node-group", "node-selector", "toleration", "placement"}
+var agentCIPlacementFlags = []string{"node-group", "fallback-node-groups", "node-selector", "toleration", "placement"}
 
 // agentCIPlacementFromFlags builds the placement a set names, nil when it
 // names no placement flag. It refuses malformed values as usage errors before
@@ -365,6 +482,16 @@ func agentCIPlacementFromFlags(command *cobra.Command) (*client.AgentCIPlacement
 	placement := &client.AgentCIPlacement{
 		NodeGroup: strings.TrimSpace(mustFlagString(command, "node-group")),
 		Mode:      strings.TrimSpace(mustFlagString(command, "placement")),
+	}
+	fallbackNodeGroups, _ := command.Flags().GetStringSlice("fallback-node-groups")
+	for _, fallbackNodeGroup := range fallbackNodeGroups {
+		if trimmed := strings.TrimSpace(fallbackNodeGroup); trimmed != "" {
+			placement.FallbackNodeGroups = append(placement.FallbackNodeGroups, trimmed)
+		}
+	}
+	if len(placement.FallbackNodeGroups) > 0 && placement.NodeGroup == "" {
+		return nil, false, withExitCode(exitUsage, fmt.Errorf(
+			"--fallback-node-groups names the node groups to use after --node-group; pass --node-group too"))
 	}
 	switch placement.Mode {
 	case "", client.AgentCIPlacementModeRequired, client.AgentCIPlacementModePreferred:
@@ -479,6 +606,23 @@ func agentCIStepWorkspacesFromFlag(command *cobra.Command) (*string, error) {
 		strings.Join(client.AgentCIStepWorkspacesModes, ", "), mustFlagString(command, "step-workspaces")))
 }
 
+// agentCIModeFromFlag reads a closed-vocabulary mode flag, nil when it is not
+// named. A misspelling is refused here before anything is sent; the platform
+// validates it again.
+func agentCIModeFromFlag(command *cobra.Command, flagName string, modes []string) (*string, error) {
+	if !command.Flags().Changed(flagName) {
+		return nil, nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(mustFlagString(command, flagName)))
+	for _, known := range modes {
+		if mode == known {
+			return &mode, nil
+		}
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--%s must be %s, got %q", flagName,
+		strings.Join(modes, ", "), mustFlagString(command, flagName)))
+}
+
 // agentCIBuildAppArmorProfilePattern is the DNS-1123 subdomain grammar, label
 // by label, that the platform and the agent hold the profile name to.
 var agentCIBuildAppArmorProfilePattern = regexp.MustCompile(
@@ -502,6 +646,47 @@ func agentCIBuildAppArmorProfileFromFlag(command *cobra.Command) (*string, error
 			"ending with a letter or digit, at most 253 characters, and not unconfined; got %q", profile))
 	}
 	return &profile, nil
+}
+
+// agentCIWorkersFromFlag reads --workers: a worker count, or auto or shadow,
+// which answer the worker mode instead. Both are nil when the flag is not
+// named.
+// Anything else is refused here before anything is sent; the platform
+// validates the count's bounds and auto's conditions again.
+func agentCIWorkersFromFlag(command *cobra.Command) (*int, *string, error) {
+	if !command.Flags().Changed("workers") {
+		return nil, nil, nil
+	}
+	value := strings.TrimSpace(mustFlagString(command, "workers"))
+	for _, mode := range []string{client.AgentCIWorkerModeAuto, client.AgentCIWorkerModeShadow} {
+		if strings.EqualFold(value, mode) {
+			return nil, &mode, nil
+		}
+	}
+	workerCount, parseError := strconv.Atoi(value)
+	if parseError != nil || workerCount < 0 {
+		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--workers must be a number of workers, auto or "+
+			"shadow, got %q", value))
+	}
+	return &workerCount, nil, nil
+}
+
+// agentCIWorkerCeilingFromFlag reads --workers-ceiling: nil when the flag is
+// not named, 0 to clear the ceiling, otherwise 1 to
+// client.AgentCIWorkerCeilingMaximum.
+func agentCIWorkerCeilingFromFlag(command *cobra.Command) (*int, error) {
+	if !command.Flags().Changed("workers-ceiling") {
+		return nil, nil
+	}
+	ceiling, getError := command.Flags().GetInt("workers-ceiling")
+	if getError != nil {
+		return nil, getError
+	}
+	if ceiling < 0 || ceiling > client.AgentCIWorkerCeilingMaximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--workers-ceiling must be between 1 and %d, or 0 to "+
+			"clear it, got %d", client.AgentCIWorkerCeilingMaximum, ceiling))
+	}
+	return &ceiling, nil
 }
 
 func runClusterAgentCISet(command *cobra.Command) error {
@@ -533,12 +718,36 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if stepWorkspacesError != nil {
 		return stepWorkspacesError
 	}
+	nodeLocalCache, nodeLocalCacheError := agentCIModeFromFlag(command, "node-local-cache",
+		client.AgentCINodeLocalCacheModes)
+	if nodeLocalCacheError != nil {
+		return nodeLocalCacheError
+	}
+	inPlaceCPUResize, inPlaceCPUResizeError := agentCIModeFromFlag(command, "in-place-cpu-resize",
+		client.AgentCIInPlaceCPUResizeModes)
+	if inPlaceCPUResizeError != nil {
+		return inPlaceCPUResizeError
+	}
+	stepPacking, stepPackingError := agentCIModeFromFlag(command, "step-packing", client.AgentCIStepPackingModes)
+	if stepPackingError != nil {
+		return stepPackingError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
 	}
+	workerCount, workerMode, workersError := agentCIWorkersFromFlag(command)
+	if workersError != nil {
+		return workersError
+	}
+	workerCeiling, workerCeilingError := agentCIWorkerCeilingFromFlag(command)
+	if workerCeilingError != nil {
+		return workerCeilingError
+	}
 	update := client.AgentCISettingsUpdate{
-		CIWorkerCount:          changedIntFlag(command, "workers"),
+		CIWorkerCount:          workerCount,
+		CIWorkerMode:           workerMode,
+		CIWorkerCeiling:        workerCeiling,
 		CIStorageClass:         changedStringFlag(command, "storage-class"),
 		CIPlacement:            placement,
 		ClearPlacement:         isClearingPlacement,
@@ -546,11 +755,14 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIImagePrepull:         imagePrepull,
 		CIBuildAppArmorProfile: buildAppArmorProfile,
 		CIStepWorkspaces:       stepWorkspaces,
+		CINodeLocalCache:       nodeLocalCache,
+		CIInPlaceCPUResize:     inPlaceCPUResize,
+		CIStepPacking:          stepPacking,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
 	isNamingNothing := !update.NamesChartSetting() && !update.NamesStepPayloadSetting() &&
-		update.AnkraWorkspaceStorageClass == nil
+		update.AnkraWorkspaceStorageClass == nil && update.CIWorkerMode == nil && update.CIWorkerCeiling == nil
 	if isNamingNothing {
 		current, getError := apiClient.GetAgentCISettings(command.Context(), cluster.ID)
 		if getError != nil {
@@ -564,13 +776,13 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --build-apparmor-profile, or a placement flag (--node-group, `+
-			`--node-selector, --toleration, --placement, --clear-placement)`))
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
+			`--fallback-node-groups, --node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
 	settings, updateError := apiClient.UpdateAgentCISettings(command.Context(), cluster.ID, update)
 	if updateError != nil {
-		return updateError
+		return agentCIWorkerModeRefused(update, updateError)
 	}
 	if settings == nil {
 		return fmt.Errorf("the platform returned no agent CI settings for cluster %q", cluster.Name)
@@ -581,10 +793,25 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	// the caller a mode is in force that the platform never stored.
 	unstoredError := errors.Join(agentCIRunReservationNotStored(update, settings),
 		agentCIImagePrepullNotStored(update, settings), agentCIStepWorkspacesNotStored(update, settings),
-		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings))
+		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings),
+		agentCIWorkerModeNotStored(update, settings), agentCIWorkerCeilingNotStored(update, settings),
+		agentCIModeNotStored("node-local-cache", "node-local cache", update.CINodeLocalCache, settings.CINodeLocalCache),
+		agentCIModeNotStored("in-place-cpu-resize", "in-place CPU resize", update.CIInPlaceCPUResize,
+			settings.CIInPlaceCPUResize),
+		agentCIModeNotStored("step-packing", "step packing", update.CIStepPacking, settings.CIStepPacking))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
+		}
+		// The human output carries this as a note; structured output keeps
+		// stdout parseable, so a set that stored ankra-managed for an agent
+		// that cannot honour it still hears so, on stderr. It is printed
+		// whether or not unstoredError is nil: a successful write needs it
+		// most.
+		if update.CIBuildAppArmorProfile != nil {
+			if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
+				_, _ = fmt.Fprintf(command.ErrOrStderr(), "Warning: %s\n", note)
+			}
 		}
 		return unstoredError
 	}
@@ -611,6 +838,64 @@ func agentCIRunReservationNotStored(update client.AgentCISettingsUpdate, setting
 		"setting; the other settings shown were stored", *update.CIRunReservation)
 }
 
+// agentCIWorkerModeUnknownMarker is the platform's refusal of a write that
+// names no setting it knows: a platform older than the worker mode drops
+// ci_worker_mode and ci_worker_ceiling as unknown members, and a write that
+// named only those is left naming nothing.
+const agentCIWorkerModeUnknownMarker = "at least one CI setting must be named"
+
+// agentCIWorkerModePredatesSentence says why a worker mode or ceiling was not
+// stored: the platform serving this organisation predates them.
+const agentCIWorkerModePredatesSentence = "the platform did not store the worker mode or ceiling: it predates " +
+	"auto and shadow workers. Pass a number of workers for a fixed count"
+
+// agentCIWorkerModeRefused turns the platform's refusal of a write that named
+// only the worker mode or ceiling, because it does not know them, into
+// agentCIWorkerModePredatesSentence, keeping the platform's own answer after
+// it. Any other refusal, of this write or of one naming other settings, is
+// returned as it came: a platform that has the mode may refuse it for a
+// reason of its own, such as an agent that cannot take a count live.
+func agentCIWorkerModeRefused(update client.AgentCISettingsUpdate, updateError error) error {
+	isOnlyWorkerMode := (update.CIWorkerMode != nil || update.CIWorkerCeiling != nil) &&
+		!update.NamesChartSetting() && !update.NamesStepPayloadSetting() && update.AnkraWorkspaceStorageClass == nil
+	var responseError *client.UnexpectedResponseError
+	if !isOnlyWorkerMode || !errors.As(updateError, &responseError) ||
+		(responseError.StatusCode != http.StatusUnprocessableEntity && responseError.StatusCode != http.StatusBadRequest) ||
+		!strings.Contains(updateError.Error(), agentCIWorkerModeUnknownMarker) {
+		return updateError
+	}
+	return withExitCode(exitError, fmt.Errorf("%s; nothing was changed (the platform answered: %w)",
+		agentCIWorkerModePredatesSentence, updateError))
+}
+
+// agentCIWorkerModeNotStored is the error for a write that named a worker
+// mode and got an answer in another: a platform without the mode stored
+// whatever else the write named and not the mode.
+func agentCIWorkerModeNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWorkerMode == nil || (settings.CIWorkerMode != nil && *settings.CIWorkerMode == *update.CIWorkerMode) {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --workers %s: it predates auto and shadow workers; the other "+
+		"settings shown were stored", *update.CIWorkerMode)
+}
+
+// agentCIWorkerCeilingNotStored is the error for a write that named a ceiling
+// the answer does not carry. A cleared ceiling (0) is served as no ceiling,
+// which a platform older than the setting answers too, so a clear is read as
+// stored only from a platform that answers the worker mode beside it.
+func agentCIWorkerCeilingNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWorkerCeiling == nil {
+		return nil
+	}
+	isCleared := *update.CIWorkerCeiling == 0 && settings.CIWorkerCeiling == nil && settings.CIWorkerMode != nil
+	isSet := settings.CIWorkerCeiling != nil && *settings.CIWorkerCeiling == *update.CIWorkerCeiling
+	if isCleared || isSet {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --workers-ceiling %d: it predates the worker ceiling; the "+
+		"other settings shown were stored", *update.CIWorkerCeiling)
+}
+
 // agentCIImagePrepullNotStored is the error for a write that named an image
 // pre-pull mode the platform's answer does not carry: the platform predates
 // the setting, so whatever else the write named is stored and the mode is not.
@@ -631,6 +916,17 @@ func agentCIStepWorkspacesNotStored(update client.AgentCISettingsUpdate, setting
 	}
 	return fmt.Errorf("the platform did not store --step-workspaces %s: it predates the step workspaces "+
 		"setting; the other settings shown were stored", *update.CIStepWorkspaces)
+}
+
+// agentCIModeNotStored is the error for a write that named a mode the
+// platform's answer does not carry: the platform predates the setting, so
+// whatever else the write named is stored and the mode is not.
+func agentCIModeNotStored(flagName string, settingName string, requested *string, stored *string) error {
+	if requested == nil || stored != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --%s %s: it predates the %s setting; the other "+
+		"settings shown were stored", flagName, *requested, settingName)
 }
 
 // agentCIBuildAppArmorProfileNotStored is the error for a write that named a
@@ -670,14 +966,37 @@ func agentCIWriteOutcomeSentence(update client.AgentCISettingsUpdate, settings *
 		return agentCIApplyStateSentence(settings)
 	case update.NamesStepPayloadSetting():
 		return agentCIPayloadOnlySentence
+	case update.CIWorkerMode != nil && *update.CIWorkerMode == client.AgentCIWorkerModeAuto:
+		return agentCIAutoWorkersSentence
+	case update.CIWorkerMode != nil && *update.CIWorkerMode == client.AgentCIWorkerModeShadow:
+		return agentCIShadowWorkersSentence
+	case update.CIWorkerCeiling != nil:
+		return agentCIWorkerCeilingSentence
 	default:
 		return ""
 	}
 }
 
+// agentCIAutoWorkersSentence reports a write that switched the workers to auto:
+// the count changes later, each time Ankra works it out again, and the agent
+// takes it without restarting.
+const agentCIAutoWorkersSentence = "Stored; Ankra now keeps the pipeline-step workers in step with the room " +
+	"the cluster's CI nodes have, within the ceiling, and the agent takes each new count on its next job pull, " +
+	"with no restart."
+
+// agentCIShadowWorkersSentence reports a write that switched the workers to
+// shadow: nothing the agent reads moves.
+const agentCIShadowWorkersSentence = "Stored; the worker count stays the one set, and Ankra records beside it " +
+	"what auto would choose. 'get' shows the decision once one is made."
+
+// agentCIWorkerCeilingSentence reports a write that named only the ceiling.
+const agentCIWorkerCeilingSentence = "Stored; auto and shadow mode choose no more workers than the ceiling from " +
+	"their next decision."
+
 // agentCIPayloadOnlySentence reports a write that named only settings the
 // platform carries on each step's payload (the placement, the run
-// reservation, the image pre-pull, the build AppArmor profile). Nothing was published to the agent, so the apply state, which
+// reservation, the image pre-pull, the build AppArmor profile, the node-local
+// cache, the in-place CPU resize). Nothing was published to the agent, so the apply state, which
 // describes the agent's release, would say "re-rendering" for a release
 // nobody touched.
 const agentCIPayloadOnlySentence = "Stored; it applies to the next pipeline step dispatched, " +
@@ -696,11 +1015,123 @@ const agentCIStepWorkspacesFirstStepSentence = "A run takes its workspace mode a
 const agentCIAnkraWorkspaceStorageClassSentence = "An Ankra Workspace reads this class at its next use, with no " +
 	"agent restart. One already on a different class is replaced then, and whatever runs in it stops."
 
+// agentCIWorkerCountLabel renders the worker count, marked when Ankra decides
+// it (auto mode) or records what it would decide (shadow mode).
+func agentCIWorkerCountLabel(settings *client.AgentCISettings) string {
+	switch agentCIWorkerMode(settings) {
+	case client.AgentCIWorkerModeAuto:
+		return fmt.Sprintf("%d (auto)", settings.CIWorkerCount)
+	case client.AgentCIWorkerModeShadow:
+		return fmt.Sprintf("%d (shadow)", settings.CIWorkerCount)
+	default:
+		return strconv.Itoa(settings.CIWorkerCount)
+	}
+}
+
+// agentCIWorkerMode is the worker mode the platform answered, "" when it
+// predates the setting.
+func agentCIWorkerMode(settings *client.AgentCISettings) string {
+	if settings.CIWorkerMode == nil {
+		return ""
+	}
+	return *settings.CIWorkerMode
+}
+
+// isAgentCIWorkerModeDecided reports whether Ankra decides a count for the
+// cluster: auto, which applies it, and shadow, which records it.
+func isAgentCIWorkerModeDecided(settings *client.AgentCISettings) bool {
+	mode := agentCIWorkerMode(settings)
+	return mode == client.AgentCIWorkerModeAuto || mode == client.AgentCIWorkerModeShadow
+}
+
+// agentCIWorkerCeilingLabel renders the ceiling, the platform's maximum when
+// none is set.
+func agentCIWorkerCeilingLabel(settings *client.AgentCISettings) string {
+	if settings.CIWorkerCeiling == nil {
+		return fmt.Sprintf("none set (%d)", client.AgentCIWorkerCeilingMaximum)
+	}
+	return strconv.Itoa(*settings.CIWorkerCeiling)
+}
+
+// agentCIAutoWorkersLine says what an auto or shadow count was worked out
+// from, empty in fixed mode.
+func agentCIAutoWorkersLine(settings *client.AgentCISettings) string {
+	if !isAgentCIWorkerModeDecided(settings) {
+		return ""
+	}
+	decision := settings.CIAutoWorkers
+	if decision == nil {
+		return "not worked out yet; the count shown is the one the cluster had"
+	}
+	nodes := fmt.Sprintf("%d CI nodes", decision.Nodes)
+	if decision.GrowthNodes > 0 {
+		nodes += fmt.Sprintf(" + %d the autoscaler may add", decision.GrowthNodes)
+	}
+	stepSource := "measured"
+	if !decision.IsStepRequestMeasured {
+		stepSource = "default"
+	}
+	line := fmt.Sprintf("limited by %s; %s; %.1f CPU / %.1f GiB a step (%s)", decision.LimitedBy, nodes,
+		float64(decision.StepCPUMillicores)/1000, float64(decision.StepMemoryBytes)/(1<<30), stepSource)
+	if decision.DerivedAt != "" {
+		line += "; worked out " + formatTimeAgo(decision.DerivedAt)
+	}
+	return line
+}
+
+// printAgentCIAutoWorkersDecision renders the newest decision in auto or
+// shadow mode: the figures that bounded it, why, and what would move it.
+func printAgentCIAutoWorkersDecision(out io.Writer, settings *client.AgentCISettings) {
+	decision := settings.CIAutoWorkers
+	if !isAgentCIWorkerModeDecided(settings) || decision == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "    Chosen:              %d\n", decision.WorkerCount)
+	_, _ = fmt.Fprintf(out, "    Allowed:             %d\n", decision.AllowedWorkerCount)
+	_, _ = fmt.Fprintf(out, "    Room:                %d steps\n", decision.RoomSteps)
+	if decision.UseBoundSteps > 0 {
+		_, _ = fmt.Fprintf(out, "    Use allows:          %d steps\n", decision.UseBoundSteps)
+	}
+	_, _ = fmt.Fprintf(out, "    Floor / ceiling:     %d / %d\n", decision.FloorWorkerCount,
+		decision.CeilingWorkerCount)
+	if decision.Direction != "" {
+		_, _ = fmt.Fprintf(out, "    Direction:           %s\n", decision.Direction)
+	}
+	if len(decision.Warnings) > 0 {
+		_, _ = fmt.Fprintf(out, "    Warnings:            %s\n", strings.Join(decision.Warnings, "; "))
+	}
+	if decision.Reason != "" {
+		_, _ = fmt.Fprintf(out, "    Reason:              %s\n", decision.Reason)
+	}
+	if decision.RaiseWhen != "" {
+		_, _ = fmt.Fprintf(out, "    Raises when:         %s\n", decision.RaiseWhen)
+	}
+	if decision.LowerWhen != "" {
+		_, _ = fmt.Fprintf(out, "    Lowers when:         %s\n", decision.LowerWhen)
+	}
+	if decision.LastChangedAt != "" {
+		_, _ = fmt.Fprintf(out, "    Last change:         %s\n", formatTimeAgo(decision.LastChangedAt))
+	} else {
+		_, _ = fmt.Fprintln(out, "    Last change:         never")
+	}
+	if decision.PinnedBound != "" && decision.PinnedSince != "" {
+		_, _ = fmt.Fprintf(out, "    Pinned:              at the %s since %s\n", decision.PinnedBound,
+			formatTimeAgo(decision.PinnedSince))
+	}
+}
+
 // printAgentCISettings renders the settings block. outcomeSentence says how the
 // values landed: the apply state on a read (agentCIApplyStateSentence), and on a
 // write what agentCIWriteOutcomeSentence answers. Empty prints none.
 func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outcomeSentence string) {
-	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %d\n", settings.CIWorkerCount)
+	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %s\n", agentCIWorkerCountLabel(settings))
+	if isAgentCIWorkerModeDecided(settings) {
+		_, _ = fmt.Fprintf(out, "  Worker ceiling:        %s\n", agentCIWorkerCeilingLabel(settings))
+	}
+	if line := agentCIAutoWorkersLine(settings); line != "" {
+		_, _ = fmt.Fprintf(out, "  Auto workers:          %s\n", line)
+	}
+	printAgentCIAutoWorkersDecision(out, settings)
 	_, _ = fmt.Fprintf(out, "  Storage class:         %s\n", agentCIStorageClassLabel(settings.CIStorageClass))
 	printAgentCIAnkraWorkspaceStorageClass(out, settings)
 	printAgentCIRunWorkspaces(out, settings)
@@ -714,6 +1145,12 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	printAgentCIRunReservation(out, settings)
 	printAgentCIImagePrepull(out, settings)
 	printAgentCIStepWorkspaces(out, settings)
+	printAgentCIMode(out, "Node-local cache:      ", "Cache support:         ",
+		settings.CINodeLocalCache, settings.SupportsNodeLocalCache)
+	printAgentCIMode(out, "In-place CPU resize:   ", "Resize support:        ",
+		settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize)
+	printAgentCIMode(out, "Step packing:          ", "Packing support:       ",
+		settings.CIStepPacking, settings.SupportsStepPacking)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -729,6 +1166,15 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIStepWorkspacesNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCINodeLocalCacheNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIStepPackingNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
@@ -834,8 +1280,12 @@ func printAgentCIBuildAppArmorProfile(out io.Writer, settings *client.AgentCISet
 		return
 	}
 	profile := *settings.CIBuildAppArmorProfile
-	if profile == "" {
+	isManaged := profile == client.AgentCIBuildAppArmorManaged
+	switch {
+	case profile == "":
 		profile = "(runtime default)"
+	case isManaged:
+		profile = fmt.Sprintf("%s (%s)", profile, agentCIBuildAppArmorManagedProfileLabel(settings))
 	}
 	_, _ = fmt.Fprintf(out, "  Build AppArmor:        %s\n", profile)
 	switch {
@@ -848,21 +1298,142 @@ func printAgentCIBuildAppArmorProfile(out io.Writer, settings *client.AgentCISet
 		// name alone, which reads as a profile builds run under.
 		_, _ = fmt.Fprintln(out, "  AppArmor support:      not reported")
 	}
+	if isManaged {
+		printAgentCIBuildAppArmorManaged(out, settings)
+	}
+}
+
+// agentCIBuildAppArmorManagedProfileLabel names the profile the agent loads
+// for ankra-managed, with the version the last build reported when there is
+// one.
+func agentCIBuildAppArmorManagedProfileLabel(settings *client.AgentCISettings) string {
+	status := settings.BuildAppArmorManagedStatus
+	if status == nil {
+		return client.AgentCIBuildAppArmorManagedProfile
+	}
+	profile := status.Profile
+	if profile == "" {
+		profile = client.AgentCIBuildAppArmorManagedProfile
+	}
+	if status.ProfileVersion == "" {
+		return profile
+	}
+	return profile + " " + status.ProfileVersion
+}
+
+// agentCIBuildAppArmorManagedNodeIndent lines a node up under the value
+// column of the settings block.
+const agentCIBuildAppArmorManagedNodeIndent = "                         "
+
+// printAgentCIBuildAppArmorManaged renders whether the agent advertises the
+// managed profile and on how many nodes the last build found it loaded, then
+// one line per node it is not loaded on, with the agent's reason. The agent
+// caps the node list while the counts stay exact, so the nodes it left out
+// are counted rather than dropped silently.
+func printAgentCIBuildAppArmorManaged(out io.Writer, settings *client.AgentCISettings) {
+	managedSupport := "not reported"
+	if settings.SupportsBuildAppArmorManaged != nil {
+		managedSupport = agentCICapabilityLabel(*settings.SupportsBuildAppArmorManaged)
+	}
+	_, _ = fmt.Fprintf(out, "  Managed AppArmor:      %s\n", managedSupport)
+	status := settings.BuildAppArmorManagedStatus
+	if status == nil {
+		_, _ = fmt.Fprintln(out, "  Profile loaded on:     not reported yet (the next build reports it)")
+		return
+	}
+	// The counts are the last build's finding, not a live read, so the line
+	// says so and when. A report that found no node builds can run on is an
+	// unobserved answer, not "0 of 0", which reads as a clean one.
+	loaded := fmt.Sprintf("%d of %d nodes", status.NodesLoaded, status.NodesDesired)
+	if status.NodesDesired == 0 {
+		loaded = "unknown: the last build found no node builds can run on"
+	}
+	_, _ = fmt.Fprintf(out, "  Profile loaded on:     %s (%s)\n", loaded,
+		agentCIBuildAppArmorManagedReportLabel(status))
+	listedNotLoaded := 0
+	for _, node := range status.Nodes {
+		if node.Loaded {
+			continue
+		}
+		listedNotLoaded++
+		// A node the agent gave no reason for is one it did not confirm,
+		// not one it saw fail, so it is not printed as a verdict.
+		message := node.Message
+		if message == "" {
+			message = "not confirmed loaded (no reason reported)"
+		}
+		_, _ = fmt.Fprintf(out, "%s%s: %s\n", agentCIBuildAppArmorManagedNodeIndent, node.Name, message)
+	}
+	if unlisted := status.NodesDesired - status.NodesLoaded - listedNotLoaded; unlisted > 0 {
+		_, _ = fmt.Fprintf(out, "%sand %d more not confirmed loaded\n", agentCIBuildAppArmorManagedNodeIndent,
+			unlisted)
+	}
 }
 
 // agentCIBuildAppArmorProfileNote says what a named profile means when the
 // agent cannot render it: the builder still runs under the runtime's default
 // profile, and an operator reading the name would otherwise believe it does
-// not.
+// not. For ankra-managed, agentCIBuildAppArmorManagedNote answers instead.
 func agentCIBuildAppArmorProfileNote(settings *client.AgentCISettings) string {
 	if settings.CIBuildAppArmorProfile == nil || *settings.CIBuildAppArmorProfile == "" {
 		return ""
+	}
+	if *settings.CIBuildAppArmorProfile == client.AgentCIBuildAppArmorManaged {
+		return agentCIBuildAppArmorManagedNote(settings)
 	}
 	if settings.SupportsBuildAppArmorProfile == nil || *settings.SupportsBuildAppArmorProfile {
 		return ""
 	}
 	return "A build AppArmor profile is named, but this cluster's agent does not advertise it: builds run " +
 		"under the runtime's default profile until the agent is upgraded."
+}
+
+// agentCIBuildAppArmorManagedNote is the note for ankra-managed. The platform
+// sends it only to an agent that advertises both the build profile and the
+// managed profile, so an agent missing either runs builds under the runtime's
+// default. A platform that reports the build profile capability but not the
+// managed one predates ankra-managed and would send it as the name of a
+// profile installed on the nodes, which no node has. With the profile loaded
+// on no node yet, builds wait for it.
+func agentCIBuildAppArmorManagedNote(settings *client.AgentCISettings) string {
+	isProfileUnsupported := settings.SupportsBuildAppArmorProfile != nil && !*settings.SupportsBuildAppArmorProfile
+	isManagedUnsupported := settings.SupportsBuildAppArmorManaged != nil && !*settings.SupportsBuildAppArmorManaged
+	switch {
+	case isProfileUnsupported || isManagedUnsupported:
+		return "The build AppArmor profile is ankra-managed, but this cluster's agent does not advertise " +
+			"managed AppArmor support, so builds get no profile and run under the runtime's default until " +
+			"the agent is upgraded (ankra cluster agent upgrade)."
+	case settings.SupportsBuildAppArmorProfile != nil && settings.SupportsBuildAppArmorManaged == nil:
+		return "The build AppArmor profile is ankra-managed, but the platform does not report managed " +
+			"AppArmor support: it may send ankra-managed as the name of a profile installed on the nodes, " +
+			"and builds would wait for a profile no node has. Clear it with --build-apparmor-profile '' " +
+			"until the platform reports support."
+	case settings.SupportsBuildAppArmorProfile == nil && settings.SupportsBuildAppArmorManaged == nil:
+		// Neither capability is reported when no agent has checked in, and
+		// by a platform that predates both; managed support is not confirmed
+		// either way, which is what an operator has to hear.
+		return "The build AppArmor profile is ankra-managed, but managed AppArmor support is not confirmed: " +
+			"neither the platform nor an agent reports it. Builds may get no profile, or wait for one no node " +
+			"has, until the cluster's agent advertises it; check with ankra cluster agent ci get once the " +
+			"agent is connected."
+	}
+	status := settings.BuildAppArmorManagedStatus
+	if status != nil && status.NodesDesired > 0 && status.NodesLoaded == 0 {
+		return "The " + agentCIBuildAppArmorManagedReportLabel(status) + " found the managed AppArmor profile " +
+			"loaded on no node: until it is loaded on a node builds can run on, builds wait. The lines under " +
+			"Profile loaded on say why; the next build reports again."
+	}
+	return ""
+}
+
+// agentCIBuildAppArmorManagedReportLabel names where the node counts come
+// from: the last build that carried ankra-managed, and when the platform
+// recorded its report.
+func agentCIBuildAppArmorManagedReportLabel(status *client.AgentCIBuildAppArmorManagedStatus) string {
+	if status.ReportedAt == "" {
+		return "last build's report"
+	}
+	return "last build's report, " + formatTimeAgo(status.ReportedAt)
 }
 
 // printAgentCIImagePrepull renders the mode and whether the agent can honour
@@ -922,6 +1493,56 @@ func agentCIStepWorkspacesNote(settings *client.AgentCISettings) string {
 		"on the shared volume, as under off, until the agent is upgraded."
 }
 
+// printAgentCIMode renders an off|on mode and whether the agent can honour it.
+// A platform that predates the setting sends neither, and the lines are left
+// out rather than printed as "off": nobody chose off there.
+func printAgentCIMode(out io.Writer, modeLabel string, supportLabel string, mode *string, isSupported *bool) {
+	if mode == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "  %s%s\n", modeLabel, *mode)
+	if isSupported != nil {
+		_, _ = fmt.Fprintf(out, "  %s%s\n", supportLabel, agentCICapabilityLabel(*isSupported))
+	}
+}
+
+// isAgentCIModeOnWithoutSupport reports a mode stored on for an agent that
+// says it cannot do it.
+func isAgentCIModeOnWithoutSupport(mode *string, isSupported *bool) bool {
+	return mode != nil && *mode == "on" && isSupported != nil && !*isSupported
+}
+
+// agentCINodeLocalCacheNote says what "on" means when the agent cannot do it:
+// steps keep restoring from the vault, and an operator reading "on" would
+// otherwise believe they read from their node.
+func agentCINodeLocalCacheNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CINodeLocalCache, settings.SupportsNodeLocalCache) {
+		return ""
+	}
+	return "The node-local cache is on, but this cluster's agent does not advertise it: steps restore their " +
+		"caches from the vault, as under off, until the agent is upgraded."
+}
+
+// agentCIInPlaceCPUResizeNote says what "on" means when the agent cannot do
+// it: every step is scheduled at its full CPU request, as under off.
+func agentCIInPlaceCPUResizeNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize) {
+		return ""
+	}
+	return "In-place CPU resize is on, but this cluster's agent does not advertise it: steps are scheduled at " +
+		"their full CPU request, as under off, until the agent is upgraded."
+}
+
+// agentCIStepPackingNote says what "on" means when the agent cannot do it: the
+// Kubernetes scheduler keeps choosing each step's node, as under off.
+func agentCIStepPackingNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CIStepPacking, settings.SupportsStepPacking) {
+		return ""
+	}
+	return "Step packing is on, but this cluster's agent does not advertise it: the Kubernetes scheduler keeps " +
+		"choosing each step's node, as under off, until the agent is upgraded."
+}
+
 // printAgentCIRunReservation renders the mode and whether the agent can honour
 // it. A platform that predates the setting sends neither, and the lines are
 // left out rather than printed as "off": nobody chose off there.
@@ -969,6 +1590,13 @@ func printAgentCIPlacement(out io.Writer, settings *client.AgentCISettings) {
 		mode = client.AgentCIPlacementModeRequired
 	}
 	_, _ = fmt.Fprintf(out, "    Node group:          %s\n", nodeGroup)
+	if len(placement.FallbackNodeGroups) > 0 {
+		_, _ = fmt.Fprintf(out, "    Falls back to:       %s\n", strings.Join(placement.FallbackNodeGroups, ", then "))
+		if settings.SupportsPlacementFallback != nil && !*settings.SupportsPlacementFallback {
+			_, _ = fmt.Fprintln(out, "                         (not used yet: this cluster's agent does not support "+
+				"fallback node groups, so steps stay on the node group until the agent is upgraded)")
+		}
+	}
 	_, _ = fmt.Fprintf(out, "    Node selector:       %s\n", agentCISelectorLabel(placement.NodeSelector))
 	_, _ = fmt.Fprintf(out, "    Tolerations:         %s\n", agentCITolerationsLabel(placement.Tolerations))
 	_, _ = fmt.Fprintf(out, "    Mode:                %s\n", mode)

@@ -88,8 +88,8 @@ func (c *Client) updateBastionInstanceType(ctx context.Context, provider, cluste
 // maintenance loop last recorded for the cluster's bastion/gateway. It is a
 // plain read: the platform reports what its last probe saw and does not touch
 // the host, so State is empty until the bastion has been probed once.
-// DiagnoseSupported is false for providers with no bastion diagnose job lane
-// (Scaleway's managed Public Gateway), which still carry a verdict.
+// DiagnoseSupported is false for providers with no bastion diagnose job lane,
+// which still carry a verdict.
 type BastionHealthResult struct {
 	ResourceID          string `json:"resource_id"`
 	Kind                string `json:"kind"`
@@ -173,9 +173,13 @@ func (c *Client) DiagnoseMorpheusBastion(ctx context.Context, clusterID string) 
 	return c.diagnoseBastion(ctx, "morpheus", clusterID)
 }
 
-// Scaleway has no bastion diagnose counterpart: its managed Public Gateway is
-// probed by the health loop but carries no SSH job lane, so the health
-// verdict's diagnose_supported=false is the whole answer there.
+// DiagnoseScalewayBastion diagnoses the cluster's managed Public Gateway. It
+// has no shell, so the platform reads the gateway from Scaleway's API and
+// tests that its SSH relay reaches a node; the report carries the gateway,
+// the relay test and the findings instead of a host's sshd and journal.
+func (c *Client) DiagnoseScalewayBastion(ctx context.Context, clusterID string) (*BastionDiagnoseResult, error) {
+	return c.diagnoseBastion(ctx, "scaleway", clusterID)
+}
 
 // getBastionHealth reads the recorded verdict. sendJSON rather than getJSON
 // because the platform answers a cluster with no bastion resource - imported

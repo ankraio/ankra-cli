@@ -1,12 +1,15 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,13 +79,20 @@ application on another cluster is not connected for you.
 deployment state, health, readiness (a consumer-path canary connects with the
 generated credentials, for every engine) and connection: its endpoints, the
 Secret holding its credentials, and how each consumer receives them.
-Credential values are never shown; they stay in the cluster.`,
+Credential values are never shown; they stay in the cluster.
+
+'ankra services reconfigure <name>' changes a running service's size, or the
+server parameters of a PostgreSQL service, through a review you confirm;
+'ankra services postgresql-parameters <name>' lists the parameters it may
+set.`,
 		Example: `  ankra services packages list
   ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-...
   ankra services list
   ankra services get orders-db
   ankra services connect orders-db --consumer 0b7c4d19-...
   ankra services disconnect orders-db --application storefront
+  ankra services rotate-credential orders-db
+  ankra services reconfigure orders-db --size memory_mib=2048 --postgresql-parameter work_mem=16MB
   ankra services delete orders-db --acknowledge-data-loss`,
 	}
 	servicesCommand.AddCommand(newServicesListCommand())
@@ -91,6 +101,9 @@ Credential values are never shown; they stay in the cluster.`,
 	servicesCommand.AddCommand(newServicesDeleteCommand())
 	servicesCommand.AddCommand(newServicesConnectCommand())
 	servicesCommand.AddCommand(newServicesDisconnectCommand())
+	servicesCommand.AddCommand(newServicesRotateCredentialCommand())
+	servicesCommand.AddCommand(newServicesReconfigureCommand())
+	servicesCommand.AddCommand(newServicesPostgreSQLParametersCommand())
 	servicesCommand.AddCommand(newServicesPackagesCommand())
 	servicesCommand.AddCommand(newServicesPolicyCommand())
 	servicesCommand.AddCommand(newServicesConsumersCommand())
@@ -711,6 +724,22 @@ A phase not listed here comes from a newer platform and is shown as sent.
 The connection names the Secret and its keys only. Credential values are never
 shown here; they stay in the cluster.
 
+Day 2 lists what Ankra serves for the service after setup:
+  resize (...)                  the settings a resize review may change
+  storage growth                storage may grow in place; it never shrinks
+  upgrade                       an upgrade review may move it to another
+                                package version
+  rollback of a failed upgrade  a failed upgrade may be moved back to the
+                                version it left
+  owner credential rotation     Ankra rotates the shared owner credential
+  backups                       its profile version is backed up; whether it
+                                is now is what its setup decided
+It comes from the engine, the mode the service was set up in and the versions
+it runs, not from its state: another review that is open still refuses an
+action. A service being retired shows none, and a retired service, like a
+platform that predates the line, shows no line. An action not listed here
+comes from a newer platform and is shown as sent.
+
 A name that runs on more than one cluster needs --cluster.`,
 		Example: "  ankra services get orders-db\n  ankra services get orders-db --cluster prod -o json",
 		Args:    cobra.ExactArgs(1),
@@ -738,6 +767,87 @@ A name that runs on more than one cluster needs --cluster.`,
 	return getCommand
 }
 
+// serviceCapabilitiesSummary names the day-2 actions the platform serves for
+// a service, in the order its capabilities list them, then any a newer
+// platform sent that this CLI does not know, by name as sent, or says it
+// serves none.
+func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities) string {
+	var actions []string
+	if len(capabilities.Resize) > 0 {
+		actions = append(actions, "resize ("+strings.Join(capabilities.Resize, ", ")+")")
+	}
+	if capabilities.StorageGrow {
+		actions = append(actions, "storage growth")
+	}
+	if capabilities.Upgrade {
+		actions = append(actions, "upgrade")
+	}
+	if capabilities.Rollback {
+		actions = append(actions, "rollback of a failed upgrade")
+	}
+	if capabilities.Rotation {
+		actions = append(actions, "owner credential rotation")
+	}
+	if capabilities.Backups {
+		actions = append(actions, "backups")
+	}
+	for _, name := range slices.Sorted(maps.Keys(capabilities.Other)) {
+		if action, isServed := unknownCapabilityAction(name, capabilities.Other[name]); isServed {
+			actions = append(actions, action)
+		}
+	}
+	if len(actions) == 0 {
+		return "none served for this engine and mode yet"
+	}
+	return strings.Join(actions, ", ")
+}
+
+// unknownCapabilityAction names a capability member a newer platform sent
+// that this CLI does not know: served when it is true, a non-empty list (named
+// with its items) or any other value that is not false, null or empty, as
+// sent, cut to one short line. A value this CLI cannot read is named too,
+// rather than read as not served.
+func unknownCapabilityAction(name string, raw json.RawMessage) (string, bool) {
+	var value interface{}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return name + " (a value this CLI cannot read)", true
+	}
+	switch typed := value.(type) {
+	case nil:
+		return "", false
+	case bool:
+		return name, typed
+	case string:
+		return name + " (" + typed + ")", typed != ""
+	case []interface{}:
+		if len(typed) == 0 {
+			return "", false
+		}
+		items := make([]string, 0, len(typed))
+		for _, item := range typed {
+			items = append(items, fmt.Sprint(item))
+		}
+		return name + " (" + strings.Join(items, ", ") + ")", true
+	default:
+		return name + " (" + compactCapabilityValue(raw) + ")", true
+	}
+}
+
+// compactCapabilityValue is a capability value from a newer platform as one
+// short line: its JSON without insignificant whitespace, cut at 60
+// characters, so an object the CLI does not know still fits the Day 2 line.
+func compactCapabilityValue(raw json.RawMessage) string {
+	var compacted bytes.Buffer
+	if err := json.Compact(&compacted, raw); err != nil {
+		return "a value this CLI cannot read"
+	}
+	const maximumLength = 60
+	if text := []rune(compacted.String()); len(text) > maximumLength {
+		return string(text[:maximumLength]) + "..."
+	}
+	return compacted.String()
+}
+
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
 	_, _ = fmt.Fprintf(out, "Service %q\n", instance.Name)
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", instance.ID)
@@ -753,6 +863,18 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 		_, _ = fmt.Fprintf(out, "  Cluster:     %s\n", names.clusterWithID(instance.ClusterID))
 	}
 	_, _ = fmt.Fprintf(out, "  Mode:        %s\n", instance.Mode)
+	switch {
+	case instance.Capabilities == nil, instance.ReleasedAt != nil:
+		// A platform from before capabilities says nothing, and a retired
+		// service takes no day-2 action: Released below says so.
+	case instance.Retirement != nil && instance.Retirement.State == "in_progress":
+		// A confirmed retirement that has not settled: every lane refuses
+		// the service while it runs. A prepared one that was never
+		// confirmed (pending, expired) holds nothing back.
+		_, _ = fmt.Fprintln(out, "  Day 2:       none while the service is being retired")
+	default:
+		_, _ = fmt.Fprintf(out, "  Day 2:       %s\n", serviceCapabilitiesSummary(*instance.Capabilities))
+	}
 	_, _ = fmt.Fprintf(out, "  Location:    region %s, data boundary %s\n", instance.Region, instance.DataBoundary)
 	_, _ = fmt.Fprintf(out, "  Generation:  %d\n", instance.Generation)
 	_, _ = fmt.Fprintf(out, "  Created:     %s\n", instance.CreatedAt)
@@ -817,6 +939,9 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 			}
 			_, _ = fmt.Fprintf(out, "    %s  application %s, cluster %s, namespace %s\n", consumer.ID,
 				names.consumerApplication(consumer.ApplicationID, consumer.ApplicationName), clusterName, consumer.Namespace)
+			if consumer.Credential != nil {
+				_, _ = fmt.Fprintf(out, "      Credential: %s\n", serviceCredentialSummary(*consumer.Credential))
+			}
 			printServiceConnectionDelivery(out, consumer.ConnectionDelivery)
 		}
 	}

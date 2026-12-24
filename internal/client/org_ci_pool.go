@@ -15,12 +15,19 @@ import (
 //
 // IsPrimary says the cluster is the organisation's declared pipeline cluster
 // (ci_cluster_id), which is always a member. IsListed says it has a pool row
-// of its own; the primary is a member without one, at weight 100. CreatedAt
-// is nil for a member with no row.
+// of its own; the primary is a member without one, at weight 100 and priority
+// 0. CreatedAt is nil for a member with no row.
+//
+// Priority is the member's tier: a run goes to the highest priority that has
+// a member with a CI worker free, and Weight scales a member's load against
+// the members of its own priority. It is nil from a platform that predates
+// priorities, which keeps it out of structured output rather than reading as
+// priority 0.
 type OrganisationCIPoolMember struct {
 	ClusterID   string     `json:"cluster_id" yaml:"cluster_id"`
 	ClusterName string     `json:"cluster_name" yaml:"cluster_name"`
 	Weight      int        `json:"weight" yaml:"weight"`
+	Priority    *int       `json:"priority,omitempty" yaml:"priority,omitempty"`
 	IsPrimary   bool       `json:"is_primary" yaml:"is_primary"`
 	IsListed    bool       `json:"is_listed" yaml:"is_listed"`
 	CreatedAt   *time.Time `json:"created_at" yaml:"created_at"`
@@ -39,6 +46,12 @@ type OrganisationCIPool struct {
 // it predates them and answers a bare 404.
 var ErrCIPoolUnavailable = errors.New("the platform does not support CI cluster pools yet")
 
+// ErrCIPoolPriorityUnsupported is a platform that answered a member write
+// naming a priority with a pool whose members carry none: it predates
+// priorities, so it stored the rest of the write and ignored the priority.
+var ErrCIPoolPriorityUnsupported = errors.New("the platform does not support CI pool priorities yet: " +
+	"the member was written without the priority")
+
 // ciPoolPath is the CI pool's collection path; a member is addressed below it
 // by cluster id.
 const ciPoolPath = "/api/v1/org/ci-settings/pool"
@@ -54,14 +67,23 @@ func (c *Client) GetOrganisationCIPool(ctx context.Context) (*OrganisationCIPool
 }
 
 // SetOrganisationCIPoolMember lists a cluster in the organisation's CI pool,
-// or re-weights it, and answers the pool as stored. A nil weight keeps a
-// listed member's weight and gives a new member the platform's default (100).
-// Requires organisation admin.
+// or changes its weight or priority, and answers the pool as stored. A nil
+// weight keeps a listed member's weight and gives a new member the platform's
+// default (100); a nil priority does the same with the priority (default 0).
+// A write naming a priority that the platform answers without one is
+// ErrCIPoolPriorityUnsupported. Requires organisation admin.
 func (c *Client) SetOrganisationCIPoolMember(ctx context.Context, clusterID string,
-	weight *int) (*OrganisationCIPool, error) {
-	var encoded []byte
+	weight *int, priority *int) (*OrganisationCIPool, error) {
+	fields := map[string]int{}
 	if weight != nil {
-		body, marshalError := json.Marshal(map[string]int{"weight": *weight})
+		fields["weight"] = *weight
+	}
+	if priority != nil {
+		fields["priority"] = *priority
+	}
+	var encoded []byte
+	if len(fields) > 0 {
+		body, marshalError := json.Marshal(fields)
 		if marshalError != nil {
 			return nil, fmt.Errorf("encode request: %w", marshalError)
 		}
@@ -72,7 +94,25 @@ func (c *Client) SetOrganisationCIPoolMember(ctx context.Context, clusterID stri
 	if requestError != nil {
 		return nil, ciPoolError(requestError)
 	}
-	return decodeOrganisationCIPool(body)
+	pool, decodeError := decodeOrganisationCIPool(body)
+	if decodeError != nil {
+		return nil, decodeError
+	}
+	if priority != nil && !pool.carriesPriorities() {
+		return nil, ErrCIPoolPriorityUnsupported
+	}
+	return pool, nil
+}
+
+// carriesPriorities says the platform answered the pool with each member's
+// priority, which only a platform that stores priorities does.
+func (pool *OrganisationCIPool) carriesPriorities() bool {
+	for _, member := range pool.Members {
+		if member.Priority != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // RemoveOrganisationCIPoolMember unlists a cluster from the organisation's CI

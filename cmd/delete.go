@@ -112,6 +112,7 @@ func warnRunningAgentBeforeDelete(errOut io.Writer, name, clusterID string) {
 var managedClusterKinds = map[string]bool{
 	"doks": true, "uks": true, "gke": true, "ovh_mks": true,
 	"aks": true, "eks": true, "kapsule": true, "ankracloud_k8s": true,
+	"transip": true,
 }
 
 // deleteClusterKindRefusal is the refusal for a cluster `ankra delete

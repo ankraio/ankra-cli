@@ -19,6 +19,9 @@ type applicationAddMock struct {
 	applicationRequest  client.CreateApplicationRequest
 	createError         error
 	createCalls         int
+	// listedProviders records the provider filter of every credential
+	// listing, "" for an unfiltered one.
+	listedProviders []string
 }
 
 // newApplicationAddMock is an add mock that succeeds: one available GitHub
@@ -53,6 +56,11 @@ func withApplicationAPIClient(t *testing.T, mockClient any) {
 }
 
 func (mock *applicationAddMock) ListCredentials(provider *string) ([]client.Credential, error) {
+	listedProvider := ""
+	if provider != nil {
+		listedProvider = *provider
+	}
+	mock.listedProviders = append(mock.listedProviders, listedProvider)
 	return mock.credentials, nil
 }
 

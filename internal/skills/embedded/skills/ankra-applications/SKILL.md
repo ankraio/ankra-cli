@@ -260,9 +260,9 @@ A failed build carries an `error_class` that says whose failure it is. `build_fa
 repository's — read `error_message`. `clone_auth` and `recipe_missing` are the application's
 configuration. `push_failed`, `timeout` and `capacity` are Ankra's, and Ankra can already see them.
 
-The routes answer **404 while the `platform_builds` flag is off**, which is the default — the lane
-runs untrusted code on a builder pool that has to exist first. Ask Ankra to enable it for your
-organisation. A 404 on an application you can otherwise read means the flag, not the application.
+The routes answer **404 while the `platform_builds` flag is off**. It is on for every organisation
+unless Ankra has switched it off for yours (`ankra org ci-settings get` prints `Platform builds
+enabled`). A 404 on an application you can otherwise read means the flag, not the application.
 
 ## 6. Security scanning
 
