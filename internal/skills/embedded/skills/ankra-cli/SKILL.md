@@ -17,25 +17,26 @@ command map below - `ankra-ship` for code, `ankra-cicd` for CI, `ankra-gitops` f
 Declarative change goes through Git and `ankra cluster apply`; the imperative commands here are for
 reads and operational fixes. If the CLI has no command for something, report the gap and stop.
 
-## Install and verify
-
-Install the CLI with the official installer for macOS, Linux or Windows, described at
-https://docs.ankra.ai/integrations/ankra-cli#installation. It needs no prompts or `sudo`, verifies
-the download's checksum, and then runs `ankra onboard`.
+## Check the CLI, then sign in
 
 ```bash
 ankra --version
 ankra completion install            # once per machine
-ankra upgrade                       # later, to update
-ankra config beta enable            # opt in to pre-release builds (disable to leave)
 ```
 
+Installing and updating the CLI is the user's step, never the assistant's. When `ankra` is missing,
+or a command in these skills is unknown because the binary is older than they are, stop, say so and
+send the user to https://docs.ankra.ai/integrations/ankra-cli#installation, which covers both. Carry
+on when they say it is done.
+
 `ankra onboard` signs the person up or in and sets up only what is missing (organisation, a free
-playground when there is no cluster, agent skills). An assistant runs it as
-`ankra onboard --json`: one JSON event per line, each with an `instruction` to follow and, when
-there is one, the `next_command` to run. Without a session it prints a `login_url` event; show the
-user that link, then run `ankra onboard --wait --json`, which waits for the approval and finishes.
-Rerunning keeps the same link until it expires (exit 5); `--new` starts over.
+playground when there is no cluster). An assistant runs it as
+`ankra onboard --json --no-agent-setup`: one JSON event per line, each with an `instruction` to
+follow and, when there is one, the `next_command` to run. Without a session it prints a `login_url`
+event; show the user that link, then run `ankra onboard --wait --json --no-agent-setup`, which waits
+for the approval and finishes. `--no-agent-setup` leaves the assistants on the machine as they are:
+which skills and MCP servers they get is the user's choice. Rerunning keeps the same link until it
+expires (exit 5); `--new` starts over.
 
 Docs: https://docs.ankra.ai
 
@@ -101,7 +102,7 @@ exits 3 saying so and everything else works as before.
 | Storyboards and static design previews | `ankra pages deploy` | `ankra-page-handoff`, `ankra-pages` |
 | Publishing an Ankra canvas | `ankra canvas publish\|list\|unpublish` | below |
 | Saved canvases, their revisions and comments | `ankra canvas library\|get\|create\|update\|delete`, `ankra canvas revisions\|comments ...` | below |
-| Agent skills for assistants | `ankra skills install\|list\|clients\|uninstall` | below |
+| Agent skills on this machine | `ankra skills list\|clients` | below |
 | Support requests | `ankra support create\|list\|get\|comment\|attach\|close` | below |
 
 ## Applying configuration
@@ -371,7 +372,7 @@ ankra migrate restore ./app-data --cluster shop --wait
 ankra migrate restore-status <import-id> --wait    # follow a restore started without --wait
 ankra migrate imports list                         # the dumps a vault still holds (restore again, or clean up)
 ankra migrate imports delete <import-id> --yes     # remove an import's dumps from the vault
-ankra migrate modules install <https-url-or-file>  # add an external module into ~/.ankra/modules
+ankra migrate modules                              # the modules available for other formats (see `ankra-migrate`)
 ```
 
 The CLI also dispatches unknown commands to plugins, kubectl style: an executable named
@@ -406,11 +407,12 @@ ankra agents runs --status running
 - `--mode agent` - can act. Opening a pull request is automatic (the PR is the review gate); other
   destructive changes stay confirmation-gated via `ankra chat actions`.
 
-Connect a coding agent to the Ankra MCP server with one command. It mints a read-only MCP token
-(`--write` adds the mutating tools) that expires in 90 days (`--expires-days`), keeps it in a file
-only you can read and registers the server with the client; the token is never printed or written
-into the client's config. Run it again to renew (the old token is revoked). `--skills` also installs
-the Ankra skills without asking.
+Connect a coding agent to the Ankra MCP server with one command. It adds a server to that agent's
+configuration, so first ask the user whether to add the Ankra MCP server
+(`https://platform.ankra.app/api/v1/mcp`) and wait for a yes; skip it where the `ankra` server is
+already connected. It mints a read-only MCP token (`--write` adds the mutating tools) that expires in
+90 days (`--expires-days`), keeps it in a file only you can read and registers the server with the
+client; the token is never printed or written into the client's config. Run it again to renew (the old token is revoked).
 
 ```bash
 ankra mcp connect --client claude-code
@@ -475,14 +477,15 @@ syncing) - never zeros. Add `-o json` to script against the same document the po
 ```bash
 ankra exec -- go test ./...              # a heavy command for this checkout, run in its Ankra Workspace pod
 ankra workspace up --wait                # bring the workspace up ahead of time (status, down)
-ankra dev install                        # shims so plain go test / golangci-lint / pnpm typecheck go to the workspace
+ankra dev install                        # ask first: shims on the user's PATH send plain go test / golangci-lint / pnpm typecheck to the workspace
 ankra pages deploy ./site --site report --access organisation  # share a static build with the team
 ankra canvas publish report.html         # an HTML, SVG or Markdown page at a public, unguessable URL (list, unpublish)
 ankra canvas library                     # the saved canvases you can see (get --content, create, update, delete, revisions, comments)
-ankra skills install                     # these skills plus the /ankra-* workflow commands, into every assistant found
-ankra skills install --with-hooks        # also ask before an assistant runs a cluster-mutating kubectl or helm
-ankra skills list
+ankra skills list                        # the Ankra skills on this machine, and which assistants hold them
 ```
+
+You already have these skills. A user who wants them in another assistant adds them there
+themselves: https://docs.ankra.ai/integrations/agent-skills.
 
 ## Scripting
 
