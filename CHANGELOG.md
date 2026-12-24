@@ -23,6 +23,10 @@
 
 - **`os-patches` help describes the update hold as it now works.** Ankra holds the network-restarting packages on every host it builds, advisory clusters included; the help said the hold only applied to automatic clusters.
 
+### Fixed
+
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
+
 ## v0.120.0 - 2026-12-24
 
 ### Added
