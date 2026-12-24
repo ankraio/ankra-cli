@@ -145,11 +145,18 @@ func printHelmUpgradeChange(output io.Writer, change client.HelmUpgradeObjectCha
 	}
 }
 
+// helmUpgradeObjectName names one object. A custom resource carries its API
+// group, as in "Cluster.postgresql.cnpg.io shop/db": two groups can define the
+// same kind, and an upgrade that moves an object between them lists both.
 func helmUpgradeObjectName(object client.HelmUpgradeObject) string {
-	if object.Namespace == "" {
-		return object.Kind + " " + object.Name
+	kind := object.Kind
+	if group, _, hasGroup := strings.Cut(object.APIVersion, "/"); hasGroup && strings.Contains(group, ".") && !strings.HasSuffix(group, ".k8s.io") {
+		kind += "." + group
 	}
-	return object.Kind + " " + object.Namespace + "/" + object.Name
+	if object.Namespace == "" {
+		return kind + " " + object.Name
+	}
+	return kind + " " + object.Namespace + "/" + object.Name
 }
 
 // helmUpgradeField writes one field's change. A value the platform does not

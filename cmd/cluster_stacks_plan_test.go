@@ -189,7 +189,7 @@ func TestClusterStacksPlanSendsTheAnswersTheFlagsGive(t *testing.T) {
 	mock := &namespaceStackMock{plan: readyPlan, registries: []client.HelmRegistryListItem{
 		{Name: "bitnami-mirror", URL: "https://mirror.example.com"}, bitnamiRegistry, bitnamiRegistry}}
 	output, _, planError := runNamespaceStackCommand(t, mock, clusterStacksPlanCmd, "", "--namespace", "shop,billing", "--stack", "shop",
-		"--chart-source", "shop/cache=bitnami@20.1.0", "--carry", "shop/old", "--leave-out", "shop/gone",
+		"--chart-source", " shop / cache = bitnami @ 20.1.0", "--carry", "shop/ old", "--leave-out", "shop/gone ",
 		"--leave-out-type", "type_not_read/shop/CronJob", "-o", "json")
 	if planError != nil {
 		t.Fatalf("plan: %v", planError)

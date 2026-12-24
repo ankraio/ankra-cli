@@ -124,3 +124,18 @@ func TestClusterHelmUpgradePreviewNeedsTheReleaseAndItsRegistry(t *testing.T) {
 		t.Errorf("sent %+v", mock.previewRequests)
 	}
 }
+
+// TestHelmUpgradeObjectNameTellsTwoGroupsApart pins that an object an upgrade
+// moves between two API groups does not read as one object listed twice.
+func TestHelmUpgradeObjectNameTellsTwoGroupsApart(t *testing.T) {
+	for apiVersion, want := range map[string]string{
+		"v1": "Issuer shop/ca", "apps/v1": "Issuer shop/ca", "networking.k8s.io/v1": "Issuer shop/ca",
+		"certmanager.k8s.io.example/v1": "Issuer.certmanager.k8s.io.example shop/ca",
+		"cert-manager.io/v1":            "Issuer.cert-manager.io shop/ca",
+	} {
+		object := client.HelmUpgradeObject{APIVersion: apiVersion, Kind: "Issuer", Namespace: "shop", Name: "ca"}
+		if got := helmUpgradeObjectName(object); got != want {
+			t.Errorf("%s: %q, want %q", apiVersion, got, want)
+		}
+	}
+}

@@ -136,7 +136,8 @@ func namespaceStackPlanRequest(cmd *cobra.Command) (client.NamespaceStackPlanReq
 
 // releaseKey checks one "namespace/release" a flag was given.
 func releaseKey(flag string, value string) (string, error) {
-	namespace, name, _ := strings.Cut(strings.TrimSpace(value), "/")
+	namespace, name, _ := strings.Cut(value, "/")
+	namespace, name = strings.TrimSpace(namespace), strings.TrimSpace(name)
 	if namespace == "" || name == "" || strings.Contains(name, "/") {
 		return "", withExitCode(exitUsage, fmt.Errorf("%s takes <namespace>/<release>, for example %s shop/cache; got %q", flag, flag, value))
 	}
@@ -156,7 +157,8 @@ func chartSourceFlags(cmd *cobra.Command) ([]chosenChartSource, error) {
 	seen := map[string]bool{}
 	for _, value := range values {
 		release, source, _ := strings.Cut(value, "=")
-		registryName, chartVersion, hasVersion := strings.Cut(strings.TrimSpace(source), "@")
+		registryName, chartVersion, hasVersion := strings.Cut(source, "@")
+		registryName, chartVersion = strings.TrimSpace(registryName), strings.TrimSpace(chartVersion)
 		key, keyError := releaseKey("--chart-source", release)
 		if keyError != nil || registryName == "" || (hasVersion && chartVersion == "") {
 			return nil, withExitCode(exitUsage, fmt.Errorf(
