@@ -272,6 +272,19 @@ var kindConfigs = []kindConfig{
 		},
 	},
 	{
+		commandName: "endpoints", kind: "Endpoints", group: "", version: "v1", resource: "endpoints",
+		short:   "List endpoints: the ready pod addresses behind each service",
+		headers: table.Row{"Name", "Namespace", "Endpoints", "Age"},
+		formatRow: func(obj map[string]interface{}) table.Row {
+			return table.Row{
+				getNestedString(obj, "metadata", "name"),
+				getNestedString(obj, "metadata", "namespace"),
+				endpointsSummary(obj),
+				formatK8sAge(getNestedString(obj, "metadata", "creationTimestamp")),
+			}
+		},
+	},
+	{
 		commandName: "nodes", kind: "Node", group: "", version: "v1", clusterScoped: true,
 		short:   "List nodes in the cluster",
 		headers: table.Row{"Name", "Status", "Roles", "Version", "Age"},
@@ -1232,7 +1245,24 @@ Examples:
   ankra cluster get pods
   ankra cluster get deployments -n kube-system
   ankra cluster get nodes
-  ankra cluster get services --all-namespaces`,
+  ankra cluster get services --all-namespaces
+  ankra cluster get endpoints -n default
+
+A kind with no listing of its own here is read with 'ankra cluster get resources <kind>'.`,
+}
+
+// clusterGetFlagError explains a flag the bare 'cluster get' could not parse.
+// It has no flags of its own, so that happens when the kind typed after it
+// has no listing here and its flags (-n, -A, -o) reached the parent instead:
+// cobra's "unknown shorthand flag: 'n' in -n" then reads as if the listing
+// took no namespace.
+func clusterGetFlagError(command *cobra.Command, flagError error) error {
+	if command != clusterGetCmd {
+		return withExitCode(exitUsage, flagError)
+	}
+	return withExitCode(exitUsage, fmt.Errorf(
+		"%w: 'ankra cluster get' lists only the kinds 'ankra cluster get --help' names; "+
+			"read any other kind with 'ankra cluster get resources <kind>', which takes -n, -A and -o", flagError))
 }
 
 func init() {
@@ -1260,6 +1290,7 @@ func init() {
 	clusterGenericResourcesCmd.Flags().String("api-version", "", "API version (e.g. v1, v1beta1); defaults to the kind's own, or v1 for a custom resource")
 	clusterGenericResourcesCmd.Flags().String("group", "", "API group (e.g. cert-manager.io); built-in kinds resolve their own")
 
+	clusterGetCmd.SetFlagErrorFunc(clusterGetFlagError)
 	clusterGetCmd.AddCommand(clusterPodsCmd)
 	clusterGetCmd.AddCommand(clusterGenericResourcesCmd)
 

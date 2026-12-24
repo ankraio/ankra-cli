@@ -31,9 +31,9 @@ The reads cover the project you act in (see 'ankra project current'). Pass
 --all-projects to read the whole organisation, or the global --project to read
 another project. A pinned token or a member limited to projects cannot read past
 their project, and --all-projects is refused for them. The compliance frameworks,
-report and export and the fix deadlines ('settings') are the organisation's
-whatever the project, so they do not take the flag, and neither does
-'report-schedule'.
+report and export, the fix deadlines ('settings') and the terminal recording
+mode ('terminal-recording') are the organisation's whatever the project, so
+they do not take the flag, and neither does 'report-schedule'.
 
 Pass -o json (or yaml) for the full API document.`,
 }
@@ -315,9 +315,17 @@ func newSecurityTable(out io.Writer) table.Writer {
 	return writer
 }
 
+// Older platforms omit unknown_clusters. Keep absence distinct from an explicit zero.
+func scannerUnknownCount(count *int) string {
+	if count == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d unknown · ", *count)
+}
+
 func renderSecurityOverview(cmd *cobra.Command, overview *client.SecurityOverview) {
 	out := cmd.OutOrStdout()
-	verdict := "Fleet is clear"
+	verdict := "No actionable findings reported"
 	if overview.Totals.Actionable > 0 {
 		verdict = "Action required"
 	}
@@ -331,9 +339,9 @@ func renderSecurityOverview(cmd *cobra.Command, overview *client.SecurityOvervie
 	_, _ = fmt.Fprintln(out)
 	renderKnownExploitedSummary(cmd, overview)
 	_, _ = fmt.Fprintln(out)
-	_, _ = fmt.Fprintf(out, "Scanner coverage: %s - %d fresh · %d stale · %d unscanned of %d clusters",
+	_, _ = fmt.Fprintf(out, "Scanner coverage: %s - %d fresh · %d stale · %s%d unscanned of %d clusters",
 		overview.Scanner.Status, overview.Coverage.FreshClusters, overview.Coverage.StaleClusters,
-		overview.Coverage.UnscannedClusters, overview.Coverage.TotalClusters)
+		scannerUnknownCount(overview.Coverage.UnknownClusters), overview.Coverage.UnscannedClusters, overview.Coverage.TotalClusters)
 	if overview.Coverage.LatestReportAt != nil {
 		_, _ = fmt.Fprintf(out, " (latest report %s)", formatTimeAgo(*overview.Coverage.LatestReportAt))
 	}
@@ -786,7 +794,7 @@ func init() {
 	securityFindingsCmd.Flags().Int("page-size", 25, "Findings per page (max 100)")
 
 	securityClustersCmd.Flags().String("search", "", "Match cluster name")
-	securityClustersCmd.Flags().String("status", "", "Scanner or posture status filter: fresh, stale, unscanned, clean, critical, high, degraded")
+	securityClustersCmd.Flags().String("status", "", "Scanner or posture status filter: fresh, stale, unknown, unscanned, clean, critical, high, degraded")
 	securityClustersCmd.Flags().String("sort", "actionable", "Sort key: actionable, known_exploited, severity, observed, accepted_risk, latest_report_at, status, name")
 	securityClustersCmd.Flags().String("order", "desc", "Sort order: asc or desc")
 	securityClustersCmd.Flags().Int("page", 1, "Page number")

@@ -918,8 +918,8 @@ expires, and when it was created and last rotated. Secrets are never listed.
 
 --kind narrows the listing: user (the ones you created), managed (everything
 Ankra minted), organisation (ci and pull) or application. Managed robots are
-shown so you can see every login that reaches the organisation's images; they
-are rotated by the lane that owns them, not from here.`,
+shown so you can see every login Ankra has recorded for the organisation's
+images; they are rotated by the lane that owns them, not from here.`,
 		Example: `  ankra registry robots list
   ankra registry robots list --kind user
   ankra registry robots list --kind managed -o json`,

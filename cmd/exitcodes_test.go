@@ -34,6 +34,8 @@ func TestExitCodeForClassification(t *testing.T) {
 		{"server error response", &client.UnexpectedResponseError{StatusCode: 500}, exitError},
 		{"bare deadline stays generic (internal request timeouts are not --wait expiry)", fmt.Errorf("waiting: %w", context.DeadlineExceeded), exitError},
 		{"unauthorized sentinel", fmt.Errorf("listing clusters: %w", client.ErrUnauthorized), exitAuth},
+		{"an environment change refused for want of a reason", fmt.Errorf("updating cluster: %w", reasonRequiredError()), exitUsage},
+		{"any other 422 refusal", &client.UnexpectedResponseError{StatusCode: 422, ErrorCode: "SOMETHING_ELSE"}, exitError},
 		{"unknown command", errors.New(`unknown command "clusterz" for "ankra"`), exitUsage},
 		{"required flag", errors.New(`required flag(s) "file" not set`), exitUsage},
 		{"flag group violation", errors.New(`if any flags in the group [file cluster] are set none of the others can be; [cluster file] were all set`), exitUsage},

@@ -42,7 +42,13 @@ Every deploy is kept. An alias names the deployment it serves: production
 answers at the site's own address, any other alias at
 https://<alias>--<site>.<pages domain>. Deploy with --alias preview to try a
 change, then 'ankra pages promote docs --from preview' to put it live, and
-'ankra pages rollback docs' to go back.
+'ankra pages rollback docs' to go back. 'ankra pages erase' deletes one for good.
+
+A deploy whose files carry what looks like a credential is held: it is stored
+and served nowhere until it is released with 'ankra pages release'. Releasing
+needs security.manage and whatever the organisation's unhold_by Pages rule
+asks; under 'nobody' no one can, and the files are deployed again without the
+credential instead.
 
 Who can open a site is the site's own setting: everyone, people in your
 organisation after Ankra sign-in, or anyone with the site's password. 'ankra
@@ -89,6 +95,12 @@ another one is refused with exit code 8 and nothing is deployed: a deploy
 never changes an audience someone set, so change it with 'ankra pages access'.
 In password mode Ankra mints the password and the deploy does not print it;
 'ankra pages access <site> --reveal' does.
+
+A deploy whose files carry what looks like a credential is held instead of
+going live: the deploy prints what was found, file and line, on stderr, prints
+no address, and exits with code 9. What the alias served before stays live.
+Take the credential out and deploy again, or have an owner or admin publish it
+anyway with 'ankra pages release'.
 
 The address is printed last, on its own line, so scripts can take the final
 line of output; with -o json the deployment is printed as a JSON document
@@ -394,9 +406,14 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 	for _, notice := range result.Deployment.Notices {
 		_, _ = fmt.Fprintln(notes, notice)
 	}
+	isHeld := result.Deployment.Status == client.PagesDeploymentHeld
 	if out != outputDefault {
-		_, renderError := renderStructured(cmd, &result.Deployment)
-		return renderError
+		if _, renderError := renderStructured(cmd, &result.Deployment); renderError != nil || !isHeld {
+			return renderError
+		}
+	}
+	if isHeld {
+		return heldPagesDeployError(notes, siteName, result.Deployment)
 	}
 	summary := fmt.Sprintf("Deployed %s (%s) to %s as %s", pluralize(len(bundle.Files), "file", "files"),
 		humanize.IBytes(uint64(bundle.TotalBytes)), siteName, result.Deployment.Alias)
@@ -499,6 +516,7 @@ func pagesError(action string, siteName string, err error) error {
 	if !isPagesRefusal {
 		return fmt.Errorf("%s: %w", action, err)
 	}
+	pagesRefusal = pagesRefusalByItsSubjects(pagesRefusal)
 	message := pagesRefusal.Message
 	switch pagesRefusal.Code {
 	case client.PagesCodeNotAvailable:
@@ -519,6 +537,17 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitNotFound, fmt.Errorf("%s: no such deployment of %s; run 'ankra pages deployments %s'", action, siteName, siteName))
 	case client.PagesCodeDeploymentNotReady:
 		return fmt.Errorf("%s: only a ready deployment can serve an alias; pick one marked ready in 'ankra pages deployments %s'", action, siteName)
+	case client.PagesCodeDeploymentHeld:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: the deployment is held because its files carry what looks like a credential, so no alias can serve it; release it with 'ankra pages release %s <deployment>' if your role manages security and the organisation's Pages rules (unhold_by) let you, or deploy the files again without the credential", action, siteName))
+	case client.PagesCodeDeploymentNotHeld:
+		return fmt.Errorf("%s: the deployment is not held, so there is nothing to release", action)
+	case client.PagesCodeReleaseNotAllowed:
+		if message == "" {
+			message = "your organisation's Pages rules do not let you put a held version live; an owner or admin can change who may with 'ankra pages rules set unhold_by <publishers|admins|nobody>'"
+		}
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeDeploymentLive:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: an alias of %s serves the deployment, so nothing was erased; move the alias first, with 'ankra pages rollback %s' or a new deploy", action, siteName, siteName))
 	case client.PagesCodeUploadsMissing:
 		return fmt.Errorf("%s: %d file(s) did not reach storage after a second upload; deploy again", action, len(pagesRefusal.MissingSHA256))
 	case client.PagesCodeDeploymentNotUploading:
@@ -578,6 +607,32 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: the site or your organisation holds as many custom domains as it may (10 a site, 50 an organisation, verified or not); remove one it no longer needs with 'ankra pages domains remove <site> <hostname>'", action)
 	case client.PagesCodeDomainLookupFailed:
 		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
+	case client.PagesCodeSharingUnavailable:
+		return fmt.Errorf("%s: sharing Pages sites with named people, and the organisation's Pages rules, are not available for your organisation yet; nothing was changed", action)
+	case client.PagesCodeGrantSubjectInvalid, client.PagesCodeGrantKindUnavailable, client.PagesCodeGrantEndInvalid,
+		client.PagesCodeRuleInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesRefusalSentence(pagesRefusal)))
+	case client.PagesCodeGrantExists:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s; 'ankra pages sharing %s' lists who it is shared with", action,
+			pagesRefusalSentence(pagesRefusal), siteName))
+	case client.PagesCodeGuestsNotAllowed, client.PagesCodeGuestDomainNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeOpenMailDomain, client.PagesCodeDisposableAddress, client.PagesCodeGrantEndRequired,
+		client.PagesCodeGrantEndTooLate:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeGuestsNeedAudience:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeGrantLimit:
+		return fmt.Errorf("%s: %s; remove a grant it no longer needs with 'ankra pages unshare %s <subject>'", action,
+			pagesRefusalSentence(pagesRefusal), siteName)
+	case client.PagesCodeGrantNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s is not shared with that grant (it may have been removed already); 'ankra pages sharing %s' lists its grants", action, siteName, siteName))
+	case client.PagesCodeRulesStale:
+		return fmt.Errorf("%s: the organisation's Pages rules changed while this ran, and nothing was changed; check them with 'ankra pages rules' and run the command again", action)
+	case client.PagesCodePublicNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeRulesOrganisationOnly:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: the Pages rules hold every site of the organisation, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	case client.PagesCodeUsageOrganisationOnly:
 		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
@@ -585,6 +640,69 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return fmt.Errorf("%s: %s", action, message)
+}
+
+// pagesRefusalByItsSubjects answers a share refused for several subjects as
+// refused for their common reason. The platform codes a refusal of several
+// subjects pages_grant_subject_invalid whatever each was refused for
+// (cluster pagesitesapi sharing.go writeSharingError), which would make two
+// guests refused by one rule exit 2 where one exits 7. Refusals with no
+// common reason keep the platform's code. Each subject's own reason is in the
+// refusal either way.
+func pagesRefusalByItsSubjects(refusal *client.PagesError) *client.PagesError {
+	if refusal.Code != client.PagesCodeGrantSubjectInvalid || len(refusal.Refusals) < 2 {
+		return refusal
+	}
+	common := refusal.Refusals[0].Code
+	for _, subject := range refusal.Refusals[1:] {
+		if subject.Code == common {
+			continue
+		}
+		isRuleRefusal := func(code string) bool {
+			return code == client.PagesCodeGuestsNotAllowed || code == client.PagesCodeGuestDomainNotAllowed
+		}
+		if !isRuleRefusal(subject.Code) || !isRuleRefusal(common) {
+			return refusal
+		}
+		common = client.PagesCodeGuestDomainNotAllowed
+	}
+	recoded := *refusal
+	recoded.Code = common
+	return &recoded
+}
+
+// pagesGuestRefusalSentence is a guest or domain refusal's sentence with what
+// to do next. A share's refusal already carries it, after each subject
+// (pagesShareRefusalNamingSubjects); a refusal that names no subject gets it
+// here.
+func pagesGuestRefusalSentence(refusal *client.PagesError, siteName string) string {
+	sentence := pagesRefusalSentence(refusal)
+	if len(refusal.Refusals) > 0 || strings.HasPrefix(sentence, "the site could not be shared") {
+		return sentence
+	}
+	if next := pagesGuestRefusalNextStep(refusal.Code, siteName); next != "" {
+		return sentence + " " + next
+	}
+	return sentence
+}
+
+// pagesRefusalSentence is a refusal's sentence, followed by each refused
+// subject's own when the platform refused several.
+func pagesRefusalSentence(refusal *client.PagesError) string {
+	sentence := refusal.Message
+	if sentence == "" {
+		sentence = refusal.Code
+	}
+	if len(refusal.Refusals) < 2 {
+		return sentence
+	}
+	var builder strings.Builder
+	builder.WriteString(sentence)
+	for _, subject := range refusal.Refusals {
+		builder.WriteString("\n  - ")
+		builder.WriteString(subject.Message)
+	}
+	return builder.String()
 }
 
 func renderPagesSites(out io.Writer, sites []client.PagesSite) {

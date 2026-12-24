@@ -592,6 +592,18 @@ type PipelineRepositoryReference struct {
 	ApplicationID *string `json:"application_id"`
 }
 
+// StoredDefinitionID is the stored definition's id: definition_id when the
+// platform answers it, else id, else empty.
+func (definition *PipelineDefinition) StoredDefinitionID() string {
+	if definition == nil {
+		return ""
+	}
+	if definition.DefinitionID != "" {
+		return definition.DefinitionID
+	}
+	return definition.ID
+}
+
 // PipelineStage is one stage of a resolved definition, flattened across its
 // three declaration blocks (Section is "stages", "on_failure" or "finally").
 type PipelineStage struct {
@@ -604,6 +616,13 @@ type PipelineStage struct {
 // PipelineDefinition is the GET/PUT …/pipeline body: the definition of
 // record. ProtectedHash is nil until the fork-policy lane (WS-D) computes it.
 type PipelineDefinition struct {
+	// DefinitionID is the stored definition's own id, the one
+	// 'ankra pipeline definitions approve' takes, named as the connect
+	// response's definition.definition_id names it. ID is the same id under
+	// the plain key. Both are empty when the platform does not name it; read
+	// it with StoredDefinitionID.
+	DefinitionID  string                      `json:"definition_id,omitempty"`
+	ID            string                      `json:"id,omitempty"`
 	Source        string                      `json:"source"`
 	SpecYAML      string                      `json:"spec_yaml"`
 	SpecHash      string                      `json:"spec_hash"`

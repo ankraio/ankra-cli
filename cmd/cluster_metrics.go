@@ -18,19 +18,22 @@ import (
 
 var clusterMetricsCmd = &cobra.Command{
 	Use:   "metrics",
-	Short: "Query the cluster's Prometheus metrics source",
-	Long: `Query the Prometheus metrics source configured for a cluster.
+	Short: "Query the cluster's metrics with PromQL",
+	Long: `Query a cluster's metrics with PromQL.
 
-The query is proxied through the Ankra agent to the in-cluster Prometheus
-endpoint configured in Cluster Settings > Metrics.`,
+A query of Ankra's own series, named ankra_*, is answered by Ankra and needs no
+Prometheus. Every other query goes through the Ankra agent to the Prometheus
+configured in Cluster Settings > Metrics.`,
 }
 
 var clusterMetricsQueryCmd = &cobra.Command{
 	Use:   "query [promql]",
 	Short: "Run an instant PromQL query",
-	Long: `Run an instant PromQL query against the cluster's Prometheus source.
+	Long: `Run an instant PromQL query against Ankra's own ankra_* series or the
+cluster's Prometheus source.
 
 Examples:
+  ankra cluster metrics query 'ankra_node_fs_used_bytes / ankra_node_fs_capacity_bytes'
   ankra cluster metrics query 'up'
   ankra cluster metrics query 'sum(rate(container_cpu_usage_seconds_total[5m])) by (pod)'`,
 	Args: cobra.ExactArgs(1),
@@ -53,7 +56,8 @@ Examples:
 var clusterMetricsQueryRangeCmd = &cobra.Command{
 	Use:   "query-range [promql]",
 	Short: "Run a range PromQL query",
-	Long: `Run a range PromQL query against the cluster's Prometheus source.
+	Long: `Run a range PromQL query against Ankra's own ankra_* series or the
+cluster's Prometheus source.
 
 Provide either --range (a duration relative to now) or both --start and --end
 (Unix seconds). When --step is omitted a sensible step is chosen automatically.

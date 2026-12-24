@@ -64,6 +64,10 @@ alone with 'ankra cluster upgrade preflight'). A blocking check stops the upgrad
 with exit code 8 and nothing changed; --force goes past only the
 PodDisruptionBudget block, never the version, catalogue or restore-point checks.
 
+This command does not ask for confirmation: the preflight is its gate. --yes is
+accepted so a script that passes it by habit does not fail, and it changes
+nothing; it does not go past a blocking check.
+
 Examples:
   ankra cluster upgrade 0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e v1.33.2         # kubeadm
   ankra cluster upgrade 0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e v1.36.1+k3s1    # k3s`,
@@ -129,6 +133,8 @@ Examples:
 func init() {
 	clusterUpgradeCmd.Flags().BoolVar(&clusterUpgradeForce, "force", false,
 		"proceed even when a node drain is blocked (bypasses PodDisruptionBudget failures and the preflight's PodDisruptionBudget block)")
+	clusterUpgradeCmd.Flags().Bool("yes", false,
+		"accepted for scripts; this command does not ask, and --yes does not go past a blocking preflight check")
 	clusterCmd.AddCommand(clusterUpgradeCmd)
 }
 
