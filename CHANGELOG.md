@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **The `ankra-cicd` skill names the right account to ask for a fix on a pull request.** It said to mention `@ankra`, which is somebody else's GitHub account and gets no answer. Mention `@ankraai`.
+
 ## v0.121.0 - 2026-12-24
 
 ### Added

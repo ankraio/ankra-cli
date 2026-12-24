@@ -560,7 +560,7 @@ environments".
 | GitHub Actions: "The job was not started because an Actions budget is preventing further use" | GitHub's budget — irrelevant to Ankra | move the repository to Ankra Pipelines (decision table); do not treat it as billing |
 
 Ankra AI can also investigate a failing run for you: `ankra chat "why did the last pipeline run
-for <repository> fail?" --mode ask`, and, on an Agent-mode SCM binding, `@ankra`-mention the PR to
+for <repository> fail?" --mode ask`, and, on an Agent-mode SCM binding, mention `@ankraai` on the PR to
 get a fix PR (`ankra-ai-gateway`). `ankra application build start <application-id> --commit
 <full-sha> --wait` builds an application's image on Ankra's own builders when nothing else can
 (behind the `platform_builds` grant, 404 while off); it replaces the image build, not the pipeline.
