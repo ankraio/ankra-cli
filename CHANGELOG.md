@@ -1,11 +1,16 @@
 # Ankra CLI Changelog
 
-## v0.120.0 - 2026-12-24
+## Unreleased
 
 ### Added
 
 - **`ankra cluster stacks plan` shows the Stacks that what runs in chosen namespaces would become.** For each namespace you name it reads the objects and Helm releases on the cluster and prints the add-on each release would be, with its chart, version and registry, the manifest each other object would be, and where the secret values are, never the values. Questions the plan cannot decide alone come with the flag that answers each: `--chart-source shop/cache=bitnami`, `--carry`, `--leave-out` and `--leave-out-type`. It writes nothing, and `-o json` prints the platform's whole answer.
 - **`ankra cluster helm upgrade-preview <release>` shows what an upgrade of a running Helm release would change, before you make it.** The upgrade is tried on the cluster as a dry run with the chart version you name, or the one the release runs now. The command lists the objects and fields that would change, which changes replace pods, what someone set on the cluster that the upgrade would undo, the hooks it runs, and the objects the cluster would refuse (exit 8). Values that may be secret read "value not shown", and an object that could not be tried is listed as not known. It needs `kubernetes.write` on the cluster and an agent of version 2.1.1447 or later.
+
+## v0.120.0 - 2026-12-24
+
+### Added
+
 - **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
 
 ### Fixed
