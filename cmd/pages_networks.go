@@ -39,8 +39,8 @@ from, separated by spaces or commas. An address on its own is taken as a
 network of one. --clear takes the list away, and the site then opens from
 anywhere the organisation's rules allow.
 
-A change shows the list before and after, says who can open the site when that
-is more than your organisation, and asks. When somebody else changed the site
+A change shows the list before and after, says so when everyone or anyone with
+the password can open the site, and asks. When somebody else changed the site
 while the question was open, nothing is changed. --yes skips the question, and
 a run with no terminal needs it. Visitors are held to the new list
 within seconds, and nothing is redeployed. 'ankra pages sharing <site>'
@@ -178,9 +178,15 @@ func refuseStalePagesNetworks(cmd *cobra.Command, siteName string, asked *client
 	if getError != nil {
 		return pagesError("read site "+siteName+" again before the change", siteName, getError)
 	}
-	if site.Access != nil && site.Access.AllowedNetworks != nil && site.Access.Mode == asked.Mode &&
+	if site.Access != nil && site.Access.AllowedNetworks != nil &&
 		slices.Equal(*site.Access.AllowedNetworks, *asked.AllowedNetworks) {
-		return nil
+		// An audience that was not known was asked about as open to everyone.
+		if site.Access.Mode == asked.Mode || asked.Mode == "" {
+			return nil
+		}
+		if site.Access.Mode == "" {
+			return fmt.Errorf("who can open site %s could not be read again, so nothing was changed; run the command again", siteName)
+		}
 	}
 	return fmt.Errorf("the networks of site %s, or who can open it, changed while the question was open, so nothing was changed; "+
 		"see 'ankra pages networks %s' and run the command again", siteName, siteName)

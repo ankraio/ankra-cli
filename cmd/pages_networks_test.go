@@ -94,16 +94,27 @@ func TestPagesNetworksKeepsAChangeMadeWhileItAsks(t *testing.T) {
 		t.Fatalf("a change nobody raced: %v, networks = %v\n%s", runError, fake.SiteNetworks("docs"), stderr)
 	}
 	written := pagesNetworksWrites(fake)
-	for name, change := range map[string]func(){
-		"the list":        func() { fake.SetSiteNetworks("docs", "203.0.113.0/24") },
-		"who can open it": func() { fake.SetAccess("docs", client.PagesAccessPublic, false, "") },
+	for name, meanwhile := range map[string]struct {
+		change func()
+		says   string
+	}{
+		"another list":       {func() { fake.SetSiteNetworks("docs", "203.0.113.0/24") }, "changed while the question was open"},
+		"another audience":   {func() { fake.SetAccess("docs", client.PagesAccessPublic, false, "") }, "changed while the question was open"},
+		"an audience unread": {func() { fake.SetAccess("docs", "", false, "") }, "could not be read again"},
 	} {
-		whileAsking = change
+		fake.SetSiteNetworks("docs", "198.51.100.0/24")
+		fake.SetAccess("docs", client.PagesAccessOrganisation, false, "")
+		whileAsking = meanwhile.change
 		_, _, runError = runPages(t, fake, "y\n", "networks", "docs", "192.0.2.0/24")
-		if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "nothing was changed") ||
-			pagesNetworksWrites(fake) != written {
-			t.Errorf("%s changed meanwhile: %v, networks = %v", name, runError, fake.SiteNetworks("docs"))
+		if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), meanwhile.says) ||
+			!strings.Contains(runError.Error(), "nothing was changed") || pagesNetworksWrites(fake) != written {
+			t.Errorf("%s: %v, networks = %v", name, runError, fake.SiteNetworks("docs"))
 		}
+	}
+	fake.SetAccess("docs", "", false, "")
+	whileAsking = func() { fake.SetAccess("docs", client.PagesAccessPublic, false, "") }
+	if _, _, runError = runPages(t, fake, "y\n", "networks", "docs", "192.0.2.0/24"); runError != nil {
+		t.Errorf("an audience that was asked about as unknown: %v", runError)
 	}
 }
 
