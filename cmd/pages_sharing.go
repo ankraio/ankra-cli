@@ -803,6 +803,7 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 	_, _ = fmt.Fprintf(out, "Site:      %s\n", siteName)
 	_, _ = fmt.Fprintf(out, "Access:    %s (%s)\n", mode, pages.DescribeAudience(access.Mode))
 	_, _ = fmt.Fprintf(out, "Set by:    %s\n", pagesAccessDecidedBy(access.DecidedBy))
+	renderPagesOwnNetworks(out, &access)
 	_, _ = fmt.Fprintf(out, "Outside:   %s\n", pagesOutsideLine(sharing))
 	_, _ = fmt.Fprintln(out)
 	switch {

@@ -124,13 +124,16 @@ type PagesSiteAccessChange struct {
 	Username                 string `json:"username,omitempty" yaml:"username,omitempty"`
 	PasswordRotatedAt        string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
 	Password                 string `json:"password,omitempty" yaml:"password,omitempty"`
+	// AllowedNetworks is PagesSiteAccess's: a change of who opens the site
+	// keeps the networks it opens from.
+	AllowedNetworks *[]string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 }
 
 // Access answers the change as the site's access, without the password.
 func (change PagesSiteAccessChange) Access() PagesSiteAccess {
 	return PagesSiteAccess{Mode: change.Mode, DecidedBy: change.DecidedBy,
 		PreviewsOrganisationOnly: change.PreviewsOrganisationOnly, Username: change.Username,
-		PasswordRotatedAt: change.PasswordRotatedAt}
+		PasswordRotatedAt: change.PasswordRotatedAt, AllowedNetworks: change.AllowedNetworks}
 }
 
 // PagesSitePassword is the credential that opens a password-protected site.

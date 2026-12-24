@@ -1369,6 +1369,9 @@ type APIClient interface {
 	GetClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterProviderIncidents(clusterID string) (*client.ProviderIncidentsResponse, error)
 	GetNamespaceInventory(clusterID string, options client.NamespaceInventoryOptions) (*client.NamespaceInventory, error)
+	GetNamespaceStackPlan(ctx context.Context, clusterID string, request client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+	TakeOverNamespaceStacks(ctx context.Context, clusterID string, request client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+	PreviewHelmReleaseUpgrade(ctx context.Context, clusterID, namespace, releaseName string, request client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
 
 	ListAlertRules(options client.ListAlertRulesOptions) (*client.AlertRuleList, error)
 	GetAlertRule(alertID string) (*client.AlertRuleDetail, error)

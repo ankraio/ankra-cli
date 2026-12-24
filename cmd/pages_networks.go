@@ -156,6 +156,24 @@ func pagesOwnNetworks(access *client.PagesSiteAccess) []string {
 	return *access.AllowedNetworks
 }
 
+// pagesOwnNetworksSentence says which networks the site opens from, to follow
+// a sentence on who can open it, or "" when it has no list of its own.
+func pagesOwnNetworksSentence(access *client.PagesSiteAccess) string {
+	networks := pagesOwnNetworks(access)
+	if len(networks) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" It opens only from %s.", strings.Join(networks, ", "))
+}
+
+// renderPagesOwnNetworks is the line of the same, among the lines on a site's
+// access.
+func renderPagesOwnNetworks(out io.Writer, access *client.PagesSiteAccess) {
+	if networks := pagesOwnNetworks(access); len(networks) > 0 {
+		_, _ = fmt.Fprintf(out, "Networks:  opens only from %s\n", strings.Join(networks, ", "))
+	}
+}
+
 func renderPagesNetworks(out io.Writer, siteName string, access *client.PagesSiteAccess) {
 	networks := pagesOwnNetworks(access)
 	_, _ = fmt.Fprintf(out, "Site:        %s\n", siteName)

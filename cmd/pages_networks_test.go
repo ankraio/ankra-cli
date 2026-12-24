@@ -192,6 +192,18 @@ func TestPagesAccessAndDeploySayTheNetworksASiteOpensFrom(t *testing.T) {
 	if runError != nil || !strings.Contains(stdout, "Networks:  opens only from 203.0.113.0/24, 2001:db8::/32\n") {
 		t.Fatalf("a site with a list: %v\n%s", runError, stdout)
 	}
+	stdout, _, runError = runPages(t, fake, "", "sharing", "docs")
+	if runError != nil || !strings.Contains(stdout, "Networks:  opens only from 203.0.113.0/24, 2001:db8::/32\n") {
+		t.Fatalf("the sharing of a site with a list: %v\n%s", runError, stdout)
+	}
+	stdout, _, runError = runPages(t, fake, "", "access", "docs", "organisation")
+	if runError != nil || !strings.Contains(stdout, "Networks:  opens only from 203.0.113.0/24, 2001:db8::/32\n") {
+		t.Fatalf("a change of who opens it: %v\n%s", runError, stdout)
+	}
+	_, _, asked := runPages(t, fake, "", "access", "docs", "public")
+	if asked == nil || !strings.Contains(asked.Error(), " It opens only from 203.0.113.0/24, 2001:db8::/32.") {
+		t.Fatalf("the question before it opens to everyone: %v", asked)
+	}
 	root := writePagesSite(t, "docs", map[string]string{"index.html": "<h1>docs</h1>"})
 	stdout, stderr, runError := runPages(t, fake, "", "deploy", root, "--site", "docs")
 	if runError != nil || !strings.Contains(stdout+stderr, " It opens only from 203.0.113.0/24, 2001:db8::/32.") {
