@@ -1390,6 +1390,18 @@ func (m baseMock) GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error) {
 	return nil, errors.New("not implemented")
 }
