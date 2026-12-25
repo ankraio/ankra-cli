@@ -280,15 +280,18 @@ func TestPagesDomainsListSaysWhereEachHostnameStands(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("handbook")
 	fake.EnableCustomDomains()
+	retryAt := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 	for hostname, fields := range map[string]map[string]any{
-		"serving.example.com": {"state": client.PagesCustomDomainServing},
+		"www.example.com": {"state": client.PagesCustomDomainServing},
 		"dns.example.com": {"state": client.PagesCustomDomainWaitingForDNS, "last_checked_at": "2026-12-24T09:00:00Z",
 			"last_check_message": "dns.example.com does not resolve.", "next_check_at": "2026-12-24T10:00:00Z"},
 		"elsewhere.example.com":   {"state": client.PagesCustomDomainPointsElsewhere},
 		"taken.example.com":       {"state": client.PagesCustomDomainTaken},
 		"certificate.example.com": {"state": client.PagesCustomDomainGettingCertificate},
 		"refused.example.com": {"state": client.PagesCustomDomainNoCertificate, "certificate_problem": "Its CAA record names another authority.",
-			"certificate_retry_at": "2026-12-24T11:00:00Z"},
+			"certificate_retry_at": retryAt},
+		"overdue.example.com": {"state": client.PagesCustomDomainNoCertificate, "certificate_problem": "The authority was busy.",
+			"certificate_retry_at": "2026-01-01T00:00:00Z"},
 		"later.example.com": {"state": "some_new_state"},
 	} {
 		fake.AddCustomDomain("handbook", hostname, true)
@@ -302,13 +305,14 @@ func TestPagesDomainsListSaysWhereEachHostnameStands(t *testing.T) {
 	for _, want := range []string{"serving", "waiting for DNS", "points elsewhere", "used by another site", "getting a certificate",
 		"no certificate", "some new state",
 		"dns.example.com\n  Last checked at 2026-12-24T09:00:00Z: dns.example.com does not resolve. Ankra looks again by itself at 2026-12-24T10:00:00Z.",
-		"refused.example.com\n  Its CAA record names another authority. Ankra asks for a certificate again after 2026-12-24T11:00:00Z.",
+		"refused.example.com\n  Its CAA record names another authority. Ankra asks for a certificate again after " + retryAt + ".",
+		"overdue.example.com\n  The authority was busy. Ankra asks for a certificate again soon.",
 		"certificate.example.com\n  Its certificate is on its way"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}
 	}
-	if strings.Contains(stdout, "serving.example.com\n") {
+	if strings.Contains(stdout, "www.example.com\n") {
 		t.Errorf("a hostname that needs nothing has a note:\n%s", stdout)
 	}
 }
@@ -325,11 +329,14 @@ func TestPagesDomainsVerifySaysWhereAVerifiedHostnameStands(t *testing.T) {
 		{"its ownership record went missing", map[string]any{"state": client.PagesCustomDomainServing,
 			"last_checked_at": "2026-12-24T09:00:00Z", "last_check_message": "The ownership record is gone."}, exitOK,
 			[]string{"it serves site handbook at", "The ownership record is gone."}},
-		{"no certificate yet", map[string]any{"state": client.PagesCustomDomainGettingCertificate}, exitOK,
+		{"no certificate yet", map[string]any{"state": client.PagesCustomDomainGettingCertificate}, exitWaiting,
 			[]string{"does not serve it yet. Its certificate is on its way"}},
 		{"a refused certificate", map[string]any{"state": client.PagesCustomDomainNoCertificate,
-			"certificate_problem": "Its CAA record names another authority."}, exitOK,
+			"certificate_problem": "Its CAA record names another authority."}, exitWaiting,
 			[]string{"does not serve it yet. Its CAA record names another authority."}},
+		{"a state this version does not know", map[string]any{"state": "some_new_state"}, exitWaiting,
+			[]string{"does not serve site handbook now (some new state)"}},
+		{"a platform that answers no state", map[string]any{}, exitOK, []string{"it serves site handbook at"}},
 		{"moved away", map[string]any{"state": client.PagesCustomDomainPointsElsewhere, "last_checked_at": "2026-12-24T09:00:00Z",
 			"last_check_message": "www.example.com points elsewhere.",
 			"dns_records": []map[string]string{
@@ -352,6 +359,45 @@ func TestPagesDomainsVerifySaysWhereAVerifiedHostnameStands(t *testing.T) {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%s: stdout lacks %q:\n%s", testCase.name, want, stdout)
 			}
+		}
+		document, _, structuredError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com", "-o", "json")
+		if exitCodeFor(structuredError) != testCase.code || !strings.Contains(document, `"hostname": "www.example.com"`) {
+			t.Errorf("%s: -o json = %v (exit %d), want exit %d:\n%s", testCase.name, structuredError,
+				exitCodeFor(structuredError), testCase.code, document)
+		}
+	}
+}
+
+// A hostname another site was verified with waits for that site to give it up:
+// a waiting state, and a document of its own as structured output.
+func TestPagesDomainsVerifyOfAHostnameAnotherSiteUses(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("handbook")
+	fake.EnableCustomDomains()
+	fake.AddCustomDomain("handbook", "www.example.com", false)
+	fake.AnswerDomain("handbook", "www.example.com", map[string]any{"state": client.PagesCustomDomainTaken})
+	stdout, _, runError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com")
+	if exitCodeFor(runError) != exitWaiting || stdout != "" || !strings.Contains(runError.Error(), "another Ankra Pages site") {
+		t.Errorf("verify = %v (exit %d):\n%s", runError, exitCodeFor(runError), stdout)
+	}
+	document, _, structuredError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com", "-o", "json")
+	if exitCodeFor(structuredError) != exitWaiting || !strings.Contains(document, client.PagesCodeDomainTaken) {
+		t.Errorf("verify -o json = %v (exit %d):\n%s", structuredError, exitCodeFor(structuredError), document)
+	}
+}
+
+// With custom domains switched off nothing goes on by itself, so no hostname's
+// note says that it does.
+func TestPagesDomainNotePromisesNothingWhileCustomDomainsAreOff(t *testing.T) {
+	retryAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	for _, domain := range []client.PagesCustomDomain{
+		{State: client.PagesCustomDomainWaitingForDNS, LastCheckedAt: "2026-12-24T09:00:00Z", LastCheckMessage: "It does not resolve.",
+			NextCheckAt: retryAt},
+		{State: client.PagesCustomDomainNoCertificate, CertificateProblem: "The authority was busy.", CertificateRetryAt: retryAt},
+		{State: client.PagesCustomDomainGettingCertificate},
+	} {
+		if on, off := pagesDomainNote(domain, true), pagesDomainNote(domain, false); off == on || strings.Contains(off, "Ankra") {
+			t.Errorf("%s: the note reads %q with custom domains off and %q with them on", domain.State, off, on)
 		}
 	}
 }

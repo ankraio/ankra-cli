@@ -37,7 +37,7 @@ const (
 	// whose certificate has not been issued yet.
 	PagesCustomDomainGettingCertificate = "getting_certificate"
 	// PagesCustomDomainNoCertificate is a hostname with both records whose
-	// last certificate requests failed.
+	// last certificate requests failed, or whose first waits for its turn.
 	PagesCustomDomainNoCertificate = "no_certificate"
 	// PagesCustomDomainServing is a hostname that serves the site.
 	PagesCustomDomainServing = "serving"
@@ -97,8 +97,9 @@ type PagesCustomDomain struct {
 	CertificateRetryAt string `json:"certificate_retry_at,omitempty" yaml:"certificate_retry_at,omitempty"`
 	CertificateProblem string `json:"certificate_problem,omitempty" yaml:"certificate_problem,omitempty"`
 	// IsPrimary is the hostname the visitors of the site's other addresses
-	// are sent to while it serves the site.
-	IsPrimary bool `json:"is_primary,omitempty" yaml:"is_primary,omitempty"`
+	// are sent to while it serves the site; nil on a platform that cannot send
+	// them on.
+	IsPrimary *bool `json:"is_primary,omitempty" yaml:"is_primary,omitempty"`
 }
 
 // Record answers the hostname's record for the purpose and whether it has
@@ -183,7 +184,7 @@ func (c *Client) SetPagesPrimaryCustomDomain(ctx context.Context, siteName strin
 	var out PagesCustomDomain
 	if requestError := c.doPagesJSON(ctx, http.MethodPut, c.pagesDomainURL(siteName, hostname)+"/primary", nil,
 		&out); requestError != nil {
-		return nil, pagesDomainsRouteError(requestError)
+		return nil, pagesPrimaryDomainRouteError(requestError)
 	}
 	return &out, nil
 }
@@ -193,25 +194,38 @@ func (c *Client) SetPagesPrimaryCustomDomain(ctx context.Context, siteName strin
 func (c *Client) ClearPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) error {
 	if requestError := c.doPagesJSON(ctx, http.MethodDelete, c.pagesDomainURL(siteName, hostname)+"/primary", nil,
 		nil); requestError != nil {
-		return pagesDomainsRouteError(requestError)
+		return pagesPrimaryDomainRouteError(requestError)
 	}
 	return nil
 }
 
+// pagesPrimaryDomainRouteError tells a platform that has custom domains and no
+// route to choose the primary one from one that refused the request.
+func pagesPrimaryDomainRouteError(requestError error) error {
+	if statusCode, isMissing := missingPagesRoute(requestError); isMissing {
+		return &PagesError{StatusCode: statusCode, Code: PagesCodePrimaryDomainUnavailable,
+			Message: "Choosing the custom domain visitors land at is not available on this platform yet."}
+	}
+	return requestError
+}
+
 // pagesDomainsRouteError tells a platform without the custom domain routes
-// from one that refused the request: such a platform answers 404 without a
-// Pages code (which reads as no Pages at all) or 405. Both are reported as
-// custom domains not being available, like a platform that has them off.
+// from one that refused the request. It is reported as custom domains not
+// being available, like a platform that has them off.
 func pagesDomainsRouteError(requestError error) error {
-	var unexpected *UnexpectedResponseError
-	isMethodNotAllowed := errors.As(requestError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed
-	if IsPagesError(requestError, PagesCodeNotAvailable) || isMethodNotAllowed {
-		statusCode := http.StatusNotFound
-		if isMethodNotAllowed {
-			statusCode = http.StatusMethodNotAllowed
-		}
+	if statusCode, isMissing := missingPagesRoute(requestError); isMissing {
 		return &PagesError{StatusCode: statusCode, Code: PagesCodeCustomDomainsUnavailable,
 			Message: "Custom domains are not available on this platform yet."}
 	}
 	return requestError
+}
+
+// missingPagesRoute answers the status of a platform that lacks the route: 404
+// without a Pages code (which reads as no Pages at all), or 405.
+func missingPagesRoute(requestError error) (int, bool) {
+	var unexpected *UnexpectedResponseError
+	if errors.As(requestError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed {
+		return http.StatusMethodNotAllowed, true
+	}
+	return http.StatusNotFound, IsPagesError(requestError, PagesCodeNotAvailable)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"ankra/internal/client"
 	"ankra/internal/pages"
@@ -37,8 +38,8 @@ the TXT record for as long as the hostname serves the site.
 
 Internationalised hostnames are sent in their xn-- form, written as browsers
 write them (UTS #46: İstanbul.com is xn--istanbul-o0e.com, ｗｗｗ.example.com
-is www.example.com); a name a browser would not look up is refused. verify and
-remove take a plain-ASCII name exactly as the site holds it.`,
+is www.example.com); a name a browser would not look up is refused. verify,
+primary and remove take a plain-ASCII name as the site holds it.`,
 }
 
 var pagesDomainsListCmd = &cobra.Command{
@@ -52,7 +53,7 @@ verified and last checked, and what it waits for:
   points elsewhere       it resolves to something other than Ankra Pages
   used by another site   another site was verified with it first
   getting a certificate  both records are there, and its certificate is on its way
-  no certificate         both records are there, but the certificate was refused
+  no certificate         both records are there, but no certificate was issued yet
   serving                it serves the site`,
 	Example: `  ankra pages domains list handbook
   ankra pages domains list handbook -o json`,
@@ -91,9 +92,11 @@ certificate, and then it serves the site's production alias over HTTPS.
 When a record is missing, or points somewhere else, the command prints what
 the check found and the records to create, and exits 9: nothing failed, the
 hostname waits for its DNS records. DNS changes can take a few minutes to
-appear. Verifying a hostname that is already verified checks its records again
-and prints where it stands; when its certificate was refused and the records
-are right, Ankra may ask for the next one sooner.`,
+appear. It also exits 9 while the hostname waits for its certificate, and for
+one that another site was verified with first: exit 0 means that the hostname
+serves the site. Verifying a hostname that is already verified checks its
+records again and prints where it stands; when it got no certificate and the
+records are right, Ankra may ask for the next one sooner.`,
 	Example: `  ankra pages domains verify handbook www.example.com
   ankra pages domains verify handbook www.example.com -o json`,
 	Args: cobra.ExactArgs(2),
@@ -126,7 +129,7 @@ deployments are never sent on.
 
 Without a hostname the command shows the choice. --clear takes it away, and
 each address answers itself again. Only a hostname that serves the site can be
-chosen; the command exits 9 for one that is still on its way there.`,
+chosen; the command exits 9 for one that does not serve it now.`,
 	Example: `  ankra pages domains primary handbook
   ankra pages domains primary handbook www.example.com
   ankra pages domains primary handbook --clear`,
@@ -161,7 +164,7 @@ func runPagesDomainsList(cmd *cobra.Command, args []string) error {
 	}
 	renderPagesDomains(out, list.Items)
 	for _, domain := range list.Items {
-		if note := pagesDomainNote(domain); note != "" {
+		if note := pagesDomainNote(domain, !isOff); note != "" {
 			_, _ = fmt.Fprintf(out, "\n%s\n  %s\n", domain.Hostname, note)
 		}
 	}
@@ -209,23 +212,36 @@ func runPagesDomainsVerify(cmd *cobra.Command, args []string) error {
 	defer cancel()
 	domain, verifyError := apiClient.VerifyPagesCustomDomain(ctx, siteName, hostname)
 	if verifyError == nil {
-		if written, renderError := renderStructured(cmd, domain); written || renderError != nil {
+		written, renderError := renderStructured(cmd, domain)
+		if renderError != nil {
 			return renderError
 		}
-		return renderVerifiedPagesDomain(cmd, siteName, domain)
+		if !written {
+			renderVerifiedPagesDomain(cmd.OutOrStdout(), siteName, domain)
+		}
+		return pagesDomainWaiting(siteName, *domain)
 	}
 	refusal, isRefusal := client.AsPagesError(verifyError)
-	if !isRefusal || refusal.Code != client.PagesCodeDomainNotVerified {
+	isTaken := isRefusal && refusal.Code == client.PagesCodeDomainTaken
+	if !isRefusal || (refusal.Code != client.PagesCodeDomainNotVerified && !isTaken) {
 		return pagesError("verify "+hostname+" of site "+siteName, siteName, verifyError)
 	}
 	waiting := withExitCode(exitWaiting, fmt.Errorf(
 		"%s is pending: it waits for its DNS records; run 'ankra pages domains verify %s %s' again once they are in place",
 		hostname, siteName, hostname))
+	if isTaken {
+		waiting = withExitCode(exitWaiting, fmt.Errorf(
+			"%s is pending: another Ankra Pages site was verified with it first; it can serve site %s once that site gives it up",
+			hostname, siteName))
+	}
 	if written, renderError := renderStructured(cmd, pagesRefusalDocument{RawDocument: client.NewRawDocument(refusal.Document),
 		Code: refusal.Code, Message: refusal.Message, Missing: refusal.Missing}); written || renderError != nil {
 		if renderError != nil {
 			return renderError
 		}
+		return waiting
+	}
+	if isTaken {
 		return waiting
 	}
 	out := cmd.OutOrStdout()
@@ -242,29 +258,45 @@ func runPagesDomainsVerify(cmd *cobra.Command, args []string) error {
 	return waiting
 }
 
+// pagesDomainWaiting is the exit 9 of a verified hostname that does not serve
+// the site, with what it waits for; nil for one that serves it. A platform
+// that answers no state serves every verified hostname.
+func pagesDomainWaiting(siteName string, domain client.PagesCustomDomain) error {
+	switch domain.State {
+	case "", client.PagesCustomDomainServing:
+		return nil
+	case client.PagesCustomDomainGettingCertificate, client.PagesCustomDomainNoCertificate:
+		return withExitCode(exitWaiting, fmt.Errorf(
+			"%s waits for its certificate; 'ankra pages domains list %s' says where it stands", domain.Hostname, siteName))
+	case client.PagesCustomDomainWaitingForDNS, client.PagesCustomDomainPointsElsewhere:
+		return withExitCode(exitWaiting, fmt.Errorf(
+			"%s waits for its DNS records; run 'ankra pages domains verify %s %s' again once they are in place",
+			domain.Hostname, siteName, domain.Hostname))
+	}
+	return withExitCode(exitWaiting, fmt.Errorf("%s does not serve site %s (%s); 'ankra pages domains list %s' says where it stands",
+		domain.Hostname, siteName, pagesDomainStateWords(domain), siteName))
+}
+
 // renderVerifiedPagesDomain says where a hostname with a verified claim
-// stands. One whose records went missing, or point elsewhere by now, waits for
-// its DNS like one that was never verified.
-func renderVerifiedPagesDomain(cmd *cobra.Command, siteName string, domain *client.PagesCustomDomain) error {
-	out := cmd.OutOrStdout()
+// stands, and prints the records of one that has to change its DNS.
+func renderVerifiedPagesDomain(out io.Writer, siteName string, domain *client.PagesCustomDomain) {
+	note := pagesDomainNote(*domain, true)
 	switch domain.State {
 	case "", client.PagesCustomDomainServing:
 		_, _ = fmt.Fprintf(out, "%s is verified: it serves site %s at %s\n", domain.Hostname, siteName, domain.URL)
-		if note := pagesDomainNote(*domain); note != "" {
+		if note != "" {
 			_, _ = fmt.Fprintln(out, note)
 		}
-		return nil
 	case client.PagesCustomDomainGettingCertificate, client.PagesCustomDomainNoCertificate:
-		_, _ = fmt.Fprintf(out, "%s is verified for site %s, and does not serve it yet. %s\n", domain.Hostname, siteName,
-			pagesDomainNote(*domain))
-		return nil
+		_, _ = fmt.Fprintf(out, "%s is verified for site %s, and does not serve it yet. %s\n", domain.Hostname, siteName, note)
+	case client.PagesCustomDomainWaitingForDNS, client.PagesCustomDomainPointsElsewhere:
+		_, _ = fmt.Fprintf(out, "%s does not serve site %s now (%s). %s\n\n", domain.Hostname, siteName,
+			pagesDomainStateWords(*domain), note)
+		renderPagesDomainRecords(out, siteName, domain)
+	default:
+		_, _ = fmt.Fprintf(out, "%s does not serve site %s now (%s). %s\n", domain.Hostname, siteName,
+			pagesDomainStateWords(*domain), note)
 	}
-	_, _ = fmt.Fprintf(out, "%s does not serve site %s now (%s). %s\n\n", domain.Hostname, siteName,
-		pagesDomainStateWords(*domain), pagesDomainNote(*domain))
-	renderPagesDomainRecords(out, siteName, domain)
-	return withExitCode(exitWaiting, fmt.Errorf(
-		"%s waits for its DNS records; run 'ankra pages domains verify %s %s' again once they are in place",
-		domain.Hostname, siteName, domain.Hostname))
 }
 
 // renderPendingPagesDomainRecords reads the hostname's records again, on a
@@ -336,7 +368,7 @@ func runPagesDomainsPrimary(cmd *cobra.Command, args []string) error {
 	}
 	var primary *client.PagesCustomDomain
 	for index := range list.Items {
-		if list.Items[index].IsPrimary {
+		if isPrimary := list.Items[index].IsPrimary; isPrimary != nil && *isPrimary {
 			primary = &list.Items[index]
 		}
 	}
@@ -403,7 +435,7 @@ type pagesRefusalDocument struct {
 // and says on stderr when a name that was not plain ASCII was sent as
 // another, such as its xn-- form or fullwidth letters folded to ASCII.
 //
-// add maps with pages.ASCIIHostname; verify and remove with
+// add maps with pages.ASCIIHostname; verify, primary and remove with
 // pages.ClaimedHostname, which passes a plain-ASCII name through so a domain
 // an earlier CLI claimed can still be verified and removed.
 func pagesDomainHostname(cmd *cobra.Command, argument string, mapping func(string) (string, error)) (string, error) {
@@ -456,17 +488,25 @@ func pagesDomainStateWords(domain client.PagesCustomDomain) string {
 }
 
 // pagesDomainNote says what a hostname waits for or what to put right, empty
-// for one that needs nothing.
-func pagesDomainNote(domain client.PagesCustomDomain) string {
+// for one that needs nothing. isLookedAfter says whether the platform goes on
+// by itself: with custom domains switched off, the note promises nothing.
+func pagesDomainNote(domain client.PagesCustomDomain, isLookedAfter bool) string {
 	switch {
 	case domain.CertificateProblem != "":
-		if domain.CertificateRetryAt != "" {
-			return domain.CertificateProblem + " Ankra asks for a certificate again after " + domain.CertificateRetryAt + "."
+		if !isLookedAfter || domain.CertificateRetryAt == "" {
+			return domain.CertificateProblem
 		}
-		return domain.CertificateProblem
+		if retryAt, parseError := time.Parse(time.RFC3339, domain.CertificateRetryAt); parseError == nil && !retryAt.After(time.Now()) {
+			return domain.CertificateProblem + " Ankra asks for a certificate again soon."
+		}
+		return domain.CertificateProblem + " Ankra asks for a certificate again after " + domain.CertificateRetryAt + "."
 	case domain.LastCheckMessage != "":
-		return "Last checked at " + domain.LastCheckedAt + ": " + domain.LastCheckMessage + pagesDomainNextCheck(domain.NextCheckAt)
-	case domain.State == client.PagesCustomDomainGettingCertificate:
+		note := "Last checked at " + domain.LastCheckedAt + ": " + domain.LastCheckMessage
+		if isLookedAfter {
+			note += pagesDomainNextCheck(domain.NextCheckAt)
+		}
+		return note
+	case domain.State == client.PagesCustomDomainGettingCertificate && isLookedAfter:
 		return "Its certificate is on its way, which usually takes under a minute."
 	}
 	return ""
@@ -505,7 +545,7 @@ func renderPagesDomains(out io.Writer, domains []client.PagesCustomDomain) {
 	writer.AppendHeader(table.Row{"HOSTNAME", "STATUS", "PRIMARY", "ADDED", "VERIFIED", "LAST CHECKED"})
 	for _, domain := range domains {
 		primary := ""
-		if domain.IsPrimary {
+		if domain.IsPrimary != nil && *domain.IsPrimary {
 			primary = "yes"
 		}
 		writer.AppendRow(table.Row{domain.Hostname, pagesDomainStateWords(domain), pagesDashIfEmpty(primary), domain.CreatedAt,

@@ -1627,6 +1627,11 @@ func (fake *Server) serveDomains(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 		checked := fake.clockLocked()
+		if domain.verified == nil && domain.answered["state"] == client.PagesCustomDomainTaken {
+			writeProblem(writer, http.StatusConflict, client.PagesCodeDomainTaken,
+				"That hostname already serves another Ankra Pages site.", nil)
+			return
+		}
 		if domain.verified == nil && !fake.publishedRecords[domain.hostname] {
 			missing := []string{
 				fmt.Sprintf(MissingTXTFormat, domain.hostname, "ankra-pages-verification="+DomainToken(domain.hostname)),

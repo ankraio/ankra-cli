@@ -379,6 +379,9 @@ const (
 	// PagesCodeDomainNotServing refuses to send visitors to a hostname that
 	// does not serve the site.
 	PagesCodeDomainNotServing = "pages_domain_not_serving"
+	// PagesCodePrimaryDomainUnavailable is this client's own code for a
+	// platform without the route that chooses the primary custom domain.
+	PagesCodePrimaryDomainUnavailable = "pages_primary_domain_unavailable"
 	// PagesCodeCustomDomainsUnavailable is the platform's own answer while
 	// it has custom domains switched off, and the CLI's for a platform with
 	// no custom domain routes at all.

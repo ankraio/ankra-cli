@@ -599,6 +599,8 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: Ankra holds no copy of the password that opens site %q; set a new one with 'ankra pages access %s password --rotate'", action, siteName, siteName)
 	case client.PagesCodeCustomDomainsUnavailable:
 		return fmt.Errorf("%s: Custom domains are not available on this platform yet", action)
+	case client.PagesCodePrimaryDomainUnavailable:
+		return fmt.Errorf("%s: this platform cannot choose the custom domain visitors land at yet; each address of the site answers itself", action)
 	case client.PagesCodeDomainInvalid:
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeDomainNotFound:
