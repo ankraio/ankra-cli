@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.123.0 - 2026-12-25
+
 ### Added
 
 - **`ankra cluster stacks take-over` makes running Helm releases add-ons Ankra manages, as they run.** It takes the flags of `ankra cluster stacks plan`, lists each release with the revision, chart and version it runs, and asks first. Nothing on the cluster changes: no upgrade runs and nothing restarts. The next change to the add-on is Ankra's first upgrade of it. Secret values among a release's values go to the organisation's secrets, not to Git. `--yes` skips the question and needs `--plan-digest`, the plan you reviewed: when something has changed since, nothing is taken over and it exits 8. It needs `kubernetes.read` and `stacks.write` on the cluster, and for a release that holds secret values `kubernetes.secrets_reveal` and `variables.write`.
@@ -9,6 +11,7 @@
 ### Fixed
 
 - **The `ankra-cicd` skill names the right account to ask for a fix on a pull request.** It said to mention `@ankra`, which is somebody else's GitHub account and gets no answer. Mention `@ankraai`.
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
 
 ## v0.122.0 - 2026-12-24
 
@@ -30,10 +33,6 @@
 ### Fixed
 
 - **`os-patches` help describes the update hold as it now works.** Ankra holds the network-restarting packages on every host it builds, advisory clusters included; the help said the hold only applied to automatic clusters.
-
-### Fixed
-
-- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
 
 ## v0.120.0 - 2026-12-24
 
