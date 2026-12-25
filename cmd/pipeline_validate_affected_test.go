@@ -199,3 +199,72 @@ func TestPipelineValidateChangedFilesAreCleanRepositoryPaths(t *testing.T) {
 		t.Errorf("no flag must stay nil, got %v, %v", none, noneError)
 	}
 }
+
+// Under changes: auto the dry run hands over each inferred stage's script,
+// and validate says, in the table and on the step line, why a stage is
+// skipped or runs; the stages inference does not reach say why too.
+func TestPipelineValidateExplainsChangesAuto(t *testing.T) {
+	affectedCheckout(t)
+	validation := &client.PipelineValidation{
+		Severity: "ok",
+		Events: []client.PipelineEventPlan{{
+			Event: "pull_request",
+			Run:   true,
+			Steps: []client.PipelinePlannedStep{
+				{StepKey: "checkout", Stage: "checkout", Kind: "checkout"},
+				{StepKey: "api", Stage: "api", Kind: "run", AffectedByGraph: true},
+				{StepKey: "web", Stage: "web", Kind: "run", AffectedByGraph: true},
+				{StepKey: "image", Stage: "image", Kind: "build"},
+			},
+			AffectedAnalysis: &client.PipelineAffectedAnalysis{
+				ChangedFiles: []string{"web/ui/index.ts"},
+				Targets: []client.PipelineAffectedTarget{
+					{Stage: "api", Go: []string{}, Pnpm: []string{}, Scripts: []client.PipelineAffectedScript{{Text: "cd api && go test ./..."}}},
+					{Stage: "web", Go: []string{}, Pnpm: []string{}, Scripts: []client.PipelineAffectedScript{{WorkingDirectory: "web/app", Text: "pnpm test"}}},
+				},
+				ProgramDigest: affected.ProgramDigest(),
+			},
+			AutoChanges: []client.PipelineAutoChangesOutcome{
+				{Stage: "checkout", Outcome: "not_inferred", Reason: "runs on every change, not inferred: every later step reads the workspace a checkout fills"},
+				{Stage: "api", Outcome: "checkout", Reason: "the checkout decides it from what its script reads"},
+				{Stage: "web", Outcome: "checkout", Reason: "the checkout decides it from what its script reads"},
+				{Stage: "image", Outcome: "not_inferred", Reason: "runs on every change, not inferred: it is a build"},
+			},
+		}},
+	}
+	mockClient := &pipelineLaneMock{validateResult: validation}
+	output, executeError := runPipelineCommand(t, mockClient, "validate", writePipelineFixture(t),
+		"--application", testApplicationID, "--changed-file", "web/ui/index.ts")
+	if executeError != nil {
+		t.Fatalf("validate error = %v\n%s", executeError, output)
+	}
+	for _, wanted := range []string{
+		"api (api, run) [auto: skipped: no change under api/]",
+		"web (web, run) [auto: runs: web/ui/index.ts changed and is in the dependency graph of what it reads]",
+		"skip: no change under api/ (auto)",
+		"run (auto)",
+		"changes: auto",
+		"image: runs on every change, not inferred: it is a build",
+	} {
+		if !strings.Contains(output, wanted) {
+			t.Errorf("output does not contain %q:\n%s", wanted, output)
+		}
+	}
+}
+
+// A stage the analysis cannot narrow has a reason and no verdict, and the
+// platform runs it: the table must not call it skipped.
+func TestGraphCellRunsAStageWithAReasonAndNoVerdict(t *testing.T) {
+	step := client.PipelinePlannedStep{Stage: "api", Kind: "run", AffectedByGraph: true}
+	reasons := map[string]string{"api": "runs: part of what it reads names nothing in this repository"}
+	if cell := graphCell(client.PipelineEventPlan{LocalReasons: reasons}, step); cell != "run (auto)" {
+		t.Errorf("a stage with no verdict runs, got %q", cell)
+	}
+	skipped := client.PipelineEventPlan{
+		LocalAffected: map[string]bool{"api": false},
+		LocalReasons:  map[string]string{"api": "skipped: no change under api/"},
+	}
+	if cell := graphCell(skipped, step); cell != "skip: no change under api/ (auto)" {
+		t.Errorf("an unaffected stage is skipped, got %q", cell)
+	}
+}
