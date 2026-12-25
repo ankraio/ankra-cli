@@ -18,14 +18,9 @@ import (
 	"ankra/internal/client"
 )
 
-// clusterStacksTakeOverCmd is hidden while the platform's flag
-// take_over_helm_releases is closed to customers (ankra-ekcw03). The command
-// works for an organisation it is open for, and 'ankra cluster stacks plan'
-// points there.
 var clusterStacksTakeOverCmd = &cobra.Command{
-	Use:    "take-over --namespace <namespace>",
-	Short:  "Take running Helm releases over, as they run, so Ankra manages them",
-	Hidden: true,
+	Use:   "take-over --namespace <namespace>",
+	Short: "Take running Helm releases over, as they run, so Ankra manages them",
 	Long: `Take over the Helm releases of the plan 'ankra cluster stacks plan' shows for the
 same flags. Each release becomes an add-on of the Stack the plan puts it in, with
 the chart, version and values it runs now. Nothing on the cluster changes: no
