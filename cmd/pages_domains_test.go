@@ -227,7 +227,7 @@ func TestPagesDomainsVerifyOfAPendingHostnameSaysWhatTheCheckFoundAndWaits(t *te
 		"  - No TXT record _ankra-pages.www.example.com with the value ankra-pages-verification=",
 		"  - www.example.com does not resolve. Point it at docs." + pagestest.Domain + " with a CNAME record.",
 		"   Value: ankra-pages-verification=" + pagestest.DomainToken("www.example.com"),
-		"Ankra does not check again by itself.",
+		"DNS changes can take a few minutes to appear.",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout)
@@ -273,6 +273,190 @@ func TestPagesDomainsVerifyAttachesAHostnameWhoseRecordsAreInPlace(t *testing.T)
 	}
 	if statuses := fake.CustomDomains("docs"); statuses["www.example.com"] != client.PagesCustomDomainVerified {
 		t.Errorf("domains = %v", statuses)
+	}
+}
+
+func TestPagesDomainsListSaysWhereEachHostnameStands(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("handbook")
+	fake.EnableCustomDomains()
+	retryAt := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	for hostname, fields := range map[string]map[string]any{
+		"www.example.com": {"state": client.PagesCustomDomainServing},
+		"dns.example.com": {"state": client.PagesCustomDomainWaitingForDNS, "last_checked_at": "2026-12-24T09:00:00Z",
+			"last_check_message": "dns.example.com does not resolve.", "next_check_at": "2026-12-24T10:00:00Z"},
+		"elsewhere.example.com":   {"state": client.PagesCustomDomainPointsElsewhere},
+		"taken.example.com":       {"state": client.PagesCustomDomainTaken},
+		"certificate.example.com": {"state": client.PagesCustomDomainGettingCertificate},
+		"refused.example.com": {"state": client.PagesCustomDomainNoCertificate, "certificate_problem": "Its CAA record names another authority.",
+			"certificate_retry_at": retryAt},
+		"overdue.example.com": {"state": client.PagesCustomDomainNoCertificate, "certificate_problem": "The authority was busy.",
+			"certificate_retry_at": "2026-01-01T00:00:00Z"},
+		"later.example.com": {"state": "some_new_state"},
+	} {
+		fake.AddCustomDomain("handbook", hostname, true)
+		fake.AnswerDomain("handbook", hostname, fields)
+	}
+
+	stdout, _, runError := runPages(t, fake, "", "domains", "list", "handbook")
+	if runError != nil {
+		t.Fatalf("list: %v", runError)
+	}
+	for _, want := range []string{"serving", "waiting for DNS", "points elsewhere", "used by another site", "getting a certificate",
+		"no certificate", "some new state",
+		"dns.example.com\n  Last checked at 2026-12-24T09:00:00Z: dns.example.com does not resolve. Ankra looks again by itself at 2026-12-24T10:00:00Z.",
+		"refused.example.com\n  Its CAA record names another authority. Ankra asks for a certificate again after " + retryAt + ".",
+		"overdue.example.com\n  The authority was busy. Ankra asks for a certificate again soon.",
+		"certificate.example.com\n  Its certificate is on its way"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "www.example.com\n") {
+		t.Errorf("a hostname that needs nothing has a note:\n%s", stdout)
+	}
+}
+
+func TestPagesDomainsVerifySaysWhereAVerifiedHostnameStands(t *testing.T) {
+	for _, testCase := range []struct {
+		name   string
+		fields map[string]any
+		code   int
+		want   []string
+	}{
+		{"serving", map[string]any{"state": client.PagesCustomDomainServing}, exitOK,
+			[]string{"www.example.com is verified: it serves site handbook at https://www.example.com"}},
+		{"its ownership record went missing", map[string]any{"state": client.PagesCustomDomainServing,
+			"last_checked_at": "2026-12-24T09:00:00Z", "last_check_message": "The ownership record is gone."}, exitOK,
+			[]string{"it serves site handbook at", "The ownership record is gone."}},
+		{"no certificate yet", map[string]any{"state": client.PagesCustomDomainGettingCertificate}, exitWaiting,
+			[]string{"does not serve it yet. Its certificate is on its way"}},
+		{"a refused certificate", map[string]any{"state": client.PagesCustomDomainNoCertificate,
+			"certificate_problem": "Its CAA record names another authority."}, exitWaiting,
+			[]string{"does not serve it yet. Its CAA record names another authority."}},
+		{"a state this version does not know", map[string]any{"state": "some_new_state"}, exitWaiting,
+			[]string{"does not serve site handbook now (some new state)"}},
+		{"a platform that answers no state", map[string]any{}, exitOK, []string{"it serves site handbook at"}},
+		{"moved away", map[string]any{"state": client.PagesCustomDomainPointsElsewhere, "last_checked_at": "2026-12-24T09:00:00Z",
+			"last_check_message": "www.example.com points elsewhere.",
+			"dns_records": []map[string]string{
+				{"type": "TXT", "name": "_ankra-pages.www.example.com", "value": "proof", "purpose": "ownership", "found_status": "found"},
+				{"type": "CNAME", "name": "www.example.com", "value": "handbook." + pagestest.Domain, "purpose": "routing",
+					"found_status": "different", "found_value": "shop.example.net"}}}, exitWaiting,
+			[]string{"does not serve site handbook now (points elsewhere)", "www.example.com points elsewhere.",
+				"Create these DNS records", "   Found: in place", "   Found: shop.example.net instead"}},
+	} {
+		fake := pagestest.New(t)
+		fake.AddSite("handbook")
+		fake.EnableCustomDomains()
+		fake.AddCustomDomain("handbook", "www.example.com", true)
+		fake.AnswerDomain("handbook", "www.example.com", testCase.fields)
+		stdout, _, runError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com")
+		if exitCodeFor(runError) != testCase.code {
+			t.Errorf("%s: %v (exit %d), want exit %d", testCase.name, runError, exitCodeFor(runError), testCase.code)
+		}
+		for _, want := range testCase.want {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("%s: stdout lacks %q:\n%s", testCase.name, want, stdout)
+			}
+		}
+		document, _, structuredError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com", "-o", "json")
+		if exitCodeFor(structuredError) != testCase.code || !strings.Contains(document, `"hostname": "www.example.com"`) {
+			t.Errorf("%s: -o json = %v (exit %d), want exit %d:\n%s", testCase.name, structuredError,
+				exitCodeFor(structuredError), testCase.code, document)
+		}
+	}
+}
+
+// A hostname another site was verified with waits for that site to give it up:
+// a waiting state, and a document of its own as structured output.
+func TestPagesDomainsVerifyOfAHostnameAnotherSiteUses(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("handbook")
+	fake.EnableCustomDomains()
+	fake.AddCustomDomain("handbook", "www.example.com", false)
+	fake.AnswerDomain("handbook", "www.example.com", map[string]any{"state": client.PagesCustomDomainTaken})
+	stdout, _, runError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com")
+	if exitCodeFor(runError) != exitWaiting || stdout != "" || !strings.Contains(runError.Error(), "another Ankra Pages site") {
+		t.Errorf("verify = %v (exit %d):\n%s", runError, exitCodeFor(runError), stdout)
+	}
+	document, _, structuredError := runPages(t, fake, "", "domains", "verify", "handbook", "www.example.com", "-o", "json")
+	if exitCodeFor(structuredError) != exitWaiting || !strings.Contains(document, client.PagesCodeDomainTaken) {
+		t.Errorf("verify -o json = %v (exit %d):\n%s", structuredError, exitCodeFor(structuredError), document)
+	}
+}
+
+// With custom domains switched off nothing goes on by itself, so no hostname's
+// note says that it does.
+func TestPagesDomainNotePromisesNothingWhileCustomDomainsAreOff(t *testing.T) {
+	retryAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	for _, domain := range []client.PagesCustomDomain{
+		{State: client.PagesCustomDomainWaitingForDNS, LastCheckedAt: "2026-12-24T09:00:00Z", LastCheckMessage: "It does not resolve.",
+			NextCheckAt: retryAt},
+		{State: client.PagesCustomDomainNoCertificate, CertificateProblem: "The authority was busy.", CertificateRetryAt: retryAt},
+		{State: client.PagesCustomDomainGettingCertificate},
+	} {
+		if on, off := pagesDomainNote(domain, true), pagesDomainNote(domain, false); off == on || strings.Contains(off, "Ankra") {
+			t.Errorf("%s: the note reads %q with custom domains off and %q with them on", domain.State, off, on)
+		}
+	}
+}
+
+func TestPagesDomainsPrimaryShowsSetsAndClearsTheChoice(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("handbook")
+	fake.EnableCustomDomains()
+	for hostname, state := range map[string]string{"www.example.com": client.PagesCustomDomainServing,
+		"example.com": client.PagesCustomDomainServing, "new.example.com": client.PagesCustomDomainGettingCertificate} {
+		fake.AddCustomDomain("handbook", hostname, true)
+		fake.AnswerDomain("handbook", hostname, map[string]any{"state": state})
+	}
+	for _, step := range []struct {
+		arguments []string
+		code      int
+		want      string
+		primary   string
+	}{
+		{[]string{"handbook"}, exitOK, "has no primary domain", ""},
+		{[]string{"handbook", "--clear"}, exitOK, "has no primary domain", ""},
+		{[]string{"handbook", "new.example.com"}, exitWaiting, "ankra pages domains list handbook", ""},
+		{[]string{"handbook", "WWW.example.com"}, exitOK, "are sent to www.example.com from now on", "www.example.com"},
+		{[]string{"handbook", "example.com"}, exitOK, "are sent to example.com from now on", "example.com"},
+		{[]string{"handbook"}, exitOK, "other addresses are sent to example.com.", "example.com"},
+		{[]string{"handbook", "-o", "json"}, exitOK, `"hostname": "example.com"`, "example.com"},
+		{[]string{"handbook", "example.com", "--clear"}, exitUsage, "not both", "example.com"},
+		{[]string{"handbook", "missing.example.com"}, exitNotFound, "no such custom domain", "example.com"},
+		{[]string{"..", "example.com"}, exitUsage, "", "example.com"},
+		{[]string{"handbook", "--clear"}, exitOK, "are not sent to example.com any more", ""},
+		{[]string{"handbook", "--clear", "-o", "json"}, exitOK, `"hostname": null`, ""},
+	} {
+		stdout, _, runError := runPages(t, fake, "", append([]string{"domains", "primary"}, step.arguments...)...)
+		said := stdout
+		if runError != nil {
+			said += runError.Error()
+		}
+		if exitCodeFor(runError) != step.code || !strings.Contains(said, step.want) || fake.PrimaryDomain("handbook") != step.primary {
+			t.Errorf("%v = exit %d, primary %q, want exit %d, primary %q and %q:\n%s", step.arguments, exitCodeFor(runError),
+				fake.PrimaryDomain("handbook"), step.code, step.primary, step.want, said)
+		}
+	}
+}
+
+// A chosen hostname that stopped serving sends nobody on, and the command says
+// so instead of naming it as where visitors land.
+func TestPagesDomainsPrimaryOfAHostnameThatStoppedServing(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.AddSite("handbook")
+	fake.EnableCustomDomains()
+	fake.AddCustomDomain("handbook", "www.example.com", true)
+	fake.AnswerDomain("handbook", "www.example.com", map[string]any{"state": client.PagesCustomDomainServing})
+	if _, _, setError := runPages(t, fake, "", "domains", "primary", "handbook", "www.example.com"); setError != nil {
+		t.Fatalf("primary: %v", setError)
+	}
+	fake.AnswerDomain("handbook", "www.example.com", map[string]any{"state": client.PagesCustomDomainPointsElsewhere})
+	stdout, _, runError := runPages(t, fake, "", "domains", "primary", "handbook")
+	if runError != nil || !strings.Contains(stdout, "does not serve the site now (points elsewhere)") {
+		t.Fatalf("primary = %v:\n%s", runError, stdout)
 	}
 }
 
