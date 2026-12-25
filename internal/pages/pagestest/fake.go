@@ -88,6 +88,11 @@ type Server struct {
 	// lacksSiteNetworks makes the fake a platform older than networks of a
 	// site's own.
 	lacksSiteNetworks bool
+	// lacksSiteHeaders makes the fake a platform older than settings for what
+	// browsers and search engines are told of a site.
+	lacksSiteHeaders bool
+	// headerChanges is the body of every change of a site's headers, as sent.
+	headerChanges []string
 	// accessBodies is every access request body, decoded as sent.
 	accessBodies []map[string]any
 	// mintedPasswords counts the passwords the fake minted.
@@ -169,6 +174,9 @@ type fakeSite struct {
 	unknownAccess bool
 	// networks is the site's own list of networks it opens from.
 	networks []string
+	// headers is what browsers and search engines are told of the site; nil
+	// for a site nobody changed.
+	headers *client.PagesSiteHeaders
 }
 
 // siteAccess is a site's own access setting.
@@ -222,6 +230,8 @@ type fakeDeployment struct {
 	findings []client.PagesFinding
 	// isStoredOnly is a deployment released without going live.
 	isStoredOnly bool
+	// linkCheck is what its pages link to; nil on one nothing has read.
+	linkCheck *client.PagesLinkCheck
 }
 
 // New starts a fake, closed when the test ends.
@@ -305,6 +315,66 @@ func (fake *Server) SetSiteNetworks(siteName string, networks ...string) {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.sites[siteName].networks = networks
+}
+
+// LackSiteHeaders makes the fake a platform older than settings for what
+// browsers and search engines are told of a site: its headers routes answer 404
+// without a Pages code.
+func (fake *Server) LackSiteHeaders() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lacksSiteHeaders = true
+}
+
+// SetSiteHeaders gives the site the headers the fake answers.
+func (fake *Server) SetSiteHeaders(siteName string, headers client.PagesSiteHeaders) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sites[siteName].headers = &headers
+}
+
+// HeaderChanges answers the body of every change of a site's headers, in order.
+func (fake *Server) HeaderChanges() []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string(nil), fake.headerChanges...)
+}
+
+// siteHeaders reads the site's headers, or changes the settings a PUT names as
+// cluster SetSiteHeaders does: a setting left out is kept, and a body that
+// names none is refused.
+func (fake *Server) siteHeaders(writer http.ResponseWriter, request *http.Request, siteName string) {
+	var body struct {
+		IsIndexingAllowed *bool `json:"is_indexing_allowed"`
+		IsFramingAllowed  *bool `json:"is_framing_allowed"`
+	}
+	if request.Method == http.MethodPut {
+		content, _ := io.ReadAll(request.Body)
+		fake.headerChanges = append(fake.headerChanges, strings.TrimSpace(string(content)))
+		decodeError := json.Unmarshal(content, &body)
+		if decodeError != nil || (body.IsIndexingAllowed == nil && body.IsFramingAllowed == nil) {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest,
+				"Send is_indexing_allowed, is_framing_allowed, or both.", nil)
+			return
+		}
+	}
+	fake.withSite(writer, siteName, func(site *fakeSite) {
+		if site.headers == nil {
+			site.headers = &client.PagesSiteHeaders{IsIndexingAllowed: true, IndexingBlockedBy: []string{},
+				LiveVersion: client.PagesLiveVersionHeaders{State: client.PagesLiveHeadersNone, Headers: []client.PagesFileHeader{}}}
+		}
+		if body.IsIndexingAllowed != nil {
+			site.headers.IsIndexingAllowed = *body.IsIndexingAllowed
+			site.headers.IndexingBlockedBy = []string{}
+			if !*body.IsIndexingAllowed {
+				site.headers.IndexingBlockedBy = []string{client.PagesIndexingBlockedBySite}
+			}
+		}
+		if body.IsFramingAllowed != nil {
+			site.headers.IsFramingAllowed = *body.IsFramingAllowed
+		}
+		writeJSON(writer, http.StatusOK, site.headers)
+	})
 }
 
 // setNetworks sets the site's own networks as cluster SetSiteNetworks does:
@@ -503,6 +573,13 @@ func (fake *Server) AddDeployment(siteName string, alias string, status string) 
 	return fake.insertDeploymentLocked(siteName, alias, status, "cli", nil).id
 }
 
+// CheckLinks records what the pages of a deployment link to and load.
+func (fake *Server) CheckLinks(siteName string, deploymentID string, check client.PagesLinkCheck) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.findDeploymentLocked(siteName, deploymentID).linkCheck = &check
+}
+
 // PointAlias points an alias of the site at a deployment.
 func (fake *Server) PointAlias(siteName string, alias string, deploymentID string) {
 	fake.mutex.Lock()
@@ -675,7 +752,7 @@ func (fake *Server) siteView(site *fakeSite) map[string]any {
 	if !fake.lacksSiteAccess {
 		view["access"] = fake.accessView(site)
 	}
-	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered {
+	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered && !isNamed(site) {
 		view["transfer"] = transfer
 	} else {
 		view["transfer"] = nil
@@ -857,6 +934,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveDomains(writer, request, site, segments[2:]) })
 	case len(segments) == 2 && segments[1] == "git":
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
+	case len(segments) == 2 && segments[1] == "headers" && !fake.lacksSiteHeaders &&
+		(request.Method == http.MethodGet || request.Method == http.MethodPut):
+		fake.siteHeaders(writer, request, segments[0])
 	case len(segments) == 2 && segments[1] == "networks" && request.Method == http.MethodPut &&
 		!fake.lacksSiteNetworks && !fake.lacksSiteAccess:
 		fake.setNetworks(writer, request, segments[0])
@@ -877,6 +957,10 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+func isNamed(site *fakeSite) bool {
+	return site.access != nil && site.access.mode == client.PagesAccessNamed
+}
+
 // usage answers the organisation's usage as the platform does: its live
 // sites, every stored file once, and transfer as null while no edge reports.
 func (fake *Server) usage(writer http.ResponseWriter) {
@@ -889,10 +973,20 @@ func (fake *Server) usage(writer http.ResponseWriter) {
 	for _, size := range fake.blobs {
 		storedBytes += size
 	}
+	var sitesLeftOut *int
+	if fake.transferBytes != nil {
+		count := 0
+		for _, site := range fake.sites {
+			if isNamed(site) {
+				count++
+			}
+		}
+		sitesLeftOut = &count
+	}
 	writeJSON(writer, http.StatusOK, map[string]any{"sites_used": len(fake.sites), "sites_limit": SitesLimit,
 		"stored_bytes_used": storedBytes, "stored_bytes_limit": StoredBytesLimit,
 		"deployment_bytes_limit": DeploymentBytesLimit, "transfer_month": TransferMonth,
-		"transfer_bytes": fake.transferBytes, "site_domain": Domain})
+		"transfer_bytes": fake.transferBytes, "transfer_sites_left_out": sitesLeftOut, "site_domain": Domain})
 }
 
 // serveGit answers the site's git source routes as the platform does: GET
@@ -1125,13 +1219,32 @@ func (fake *Server) listDeployments(writer http.ResponseWriter, request *http.Re
 			limit = parsed
 		}
 	}
+	newest := len(fake.deployments) - 1
+	if cursor := request.URL.Query().Get("cursor"); cursor != "" {
+		parsed, parseError := strconv.Atoi(cursor)
+		if parseError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "cursor is not one the list answered.", nil)
+			return
+		}
+		newest = parsed
+	}
 	items := make([]map[string]any, 0)
-	for index := len(fake.deployments) - 1; index >= 0 && len(items) < limit; index-- {
+	var nextCursor *string
+	for index := newest; index >= 0; index-- {
 		if deployment := fake.deployments[index]; deployment.siteName == site.name {
-			items = append(items, fake.deploymentView(deployment, deployment.alias))
+			if len(items) == limit {
+				next := strconv.Itoa(index)
+				nextCursor = &next
+				break
+			}
+			view := fake.deploymentView(deployment, deployment.alias)
+			if deployment.linkCheck != nil {
+				view["link_check"] = deployment.linkCheck
+			}
+			items = append(items, view)
 		}
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
 }
 
 func aliasOf(request *http.Request, declared string) string {

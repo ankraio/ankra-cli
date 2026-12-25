@@ -6,7 +6,31 @@
 
 - **`ankra onboard` keeps `--no-agent-setup` and `--no-playground` in every rerun it names.** The sign-in link's `next_command`, the expired link and the organisation step dropped them, so a coding agent that left out the assistant setup was told to run a command that offered the skills and the MCP server after all.
 - **The bundled skills ask before more things that leave your machine or become public.** Assistants now ask before sending a worktree to an Ankra Workspace for the first time, turning on hosted logs, publishing a canvas, making a registry project public or editing your shell profile.
+
+## v0.124.0 - 2026-12-25
+
+### Added
+
+- **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
+
+- **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** It lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media, frames or other files to your visitors. Ankra reads the pages and stylesheets of a version in the background, usually within a few minutes of an alias serving it. When nothing is known about a version's links, or some pages could not be read, the command says so. `--alias` and `--deployment` look at another version. It only informs: nothing is held back and no site is changed.
+
+### Fixed
+
+- **`ankra pages list`, `get` and `usage` say when served bytes are left out on purpose.** The platform tells nobody what a site limited to named people served, since the figure would say when one of them opened it. Such a site read "not measured"; it now reads "not shown". `usage` says that its total leaves those bytes out, also after the site is opened to others, and how many sites are limited now.
+- **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.
+- **The help of every `ankra pages` command uses a site name you can have.** The examples named a site `docs`, which Ankra Pages keeps for itself, so a copied example answered that there is no such site.
+
+## v0.123.0 - 2026-12-25
+
+### Added
+
+- **`ankra cluster stacks take-over` makes running Helm releases add-ons Ankra manages, as they run.** It takes the flags of `ankra cluster stacks plan`, lists each release with the revision, chart and version it runs, and asks first. Nothing on the cluster changes: no upgrade runs and nothing restarts. The next change to the add-on is Ankra's first upgrade of it. Secret values among a release's values go to the organisation's secrets, not to Git. `--yes` skips the question and needs `--plan-digest`, the plan you reviewed: when something has changed since, nothing is taken over and it exits 8. It needs `kubernetes.read` and `stacks.write` on the cluster, and for a release that holds secret values `kubernetes.secrets_reveal` and `variables.write`.
+
+### Fixed
+
 - **The `ankra-cicd` skill names the right account to ask for a fix on a pull request.** It said to mention `@ankra`, which is somebody else's GitHub account and gets no answer. Mention `@ankraai`.
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
 
 ## v0.122.0 - 2026-12-24
 
@@ -28,10 +52,6 @@
 ### Fixed
 
 - **`os-patches` help describes the update hold as it now works.** Ankra holds the network-restarting packages on every host it builds, advisory clusters included; the help said the hold only applied to automatic clusters.
-
-### Fixed
-
-- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
 
 ## v0.120.0 - 2026-12-24
 
