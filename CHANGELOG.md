@@ -5,6 +5,7 @@
 ### Added
 
 - **`ankra pages domains primary` chooses the custom domain a site's visitors land at.** `ankra pages domains primary <site> <hostname>` sends the visitors of the site's other addresses to the same path at that hostname while it serves the site; without a hostname it shows the choice, and `--clear` takes it away. A hostname that does not serve the site yet is refused with exit 9. Custom domains are not open on Ankra yet, and choosing one is refused until they are.
+- **`ankra pipeline get` says when a step was handed back because its pod stalled.** When a step's pod waits for a node, or sits on a node without starting, for a few minutes, the agent hands the step back and Ankra queues it again without spending a retry, avoiding the node it stalled on. Each hand-back is a line under "Queueing", such as `go-lint: handed back after 3m: no node had 10Gi memory free; re-queued (hand-back 1)`, and `-o json` carries the step's `hand_backs`. Needs a platform and an agent that hand steps back; older ones print what they always did.
 - **`ankra pages domains list` and `verify` say where a hostname stands.** A hostname waits for DNS, points elsewhere, is used by another site, is getting a certificate, has none yet or is serving, with why and when Ankra looks again by itself. `verify` shows what it found where each record belongs, and exits 9 until the hostname serves the site, also with `-o json`.
 
 ### Changed
