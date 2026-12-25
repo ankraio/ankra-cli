@@ -4,9 +4,14 @@
 
 ### Added
 
-- **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
 - **`ankra pages domains primary` chooses the custom domain a site's visitors land at.** `ankra pages domains primary <site> <hostname>` sends the visitors of the site's other addresses to the same path at that hostname while it serves the site; without a hostname it shows the choice, and `--clear` takes it away. A hostname that does not serve the site yet is refused with exit 9.
 - **`ankra pages domains list` and `verify` say where a hostname stands.** A hostname waits for DNS, points elsewhere, is used by another site, is getting a certificate, has none yet or is serving, with why and when Ankra looks again by itself. `verify` shows what it found where each record belongs, and exits 9 until the hostname serves the site, also with `-o json`.
+
+## v0.124.0 - 2026-12-25
+
+### Added
+
+- **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
 
 - **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** It lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media, frames or other files to your visitors. Ankra reads the pages and stylesheets of a version in the background, usually within a few minutes of an alias serving it. When nothing is known about a version's links, or some pages could not be read, the command says so. `--alias` and `--deployment` look at another version. It only informs: nothing is held back and no site is changed.
 
