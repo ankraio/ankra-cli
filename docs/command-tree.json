@@ -97,6 +97,7 @@
     "ankra alerts rules enable",
     "ankra alerts rules get",
     "ankra alerts rules list",
+    "ankra alerts rules test",
     "ankra alerts rules update",
     "ankra alerts triggers acknowledge",
     "ankra alerts triggers list",

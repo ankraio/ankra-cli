@@ -1,9 +1,13 @@
 package client
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	neturl "net/url"
 	"strconv"
+	"time"
 )
 
 // alertRulesBasePath is the bearer surface of the organisation's alert
@@ -52,6 +56,43 @@ type AlertRuleDetail struct {
 type AlertRuleDeleteResult struct {
 	Success bool   `json:"success" yaml:"success"`
 	Message string `json:"message" yaml:"message"`
+}
+
+// AlertRuleTestOutcome is what one place answered to a test of an alert.
+// Success is the place taking the message (an HTTP answer from 200 to 299):
+// it never says a person saw it. StatusCode is nil when the place gave no
+// HTTP answer, and Error then says why.
+type AlertRuleTestOutcome struct {
+	DestinationID   string  `json:"webhook_id" yaml:"webhook_id"`
+	DestinationName string  `json:"webhook_name" yaml:"webhook_name"`
+	Success         bool    `json:"success" yaml:"success"`
+	StatusCode      *int    `json:"status_code" yaml:"status_code"`
+	Error           *string `json:"error" yaml:"error"`
+}
+
+// AlertRuleTestSkipped is a place linked to the alert that the test was not
+// sent to. Reason is a fixed code; "disabled" is a place that is switched
+// off.
+type AlertRuleTestSkipped struct {
+	DestinationID   string `json:"webhook_id" yaml:"webhook_id"`
+	DestinationName string `json:"webhook_name" yaml:"webhook_name"`
+	Reason          string `json:"reason" yaml:"reason"`
+}
+
+// AlertRuleTestResult is the POST /api/v1/org/alerts/alerts/{alert_id}/test
+// body. Results holds one row for each place the test was sent to, Skipped
+// one for each place it was not. Recorded is nil from a platform that keeps
+// no tests; otherwise it says whether this one was kept as the alert's last
+// test.
+type AlertRuleTestResult struct {
+	Success             bool                   `json:"success" yaml:"success"`
+	Message             string                 `json:"message" yaml:"message"`
+	NotificationsSent   int                    `json:"notifications_sent" yaml:"notifications_sent"`
+	NotificationsFailed int                    `json:"notifications_failed" yaml:"notifications_failed"`
+	Errors              []string               `json:"errors" yaml:"errors"`
+	Results             []AlertRuleTestOutcome `json:"results" yaml:"results"`
+	Skipped             []AlertRuleTestSkipped `json:"skipped" yaml:"skipped"`
+	Recorded            *bool                  `json:"recorded,omitempty" yaml:"recorded,omitempty"`
 }
 
 // ListAlertRulesOptions narrows the alert listing. Enabled nil lists both
@@ -140,6 +181,64 @@ func (c *Client) DeleteAlertRule(alertID string) (*AlertRuleDeleteResult, error)
 		return nil, deleteError
 	}
 	return &result, nil
+}
+
+// alertRuleTestTimeout bounds one test of an alert. The platform sends to
+// the places one after the other and waits up to ten seconds for each, so a
+// test can outlast the shared client's 30s wait for response headers.
+const alertRuleTestTimeout = 2 * time.Minute
+
+// AlertRuleTestUnconfirmedError is a test of an alert whose answer never
+// came, came as a server error, or could not be read. The request may have
+// reached the platform, so the test may or may not have been sent: it is
+// never read as "not sent". Cause is what went wrong.
+type AlertRuleTestUnconfirmedError struct {
+	Cause error
+}
+
+func (unconfirmed *AlertRuleTestUnconfirmedError) Error() string {
+	return fmt.Sprintf("the result of the alert test could not be confirmed: %v", unconfirmed.Cause)
+}
+
+func (unconfirmed *AlertRuleTestUnconfirmedError) Unwrap() error {
+	return unconfirmed.Cause
+}
+
+// TestAlertRule sends a test notification of one alert to every place the
+// alert sends to. These are real messages. A place that did not accept the
+// test is reported inside the result, not as an error. It needs
+// alerts.manage.
+//
+// The request is sent once: the client retries only bodyless reads. A
+// refusal the platform answers before it sends anything (a 4xx) is returned
+// as it is. Every other failure is an AlertRuleTestUnconfirmedError.
+func (c *Client) TestAlertRule(ctx context.Context, alertID string) (*AlertRuleTestResult, error) {
+	boundedContext, cancel := context.WithTimeout(ctx, alertRuleTestTimeout)
+	defer cancel()
+	var result AlertRuleTestResult
+	testError := c.sendJSONSlow(boundedContext, http.MethodPost, c.alertRuleURL(alertID)+"/test", map[string]any{}, &result)
+	if testError == nil {
+		return &result, nil
+	}
+	if alertRuleTestWasRefused(testError) {
+		return nil, testError
+	}
+	return nil, &AlertRuleTestUnconfirmedError{Cause: testError}
+}
+
+// alertRuleTestWasRefused reports whether testError is an answer that came
+// before anything was sent: the platform's own refusal with a status under
+// 500, or a request this client refused to send at all.
+func alertRuleTestWasRefused(testError error) bool {
+	var unexpected *UnexpectedResponseError
+	if errors.As(testError, &unexpected) {
+		return unexpected.StatusCode < http.StatusInternalServerError
+	}
+	var denied *PermissionDeniedError
+	var restricted *BillingRestrictedError
+	var unsafePath *UnsafeRequestPathError
+	return errors.Is(testError, ErrUnauthorized) || errors.As(testError, &denied) ||
+		errors.As(testError, &restricted) || errors.As(testError, &unsafePath)
 }
 
 // SetAlertRuleEnabled mutes (false) or re-enables (true) an alert. Muting

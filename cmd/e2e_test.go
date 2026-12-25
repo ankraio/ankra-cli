@@ -4556,6 +4556,10 @@ func (m baseMock) DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error) {
 	return nil, errors.New("not implemented")
 }
