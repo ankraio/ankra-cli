@@ -57,14 +57,14 @@ argument, where it would land in shell history and the process list.
 
 Setting access needs the permission to deploy the site, and so does
 --reveal.`,
-	Example: `  ankra pages access docs
-  ankra pages access docs organisation
-  ankra pages access docs public --previews organisation
-  ankra pages access docs named
-  ankra pages access docs password
-  ankra pages access docs password --rotate
-  printf '%s' "$SITE_PASSWORD" | ankra pages access docs password --password-stdin
-  ankra pages access docs --reveal`,
+	Example: `  ankra pages access handbook
+  ankra pages access handbook organisation
+  ankra pages access handbook public --previews organisation
+  ankra pages access handbook named
+  ankra pages access handbook password
+  ankra pages access handbook password --rotate
+  printf '%s' "$SITE_PASSWORD" | ankra pages access handbook password --password-stdin
+  ankra pages access handbook --reveal`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: runPagesAccess,
 }
@@ -74,6 +74,9 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		return formatError
 	}
 	siteName := args[0]
+	if validationError := pages.ValidateSiteName(siteName); validationError != nil {
+		return withExitCode(exitUsage, validationError)
+	}
 	mode := ""
 	if len(args) == 2 {
 		parsed, parseError := pages.ParseSiteAccessMode(args[1])

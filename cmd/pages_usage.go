@@ -30,6 +30,9 @@ edge on the platform reports what it serves, they show as unknown, which is
 not zero. The figures are read from a replica, so a deploy or a delete can
 take a moment to show.
 
+What a site serves while it is limited to named people is left out, also after
+it is opened to others: the figure would say when one of them opened it.
+
 Usage is the whole organisation's, so a member or a token held to one project
 cannot read it.`,
 	Example: `  ankra pages usage
@@ -73,6 +76,9 @@ func renderPagesUsage(out io.Writer, usage *client.PagesUsage) {
 	writer.Render()
 	if usage.TransferBytes == nil {
 		_, _ = fmt.Fprintln(out, "Served bytes are unknown: no Pages edge on this platform reports what it serves.")
+	} else if leftOut := usage.TransferSitesLeftOut; leftOut != nil && *leftOut > 0 {
+		_, _ = fmt.Fprintf(out, "Served bytes leave out what a site serves while it is limited to named people. Limited now: %s.\n",
+			pluralCount(*leftOut, "site"))
 	}
 }
 

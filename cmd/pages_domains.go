@@ -20,10 +20,10 @@ var pagesDomainsCmd = &cobra.Command{
 	Long: `Serve a site at hostnames your organisation controls, beside its own
 address under the Pages domain.
 
-  ankra pages domains add docs www.example.com
-  ankra pages domains verify docs www.example.com
-  ankra pages domains list docs
-  ankra pages domains remove docs www.example.com
+  ankra pages domains add handbook www.example.com
+  ankra pages domains verify handbook www.example.com
+  ankra pages domains list handbook
+  ankra pages domains remove handbook www.example.com
 
 Adding a hostname claims it for the site and prints two DNS records to create
 at your DNS provider: a TXT record at _ankra-pages.<hostname> that proves your
@@ -46,8 +46,8 @@ var pagesDomainsListCmd = &cobra.Command{
 	Long: `List a site's custom domains: each one's status (pending until verify finds
 its records, verified once it serves the site), when it was added and
 verified, and what the last check found for a pending one.`,
-	Example: `  ankra pages domains list docs
-  ankra pages domains list docs -o json`,
+	Example: `  ankra pages domains list handbook
+  ankra pages domains list handbook -o json`,
 	Args: cobra.ExactArgs(1),
 	RunE: runPagesDomainsList,
 }
@@ -66,9 +66,9 @@ The hostname is pending and serves nothing until 'ankra pages domains verify'
 finds both records. Ankra never checks it by itself.
 
 A site holds at most 10 hostnames and an organisation 50, verified or not.`,
-	Example: `  ankra pages domains add docs www.example.com
-  ankra pages domains add docs example.com
-  ankra pages domains add docs www.example.com -o json`,
+	Example: `  ankra pages domains add handbook www.example.com
+  ankra pages domains add handbook example.com
+  ankra pages domains add handbook www.example.com -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesDomainsAdd,
 }
@@ -85,8 +85,8 @@ the check found and the records to create, and exits 9: nothing failed, the
 hostname waits for its DNS records. DNS changes can take a few minutes to
 appear; run verify again once they have. Ankra never checks by itself.
 Verifying a hostname that is already verified prints it as it is.`,
-	Example: `  ankra pages domains verify docs www.example.com
-  ankra pages domains verify docs www.example.com -o json`,
+	Example: `  ankra pages domains verify handbook www.example.com
+  ankra pages domains verify handbook www.example.com -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesDomainsVerify,
 }
@@ -100,8 +100,8 @@ delete them at your DNS provider too.
 
 The command asks first; --yes skips the question, and a run with no terminal
 needs it.`,
-	Example: `  ankra pages domains remove docs www.example.com
-  ankra pages domains remove docs www.example.com --yes`,
+	Example: `  ankra pages domains remove handbook www.example.com
+  ankra pages domains remove handbook www.example.com --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesDomainsRemove,
 }

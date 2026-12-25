@@ -1422,6 +1422,10 @@ func (m baseMock) ListPagesDeployments(ctx context.Context, siteName string, lim
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1463,6 +1467,14 @@ func (m baseMock) RollbackPagesAlias(ctx context.Context, siteName string, alias
 }
 
 func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
 	return nil, errors.New("not implemented")
 }
 

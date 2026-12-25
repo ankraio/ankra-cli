@@ -60,6 +60,9 @@ func runPagesNetworks(cmd *cobra.Command, args []string) error {
 		return formatError
 	}
 	siteName := args[0]
+	if validationError := pages.ValidateSiteName(siteName); validationError != nil {
+		return withExitCode(exitUsage, validationError)
+	}
 	entries := []string{}
 	for _, argument := range args[1:] {
 		for _, entry := range strings.Split(argument, ",") {

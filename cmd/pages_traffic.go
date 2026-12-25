@@ -46,9 +46,9 @@ or not shown, which is not zero.
 --csv writes the page views of every page on every day, to save or to open in
 a spreadsheet. -o json carries every day and longer lists.`,
 	Example: `  ankra pages traffic
-  ankra pages traffic docs
-  ankra pages traffic docs --days 90 -o json
-  ankra pages traffic docs --days 395 --csv > docs-page-views.csv`,
+  ankra pages traffic handbook
+  ankra pages traffic handbook --days 90 -o json
+  ankra pages traffic handbook --days 395 --csv > handbook-page-views.csv`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runPagesTraffic,
 }

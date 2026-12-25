@@ -35,8 +35,8 @@ type PagesSite struct {
 	Access *PagesSiteAccess `json:"access,omitempty" yaml:"access,omitempty"`
 	// Transfer is what the site served this month and last. Nil when the
 	// platform does not measure it (no Pages edge reports what it serves,
-	// or a platform older than per-site transfer), which means not known,
-	// never zero.
+	// or a platform older than per-site transfer), and for a site limited to
+	// named people, of which the platform tells nobody. Never zero.
 	Transfer *PagesSiteTransfer `json:"transfer,omitempty" yaml:"transfer,omitempty"`
 }
 
@@ -219,12 +219,52 @@ type PagesDeployment struct {
 	// Hold is why the deployment is held (PagesDeploymentHeld), or was before
 	// it was released; nil on one never held.
 	Hold *PagesHold `json:"hold,omitempty" yaml:"hold,omitempty"`
+	// LinkCheck is what the deployment's own pages link to and load. The
+	// deployments list sets it on a deployment the platform has read; nil
+	// means nothing is known about its links, not that they all work.
+	LinkCheck *PagesLinkCheck `json:"link_check,omitempty" yaml:"link_check,omitempty"`
+}
+
+// PagesLinkCheck is what the pages and stylesheets of a deployment link to and
+// load, read from the files as they are stored.
+type PagesLinkCheck struct {
+	CheckedAt     string `json:"checked_at" yaml:"checked_at"`
+	ReadFileCount int    `json:"read_file_count" yaml:"read_file_count"`
+	// UnreadFileCount is how many pages and stylesheets were not read whole.
+	// Only when it is 0 is what was found all there is.
+	UnreadFileCount int `json:"unread_file_count" yaml:"unread_file_count"`
+	BrokenLinkCount int `json:"broken_link_count" yaml:"broken_link_count"`
+	// BrokenLinks are at most 50 of BrokenLinkCount.
+	BrokenLinks      []PagesBrokenLink `json:"broken_links" yaml:"broken_links"`
+	OutsideHostCount int               `json:"outside_host_count" yaml:"outside_host_count"`
+	// OutsideHosts are at most 50 of OutsideHostCount.
+	OutsideHosts []PagesOutsideHost `json:"outside_hosts" yaml:"outside_hosts"`
+}
+
+// PagesBrokenLink is a path of the site that its own files name and that
+// answers no page or file.
+type PagesBrokenLink struct {
+	Path string `json:"path" yaml:"path"`
+	// Page is the first file, by path, that names it.
+	Page string `json:"page" yaml:"page"`
+	// PageCount is how many files name it.
+	PageCount int `json:"page_count" yaml:"page_count"`
+}
+
+// PagesOutsideHost is another host a deployment's pages load files from.
+type PagesOutsideHost struct {
+	Host string `json:"host" yaml:"host"`
+	// Loads are the kinds of file: fonts, frames, images, media, scripts,
+	// styles or other.
+	Loads []string `json:"loads" yaml:"loads"`
 }
 
 // PagesDeploymentList is a site's newest deployments, newest first.
 type PagesDeploymentList struct {
 	RawDocument `json:"-" yaml:"-"`
 	Items       []PagesDeployment `json:"items" yaml:"items"`
+	// NextCursor reads the next page; nil on the last one.
+	NextCursor *string `json:"next_cursor,omitempty" yaml:"next_cursor,omitempty"`
 }
 
 // PagesManifestFile is one file a manifest deploy declares.
@@ -315,6 +355,12 @@ type PagesUsage struct {
 	// TransferMonth as the edges have reported them so far: a lower bound.
 	// Nil when no edge can report transfer, which means not known, not zero.
 	TransferBytes *int64 `json:"transfer_bytes" yaml:"transfer_bytes"`
+	// TransferSitesLeftOut is how many sites are limited to named people,
+	// whose bytes TransferBytes leaves out. 0 does not say that nothing is
+	// left out: what a site served while it was limited stays out once it is
+	// opened. Nil when TransferBytes is, and on a platform that counts every
+	// site.
+	TransferSitesLeftOut *int `json:"transfer_sites_left_out,omitempty" yaml:"transfer_sites_left_out,omitempty"`
 	// SiteDomain is the domain sites are served under; empty while the
 	// platform has none configured.
 	SiteDomain string `json:"site_domain" yaml:"site_domain"`
@@ -609,9 +655,52 @@ func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
 // ListPagesDeployments answers the site's newest deployments, newest first.
 // A limit of 0 is the platform's default page size.
 func (c *Client) ListPagesDeployments(ctx context.Context, siteName string, limit int) (*PagesDeploymentList, error) {
-	target := c.pagesSiteURL(siteName) + "/deployments"
+	return c.listPagesDeployments(ctx, siteName, limit, "")
+}
+
+// The pages FindPagesDeployment reads at most, and how many deployments each
+// holds: the platform's largest page.
+const (
+	pagesFindPageLimit = 100
+	pagesFindPageSize  = 100
+)
+
+// FindPagesDeployment answers one deployment as the site's list has it,
+// however old it is, and nil when the site has no such deployment. A site
+// with more deployments than it reads is an error, never a nil.
+func (c *Client) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*PagesDeployment, error) {
+	cursor := ""
+	for range pagesFindPageLimit {
+		list, listError := c.listPagesDeployments(ctx, siteName, pagesFindPageSize, cursor)
+		if listError != nil {
+			return nil, listError
+		}
+		for index := range list.Items {
+			if strings.EqualFold(list.Items[index].ID, deploymentID) {
+				return &list.Items[index], nil
+			}
+		}
+		if list.NextCursor == nil || *list.NextCursor == "" {
+			return nil, nil
+		}
+		cursor = *list.NextCursor
+	}
+	return nil, fmt.Errorf("deployment %s is not among the newest %d of the site, and older ones were not read",
+		deploymentID, pagesFindPageLimit*pagesFindPageSize)
+}
+
+func (c *Client) listPagesDeployments(ctx context.Context, siteName string, limit int, cursor string) (*PagesDeploymentList,
+	error) {
+	query := neturl.Values{}
 	if limit > 0 {
-		target += "?limit=" + strconv.Itoa(limit)
+		query.Set("limit", strconv.Itoa(limit))
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	target := c.pagesSiteURL(siteName) + "/deployments"
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 	var out PagesDeploymentList
 	if requestError := c.doPagesJSON(ctx, http.MethodGet, target, nil, &out); requestError != nil {
