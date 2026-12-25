@@ -73,6 +73,8 @@ func renderPagesUsage(out io.Writer, usage *client.PagesUsage) {
 	writer.Render()
 	if usage.TransferBytes == nil {
 		_, _ = fmt.Fprintln(out, "Served bytes are unknown: no Pages edge on this platform reports what it serves.")
+	} else if leftOut := usage.TransferSitesLeftOut; leftOut != nil && *leftOut > 0 {
+		_, _ = fmt.Fprintf(out, "Served bytes leave out %s limited to named people.\n", pluralCount(*leftOut, "site"))
 	}
 }
 

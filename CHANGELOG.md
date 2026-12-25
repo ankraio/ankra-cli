@@ -6,10 +6,11 @@
 
 - **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
 
-- **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** Ankra reads the pages and stylesheets of each version a few minutes after it goes live. The command lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media or frames to your visitors. It says when a version has not been read yet, and when some pages could not be read. `--deployment` looks at another version. It only informs: nothing is held back and no site is changed.
+- **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** It lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media, frames or other files to your visitors. Ankra reads the pages and stylesheets of a version in the background, usually within a few minutes of an alias serving it. When nothing is known about a version's links, or some pages could not be read, the command says so. `--alias` and `--deployment` look at another version. It only informs: nothing is held back and no site is changed.
 
 ### Fixed
 
+- **`ankra pages list`, `get` and `usage` say when served bytes are left out on purpose.** The platform tells nobody what a site limited to named people served, since the figure would say when one of them opened it. Such a site read "not measured"; it now reads "not shown", and `usage` says how many sites the total leaves out.
 - **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.
 - **The help of every `ankra pages` command uses a site name you can have.** The examples named a site `docs`, which Ankra Pages keeps for itself, so a copied example answered that there is no such site.
 

@@ -332,6 +332,7 @@ type APIClient interface {
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error
 	ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error)
+	FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error)
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)

@@ -31,7 +31,8 @@ func TestPagesLinksShowsWhatTheLiveVersionLinksTo(t *testing.T) {
 		t.Fatal(runError)
 	}
 	want := "Site:          handbook\n" +
-		"Version:       " + live + " (live)\n" +
+		"Version:       " + live + "\n" +
+		"Served by:     production\n" +
 		"Read:          12 pages and stylesheets, 2026-12-28T10:00:00Z\n" +
 		"Not read:      1, so there may be more than is listed here\n" +
 		"Broken links:  3\n" +
@@ -50,39 +51,79 @@ func TestPagesLinksShowsWhatTheLiveVersionLinksTo(t *testing.T) {
 	}
 }
 
-// A version nobody has read is said to be unknown, never shown as one without
-// broken links, in the text and in the structured answer.
-func TestPagesLinksSaysWhenNothingIsKnown(t *testing.T) {
+// A version with nothing recorded is said to be unknown, and why, never shown
+// as one without broken links, in the text and in the structured answer.
+func TestPagesLinksSaysWhyNothingIsKnown(t *testing.T) {
 	fake, live, earlier := linksFake(t)
-	fake.CheckLinks("handbook", earlier, client.PagesLinkCheck{ReadFileCount: 1})
-	stdout, _, runError := runPages(t, fake, "", "links", "handbook")
-	if runError != nil || !strings.Contains(stdout, "Links:         not known") || strings.Contains(stdout, "Broken links") {
-		t.Errorf("text: %v\n%s", runError, stdout)
+	held := fake.AddDeployment("handbook", client.PagesDefaultAlias, client.PagesDeploymentHeld)
+	for _, example := range []struct{ deploymentID, says string }{
+		{live, "not known yet: Ankra reads a version in the background"},
+		{earlier, "none serves this one"},
+		{held, "the version is held"},
+	} {
+		stdout, _, runError := runPages(t, fake, "", "links", "handbook", "--deployment", example.deploymentID)
+		if runError != nil || !strings.Contains(stdout, example.says) || strings.Contains(stdout, "Broken links") {
+			t.Errorf("want %q: %v\n%s", example.says, runError, stdout)
+		}
 	}
-	stdout, _, runError = runPages(t, fake, "", "links", "handbook", "-o", "json")
+	stdout, _, runError := runPages(t, fake, "", "links", "handbook", "-o", "json")
 	var document map[string]any
 	decodeError := json.Unmarshal([]byte(stdout), &document)
 	check, isPresent := document["link_check"]
+	aliases, _ := document["aliases"].([]any)
 	if runError != nil || decodeError != nil || !isPresent || check != nil || document["deployment_id"] != live ||
-		document["is_live"] != true {
+		document["status"] != client.PagesDeploymentReady || len(aliases) != 1 || aliases[0] != "production" {
 		t.Errorf("json: %v, %v\n%s", runError, decodeError, stdout)
+	}
+}
+
+// Pages that were all too large to read are no site without broken links.
+func TestPagesLinksOfAVersionNoneOfWhosePagesCouldBeRead(t *testing.T) {
+	fake, live, _ := linksFake(t)
+	fake.CheckLinks("handbook", live, client.PagesLinkCheck{UnreadFileCount: 3})
+	stdout, _, runError := runPages(t, fake, "", "links", "handbook")
+	if runError != nil || !strings.Contains(stdout, "not known: none of its 3 could be read whole\n") ||
+		strings.Contains(stdout, "Broken links") || strings.Contains(stdout, "Other hosts") {
+		t.Errorf("%v\n%s", runError, stdout)
 	}
 }
 
 func TestPagesLinksLooksAtTheVersionNamed(t *testing.T) {
 	fake, _, earlier := linksFake(t)
 	fake.CheckLinks("handbook", earlier, client.PagesLinkCheck{ReadFileCount: 1})
-	stdout, _, runError := runPages(t, fake, "", "links", "handbook", "--deployment", strings.ToUpper(earlier))
-	if runError != nil || !strings.Contains(stdout, earlier+" (not live)\n") ||
-		!strings.Contains(stdout, "Read:          1 page or stylesheet,") || !strings.Contains(stdout, "Broken links:  0\n") {
+	fake.PointAlias("handbook", "preview", earlier)
+	for _, arguments := range [][]string{{"--deployment", strings.ToUpper(earlier)}, {"--alias", "preview"}} {
+		stdout, _, runError := runPages(t, fake, "", append([]string{"links", "handbook"}, arguments...)...)
+		if runError != nil || !strings.Contains(stdout, "Version:       "+earlier+"\nServed by:     preview\n") ||
+			!strings.Contains(stdout, "Read:          1 page or stylesheet,") || !strings.Contains(stdout, "Broken links:  0\n") {
+			t.Errorf("%v: %v\n%s", arguments, runError, stdout)
+		}
+	}
+	for code, refused := range map[int][][]string{
+		exitNotFound: {{"--deployment", "00000000-0000-0000-0000-000000000000"}, {"--alias", "nowhere"}},
+		exitUsage:    {{"--deployment", ""}, {"--alias", ""}, {"--alias", "preview", "--deployment", earlier}},
+	} {
+		for _, arguments := range refused {
+			if _, _, runError := runPages(t, fake, "", append([]string{"links", "handbook"}, arguments...)...); exitCodeFor(runError) != code {
+				t.Errorf("%v: %v, want exit %d", arguments, runError, code)
+			}
+		}
+	}
+}
+
+// Production's version is found however many previews were deployed after it.
+func TestPagesLinksFindsAVersionPastTheFirstPage(t *testing.T) {
+	fake, live, _ := linksFake(t)
+	fake.CheckLinks("handbook", live, client.PagesLinkCheck{ReadFileCount: 2})
+	for range 230 {
+		fake.AddDeployment("handbook", "preview", client.PagesDeploymentReady)
+	}
+	stdout, _, runError := runPages(t, fake, "", "links", "handbook")
+	if runError != nil || !strings.Contains(stdout, live) || !strings.Contains(stdout, "Read:          2 pages") {
 		t.Errorf("%v\n%s", runError, stdout)
 	}
-	_, _, runError = runPages(t, fake, "", "links", "handbook", "--deployment", "00000000-0000-0000-0000-000000000000")
-	if exitCodeFor(runError) != exitNotFound || !strings.Contains(runError.Error(), "not among the newest") {
-		t.Errorf("a version that is not listed: %v", runError)
-	}
-	if _, _, runError = runPages(t, fake, "", "links", "handbook", "--deployment", ""); exitCodeFor(runError) != exitUsage {
-		t.Errorf("an empty id: %v", runError)
+	if _, _, runError = runPages(t, fake, "", "links", "handbook", "--deployment", "none"); exitCodeFor(runError) != exitNotFound {
+		t.Errorf("a version the site never had: %v", runError)
 	}
 }
 
@@ -90,8 +131,13 @@ func TestPagesLinksOfASiteWithNothingLive(t *testing.T) {
 	fake := pagestest.New(t)
 	fake.AddSite("handbook")
 	stdout, _, runError := runPages(t, fake, "", "links", "handbook")
-	if runError != nil || !strings.Contains(stdout, "none is live yet") {
+	if runError != nil || !strings.Contains(stdout, "the alias production serves none yet") || strings.Contains(stdout, "--alias") {
 		t.Errorf("%v\n%s", runError, stdout)
+	}
+	fake.PointAlias("handbook", "preview", fake.AddDeployment("handbook", "preview", client.PagesDeploymentReady))
+	stdout, _, runError = runPages(t, fake, "", "links", "handbook")
+	if runError != nil || !strings.Contains(stdout, "--alias looks at another one, such as preview") {
+		t.Errorf("only a preview: %v\n%s", runError, stdout)
 	}
 	if _, _, runError = runPages(t, fake, "", "links", "nowhere"); exitCodeFor(runError) != exitNotFound {
 		t.Errorf("a site that does not exist: %v", runError)

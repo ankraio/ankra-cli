@@ -35,8 +35,8 @@ type PagesSite struct {
 	Access *PagesSiteAccess `json:"access,omitempty" yaml:"access,omitempty"`
 	// Transfer is what the site served this month and last. Nil when the
 	// platform does not measure it (no Pages edge reports what it serves,
-	// or a platform older than per-site transfer), which means not known,
-	// never zero.
+	// or a platform older than per-site transfer), and for a site limited to
+	// named people, of which the platform tells nobody. Never zero.
 	Transfer *PagesSiteTransfer `json:"transfer,omitempty" yaml:"transfer,omitempty"`
 }
 
@@ -263,6 +263,8 @@ type PagesOutsideHost struct {
 type PagesDeploymentList struct {
 	RawDocument `json:"-" yaml:"-"`
 	Items       []PagesDeployment `json:"items" yaml:"items"`
+	// NextCursor reads the next page; nil on the last one.
+	NextCursor *string `json:"next_cursor,omitempty" yaml:"next_cursor,omitempty"`
 }
 
 // PagesManifestFile is one file a manifest deploy declares.
@@ -353,6 +355,10 @@ type PagesUsage struct {
 	// TransferMonth as the edges have reported them so far: a lower bound.
 	// Nil when no edge can report transfer, which means not known, not zero.
 	TransferBytes *int64 `json:"transfer_bytes" yaml:"transfer_bytes"`
+	// TransferSitesLeftOut is how many sites are limited to named people,
+	// whose bytes TransferBytes leaves out. Nil when TransferBytes is, and on
+	// a platform that counts every site.
+	TransferSitesLeftOut *int `json:"transfer_sites_left_out,omitempty" yaml:"transfer_sites_left_out,omitempty"`
 	// SiteDomain is the domain sites are served under; empty while the
 	// platform has none configured.
 	SiteDomain string `json:"site_domain" yaml:"site_domain"`
@@ -647,9 +653,52 @@ func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
 // ListPagesDeployments answers the site's newest deployments, newest first.
 // A limit of 0 is the platform's default page size.
 func (c *Client) ListPagesDeployments(ctx context.Context, siteName string, limit int) (*PagesDeploymentList, error) {
-	target := c.pagesSiteURL(siteName) + "/deployments"
+	return c.listPagesDeployments(ctx, siteName, limit, "")
+}
+
+// The pages FindPagesDeployment reads at most, and how many deployments each
+// holds: the platform's largest page.
+const (
+	pagesFindPageLimit = 100
+	pagesFindPageSize  = 100
+)
+
+// FindPagesDeployment answers one deployment as the site's list has it,
+// however old it is, and nil when the site has no such deployment. A site
+// with more deployments than it reads is an error, never a nil.
+func (c *Client) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*PagesDeployment, error) {
+	cursor := ""
+	for range pagesFindPageLimit {
+		list, listError := c.listPagesDeployments(ctx, siteName, pagesFindPageSize, cursor)
+		if listError != nil {
+			return nil, listError
+		}
+		for index := range list.Items {
+			if strings.EqualFold(list.Items[index].ID, deploymentID) {
+				return &list.Items[index], nil
+			}
+		}
+		if list.NextCursor == nil || *list.NextCursor == "" {
+			return nil, nil
+		}
+		cursor = *list.NextCursor
+	}
+	return nil, fmt.Errorf("deployment %s is not among the newest %d of the site, and older ones were not read",
+		deploymentID, pagesFindPageLimit*pagesFindPageSize)
+}
+
+func (c *Client) listPagesDeployments(ctx context.Context, siteName string, limit int, cursor string) (*PagesDeploymentList,
+	error) {
+	query := neturl.Values{}
 	if limit > 0 {
-		target += "?limit=" + strconv.Itoa(limit)
+		query.Set("limit", strconv.Itoa(limit))
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	target := c.pagesSiteURL(siteName) + "/deployments"
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 	var out PagesDeploymentList
 	if requestError := c.doPagesJSON(ctx, http.MethodGet, target, nil, &out); requestError != nil {

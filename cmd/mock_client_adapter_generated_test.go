@@ -2708,6 +2708,14 @@ func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string
 	}
 	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
 }
+func (m mockClientAdapter) FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FindPagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FindPagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
 		FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error)

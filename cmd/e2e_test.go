@@ -1422,6 +1422,10 @@ func (m baseMock) ListPagesDeployments(ctx context.Context, siteName string, lim
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error) {
 	return nil, errors.New("not implemented")
 }
