@@ -252,17 +252,15 @@ const everyStackTaken = `{"plan_digest":"sha256:reviewed","stacks":[{"stack":"sh
 	"secrets_stored":1,"commit_url":"https://git.example.com/commit/1","warnings":["Self-healing is off."]}],
 	"stays_outside":[{"kind":"Namespace","name":"shop"},{"kind":"ConfigMap","namespace":"shop","name":"flags"}]}`
 
-// TestClusterStacksTakeOverIsHiddenWhileItIsClosedToCustomers pins that help
-// and the command tree do not offer what the platform refuses nearly
-// everyone. The change that opens take_over_helm_releases lists the command
-// and turns this round (ankra-ekcw03).
-func TestClusterStacksTakeOverIsHiddenWhileItIsClosedToCustomers(t *testing.T) {
-	if !clusterStacksTakeOverCmd.Hidden {
-		t.Error("ankra cluster stacks take-over is hidden while take_over_helm_releases is closed to customers")
+// TestClusterStacksTakeOverIsFoundFromThePlanAndThePreview pins that help lists
+// the three commands and that the two reads lead to the take-over.
+func TestClusterStacksTakeOverIsFoundFromThePlanAndThePreview(t *testing.T) {
+	if clusterStacksTakeOverCmd.Hidden {
+		t.Error("ankra cluster stacks take-over is for every organisation and is listed in help")
 	}
-	for _, listed := range []*cobra.Command{clusterStacksPlanCmd, clusterHelmUpgradePreviewCmd} {
-		if listed.Hidden || strings.Contains(listed.Long, "take-over") {
-			t.Errorf("%s is for every organisation and does not point to a hidden command", listed.CommandPath())
+	for _, read := range []*cobra.Command{clusterStacksPlanCmd, clusterHelmUpgradePreviewCmd} {
+		if read.Hidden || !strings.Contains(read.Long, "take-over") {
+			t.Errorf("%s is listed and leads to the take-over", read.CommandPath())
 		}
 	}
 }
