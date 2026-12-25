@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.124.1 - 2026-12-25
+
 ### Fixed
 
 - **`ankra onboard` keeps `--no-agent-setup` and `--no-playground` in every rerun it names.** The sign-in link's `next_command`, the expired link and the organisation step dropped them, so a coding agent that left out the assistant setup was told to run a command that offered the skills and the MCP server after all.
