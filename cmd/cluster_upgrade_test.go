@@ -184,3 +184,56 @@ func TestUpgradeFunctionForKind_SupportedKinds(t *testing.T) {
 		}
 	}
 }
+
+func resetClusterUpgradeFlags(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		clusterUpgradeForce = false
+		for _, name := range []string{"force", "yes"} {
+			flag := clusterUpgradeCmd.Flags().Lookup(name)
+			_ = flag.Value.Set("false")
+			flag.Changed = false
+		}
+	})
+}
+
+func TestClusterUpgradeAcceptsYesAndChangesNothing(t *testing.T) {
+	const clusterID = "0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+	mock := &clusterUpgradeMock{
+		cluster: client.ClusterListItem{ID: clusterID, Name: "demo", Kind: "hetzner"},
+	}
+	setMockClient(t, mock)
+	resetClusterUpgradeFlags(t)
+
+	captureStdout(t, func() {
+		if _, executeError := executeCommand("cluster", "upgrade", clusterID, "v1.33.2", "--yes"); executeError != nil {
+			t.Fatalf("--yes must be accepted: %v", executeError)
+		}
+	})
+
+	want := k8sUpgradeCall{ClusterID: clusterID, TargetVersion: "v1.33.2", Force: false}
+	if len(mock.hetznerCalls) != 1 || mock.hetznerCalls[0] != want {
+		t.Errorf("upgrade calls = %+v, want one %+v: --yes is not --force", mock.hetznerCalls, want)
+	}
+}
+
+func TestClusterUpgradeYesDoesNotGoPastABlockingPreflight(t *testing.T) {
+	mock := newUpgradePreflightMock(blockedPreflightReport(true))
+	setMockClient(t, mock)
+	resetClusterUpgradeFlags(t)
+
+	_, executeError := executeCommand("cluster", "upgrade", upgradePreflightClusterID, "v1.35.9", "--yes")
+	if got := exitCodeFor(executeError); got != exitBlocked {
+		t.Fatalf("exit code = %d (%v), want %d", got, executeError, exitBlocked)
+	}
+	if len(mock.hetznerCalls) != 0 {
+		t.Errorf("a blocked preflight must upgrade nothing, got %+v", mock.hetznerCalls)
+	}
+}
+
+func TestClusterUpgradeHelpSaysYesDoesNotAsk(t *testing.T) {
+	usage := clusterUpgradeCmd.Flags().Lookup("yes").Usage
+	if !strings.Contains(usage, "accepted for scripts; this command does not ask") {
+		t.Errorf("--yes usage = %q, want it to say the command does not ask", usage)
+	}
+}

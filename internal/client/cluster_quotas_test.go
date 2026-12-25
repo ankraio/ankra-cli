@@ -9,8 +9,10 @@ import (
 
 func TestGetAnkraCloudQuotasDecodesTheReport(t *testing.T) {
 	testClient := newTestClient(t, func(responseWriter http.ResponseWriter, request *http.Request) {
-		if request.Method != http.MethodGet || request.URL.Path != "/api/v1/clusters/ankracloud/cluster-1/quotas" {
-			t.Errorf("request = %s %s, want GET the cluster's quotas", request.Method, request.URL.Path)
+		if request.Method != http.MethodGet || request.URL.Path != "/api/v1/clusters/ankracloud/cluster-1/quotas" ||
+			request.URL.Query().Get("measurement_version") != "1" {
+			t.Errorf("request = %s %s?%s, want GET the cluster's quotas, measurement version 1",
+				request.Method, request.URL.Path, request.URL.RawQuery)
 		}
 		jsonResponse(t, responseWriter, http.StatusOK, map[string]any{
 			"provider":       "ankracloud",

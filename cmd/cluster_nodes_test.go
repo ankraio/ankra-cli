@@ -254,7 +254,7 @@ func TestClusterNodesListJSONPassesTheNodeFieldsThrough(t *testing.T) {
 	var decoded struct {
 		Nodes []map[string]any `json:"nodes"`
 	}
-	if decodeError := json.Unmarshal([]byte(output), &decoded); decodeError != nil {
+	if decodeError := json.Unmarshal([]byte(withoutDeprecationNotice(output)), &decoded); decodeError != nil {
 		t.Fatalf("structured output is not JSON: %v\n%s", decodeError, output)
 	}
 	if len(decoded.Nodes) != 1 {

@@ -86,8 +86,10 @@ func optionalCredentialQuery(credentialID string) url.Values {
 // Ankra Cloud account a credential reaches: the organisation's built-in one
 // when credentialID is empty.
 func (c *Client) GetAnkraCloudAccountQuotas(credentialID string) (*ClusterQuotaReport, error) {
+	query := optionalCredentialQuery(credentialID)
+	query.Set("measurement_version", quotaMeasurementVersion)
 	var report ClusterQuotaReport
-	if getError := c.getJSON(c.ankraCloudAccountURL(ankraCloudAccountQuotasPath, optionalCredentialQuery(credentialID)), &report); getError != nil {
+	if getError := c.sendJSON(http.MethodGet, c.ankraCloudAccountURL(ankraCloudAccountQuotasPath, query), nil, &report); getError != nil {
 		return nil, getError
 	}
 	return &report, nil

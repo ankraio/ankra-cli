@@ -79,8 +79,8 @@ func renderSecurityWorkloads(cmd *cobra.Command, list *client.SecurityWorkloadLi
 	}
 	_, _ = fmt.Fprintln(out)
 	if list.Scanner.Status != "" && list.Scanner.Status != "fresh" {
-		_, _ = fmt.Fprintf(out, "Scanner coverage is %s: %d stale · %d unscanned clusters in scope.\n",
-			list.Scanner.Status, list.Scanner.StaleClusters, list.Scanner.UnscannedClusters)
+		_, _ = fmt.Fprintf(out, "Scanner coverage is %s: %d stale · %s%d unscanned clusters in scope.\n",
+			list.Scanner.Status, list.Scanner.StaleClusters, scannerUnknownCount(list.Scanner.UnknownClusters), list.Scanner.UnscannedClusters)
 	}
 }
 

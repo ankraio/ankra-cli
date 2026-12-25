@@ -16,8 +16,17 @@ func markDeprecatedForGenericVerb(replacement string, cmds ...*cobra.Command) {
 	notice := fmt.Sprintf("use `%s` instead; the cloud provider is detected automatically.", replacement)
 	for _, command := range cmds {
 		command.Deprecated = notice
+		if command.Annotations == nil {
+			command.Annotations = map[string]string{}
+		}
+		command.Annotations[genericReplacementAnnotation] = replacement
 	}
 }
+
+// genericReplacementAnnotation holds the usage line of the generic command a
+// deprecated provider-specific one points at, so a message that would name
+// the deprecated command can name its replacement instead.
+const genericReplacementAnnotation = "ankra/generic-replacement"
 
 // deprecateAndForward registers, under parent, a hidden command at the old
 // spelling that forwards every invocation to newPath (a space-separated

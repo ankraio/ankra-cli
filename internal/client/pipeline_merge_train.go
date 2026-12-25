@@ -55,6 +55,16 @@ import (
 // train's first pass in auto. nil is a platform that predates them, which is
 // "not reported", never "off".
 //
+// FrontCarPriority is "on" or "off" (cluster ankra-rctc5p.68): on, the car
+// that can merge next may run more steps at once and the cars' steps are
+// dispatched in train order. Empty is a platform that predates it, which is
+// "not reported", never "off".
+//
+// BatchWhenCongested is "on" or "off" (cluster ankra-8tks8v.20): on, while the
+// organisation's CI queue is long, auto-admit boards a ready pull request
+// before its own run passed and lets its car run be its test. Empty is a
+// platform that predates it, which is "not reported", never "off".
+//
 // SideLanes is how many suspects of a failed car run the train tests alone at
 // once on the base branch head, beside the train (cluster ankra-8tks8v.2): 0
 // is no side lane, and a failed batch is split in two as before. nil is a
@@ -89,6 +99,11 @@ import (
 // ankra-ld8mcv.8): what auto-admit does with a pull request whose own run
 // passed more than 24 hours ago. Empty is a platform that predates the rule,
 // where such a pull request is held.
+//
+// IsolateFailures is one of PipelineMergeTrainIsolateFailuresModes (cluster
+// ankra-rctc5p.42): what the train does with the cars built behind a car that
+// failed on its own work. Empty is a platform that predates the setting, where
+// they are always rebuilt behind the cars that remain.
 type PipelineMergeTrainSettings struct {
 	Enabled                          bool                                    `json:"enabled"`
 	MaxCars                          int                                     `json:"max_cars"`
@@ -101,6 +116,8 @@ type PipelineMergeTrainSettings struct {
 	InfrastructureRecovery           *bool                                   `json:"infrastructure_recovery,omitempty" yaml:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun                   *bool                                   `json:"trusted_head_run,omitempty" yaml:"trusted_head_run,omitempty"`
 	TreeVerifiedCars                 *bool                                   `json:"tree_verified_cars,omitempty" yaml:"tree_verified_cars,omitempty"`
+	RedMainMode                      *bool                                   `json:"red_main_mode,omitempty" yaml:"red_main_mode,omitempty"`
+	FrontCarPriority                 string                                  `json:"front_car_priority,omitempty" yaml:"front_car_priority,omitempty"`
 	SideLanes                        *int                                    `json:"side_lanes,omitempty" yaml:"side_lanes,omitempty"`
 	MaxCarsAuto                      *bool                                   `json:"max_cars_auto,omitempty" yaml:"max_cars_auto,omitempty"`
 	MaxCarsReason                    *string                                 `json:"max_cars_reason,omitempty" yaml:"max_cars_reason,omitempty"`
@@ -115,6 +132,8 @@ type PipelineMergeTrainSettings struct {
 	ParallelCarsAuto                 *bool                                   `json:"parallel_cars_auto,omitempty" yaml:"parallel_cars_auto,omitempty"`
 	ParallelCarsCeiling              *int                                    `json:"parallel_cars_ceiling,omitempty" yaml:"parallel_cars_ceiling,omitempty"`
 	ParallelCarsDecision             *PipelineMergeTrainParallelCarsDecision `json:"parallel_cars_decision,omitempty" yaml:"parallel_cars_decision,omitempty"`
+	BatchWhenCongested               string                                  `json:"batch_when_congested,omitempty" yaml:"batch_when_congested,omitempty"`
+	IsolateFailures                  string                                  `json:"isolate_failures,omitempty" yaml:"isolate_failures,omitempty"`
 }
 
 // PipelineMergeTrainParallelCarsDecision is the number of batches a train in
@@ -192,6 +211,22 @@ const (
 // first, which is also the order help text and refusals name them.
 var PipelineMergeTrainStaleGreenRules = []string{PipelineMergeTrainStaleGreenHold, PipelineMergeTrainStaleGreenAdmit}
 
+// The isolate_failures modes. off rebuilds the cars behind a car that failed on
+// its own work behind the cars that remain (every repository's default).
+// shadow does the same and records what on would have done. on tests each car
+// whose pull request changes none of the failed pull requests' files alone on
+// the base branch head instead.
+const (
+	PipelineMergeTrainIsolateFailuresOff    = "off"
+	PipelineMergeTrainIsolateFailuresShadow = "shadow"
+	PipelineMergeTrainIsolateFailuresOn     = "on"
+)
+
+// PipelineMergeTrainIsolateFailuresModes lists the isolate_failures modes, the
+// default first, which is also the order help text and refusals name them.
+var PipelineMergeTrainIsolateFailuresModes = []string{PipelineMergeTrainIsolateFailuresOff,
+	PipelineMergeTrainIsolateFailuresShadow, PipelineMergeTrainIsolateFailuresOn}
+
 // PipelineMergeTrainEntry is one pull request in, or recently out of, a
 // train. The car fields are null until the train built a car for it.
 type PipelineMergeTrainEntry struct {
@@ -229,6 +264,9 @@ type PipelineMergeTrainEntry struct {
 	StartedAt               *string `json:"started_at"`
 	FinishedAt              *string `json:"finished_at"`
 	UpdatedAt               string  `json:"updated_at"`
+	// BoardedWithoutOwnRun says why auto-admit boarded the entry before its own
+	// run passed (cluster ankra-8tks8v.20), null for every other entry.
+	BoardedWithoutOwnRun *string `json:"boarded_without_own_run,omitempty"`
 }
 
 // PipelineMergeTrainAdmissionDecision is one auto-admit decision about a
@@ -251,6 +289,55 @@ type PipelineMergeTrain struct {
 	Entries            []PipelineMergeTrainEntry             `json:"entries"`
 	Recent             []PipelineMergeTrainEntry             `json:"recent"`
 	AutoAdmitDecisions []PipelineMergeTrainAdmissionDecision `json:"auto_admit_decisions,omitempty"`
+	// Main is the base branch as red main mode last read it; nil from a
+	// platform that predates red main mode.
+	Main *PipelineMergeTrainMain `json:"main,omitempty" yaml:"main,omitempty"`
+	// FrontCar is the car the platform dispatches first under front car
+	// priority; nil while the setting is off, while no car has a run going,
+	// and from a platform that predates it.
+	FrontCar *PipelineMergeTrainFrontCar `json:"front_car,omitempty" yaml:"front_car,omitempty"`
+}
+
+// PipelineMergeTrainFrontCar is the train's front car under front car
+// priority (cluster ankra-rctc5p.68): the car run dispatched first, the pull
+// request whose entry holds it (the head of its batch), the step cap it is
+// held to, whether that is above the cap every other car has, whether it is
+// front because it carries the fix of a red base branch, and the platform's
+// reason in sentences.
+type PipelineMergeTrainFrontCar struct {
+	PipelineRunID     string `json:"pipeline_run_id" yaml:"pipeline_run_id"`
+	RunNumber         int64  `json:"run_number" yaml:"run_number"`
+	PullRequestNumber int64  `json:"pull_request_number" yaml:"pull_request_number"`
+	StepCap           int    `json:"step_cap" yaml:"step_cap"`
+	IsStepCapRaised   bool   `json:"is_step_cap_raised" yaml:"is_step_cap_raised"`
+	IsMainFix         bool   `json:"is_main_fix" yaml:"is_main_fix"`
+	Reason            string `json:"reason" yaml:"reason"`
+}
+
+// PipelineMergeTrainMain is the base branch under red main mode: whether it
+// is red, since when, the first failing commit and pull request, the failing
+// steps and tests, how many entries wait for it, the queued pull requests
+// titled as its fix, and the platform's one-line summary while it is red.
+type PipelineMergeTrainMain struct {
+	IsRed                    bool                                `json:"is_red" yaml:"is_red"`
+	RedSince                 *string                             `json:"red_since" yaml:"red_since"`
+	CommitSHA                *string                             `json:"commit_sha" yaml:"commit_sha"`
+	PullRequestNumber        *int64                              `json:"pull_request_number" yaml:"pull_request_number"`
+	PipelineRunID            *string                             `json:"pipeline_run_id" yaml:"pipeline_run_id"`
+	FailingSteps             []string                            `json:"failing_steps" yaml:"failing_steps"`
+	FailingTests             []PipelineMergeTrainMainFailingTest `json:"failing_tests" yaml:"failing_tests"`
+	WaitingForMain           int                                 `json:"waiting_for_main" yaml:"waiting_for_main"`
+	FixCandidatePullRequests []int64                             `json:"fix_candidate_pull_requests" yaml:"fix_candidate_pull_requests"`
+	Summary                  *string                             `json:"summary" yaml:"summary"`
+	RecoveredAt              *string                             `json:"recovered_at" yaml:"recovered_at"`
+}
+
+// PipelineMergeTrainMainFailingTest is one test main's red run failed.
+type PipelineMergeTrainMainFailingTest struct {
+	Key     string  `json:"key" yaml:"key"`
+	StepKey *string `json:"step_key" yaml:"step_key"`
+	Name    *string `json:"name" yaml:"name"`
+	File    *string `json:"file" yaml:"file"`
 }
 
 // PipelineMergeTrainAuto is the value that puts max_cars or side_lanes in auto.
@@ -295,7 +382,8 @@ func (count PipelineMergeTrainCount) String() string {
 // body; a nil MaxCars, AutoAdmit, AutoAdmitCriterion, AutoAdmitProtectedPaths,
 // InfrastructureRecovery, TrustedHeadRun, TreeVerifiedCars, SideLanes,
 // AutoAdmitExcludedPaths, AutoAdmitExcludedLabels, AutoAdmitMaxChangedFiles,
-// AutoAdmitMaxChangedLines or AutoAdmitStaleGreen keeps the current value.
+// AutoAdmitMaxChangedLines, AutoAdmitStaleGreen or IsolateFailures keeps the
+// current value.
 //
 // AutoAdmitProtectedPaths is a pointer because the platform reads three things
 // into the field. A nil pointer leaves it out, which keeps the list. A pointer
@@ -328,6 +416,8 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	InfrastructureRecovery   *bool                    `json:"infrastructure_recovery,omitempty"`
 	TrustedHeadRun           *bool                    `json:"trusted_head_run,omitempty"`
 	TreeVerifiedCars         *bool                    `json:"tree_verified_cars,omitempty"`
+	RedMainMode              *bool                    `json:"red_main_mode,omitempty"`
+	FrontCarPriority         *string                  `json:"front_car_priority,omitempty"`
 	SideLanes                *PipelineMergeTrainCount `json:"side_lanes,omitempty"`
 	AutoAdmitExcludedPaths   *[]string                `json:"auto_admit_excluded_paths,omitempty"`
 	AutoAdmitExcludedLabels  *[]string                `json:"auto_admit_excluded_labels,omitempty"`
@@ -336,6 +426,8 @@ type SetPipelineMergeTrainSettingsRequest struct {
 	AutoAdmitStaleGreen      *string                  `json:"auto_admit_stale_green,omitempty"`
 	ParallelCars             any                      `json:"parallel_cars,omitempty"`
 	ParallelCarsCeiling      *int                     `json:"parallel_cars_ceiling,omitempty"`
+	BatchWhenCongested       *string                  `json:"batch_when_congested,omitempty"`
+	IsolateFailures          *string                  `json:"isolate_failures,omitempty"`
 }
 
 // EnqueuePipelineMergeTrainRequest is the POST …/merge-train/entries body.
