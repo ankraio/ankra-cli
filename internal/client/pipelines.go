@@ -592,6 +592,18 @@ type PipelineRepositoryReference struct {
 	ApplicationID *string `json:"application_id"`
 }
 
+// StoredDefinitionID is the stored definition's id: definition_id when the
+// platform answers it, else id, else empty.
+func (definition *PipelineDefinition) StoredDefinitionID() string {
+	if definition == nil {
+		return ""
+	}
+	if definition.DefinitionID != "" {
+		return definition.DefinitionID
+	}
+	return definition.ID
+}
+
 // PipelineStage is one stage of a resolved definition, flattened across its
 // three declaration blocks (Section is "stages", "on_failure" or "finally").
 type PipelineStage struct {
@@ -604,6 +616,13 @@ type PipelineStage struct {
 // PipelineDefinition is the GET/PUT …/pipeline body: the definition of
 // record. ProtectedHash is nil until the fork-policy lane (WS-D) computes it.
 type PipelineDefinition struct {
+	// DefinitionID is the stored definition's own id, the one
+	// 'ankra pipeline definitions approve' takes, named as the connect
+	// response's definition.definition_id names it. ID is the same id under
+	// the plain key. Both are empty when the platform does not name it; read
+	// it with StoredDefinitionID.
+	DefinitionID  string                      `json:"definition_id,omitempty"`
+	ID            string                      `json:"id,omitempty"`
 	Source        string                      `json:"source"`
 	SpecYAML      string                      `json:"spec_yaml"`
 	SpecHash      string                      `json:"spec_hash"`
@@ -810,6 +829,19 @@ type PipelineRepository struct {
 	// ankra-borw5d.1). Off by default. Nil when the platform predates the
 	// setting: unknown, not off.
 	AutomaticInfrastructureRerun *bool `json:"automatic_infrastructure_rerun,omitempty"`
+	// ActionCache reports whether Ankra answers a step from a passing result
+	// the repository already produced on exactly the same checked-out tree,
+	// step definition, pipeline definition and authority, instead of running
+	// it again (cluster ankra-30fbxm.3). Off by default. Nil when the platform
+	// predates the setting: unknown, not off.
+	ActionCache *bool `json:"action_cache,omitempty"`
+	// CarProof is which steps of the default branch's push run a merge train
+	// car's passing result may answer (cluster ankra-rctc5p.4): "auto" every
+	// main-phase stage whose scripts read nothing that differs between a car
+	// and a push, "declared" only the stages that declare
+	// event_independent: true, "off" none. It matters only with ActionCache
+	// on. Nil when the platform predates the setting.
+	CarProof *string `json:"car_proof,omitempty"`
 }
 
 // PipelineRepositoryDefinitionOutcome is what a connect did with the
@@ -1609,6 +1641,40 @@ func (c *Client) SetPipelineRepositoryAutomaticInfrastructureRerun(ctx context.C
 	var result PipelineRepository
 	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
 	request := map[string]any{"automatic_infrastructure_rerun": isOn}
+	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
+		return nil, requestError
+	}
+	return &result, nil
+}
+
+// SetPipelineRepositoryActionCache turns a connected repository's action
+// cache on or off (PATCH /org/pipelines/repositories/{repository_id} naming
+// only action_cache), leaving its other settings alone. Switching it changes
+// no run already planned. A platform that predates the setting answers 422
+// for the missing cluster_id, because the body names nothing it knows.
+func (c *Client) SetPipelineRepositoryActionCache(ctx context.Context, repositoryID string,
+	isOn bool) (*PipelineRepository, error) {
+	var result PipelineRepository
+	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
+	request := map[string]any{"action_cache": isOn}
+	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
+		return nil, requestError
+	}
+	return &result, nil
+}
+
+// SetPipelineRepositoryCarProof sets which steps of the default branch's
+// push run a merge train car's passing result may answer (PATCH
+// /org/pipelines/repositories/{repository_id} naming only car_proof: "auto",
+// "declared" or "off"), leaving its other settings alone. The platform
+// answers 422 for any other value. A platform that predates the setting
+// answers 422 for the missing cluster_id, because the body names nothing it
+// knows.
+func (c *Client) SetPipelineRepositoryCarProof(ctx context.Context, repositoryID string,
+	carProof string) (*PipelineRepository, error) {
+	var result PipelineRepository
+	endpoint := fmt.Sprintf("%s%s/%s", c.BaseURL, pipelineRepositoriesBasePath, neturl.PathEscape(repositoryID))
+	request := map[string]any{"car_proof": carProof}
 	if requestError := c.doPipelineRequest(ctx, http.MethodPatch, endpoint, request, &result); requestError != nil {
 		return nil, requestError
 	}

@@ -10,7 +10,6 @@ import (
 	"ankra/internal/client"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 type hetznerCreateMock struct {
@@ -98,10 +97,7 @@ func resetConfirmFlag(t *testing.T, commands ...*cobra.Command) {
 	t.Helper()
 	reset := func() {
 		for _, command := range commands {
-			command.Flags().VisitAll(func(flag *pflag.Flag) {
-				_ = flag.Value.Set(flag.DefValue)
-				flag.Changed = false
-			})
+			command.Flags().VisitAll(resetFlagToDefault)
 		}
 	}
 	reset()

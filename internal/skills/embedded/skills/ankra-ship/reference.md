@@ -287,7 +287,9 @@ empty clears; unset falls back to the AI staging cluster), `--build-fallback pla
 app|all|off`, `--ignore-unfixed` (default true; `=false` makes every unfixed finding block),
 `--allowed-image-prefix` (replaces the list; organisation registry and platform images are always
 allowed), `--egress-allowed-cidr` (replaces the list, ≤ 32), `--max-parallel-runs` (default 16, ≤ 64,
-per organisation), `--max-parallel-steps` (default 8, ≤ 256, per run),
+per organisation), `--max-parallel-steps auto|<n>` (per run; `auto`, the default, gives each run its share of the
+CI pool on every pass, a number from 1 to 256 switches auto off; `get` prints the cap in force with
+`(auto: <reason>)`),
 `--run-retention-days` (90; 7–365), `--artifact-retention-days` (30), `--cache-retention-days` (14).
 Portal and API only (no CLI flag yet): `ci_always_run_stages` (stage names no path filter can skip;
 a pull request cannot change it), `ci_full_run_on_default_branch`, and `ci_skip_markers`

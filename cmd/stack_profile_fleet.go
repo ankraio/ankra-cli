@@ -311,7 +311,8 @@ Kubernetes performs a rolling update of the workloads and nothing is created
 twice - and records the deployment at the new version, so 'deployments' and
 the profile's fleet view read up to date. The non-secret inputs each
 deployment was last applied with are carried forward; bind new values or
-secret inputs with --set, --set-file and --set-env, exactly as for apply.
+secret inputs with --set, --set-file, --set-env and --set-secret, exactly as
+for apply.
 
 Pick targets with --cluster (repeatable) or --all for every deployment of the
 profile; add --outdated to touch only the ones behind the chosen version.
@@ -441,6 +442,12 @@ add-on deploys run in the background. Watch them with
 		if bindingsError != nil {
 			return bindingsError
 		}
+		setSecrets, _ := cmd.Flags().GetStringArray("set-secret")
+		secretBindings, secretBindingsError := secretSlotParameterBindings(cmd.Context(), setSecrets)
+		if secretBindingsError != nil {
+			return secretBindingsError
+		}
+		bindings = append(bindings, secretBindings...)
 		if !viaApply {
 			if waitRequested, _ := asyncWriteWaitFlag(cmd); waitRequested {
 				return withExitCode(exitUsage, errors.New("--wait applies to --via-apply only: the in-place update returns once the platform has accepted it, and the deploys it schedules are watched with 'ankra cluster operations list --cluster <name>'"))
@@ -451,7 +458,7 @@ add-on deploys run in the background. Watch them with
 			return rolloutInPlace(cmd, format, profileID, detail.Profile.Name, version, targets, bindings, confirmedRemovals, continueOnError)
 		}
 		if len(bindings) > 0 {
-			return withExitCode(exitUsage, errors.New("--set, --set-file and --set-env bind inputs on the in-place lane; they cannot be combined with --via-apply"))
+			return withExitCode(exitUsage, errors.New("--set, --set-file, --set-env and --set-secret bind inputs on the in-place lane; they cannot be combined with --via-apply"))
 		}
 
 		export, exportError := apiClient.ExportStackProfileIac(profileID, version)
@@ -631,6 +638,7 @@ func init() {
 	stackProfilesRolloutCmd.Flags().StringArray("set", nil, "Bind a parameter: name=value (repeatable; not for secrets)")
 	stackProfilesRolloutCmd.Flags().StringArray("set-file", nil, "Bind a parameter from a file: name=path (repeatable; secret-safe)")
 	stackProfilesRolloutCmd.Flags().StringArray("set-env", nil, "Bind a parameter from an environment variable: name=ENV_VAR (repeatable; secret-safe)")
+	stackProfilesRolloutCmd.Flags().StringArray("set-secret", nil, "Bind a secret parameter to an organisation secret: name=<secret name or id> (repeatable; the value never leaves Ankra)")
 	stackProfilesRolloutCmd.Flags().StringArray("confirm-removal", nil, "Allow the rollout to remove this member from one stack although the platform cannot show the profile put it there, as cluster:kind/name (kind addon, manifest or application; the cluster may be left out when the rollout has one target; repeatable)")
 	stackProfilesRolloutCmd.Flags().Bool("continue-on-error", false, "Keep rolling out to the remaining stacks after one fails (by default the rollout stops at the first failure)")
 	stackProfilesRolloutCmd.Flags().Bool("yes", false, "Skip the confirmation asked before a rollout to more than one stack")

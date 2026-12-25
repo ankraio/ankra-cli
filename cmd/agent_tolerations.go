@@ -27,8 +27,9 @@ func newClusterAgentTolerationsCommand() *cobra.Command {
 		Use:   "tolerations",
 		Short: "Read and set the extra taints the cluster agent tolerates",
 		Long: `The cluster agent runs as one pod in the cluster, and Kubernetes keeps it off
-every node whose taints it does not tolerate. These tolerations let it run on
-nodes you have tainted, for example the only nodes with a public IP.
+every node with a NoSchedule or NoExecute taint it does not tolerate, and
+avoids one with a PreferNoSchedule taint when it can. These tolerations let it
+run on nodes you have tainted, for example the only nodes with a public IP.
 
 They are stored on the platform and added to the tolerations the agent's Helm
 release already lists, in every install, upgrade and re-render Ankra generates

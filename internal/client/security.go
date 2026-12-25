@@ -66,6 +66,7 @@ type SecurityCoverage struct {
 	ScannedClusters   int     `json:"scanned_clusters" yaml:"scanned_clusters"`
 	UnscannedClusters int     `json:"unscanned_clusters" yaml:"unscanned_clusters"`
 	StaleClusters     int     `json:"stale_clusters" yaml:"stale_clusters"`
+	UnknownClusters   *int    `json:"unknown_clusters,omitempty" yaml:"unknown_clusters,omitempty"`
 	FreshClusters     int     `json:"fresh_clusters" yaml:"fresh_clusters"`
 	LatestReportAt    *string `json:"latest_report_at" yaml:"latest_report_at"`
 }
@@ -76,6 +77,7 @@ type SecurityScanner struct {
 	LastScan          *string `json:"last_scan" yaml:"last_scan"`
 	FreshClusters     int     `json:"fresh_clusters" yaml:"fresh_clusters"`
 	StaleClusters     int     `json:"stale_clusters" yaml:"stale_clusters"`
+	UnknownClusters   *int    `json:"unknown_clusters,omitempty" yaml:"unknown_clusters,omitempty"`
 	UnscannedClusters int     `json:"unscanned_clusters" yaml:"unscanned_clusters"`
 	StaleAfterSeconds int     `json:"stale_after_seconds" yaml:"stale_after_seconds"`
 }

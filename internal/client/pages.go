@@ -33,6 +33,24 @@ type PagesSite struct {
 	// Access is who can open the site. Nil on a platform older than site
 	// access settings, which answers no access field.
 	Access *PagesSiteAccess `json:"access,omitempty" yaml:"access,omitempty"`
+	// Transfer is what the site served this month and last. Nil when the
+	// platform does not measure it (no Pages edge reports what it serves,
+	// or a platform older than per-site transfer), and for a site limited to
+	// named people, of which the platform tells nobody. Never zero.
+	Transfer *PagesSiteTransfer `json:"transfer,omitempty" yaml:"transfer,omitempty"`
+}
+
+// PagesSiteTransfer is the bytes a site served in the current UTC month and
+// the one before, as the Pages edges have reported them so far: a lower
+// bound. Zero is a month the edges reported nothing of the site, which is
+// measured, not unknown.
+type PagesSiteTransfer struct {
+	// Month is the first instant (UTC) of the month BytesServed counts.
+	Month       time.Time `json:"month" yaml:"month"`
+	BytesServed int64     `json:"bytes_served" yaml:"bytes_served"`
+	// PreviousMonth is the first instant (UTC) of the month before Month.
+	PreviousMonth            time.Time `json:"previous_month" yaml:"previous_month"`
+	PreviousMonthBytesServed int64     `json:"previous_month_bytes_served" yaml:"previous_month_bytes_served"`
 }
 
 // The audiences a site can answer.
@@ -78,6 +96,10 @@ type PagesSiteAccess struct {
 	Username string `json:"username,omitempty" yaml:"username,omitempty"`
 	// PasswordRotatedAt is when the password was last minted or chosen.
 	PasswordRotatedAt string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
+	// AllowedNetworks is the site's own list of networks it opens from,
+	// whatever Mode says; empty for anywhere the organisation's Pages rules
+	// allow. Nil when the platform holds no site to networks of its own yet.
+	AllowedNetworks *[]string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 }
 
 // PagesSiteAccessRequest sets who can open a site. Password, RotatePassword
@@ -102,13 +124,16 @@ type PagesSiteAccessChange struct {
 	Username                 string `json:"username,omitempty" yaml:"username,omitempty"`
 	PasswordRotatedAt        string `json:"password_rotated_at,omitempty" yaml:"password_rotated_at,omitempty"`
 	Password                 string `json:"password,omitempty" yaml:"password,omitempty"`
+	// AllowedNetworks is PagesSiteAccess's: a change of who opens the site
+	// keeps the networks it opens from.
+	AllowedNetworks *[]string `json:"allowed_networks,omitempty" yaml:"allowed_networks,omitempty"`
 }
 
 // Access answers the change as the site's access, without the password.
 func (change PagesSiteAccessChange) Access() PagesSiteAccess {
 	return PagesSiteAccess{Mode: change.Mode, DecidedBy: change.DecidedBy,
 		PreviewsOrganisationOnly: change.PreviewsOrganisationOnly, Username: change.Username,
-		PasswordRotatedAt: change.PasswordRotatedAt}
+		PasswordRotatedAt: change.PasswordRotatedAt, AllowedNetworks: change.AllowedNetworks}
 }
 
 // PagesSitePassword is the credential that opens a password-protected site.
@@ -188,12 +213,58 @@ type PagesDeployment struct {
 	// Notices are sentences the platform has for the person deploying, such
 	// as an _access file it ignored because the site has its own setting.
 	Notices []string `json:"notices,omitempty" yaml:"notices,omitempty"`
+	// UnpublishedExpiresAt is until when a deployment stored without going
+	// live can be put behind an alias; empty on any other.
+	UnpublishedExpiresAt string `json:"unpublished_expires_at,omitempty" yaml:"unpublished_expires_at,omitempty"`
+	// Hold is why the deployment is held (PagesDeploymentHeld), or was before
+	// it was released; nil on one never held.
+	Hold *PagesHold `json:"hold,omitempty" yaml:"hold,omitempty"`
+	// LinkCheck is what the deployment's own pages link to and load. The
+	// deployments list sets it on a deployment the platform has read; nil
+	// means nothing is known about its links, not that they all work.
+	LinkCheck *PagesLinkCheck `json:"link_check,omitempty" yaml:"link_check,omitempty"`
+}
+
+// PagesLinkCheck is what the pages and stylesheets of a deployment link to and
+// load, read from the files as they are stored.
+type PagesLinkCheck struct {
+	CheckedAt     string `json:"checked_at" yaml:"checked_at"`
+	ReadFileCount int    `json:"read_file_count" yaml:"read_file_count"`
+	// UnreadFileCount is how many pages and stylesheets were not read whole.
+	// Only when it is 0 is what was found all there is.
+	UnreadFileCount int `json:"unread_file_count" yaml:"unread_file_count"`
+	BrokenLinkCount int `json:"broken_link_count" yaml:"broken_link_count"`
+	// BrokenLinks are at most 50 of BrokenLinkCount.
+	BrokenLinks      []PagesBrokenLink `json:"broken_links" yaml:"broken_links"`
+	OutsideHostCount int               `json:"outside_host_count" yaml:"outside_host_count"`
+	// OutsideHosts are at most 50 of OutsideHostCount.
+	OutsideHosts []PagesOutsideHost `json:"outside_hosts" yaml:"outside_hosts"`
+}
+
+// PagesBrokenLink is a path of the site that its own files name and that
+// answers no page or file.
+type PagesBrokenLink struct {
+	Path string `json:"path" yaml:"path"`
+	// Page is the first file, by path, that names it.
+	Page string `json:"page" yaml:"page"`
+	// PageCount is how many files name it.
+	PageCount int `json:"page_count" yaml:"page_count"`
+}
+
+// PagesOutsideHost is another host a deployment's pages load files from.
+type PagesOutsideHost struct {
+	Host string `json:"host" yaml:"host"`
+	// Loads are the kinds of file: fonts, frames, images, media, scripts,
+	// styles or other.
+	Loads []string `json:"loads" yaml:"loads"`
 }
 
 // PagesDeploymentList is a site's newest deployments, newest first.
 type PagesDeploymentList struct {
 	RawDocument `json:"-" yaml:"-"`
 	Items       []PagesDeployment `json:"items" yaml:"items"`
+	// NextCursor reads the next page; nil on the last one.
+	NextCursor *string `json:"next_cursor,omitempty" yaml:"next_cursor,omitempty"`
 }
 
 // PagesManifestFile is one file a manifest deploy declares.
@@ -284,6 +355,12 @@ type PagesUsage struct {
 	// TransferMonth as the edges have reported them so far: a lower bound.
 	// Nil when no edge can report transfer, which means not known, not zero.
 	TransferBytes *int64 `json:"transfer_bytes" yaml:"transfer_bytes"`
+	// TransferSitesLeftOut is how many sites are limited to named people,
+	// whose bytes TransferBytes leaves out. 0 does not say that nothing is
+	// left out: what a site served while it was limited stays out once it is
+	// opened. Nil when TransferBytes is, and on a platform that counts every
+	// site.
+	TransferSitesLeftOut *int `json:"transfer_sites_left_out,omitempty" yaml:"transfer_sites_left_out,omitempty"`
 	// SiteDomain is the domain sites are served under; empty while the
 	// platform has none configured.
 	SiteDomain string `json:"site_domain" yaml:"site_domain"`
@@ -291,9 +368,12 @@ type PagesUsage struct {
 
 // The platform's Pages error codes, the stable reason a caller branches on.
 const (
-	PagesCodeSiteNotFound           = "pages_site_not_found"
-	PagesCodeSiteNameInvalid        = "pages_site_name_invalid"
-	PagesCodeSiteNameTaken          = "pages_site_name_taken"
+	PagesCodeSiteNotFound    = "pages_site_not_found"
+	PagesCodeSiteNameInvalid = "pages_site_name_invalid"
+	PagesCodeSiteNameTaken   = "pages_site_name_taken"
+	// PagesCodeSiteNameHeld refuses a name another organisation deleted a
+	// site of within the hold period; PagesError.HeldUntil says until when.
+	PagesCodeSiteNameHeld           = "pages_site_name_held"
 	PagesCodeSiteLimitReached       = "pages_site_limit_reached"
 	PagesCodeSiteTakenDown          = "pages_site_taken_down"
 	PagesCodeAliasNameInvalid       = "pages_alias_name_invalid"
@@ -331,6 +411,27 @@ const (
 	PagesCodePasswordStoreUnavailable = "pages_password_store_unavailable"
 	PagesCodeSiteNotPasswordProtected = "pages_site_not_password_protected"
 	PagesCodePasswordNotRetrievable   = "pages_password_not_retrievable"
+	// The codes of the routes that attach custom domains to a site.
+	PagesCodeDomainInvalid      = "pages_domain_invalid"
+	PagesCodeDomainNotFound     = "pages_domain_not_found"
+	PagesCodeDomainClaimed      = "pages_domain_claimed"
+	PagesCodeDomainTaken        = "pages_domain_taken"
+	PagesCodeDomainLimitReached = "pages_domain_limit_reached"
+	// PagesCodeDomainNotVerified is a verification that did not find every
+	// record; PagesError.Missing says what, one sentence each. The hostname
+	// stays pending.
+	PagesCodeDomainNotVerified  = "pages_domain_not_verified"
+	PagesCodeDomainLookupFailed = "pages_domain_lookup_failed"
+	// PagesCodeDomainNotServing refuses to send visitors to a hostname that
+	// does not serve the site.
+	PagesCodeDomainNotServing = "pages_domain_not_serving"
+	// PagesCodePrimaryDomainUnavailable is this client's own code for a
+	// platform without the route that chooses the primary custom domain.
+	PagesCodePrimaryDomainUnavailable = "pages_primary_domain_unavailable"
+	// PagesCodeCustomDomainsUnavailable is the platform's own answer while
+	// it has custom domains switched off, and the CLI's for a platform with
+	// no custom domain routes at all.
+	PagesCodeCustomDomainsUnavailable = "pages_custom_domains_unavailable"
 	// PagesCodeNotAvailable is the CLI's own code for a 404 that carries no
 	// Pages code: the platform answering has no Pages routes at all.
 	PagesCodeNotAvailable = "pages_not_available"
@@ -338,6 +439,12 @@ const (
 	// has Pages but not site access settings: its access routes answer 404
 	// without a Pages code, or 405.
 	PagesCodeAccessNotAvailable = "pages_access_not_available"
+	// PagesCodeNetworksInvalid refuses a site's own networks: an entry that is
+	// no network, or a list that lets nobody in.
+	PagesCodeNetworksInvalid = "pages_networks_invalid"
+	// PagesCodeNetworksNotAvailable is the CLI's own code for a platform that
+	// has no networks of a site's own.
+	PagesCodeNetworksNotAvailable = "pages_networks_not_available"
 )
 
 // PagesError is a refusal from the Pages routes with the platform's code and
@@ -349,6 +456,18 @@ type PagesError struct {
 	// MissingSHA256 lists, on PagesCodeUploadsMissing, the hashes the
 	// platform still waits for.
 	MissingSHA256 []string
+	// Missing says, on PagesCodeDomainNotVerified, what the check did not
+	// find, one sentence each.
+	Missing []string
+	// HeldUntil is, on PagesCodeSiteNameHeld, when the name is free to every
+	// organisation again; zero when the platform did not say.
+	HeldUntil time.Time
+	// Refusals lists, on a share the platform refused, why each subject was
+	// refused; nothing of the share was written.
+	Refusals []PagesGrantRefusal
+	// Document is the refusal as the platform answered it, for structured
+	// output; nil for a refusal the CLI made up.
+	Document json.RawMessage
 }
 
 func (pagesError *PagesError) Error() string {
@@ -442,7 +561,9 @@ func (c *Client) GetPagesUsage(ctx context.Context) (*PagesUsage, error) {
 }
 
 // CreatePagesSite creates a site. A name another live site holds, in any
-// organisation, is PagesCodeSiteNameTaken.
+// organisation, is PagesCodeSiteNameTaken; a name another organisation
+// deleted a site of within the hold period is PagesCodeSiteNameHeld, with
+// PagesError.HeldUntil.
 func (c *Client) CreatePagesSite(ctx context.Context, name string) (*PagesSite, error) {
 	var out PagesSite
 	if requestError := c.doPagesJSON(ctx, http.MethodPost, c.BaseURL+pagesSitesPath,
@@ -483,6 +604,26 @@ func (c *Client) SetPagesSiteAccess(ctx context.Context, siteName string,
 	return &out, nil
 }
 
+// SetPagesSiteNetworks sets the networks the site opens from, as a whole
+// list, at every alias; an empty list clears it. A platform without them is a
+// PagesError with PagesCodeNetworksNotAvailable.
+func (c *Client) SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*PagesSiteAccess, error) {
+	if networks == nil {
+		networks = []string{}
+	}
+	var out PagesSiteAccess
+	if requestError := c.doPagesJSON(ctx, http.MethodPut, c.pagesSiteURL(siteName)+"/networks",
+		map[string][]string{"allowed_networks": networks}, &out); requestError != nil {
+		if refusal, isRefusal := AsPagesError(pagesAccessRouteError(requestError)); isRefusal && refusal.Code == PagesCodeAccessNotAvailable {
+			return nil, &PagesError{StatusCode: refusal.StatusCode, Code: PagesCodeNetworksNotAvailable,
+				Message: "This Ankra platform cannot hold a Pages site to networks of its own yet."}
+		}
+		return nil, unknownOutcome(requestError, "set the networks of site "+siteName, "ankra pages networks "+siteName,
+			"replace a list somebody else set in between")
+	}
+	return &out, nil
+}
+
 // RevealPagesSitePassword answers the password that opens a
 // password-protected site, as Ankra keeps it.
 func (c *Client) RevealPagesSitePassword(ctx context.Context, siteName string) (*PagesSitePassword, error) {
@@ -511,8 +652,8 @@ func pagesAccessRouteError(requestError error) error {
 	return requestError
 }
 
-// DeletePagesSite deletes the site: its name is released and it stops being
-// served.
+// DeletePagesSite deletes the site: it stops being served, and its name stays
+// the organisation's for the hold period before any other may take it.
 func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
 	return c.doPagesJSON(ctx, http.MethodDelete, c.pagesSiteURL(siteName), nil, nil)
 }
@@ -520,9 +661,52 @@ func (c *Client) DeletePagesSite(ctx context.Context, siteName string) error {
 // ListPagesDeployments answers the site's newest deployments, newest first.
 // A limit of 0 is the platform's default page size.
 func (c *Client) ListPagesDeployments(ctx context.Context, siteName string, limit int) (*PagesDeploymentList, error) {
-	target := c.pagesSiteURL(siteName) + "/deployments"
+	return c.listPagesDeployments(ctx, siteName, limit, "")
+}
+
+// The pages FindPagesDeployment reads at most, and how many deployments each
+// holds: the platform's largest page.
+const (
+	pagesFindPageLimit = 100
+	pagesFindPageSize  = 100
+)
+
+// FindPagesDeployment answers one deployment as the site's list has it,
+// however old it is, and nil when the site has no such deployment. A site
+// with more deployments than it reads is an error, never a nil.
+func (c *Client) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*PagesDeployment, error) {
+	cursor := ""
+	for range pagesFindPageLimit {
+		list, listError := c.listPagesDeployments(ctx, siteName, pagesFindPageSize, cursor)
+		if listError != nil {
+			return nil, listError
+		}
+		for index := range list.Items {
+			if strings.EqualFold(list.Items[index].ID, deploymentID) {
+				return &list.Items[index], nil
+			}
+		}
+		if list.NextCursor == nil || *list.NextCursor == "" {
+			return nil, nil
+		}
+		cursor = *list.NextCursor
+	}
+	return nil, fmt.Errorf("deployment %s is not among the newest %d of the site, and older ones were not read",
+		deploymentID, pagesFindPageLimit*pagesFindPageSize)
+}
+
+func (c *Client) listPagesDeployments(ctx context.Context, siteName string, limit int, cursor string) (*PagesDeploymentList,
+	error) {
+	query := neturl.Values{}
 	if limit > 0 {
-		target += "?limit=" + strconv.Itoa(limit)
+		query.Set("limit", strconv.Itoa(limit))
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	target := c.pagesSiteURL(siteName) + "/deployments"
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 	var out PagesDeploymentList
 	if requestError := c.doPagesJSON(ctx, http.MethodGet, target, nil, &out); requestError != nil {
@@ -723,11 +907,19 @@ func pagesErrorFromResponse(statusCode int, body []byte) error {
 		return &PagesError{StatusCode: statusCode, Code: PagesCodeNotAvailable,
 			Message: "Ankra Pages is not available on this Ankra platform."}
 	case isPagesCode:
-		var missing struct {
-			MissingSHA256 []string `json:"missing_sha256"`
+		var details struct {
+			MissingSHA256 []string            `json:"missing_sha256"`
+			Missing       []string            `json:"missing"`
+			HeldUntil     time.Time           `json:"held_until"`
+			Refusals      []PagesGrantRefusal `json:"refusals"`
 		}
-		_ = json.Unmarshal(body, &missing)
-		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: missing.MissingSHA256}
+		_ = json.Unmarshal(body, &details)
+		var document json.RawMessage
+		if json.Valid(body) {
+			document = append(json.RawMessage(nil), body...)
+		}
+		return &PagesError{StatusCode: statusCode, Code: code, Message: message, MissingSHA256: details.MissingSHA256,
+			Missing: details.Missing, HeldUntil: details.HeldUntil, Refusals: details.Refusals, Document: document}
 	}
 	return newUnexpectedResponseError("Ankra Pages request failed", statusCode, truncateForError(body, 500))
 }

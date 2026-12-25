@@ -160,6 +160,12 @@ func (m *nodeGroupAddPlacementMock) GetClusterByID(clusterID string) (client.Clu
 	return client.ClusterListItem{ID: clusterID, Kind: "upcloud"}, nil
 }
 
+// ListUpcloudClusterPlans offers the plan the add uses, which node-group add
+// checks before sending (ankra-ujbj6s.16).
+func (m *nodeGroupAddPlacementMock) ListUpcloudClusterPlans(context.Context, string) ([]client.UpcloudPlan, error) {
+	return []client.UpcloudPlan{{Name: "4xCPU-8GB"}}, nil
+}
+
 func (m *nodeGroupAddPlacementMock) AddUpcloudNodeGroup(_ context.Context, _ string, request client.AddNodeGroupRequest,
 	_ bool) (*client.AddNodeGroupResult, bool, error) {
 	m.gotRequest = request
@@ -185,5 +191,66 @@ func TestClusterNodeGroupAddSendsLabelsAndTaints(t *testing.T) {
 	if len(request.Taints) != 2 || request.Taints[0].Key != "example-org.dev/pipelines" ||
 		request.Taints[0].Value != "true" || request.Taints[1].Effect != "NoSchedule" {
 		t.Errorf("taints = %+v", request.Taints)
+	}
+}
+
+func TestClusterAgentCISetSendsFallbackNodeGroupsInOrder(t *testing.T) {
+	mock := &agentCIMock{settings: newAgentCISettings()}
+	if _, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set",
+		"--node-group", "ci-b3-128", "--fallback-node-groups", "ci-c3-128, ci-b3-64"); runError != nil {
+		t.Fatalf("set: %v", runError)
+	}
+	placement := mock.lastUpdate.CIPlacement
+	if placement == nil || placement.NodeGroup != "ci-b3-128" ||
+		strings.Join(placement.FallbackNodeGroups, ",") != "ci-c3-128,ci-b3-64" {
+		t.Fatalf("placement sent = %+v", placement)
+	}
+	encoded, _ := json.Marshal(placement)
+	if !strings.Contains(string(encoded), `"fallback_node_groups":["ci-c3-128","ci-b3-64"]`) {
+		t.Errorf("wire body = %s", encoded)
+	}
+}
+
+func TestClusterAgentCISetRefusesFallbacksWithoutANodeGroup(t *testing.T) {
+	mock := &agentCIMock{settings: newAgentCISettings()}
+	_, runError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set",
+		"--fallback-node-groups", "ci-c3-128")
+	if runError == nil || !strings.Contains(runError.Error(), "pass --node-group too") {
+		t.Fatalf("error = %v, want a usage refusal naming --node-group", runError)
+	}
+	if mock.lastUpdate.CIPlacement != nil {
+		t.Errorf("a refused set still sent %+v", mock.lastUpdate.CIPlacement)
+	}
+	_, clearError := runAgentCICommand(t, mock, "cluster", "agent", "ci", "set",
+		"--clear-placement", "--fallback-node-groups", "ci-c3-128")
+	if clearError == nil || !strings.Contains(clearError.Error(), "--fallback-node-groups") {
+		t.Errorf("--clear-placement beside a fallback = %v, want a refusal naming it", clearError)
+	}
+}
+
+func TestClusterAgentCIGetPrintsTheFallbackOrder(t *testing.T) {
+	settings := newAgentCISettings()
+	settings.CIPlacement = &client.AgentCIPlacement{
+		NodeGroup:          "ci-b3-128",
+		FallbackNodeGroups: []string{"ci-c3-128", "ci-b3-64"},
+		Mode:               client.AgentCIPlacementModeRequired,
+	}
+	isSupported := true
+	settings.SupportsPlacementFallback = &isSupported
+	output, runError := runAgentCICommand(t, &agentCIMock{settings: settings}, "cluster", "agent", "ci", "get")
+	if runError != nil {
+		t.Fatalf("get: %v", runError)
+	}
+	if !strings.Contains(output, "Falls back to:       ci-c3-128, then ci-b3-64") {
+		t.Errorf("output is missing the fallback order:\n%s", output)
+	}
+	if strings.Contains(output, "not used yet") {
+		t.Errorf("a supporting agent is reported as not using the fallbacks:\n%s", output)
+	}
+
+	isSupported = false
+	unsupported, unsupportedError := runAgentCICommand(t, &agentCIMock{settings: settings}, "cluster", "agent", "ci", "get")
+	if unsupportedError != nil || !strings.Contains(unsupported, "not used yet") {
+		t.Errorf("an agent without the capability is not reported (%v):\n%s", unsupportedError, unsupported)
 	}
 }

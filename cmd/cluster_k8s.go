@@ -272,6 +272,19 @@ var kindConfigs = []kindConfig{
 		},
 	},
 	{
+		commandName: "endpoints", kind: "Endpoints", group: "", version: "v1", resource: "endpoints",
+		short:   "List endpoints: the ready pod addresses behind each service",
+		headers: table.Row{"Name", "Namespace", "Endpoints", "Age"},
+		formatRow: func(obj map[string]interface{}) table.Row {
+			return table.Row{
+				getNestedString(obj, "metadata", "name"),
+				getNestedString(obj, "metadata", "namespace"),
+				endpointsSummary(obj),
+				formatK8sAge(getNestedString(obj, "metadata", "creationTimestamp")),
+			}
+		},
+	},
+	{
 		commandName: "nodes", kind: "Node", group: "", version: "v1", clusterScoped: true,
 		short:   "List nodes in the cluster",
 		headers: table.Row{"Name", "Status", "Roles", "Version", "Age"},
@@ -948,12 +961,12 @@ var clusterPodsCmd = &cobra.Command{
 
 var clusterLogsCmd = &cobra.Command{
 	Use:   "logs [pod_name]",
-	Short: "Stream logs from one pod, a label selector, or every container",
-	Long: `Stream log output from the active cluster.
+	Short: "Print or follow logs from one pod, a label selector, or every container",
+	Long: `Print log output from the active cluster.
 
-By default the stream stays open and prints new lines as they arrive, like
-kubectl logs -f. Pass --follow=false to print the current backlog and exit,
-which is what a pipeline into grep or a script wants.
+By default the command prints the log once and exits, like kubectl logs:
+the whole log, or the last N lines with --tail N. Pass -f/--follow to keep
+the stream open and print new lines as they arrive.
 
 --previous reads the log of the container instance that terminated. For a
 pod in CrashLoopBackOff that is the only log with the failure in it, and it
@@ -969,10 +982,11 @@ attributable.
 
 Examples:
   ankra cluster logs my-pod -n default -c my-container --tail 100
+  ankra cluster logs my-pod -n default -f
   ankra cluster logs my-pod -n default --previous
-  ankra cluster logs -l app=web -n default --tail 50 --follow=false
+  ankra cluster logs -l app=web -n default --tail 50
   ankra cluster logs my-pod -n default --all-containers --previous
-  ankra cluster logs -l app=web -n default --follow=false -o json`,
+  ankra cluster logs -l app=web -n default -o json`,
 	Args:        cobra.MaximumNArgs(1),
 	Annotations: map[string]string{"group": "kubernetes"},
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -1040,7 +1054,7 @@ Examples:
 		}
 		if follow && len(targets) > maxConcurrentLogFollows {
 			return withExitCode(exitUsage, fmt.Errorf(
-				"following %d containers at once exceeds the limit of %d: narrow the selector or pass --follow=false",
+				"following %d containers at once exceeds the limit of %d: narrow the selector or drop --follow",
 				len(targets), maxConcurrentLogFollows))
 		}
 		if !follow && len(targets) > maxBoundedLogTargets {
@@ -1231,7 +1245,24 @@ Examples:
   ankra cluster get pods
   ankra cluster get deployments -n kube-system
   ankra cluster get nodes
-  ankra cluster get services --all-namespaces`,
+  ankra cluster get services --all-namespaces
+  ankra cluster get endpoints -n default
+
+A kind with no listing of its own here is read with 'ankra cluster get resources <kind>'.`,
+}
+
+// clusterGetFlagError explains a flag the bare 'cluster get' could not parse.
+// It has no flags of its own, so that happens when the kind typed after it
+// has no listing here and its flags (-n, -A, -o) reached the parent instead:
+// cobra's "unknown shorthand flag: 'n' in -n" then reads as if the listing
+// took no namespace.
+func clusterGetFlagError(command *cobra.Command, flagError error) error {
+	if command != clusterGetCmd {
+		return withExitCode(exitUsage, flagError)
+	}
+	return withExitCode(exitUsage, fmt.Errorf(
+		"%w: 'ankra cluster get' lists only the kinds 'ankra cluster get --help' names; "+
+			"read any other kind with 'ankra cluster get resources <kind>', which takes -n, -A and -o", flagError))
 }
 
 func init() {
@@ -1245,7 +1276,7 @@ func init() {
 	clusterLogsCmd.Flags().StringP("container", "c", "", "Container name (defaults to pod name)")
 	clusterLogsCmd.Flags().Int("tail", 0, "Number of lines from the end of the logs")
 	clusterLogsCmd.Flags().Int("since", 0, "Seconds of logs to retrieve")
-	clusterLogsCmd.Flags().BoolP("follow", "f", true, "Keep the stream open for new lines; --follow=false prints the current backlog and exits")
+	clusterLogsCmd.Flags().BoolP("follow", "f", false, "Keep the stream open and print new lines as they arrive; without it the log is printed once and the command exits")
 	clusterLogsCmd.Flags().BoolP("previous", "p", false, "Read the terminated container's log (the one a CrashLoopBackOff wrote); always a bounded read")
 	clusterLogsCmd.Flags().StringP("selector", "l", "", "Read every pod matching this label selector instead of one pod name")
 	clusterLogsCmd.Flags().Bool("all-containers", false, "Read every container of each selected pod, including init and ephemeral containers")
@@ -1259,6 +1290,7 @@ func init() {
 	clusterGenericResourcesCmd.Flags().String("api-version", "", "API version (e.g. v1, v1beta1); defaults to the kind's own, or v1 for a custom resource")
 	clusterGenericResourcesCmd.Flags().String("group", "", "API group (e.g. cert-manager.io); built-in kinds resolve their own")
 
+	clusterGetCmd.SetFlagErrorFunc(clusterGetFlagError)
 	clusterGetCmd.AddCommand(clusterPodsCmd)
 	clusterGetCmd.AddCommand(clusterGenericResourcesCmd)
 
