@@ -22,11 +22,11 @@ func pluginTestEnvironment(t *testing.T) (string, string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script stand-ins")
 	}
-	binDir := t.TempDir()
-	log := filepath.Join(t.TempDir(), "plugin.log")
+	binDir := pluginTestDirectory(t)
+	log := filepath.Join(pluginTestDirectory(t), "plugin.log")
 	t.Setenv("PATH", binDir)
 	t.Setenv("PLUGIN_LOG", log)
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HOME", pluginTestDirectory(t))
 	return binDir, log
 }
 
@@ -148,7 +148,7 @@ func TestDispatchExternalPluginRefusesWhatEveryUserCanReplace(t *testing.T) {
 			return binDir
 		},
 		"writable parent directory": func(t *testing.T, binDir string) string {
-			parent := t.TempDir()
+			parent := pluginTestDirectory(t)
 			nested := filepath.Join(parent, "bin")
 			if err := os.Rename(binDir, nested); err != nil {
 				t.Fatal(err)
@@ -162,7 +162,7 @@ func TestDispatchExternalPluginRefusesWhatEveryUserCanReplace(t *testing.T) {
 			return parent
 		},
 		"link into a writable directory": func(t *testing.T, binDir string) string {
-			targetDir := t.TempDir()
+			targetDir := pluginTestDirectory(t)
 			if err := os.Rename(filepath.Join(binDir, "ankra-hello"), filepath.Join(targetDir, "hello")); err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +199,7 @@ func TestAnkraDirectoryIsCreatedPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no mode bits")
 	}
-	home := t.TempDir()
+	home := pluginTestDirectory(t)
 	t.Setenv("HOME", home)
 	if err := saveSelectedOrganisation(SelectedOrganisation{}); err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestSavingTheOrganisationTightensAnExistingFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no mode bits")
 	}
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HOME", pluginTestDirectory(t))
 	path, pathError := selectedOrganisationFile()
 	if pathError != nil {
 		t.Fatal(pathError)
@@ -246,7 +246,7 @@ func TestPluginTrustAcceptsAStickyParentDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no mode bits")
 	}
-	parent := t.TempDir()
+	parent := pluginTestDirectory(t)
 	binDir := filepath.Join(parent, "bin")
 	if err := os.Mkdir(binDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -258,4 +258,25 @@ func TestPluginTrustAcceptsAStickyParentDirectory(t *testing.T) {
 	if trustError := pluginTrustError(filepath.Join(binDir, "ankra-hello")); trustError != nil {
 		t.Errorf("a sticky parent such as /tmp stops other users renaming the directory, got %v", trustError)
 	}
+}
+
+// pluginTestDirectory is a temporary directory a plugin may run from. It is
+// made in /tmp, which is sticky, because t.TempDir follows TMPDIR and
+// GOTMPDIR: CI points them into its workspace, whose root every user may be
+// able to write to, and pluginTrustError rightly refuses a plugin below that.
+func pluginTestDirectory(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return t.TempDir()
+	}
+	directory, createError := os.MkdirTemp("/tmp", "ankra-plugin-test-")
+	if createError != nil {
+		t.Fatalf("creating the plugin directory: %v", createError)
+	}
+	t.Cleanup(func() {
+		if removeError := os.RemoveAll(directory); removeError != nil {
+			t.Errorf("removing the plugin directory: %v", removeError)
+		}
+	})
+	return directory
 }
