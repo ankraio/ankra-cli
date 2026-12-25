@@ -1502,6 +1502,14 @@ func (m baseMock) RemovePagesCustomDomain(ctx context.Context, siteName string, 
 	return errors.New("not implemented")
 }
 
+func (m baseMock) SetPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ClearPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error) {
 	return nil, errors.New("not implemented")
 }

@@ -134,6 +134,10 @@ type fakeDomain struct {
 	verified     *time.Time
 	lastChecked  *time.Time
 	checkMessage string
+	// answered is what the platform answers of the hostname beside its
+	// status (state, certificate_problem, next_check_at), as a test set it.
+	answered  map[string]any
+	isPrimary bool
 }
 
 // The missing-record sentences a verification answers, as the platform words
@@ -509,6 +513,29 @@ func (fake *Server) AddCustomDomain(siteName string, hostname string, isVerified
 		domain.verified = &verified
 	}
 	fake.domains[siteName] = append(fake.domains[siteName], domain)
+}
+
+// AnswerDomain makes the platform answer the fields for the hostname beside
+// its status, such as its state and certificate_problem.
+func (fake *Server) AnswerDomain(siteName string, hostname string, fields map[string]any) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	if domain, _ := fake.findDomainLocked(siteName, hostname); domain != nil {
+		domain.answered = fields
+	}
+}
+
+// PrimaryDomain answers the hostname the site's visitors are sent to, empty
+// when there is none.
+func (fake *Server) PrimaryDomain(siteName string) string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	for _, domain := range fake.domains[siteName] {
+		if domain.isPrimary {
+			return domain.hostname
+		}
+	}
+	return ""
 }
 
 // PublishRecords puts the hostname's TXT and routing records in place, so
@@ -1563,6 +1590,12 @@ func domainView(site *fakeSite, domain *fakeDomain) map[string]any {
 	if domain.checkMessage != "" {
 		view["last_check_message"] = domain.checkMessage
 	}
+	if domain.answered != nil {
+		view["is_primary"] = domain.isPrimary
+	}
+	for name, value := range domain.answered {
+		view[name] = value
+	}
 	return view
 }
 
@@ -1636,6 +1669,11 @@ func (fake *Server) serveDomains(writer http.ResponseWriter, request *http.Reque
 			return
 		}
 		checked := fake.clockLocked()
+		if domain.verified == nil && domain.answered["state"] == client.PagesCustomDomainTaken {
+			writeProblem(writer, http.StatusConflict, client.PagesCodeDomainTaken,
+				"That hostname already serves another Ankra Pages site.", nil)
+			return
+		}
 		if domain.verified == nil && !fake.publishedRecords[domain.hostname] {
 			missing := []string{
 				fmt.Sprintf(MissingTXTFormat, domain.hostname, "ankra-pages-verification="+DomainToken(domain.hostname)),
@@ -1651,6 +1689,26 @@ func (fake *Server) serveDomains(writer http.ResponseWriter, request *http.Reque
 		}
 		if domain.verified == nil {
 			domain.verified, domain.lastChecked, domain.checkMessage = &checked, &checked, ""
+		}
+		writeJSON(writer, http.StatusOK, domainView(site, domain))
+	case len(rest) == 2 && rest[1] == "primary" && (request.Method == http.MethodPut || request.Method == http.MethodDelete):
+		domain, _ := fake.findDomainLocked(site.name, rest[0])
+		if domain == nil {
+			writeProblem(writer, http.StatusNotFound, client.PagesCodeDomainNotFound, "Custom domain not found.", nil)
+			return
+		}
+		if request.Method == http.MethodDelete {
+			domain.isPrimary = false
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if domain.answered["state"] != client.PagesCustomDomainServing {
+			writeProblem(writer, http.StatusConflict, client.PagesCodeDomainNotServing,
+				"Visitors can only be sent to a hostname that serves the site.", nil)
+			return
+		}
+		for _, other := range fake.domains[site.name] {
+			other.isPrimary = other == domain
 		}
 		writeJSON(writer, http.StatusOK, domainView(site, domain))
 	case len(rest) == 1 && request.Method == http.MethodDelete:
