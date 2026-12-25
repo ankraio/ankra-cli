@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -803,6 +804,7 @@ func renderPagesSharing(out io.Writer, siteName string, sharing *client.PagesSha
 	_, _ = fmt.Fprintf(out, "Site:      %s\n", siteName)
 	_, _ = fmt.Fprintf(out, "Access:    %s (%s)\n", mode, pages.DescribeAudience(access.Mode))
 	_, _ = fmt.Fprintf(out, "Set by:    %s\n", pagesAccessDecidedBy(access.DecidedBy))
+	renderPagesOwnNetworks(out, &access)
 	_, _ = fmt.Fprintf(out, "Outside:   %s\n", pagesOutsideLine(sharing))
 	_, _ = fmt.Fprintln(out)
 	switch {
@@ -917,6 +919,7 @@ func pagesGrantWho(grant client.PagesGrant) string {
 			name = grant.Domain
 		}
 	}
+	name = pagesTerminalText(name)
 	switch grant.SubjectState {
 	case client.PagesSubjectGone:
 		return name + " (gone: opens nothing)"
@@ -960,7 +963,7 @@ func pagesGrantLabel(grant client.PagesGrant) string {
 func pagesPublisherName(publisher client.PagesPublisher) string {
 	switch {
 	case publisher.Name != "":
-		return publisher.Name
+		return pagesTerminalText(publisher.Name)
 	case publisher.Kind == "pipeline":
 		return "a pipeline"
 	case publisher.Kind == "ankra":
@@ -973,17 +976,73 @@ func pagesPublisherName(publisher client.PagesPublisher) string {
 func pagesHistoryWhat(item client.PagesHistoryItem) string {
 	what := strings.TrimPrefix(item.Action, "pages.")
 	what = strings.ReplaceAll(what, "_", " ")
+	if item.Action == pagesHistoryMovedToProject {
+		return fmt.Sprintf("%s: %s -> %s", what, pagesHistoryProject(item.From), pagesHistoryProject(item.To))
+	}
+	if item.Action == pagesHistoryNetworksChanged {
+		return fmt.Sprintf("%s: %s -> %s", what, pagesHistoryNetworks(item.From), pagesHistoryNetworks(item.To))
+	}
 	if item.From != nil || item.To != nil {
 		what += fmt.Sprintf(": %s -> %s", pagesHistoryValue(item.From), pagesHistoryValue(item.To))
 	}
 	return what
 }
 
+// pagesHistoryMovedToProject is the action of a site's move to another project.
+const pagesHistoryMovedToProject = "move_to_project"
+
+// pagesHistoryNetworksChanged is the action of a change of the networks a
+// site opens from.
+const pagesHistoryNetworksChanged = "pages.networks_changed"
+
+// pagesHistoryNetworks is one side of such a change; a site with no list
+// opened from anywhere.
+func pagesHistoryNetworks(value any) string {
+	if networks, isList := value.([]any); isList && len(networks) == 0 {
+		return "anywhere"
+	}
+	return pagesHistoryValue(value)
+}
+
+// pagesHistoryProject is one side of a move: the platform sends the project's
+// name, an empty one for no project, and leaves out one the caller cannot see.
+func pagesHistoryProject(value any) string {
+	switch value {
+	case nil:
+		return "a project you cannot see"
+	case "":
+		return "the whole organisation"
+	}
+	return pagesHistoryValue(value)
+}
+
 func pagesHistoryValue(value any) string {
 	if value == nil {
 		return "none"
 	}
-	return fmt.Sprint(value)
+	if entries, isList := value.([]any); isList {
+		words := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			words = append(words, fmt.Sprint(entry))
+		}
+		if len(words) == 0 {
+			return "none"
+		}
+		return pagesTerminalText(strings.Join(words, ", "))
+	}
+	return pagesTerminalText(fmt.Sprint(value))
+}
+
+// pagesTerminalText makes a value safe for a terminal. What a person named
+// something, and a path a visitor asked for, can carry an escape sequence that
+// would rewrite the reader's screen: anything that does not print is written
+// as Go writes it in a string.
+func pagesTerminalText(value string) string {
+	if strings.IndexFunc(value, func(character rune) bool { return !unicode.IsPrint(character) }) < 0 {
+		return value
+	}
+	quoted := strconv.Quote(value)
+	return quoted[1 : len(quoted)-1]
 }
 
 func pagesTimestamp(moment time.Time) string {

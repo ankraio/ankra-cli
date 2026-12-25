@@ -72,7 +72,8 @@ ankra tokens delete <token-id> --service   # after revoking; the account's last 
 - **Connecting a coding agent:** `ankra mcp connect --client claude-code|cursor|codex` mints an
   `mcp:read` token (`--write` adds `mcp:write`) that expires in 90 days, keeps it in a file only you
   can read and never writes it into the client's config. Prefer it over pasting a token by hand;
-  re-running renews and revokes the old one.
+  re-running renews and revokes the old one. It adds the Ankra MCP server to that assistant, so ask
+  the user first and wait for a yes.
 
 Resolution order in the CLI is `--token`, then the saved login from `ankra login`, then
 `ANKRA_API_TOKEN`. A saved login **beats** the environment variable, so a script that seems to

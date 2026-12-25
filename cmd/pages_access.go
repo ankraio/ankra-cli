@@ -156,7 +156,7 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		mode = current.Mode
 	}
 	if consequence := pagesAccessOpening(siteName, current, mode, previewsOrganisationOnly); consequence != "" {
-		if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
+		if confirmError := confirmOrganisationChange(cmd, consequence+pagesOwnNetworksSentence(current)); confirmError != nil {
 			return confirmError
 		}
 	}
@@ -305,6 +305,7 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 		previews = "organisation only"
 	}
 	_, _ = fmt.Fprintf(out, "Previews:  %s\n", previews)
+	renderPagesOwnNetworks(out, access)
 	if access.Mode == client.PagesAccessPassword {
 		_, _ = fmt.Fprintf(out, "User name: %s\n", pagesAccessUsername(*access))
 		if access.PasswordRotatedAt != "" {
@@ -319,11 +320,16 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 }
 
 // pagesAudienceSentence says who can open the alias a deploy just put live,
-// or "" when the platform did not say.
+// and from which networks when the site lists its own, or "" when the
+// platform did not say.
 func pagesAudienceSentence(access *client.PagesSiteAccess, alias string) string {
 	if access == nil {
 		return ""
 	}
+	return pagesAudience(access, alias) + pagesOwnNetworksSentence(access)
+}
+
+func pagesAudience(access *client.PagesSiteAccess, alias string) string {
 	if access.Mode == "" {
 		return "Who can open it is not known: the _access file of the version production serves could not be read."
 	}

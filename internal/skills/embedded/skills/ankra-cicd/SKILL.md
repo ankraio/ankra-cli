@@ -70,7 +70,8 @@ Git credential reaches the repository. A playground cluster has no StorageClass 
 steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
 (`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
 move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
-command` is an old binary — `ankra upgrade`, never an absent feature.
+command` is a CLI older than this skill, never an absent feature: ask the user to update it
+(https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli).
 
 ## 2. A bare repository: connect it
 
@@ -556,12 +557,12 @@ environments".
 | Exit 79, "no QEMU emulation registered" | pinned `build.platforms` on an arm64 cluster | drop `build.platforms` |
 | Step `infra_error`: `ErrImagePull: no matching manifest for linux/arm64/v8 in the manifest list entries` | the stage's `image` has no build for the CI cluster's architecture (an amd64-only image on an arm64 cluster, such as an Apple-silicon OrbStack one) | use a multi-arch image, or run the repository on a cluster whose nodes match: `ankra pipeline repositories set-cluster <repository-id> --cluster <cluster>` |
 | Step fails "the step can never be scheduled on this cluster: no node in the cluster matches the step's node selector", the stage sets `runs_on.arch` (or a `kubernetes.io/arch` node selector) | no node of that architecture in the cluster | drop `runs_on.arch`, or run on a cluster that has such nodes (`ankra pipeline repositories set-cluster`) |
-| `unknown command "pipeline"` | old CLI | `ankra --version`, `ankra upgrade` |
+| `unknown command "pipeline"` | old CLI | show the user `ankra --version` and ask them to update: https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli |
 | GitHub Actions: "The job was not started because an Actions budget is preventing further use" | GitHub's budget — irrelevant to Ankra | move the repository to Ankra Pipelines (decision table); do not treat it as billing |
 
 Ankra AI can also investigate a failing run for you: `ankra chat "why did the last pipeline run
-for <repository> fail?" --mode ask`, and, on an Agent-mode SCM binding, `@ankra`-mention the PR to
-get a fix PR (`ankra-ai-gateway`). `ankra application build start <application-id> --commit
+for <repository> fail?" --mode ask`, and, on an Agent-mode SCM binding with **Mention replies** on, mention
+`@ankraai` on the PR to get a fix (`ankra-ai-gateway`). `ankra application build start <application-id> --commit
 <full-sha> --wait` builds an application's image on Ankra's own builders when nothing else can
 (behind the `platform_builds` grant, 404 while off); it replaces the image build, not the pipeline.
 

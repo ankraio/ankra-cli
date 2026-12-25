@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,6 +85,9 @@ type Server struct {
 	// lacksSiteAccess makes the fake a platform older than site access
 	// settings: no access fields, and no access routes.
 	lacksSiteAccess bool
+	// lacksSiteNetworks makes the fake a platform older than networks of a
+	// site's own.
+	lacksSiteNetworks bool
 	// accessBodies is every access request body, decoded as sent.
 	accessBodies []map[string]any
 	// mintedPasswords counts the passwords the fake minted.
@@ -163,6 +167,8 @@ type fakeSite struct {
 	// unknownAccess makes a site with no setting of its own answer that its
 	// production version's _access file could not be read.
 	unknownAccess bool
+	// networks is the site's own list of networks it opens from.
+	networks []string
 }
 
 // siteAccess is a site's own access setting.
@@ -276,6 +282,88 @@ func (fake *Server) AccessBodies() []map[string]any {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	return append([]map[string]any(nil), fake.accessBodies...)
+}
+
+// LackSiteNetworks makes the fake a platform older than networks of a site's
+// own: no access document names them, and the route answers 404 without a
+// Pages code.
+func (fake *Server) LackSiteNetworks() {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.lacksSiteNetworks = true
+}
+
+// SiteNetworks answers the site's own networks as the fake holds them.
+func (fake *Server) SiteNetworks(siteName string) []string {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	return append([]string{}, fake.sites[siteName].networks...)
+}
+
+// SetSiteNetworks gives the site networks of its own.
+func (fake *Server) SetSiteNetworks(siteName string, networks ...string) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.sites[siteName].networks = networks
+}
+
+// setNetworks sets the site's own networks as cluster SetSiteNetworks does:
+// an address is a network of one, bits past the prefix are refused, and so is
+// a list that shares no address with the organisation's networks rule.
+func (fake *Server) setNetworks(writer http.ResponseWriter, request *http.Request, siteName string) {
+	var body struct {
+		AllowedNetworks *[]string `json:"allowed_networks"`
+	}
+	if decodeError := json.NewDecoder(request.Body).Decode(&body); decodeError != nil || body.AllowedNetworks == nil {
+		writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest,
+			"allowed_networks is required: the networks the site opens from, or an empty list for anywhere.", nil)
+		return
+	}
+	networks := []string{}
+	for _, entry := range *body.AllowedNetworks {
+		network, parseError := parseNetwork(entry)
+		if parseError != nil {
+			writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeNetworksInvalid, parseError.Error(), nil)
+			return
+		}
+		networks = append(networks, network.String())
+	}
+	fake.withSite(writer, siteName, func(site *fakeSite) {
+		if !shareAnAddress(networks, fake.rulesLocked().Networks) {
+			writeProblem(writer, http.StatusUnprocessableEntity, client.PagesCodeNetworksInvalid,
+				"No address is in both this list and your organisation's networks, so nobody could open the site.", nil)
+			return
+		}
+		site.networks = networks
+		writeJSON(writer, http.StatusOK, fake.accessView(site))
+	})
+}
+
+func parseNetwork(entry string) (netip.Prefix, error) {
+	if address, addressError := netip.ParseAddr(entry); addressError == nil {
+		return netip.PrefixFrom(address, address.BitLen()), nil
+	}
+	network, networkError := netip.ParsePrefix(entry)
+	if networkError != nil || network != network.Masked() {
+		return netip.Prefix{}, fmt.Errorf("allowed_networks: %q is not a network such as 203.0.113.0/24", entry)
+	}
+	return network, nil
+}
+
+// shareAnAddress reports whether two lists of networks have an address in
+// common; an empty list is everywhere.
+func shareAnAddress(some []string, others []string) bool {
+	if len(some) == 0 || len(others) == 0 {
+		return true
+	}
+	for _, one := range some {
+		for _, other := range others {
+			if netip.MustParsePrefix(one).Overlaps(netip.MustParsePrefix(other)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // LackSiteAccess makes the fake a platform older than site access settings:
@@ -585,7 +673,7 @@ func (fake *Server) siteView(site *fakeSite) map[string]any {
 	view := map[string]any{"id": site.id, "name": site.name, "url": siteURL(site.name, client.PagesDefaultAlias),
 		"is_taken_down": false, "created_at": site.created, "updated_at": site.created}
 	if !fake.lacksSiteAccess {
-		view["access"] = accessView(site)
+		view["access"] = fake.accessView(site)
 	}
 	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered {
 		view["transfer"] = transfer
@@ -598,7 +686,15 @@ func (fake *Server) siteView(site *fakeSite) map[string]any {
 // accessView is the site's access as the platform answers it: its own
 // setting, or the default (unknown when its production version's _access
 // file could not be read).
-func accessView(site *fakeSite) map[string]any {
+func (fake *Server) accessView(site *fakeSite) map[string]any {
+	view := audienceView(site)
+	if !fake.lacksSiteNetworks {
+		view["allowed_networks"] = append([]string{}, site.networks...)
+	}
+	return view
+}
+
+func audienceView(site *fakeSite) map[string]any {
 	if site.access == nil {
 		if site.unknownAccess {
 			return map[string]any{"decided_by": client.PagesAccessDecidedByUnknown, "previews_organisation_only": false}
@@ -640,7 +736,7 @@ func (fake *Server) liveView(site *fakeSite, deployment *fakeDeployment, alias s
 		site.access = &siteAccess{mode: mode}
 		site.unknownAccess = false
 	}
-	view["site_access"] = accessView(site)
+	view["site_access"] = fake.accessView(site)
 	view["notices"] = notices
 	return view
 }
@@ -761,6 +857,9 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveDomains(writer, request, site, segments[2:]) })
 	case len(segments) == 2 && segments[1] == "git":
 		fake.withSite(writer, segments[0], func(site *fakeSite) { fake.serveGit(writer, request, site) })
+	case len(segments) == 2 && segments[1] == "networks" && request.Method == http.MethodPut &&
+		!fake.lacksSiteNetworks && !fake.lacksSiteAccess:
+		fake.setNetworks(writer, request, segments[0])
 	case fake.lacksSiteAccess && len(segments) >= 2 && segments[1] == "access":
 		http.NotFound(writer, request)
 	case len(segments) == 2 && segments[1] == "access" && request.Method == http.MethodPut:
@@ -933,7 +1032,7 @@ func (fake *Server) setAccess(writer http.ResponseWriter, request *http.Request,
 		}
 		site.access = access
 		site.unknownAccess = false
-		view := accessView(site)
+		view := fake.accessView(site)
 		if minted != "" {
 			view["password"] = minted
 		}

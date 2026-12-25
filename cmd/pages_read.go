@@ -84,7 +84,7 @@ func readPagesPage(ctx context.Context, cmd *cobra.Command, pageURL string) (*cl
 		return readOtherOrganisationPage(ctx, cmd, pageURL)
 	case client.PagesCodePageNotFound:
 		return nil, withExitCode(exitNotFound, fmt.Errorf("read page: the site has no page at %s", pageURL))
-	case client.PagesCodePageAccessRefused:
+	case client.PagesCodePageAccessRefused, client.PagesCodePageNetworksRestricted:
 		return nil, withExitCode(exitForbidden, fmt.Errorf("read page: %s", refusal.Message))
 	case client.PagesCodePageAddressInvalid:
 		return nil, withExitCode(exitUsage, fmt.Errorf("read page: %s", refusal.Message))
