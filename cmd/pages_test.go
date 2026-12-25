@@ -23,6 +23,7 @@ func resetPagesFlags(t *testing.T) {
 		pagesDomainsPrimaryCmd,
 		pagesShareCmd, pagesUnshareCmd, pagesSharingCmd, pagesRulesCmd, pagesRulesSetCmd, pagesRulesUndoCmd,
 		pagesReleaseCmd, pagesEraseCmd, pagesNetworksCmd, pagesHeadersCmd, pagesTrafficCmd,
+		pagesLinksCmd,
 	} {
 		flagged.Flags().VisitAll(func(flag *pflag.Flag) {
 			_ = flag.Value.Set(flag.DefValue)

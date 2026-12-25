@@ -234,6 +234,8 @@ type fakeDeployment struct {
 	findings []client.PagesFinding
 	// isStoredOnly is a deployment released without going live.
 	isStoredOnly bool
+	// linkCheck is what its pages link to; nil on one nothing has read.
+	linkCheck *client.PagesLinkCheck
 }
 
 // New starts a fake, closed when the test ends.
@@ -598,6 +600,13 @@ func (fake *Server) AddDeployment(siteName string, alias string, status string) 
 	return fake.insertDeploymentLocked(siteName, alias, status, "cli", nil).id
 }
 
+// CheckLinks records what the pages of a deployment link to and load.
+func (fake *Server) CheckLinks(siteName string, deploymentID string, check client.PagesLinkCheck) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.findDeploymentLocked(siteName, deploymentID).linkCheck = &check
+}
+
 // PointAlias points an alias of the site at a deployment.
 func (fake *Server) PointAlias(siteName string, alias string, deploymentID string) {
 	fake.mutex.Lock()
@@ -770,7 +779,7 @@ func (fake *Server) siteView(site *fakeSite) map[string]any {
 	if !fake.lacksSiteAccess {
 		view["access"] = fake.accessView(site)
 	}
-	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered {
+	if transfer, isMetered := fake.siteTransfers[site.name]; isMetered && !isNamed(site) {
 		view["transfer"] = transfer
 	} else {
 		view["transfer"] = nil
@@ -975,6 +984,10 @@ func (fake *Server) serve(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+func isNamed(site *fakeSite) bool {
+	return site.access != nil && site.access.mode == client.PagesAccessNamed
+}
+
 // usage answers the organisation's usage as the platform does: its live
 // sites, every stored file once, and transfer as null while no edge reports.
 func (fake *Server) usage(writer http.ResponseWriter) {
@@ -987,10 +1000,20 @@ func (fake *Server) usage(writer http.ResponseWriter) {
 	for _, size := range fake.blobs {
 		storedBytes += size
 	}
+	var sitesLeftOut *int
+	if fake.transferBytes != nil {
+		count := 0
+		for _, site := range fake.sites {
+			if isNamed(site) {
+				count++
+			}
+		}
+		sitesLeftOut = &count
+	}
 	writeJSON(writer, http.StatusOK, map[string]any{"sites_used": len(fake.sites), "sites_limit": SitesLimit,
 		"stored_bytes_used": storedBytes, "stored_bytes_limit": StoredBytesLimit,
 		"deployment_bytes_limit": DeploymentBytesLimit, "transfer_month": TransferMonth,
-		"transfer_bytes": fake.transferBytes, "site_domain": Domain})
+		"transfer_bytes": fake.transferBytes, "transfer_sites_left_out": sitesLeftOut, "site_domain": Domain})
 }
 
 // serveGit answers the site's git source routes as the platform does: GET
@@ -1223,13 +1246,32 @@ func (fake *Server) listDeployments(writer http.ResponseWriter, request *http.Re
 			limit = parsed
 		}
 	}
+	newest := len(fake.deployments) - 1
+	if cursor := request.URL.Query().Get("cursor"); cursor != "" {
+		parsed, parseError := strconv.Atoi(cursor)
+		if parseError != nil {
+			writeProblem(writer, http.StatusBadRequest, client.PagesCodeInvalidRequest, "cursor is not one the list answered.", nil)
+			return
+		}
+		newest = parsed
+	}
 	items := make([]map[string]any, 0)
-	for index := len(fake.deployments) - 1; index >= 0 && len(items) < limit; index-- {
+	var nextCursor *string
+	for index := newest; index >= 0; index-- {
 		if deployment := fake.deployments[index]; deployment.siteName == site.name {
-			items = append(items, fake.deploymentView(deployment, deployment.alias))
+			if len(items) == limit {
+				next := strconv.Itoa(index)
+				nextCursor = &next
+				break
+			}
+			view := fake.deploymentView(deployment, deployment.alias)
+			if deployment.linkCheck != nil {
+				view["link_check"] = deployment.linkCheck
+			}
+			items = append(items, view)
 		}
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
+	writeJSON(writer, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
 }
 
 func aliasOf(request *http.Request, declared string) string {

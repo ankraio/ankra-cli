@@ -728,7 +728,7 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 	if !reportsAccess {
 		writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "SERVED THIS MONTH", "CREATED"})
 		for _, site := range sites {
-			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesServedThisMonth(site.Transfer),
+			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesServedThisMonth(site),
 				site.CreatedAt})
 		}
 		writer.Render()
@@ -737,7 +737,7 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "ACCESS", "SERVED THIS MONTH", "CREATED"})
 	for _, site := range sites {
 		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesAccessSummary(site.Access),
-			pagesServedThisMonth(site.Transfer), site.CreatedAt})
+			pagesServedThisMonth(site), site.CreatedAt})
 	}
 	writer.Render()
 }
@@ -746,19 +746,37 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 // not measure them: not known, which is not zero.
 const pagesNotMeasured = "not measured"
 
-// pagesServedThisMonth is the bytes a site served this month in a human
-// size, or pagesNotMeasured.
-func pagesServedThisMonth(transfer *client.PagesSiteTransfer) string {
-	if transfer == nil {
-		return pagesNotMeasured
+// pagesTransferNotShown is what they read for a site limited to named people:
+// the platform tells nobody, since the figure would say when one of them
+// opened the site.
+const pagesTransferNotShown = "not shown"
+
+// pagesNoTransfer says why a site has no figure for what it served.
+func pagesNoTransfer(site client.PagesSite) string {
+	if site.Access != nil && site.Access.Mode == client.PagesAccessNamed {
+		return pagesTransferNotShown
 	}
-	return pagesUsageBytes(transfer.BytesServed)
+	return pagesNotMeasured
+}
+
+// pagesServedThisMonth is the bytes a site served this month in a human
+// size, or why there is no figure.
+func pagesServedThisMonth(site client.PagesSite) string {
+	if site.Transfer == nil {
+		return pagesNoTransfer(site)
+	}
+	return pagesUsageBytes(site.Transfer.BytesServed)
 }
 
 // pagesServed is a site's served bytes this month and last, for 'pages get'.
-func pagesServed(transfer *client.PagesSiteTransfer) string {
+func pagesServed(site client.PagesSite) string {
+	transfer := site.Transfer
 	if transfer == nil {
-		return pagesNotMeasured
+		reason := pagesNoTransfer(site)
+		if reason == pagesTransferNotShown {
+			reason += " for a site limited to named people"
+		}
+		return reason
 	}
 	return fmt.Sprintf("%s this month (%s, so far), %s last month (%s)", pagesUsageBytes(transfer.BytesServed),
 		transfer.Month.UTC().Format("January 2006"), pagesUsageBytes(transfer.PreviousMonthBytesServed),
@@ -798,7 +816,7 @@ func renderPagesSite(out io.Writer, site *client.PagesSiteDetail) {
 	if site.Access != nil {
 		_, _ = fmt.Fprintf(out, "Access:  %s (%s)\n", pagesAccessSummary(site.Access), pagesAccessDecidedBy(site.Access.DecidedBy))
 	}
-	_, _ = fmt.Fprintf(out, "Served:  %s\n", pagesServed(site.Transfer))
+	_, _ = fmt.Fprintf(out, "Served:  %s\n", pagesServed(site.PagesSite))
 	_, _ = fmt.Fprintf(out, "Created: %s\n", site.CreatedAt)
 	if len(site.Aliases) == 0 {
 		_, _ = fmt.Fprintln(out, "\nNo alias serves a deployment yet.")
