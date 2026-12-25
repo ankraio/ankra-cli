@@ -50,12 +50,13 @@ assistant sends them there and waits; it does not install the CLI for them.
 still needs: the organisation, and a free playground cluster when the organisation has no cluster.
 
 ```bash
-ankra onboard                                     # rerun any time; it skips what is done
+ankra onboard --no-agent-setup                    # rerun any time; it skips what is done
 ```
 
 **An assistant drives the same flow with `--json`**, never the interactive one. Each step prints
-one JSON line: `{"event": ..., data, "instruction": ..., "next_command": ...}`. Do what
-`instruction` says and run `next_command` when there is one.
+one JSON line: `{"event": ..., data, "instruction": ..., "next_command": ...}`. `instruction` says
+what to tell or ask the user. Run `next_command` once they agreed to what it does, and keep
+`--no-agent-setup` on every rerun.
 
 ```bash
 ankra onboard --json --no-agent-setup          # not signed in: a login_url event with the link, then it exits
@@ -68,8 +69,9 @@ servers they get is the user's choice, and you already have these skills.
 
 Rerunning the first command returns the same link until it expires (`--new` starts over), so
 it never breaks a link the user already has open. Exit code 5 means the link expired unapproved:
-run the first command again for a new one. `--yes` accepts the playground offer, so pass it only
-after the user said yes; `--no-playground` skips it. More than one organisation and none selected:
+run the first command again for a new one. `--yes` accepts every offer onboarding makes: with
+`--no-agent-setup` that is only the playground, so pass both, and only after the user said yes to
+one; `--no-playground` skips it. More than one organisation and none selected:
 the `organisation` event says to ask the user and run `ankra org switch <organisation_id>`.
 
 Done by hand, the same steps are:
@@ -79,7 +81,7 @@ ankra login                      # browser SSO; --signup opens the sign-up page
 ankra org list
 ankra org switch <slug>          # not "select" - the verb is switch
 ankra org current
-ankra completion install
+ankra completion install         # optional; it edits the user's shell profile, so ask first
 ```
 
 ## 2. Payment method and credentials

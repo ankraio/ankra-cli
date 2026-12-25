@@ -255,7 +255,8 @@ names one of the organisation's extra registry projects to publish into instead 
 project and the gate still judges that digest; `publish` copies it to
 `<host>/org-<uuid>-<project>/<repository>/<component>:sha-<7>`. A project made public with
 `ankra registry projects create <name> --public` (or `set-visibility <name> public`) is pullable by
-anyone without credentials, which is what a public stack profile's images need. The dry run
+anyone without credentials, which is what a public stack profile's images need, so ask the user
+before making one public. The dry run
 refuses a project the organisation does not have, and any project on a repository bound to an
 application, whose deploys read its own project. It is a protected section, so an administrator
 approves it.
