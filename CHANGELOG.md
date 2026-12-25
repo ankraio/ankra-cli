@@ -4,8 +4,15 @@
 
 ### Added
 
-- **`ankra pages domains primary` chooses the custom domain a site's visitors land at.** `ankra pages domains primary <site> <hostname>` sends the visitors of the site's other addresses to the same path at that hostname while it serves the site; without a hostname it shows the choice, and `--clear` takes it away. A hostname that does not serve the site yet is refused with exit 9. Custom domains are not open on Ankra yet: until they are, the command says so and changes nothing.
+- **`ankra pages domains primary` chooses the custom domain a site's visitors land at.** `ankra pages domains primary <site> <hostname>` sends the visitors of the site's other addresses to the same path at that hostname while it serves the site; without a hostname it shows the choice, and `--clear` takes it away. A hostname that does not serve the site yet is refused with exit 9. Custom domains are not open on Ankra yet, and choosing one is refused until they are.
 - **`ankra pages domains list` and `verify` say where a hostname stands.** A hostname waits for DNS, points elsewhere, is used by another site, is getting a certificate, has none yet or is serving, with why and when Ankra looks again by itself. `verify` shows what it found where each record belongs, and exits 9 until the hostname serves the site, also with `-o json`.
+
+## v0.124.1 - 2026-12-25
+
+### Fixed
+
+- **`ankra onboard` keeps `--no-agent-setup` and `--no-playground` in every rerun it names.** The sign-in link's `next_command`, the expired link and the organisation step dropped them, so a coding agent that left out the assistant setup was told to run a command that offered the skills and the MCP server after all.
+- **The bundled skills ask before more things that leave your machine or become public.** Assistants now ask before sending a worktree to an Ankra Workspace for the first time, turning on hosted logs, publishing a canvas, making a registry project public or editing your shell profile.
 
 ## v0.124.0 - 2026-12-25
 

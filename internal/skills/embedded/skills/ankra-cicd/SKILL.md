@@ -483,8 +483,9 @@ ci-settings set` has no flag for them yet. Each full run records why (`full_run_
 Check the plan before committing: `ankra pipeline validate --application <application>
 --spec-file .ankra/pipeline.yaml --changed-file web/app.ts` prints every stage against each event;
 run it inside the checkout for `affected:` stages. `ankra pipeline get <run-id>` reports **Time
-saved** per skipped or promoted stage. For local test and lint loops, `ankra exec -- <command>` runs
-in a warm Ankra Workspace on the CI pool and `ankra dev install` routes heavy commands there.
+saved** per skipped or promoted stage. For local test and lint loops, `ankra exec -- <command>`
+sends the worktree to a warm Ankra Workspace on the CI pool and runs the command there, so ask the
+user before the first run. `ankra dev install`, theirs to choose too, routes heavy commands there.
 
 Test against real clusters with a stage of `kind: environment`: for each leg of its `matrix` (for
 example `kubernetes: ["1.35", "1.36", "1.37"]` x `postgres: ["16", "17"]`) Ankra builds an ephemeral

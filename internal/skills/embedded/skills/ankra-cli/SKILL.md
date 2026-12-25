@@ -21,7 +21,7 @@ reads and operational fixes. If the CLI has no command for something, report the
 
 ```bash
 ankra --version
-ankra completion install            # once per machine
+ankra completion install            # optional, once per machine; it edits the user's shell profile, so ask first
 ```
 
 Installing and updating the CLI is the user's step, never the assistant's. When `ankra` is missing,
@@ -31,8 +31,9 @@ on when they say it is done.
 
 `ankra onboard` signs the person up or in and sets up only what is missing (organisation, a free
 playground when there is no cluster). An assistant runs it as
-`ankra onboard --json --no-agent-setup`: one JSON event per line, each with an `instruction` to
-follow and, when there is one, the `next_command` to run. Without a session it prints a `login_url`
+`ankra onboard --json --no-agent-setup`: one JSON event per line, each with an `instruction`
+that says what to tell or ask the user and, when there is one, the `next_command` to run once they
+agreed to it. Without a session it prints a `login_url`
 event; show the user that link, then run `ankra onboard --wait --json --no-agent-setup`, which waits
 for the approval and finishes. `--no-agent-setup` leaves the assistants on the machine as they are:
 which skills and MCP servers they get is the user's choice. Rerunning keeps the same link until it
@@ -278,7 +279,7 @@ rendered away by the next upgrade, the second replaces the tolerations the insta
 
 ```bash
 ankra cluster logs-ship status                   # on/off, platform availability, whether the agent follows it
-ankra cluster logs-ship enable --yes             # opt in: ship every running container's log lines to Ankra (kept 7 days)
+ankra cluster logs-ship enable                   # sends every running container's log lines to Ankra (kept 7 days): ask the user, then add --yes
 ankra cluster logs-ship disable                  # opt out; no confirmation needed
 ankra org hosted-logs show                       # this month's log text against the free 5 GB, paused or not, paid logs setting
 ankra org hosted-logs set --paid --limit 20      # paid logs up to EUR 20 a month (agrees to a charge: asks; --yes in scripts)
@@ -475,11 +476,11 @@ syncing) - never zeros. Add `-o json` to script against the same document the po
 ## Workspaces, pages and skills
 
 ```bash
-ankra exec -- go test ./...              # a heavy command for this checkout, run in its Ankra Workspace pod
+ankra exec -- go test ./...              # sends this worktree (ignored files stay) to its Ankra Workspace pod and runs there; ask before the first run
 ankra workspace up --wait                # bring the workspace up ahead of time (status, down)
 ankra dev install                        # ask first: shims on the user's PATH send plain go test / golangci-lint / pnpm typecheck to the workspace
 ankra pages deploy ./site --site report --access organisation  # share a static build with the team
-ankra canvas publish report.html         # an HTML, SVG or Markdown page at a public, unguessable URL (list, unpublish)
+ankra canvas publish report.html         # only when the user asks for a public link: an HTML, SVG or Markdown page at an unguessable URL (list, unpublish)
 ankra canvas library                     # the saved canvases you can see (get --content, create, update, delete, revisions, comments)
 ankra skills list                        # the Ankra skills on this machine, and which assistants hold them
 ```
