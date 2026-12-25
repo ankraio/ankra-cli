@@ -64,6 +64,31 @@ func TestCreateServiceTokenPostsTheAccountAndRole(t *testing.T) {
 	if _, present := body["label"]; present {
 		t.Fatalf("an empty label must be left to the platform's default, body = %v", body)
 	}
+	if _, present := body["application_ids"]; present {
+		t.Fatalf("an unpinned token must not send application_ids, body = %v", body)
+	}
+}
+
+func TestCreateServiceTokenSendsTheApplicationPin(t *testing.T) {
+	const pinnedApplication = "7f0c0a1e-5b6d-4c1e-9a43-2f6d8e1b9c20"
+	var body map[string]any
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&body)
+		jsonResponse(t, writer, http.StatusCreated, map[string]any{"id": "t-1", "token": "ankra_secret",
+			"role_slug": "deployer", "application_ids": []string{pinnedApplication}})
+	})
+	created, createError := testClient.CreateServiceToken(CreateServiceTokenRequest{Name: "customer-deploys",
+		RoleSlug: "deployer", ApplicationIDs: []string{pinnedApplication}})
+	if createError != nil {
+		t.Fatal(createError)
+	}
+	pin, isList := body["application_ids"].([]any)
+	if !isList || len(pin) != 1 || pin[0] != pinnedApplication {
+		t.Fatalf("body = %v", body)
+	}
+	if len(created.ApplicationIDs) != 1 || created.ApplicationIDs[0] != pinnedApplication {
+		t.Fatalf("created = %+v", created)
+	}
 }
 
 // TestDeleteClusterAccessGrantRoleGrantRefusalIsTyped pins the 409 since

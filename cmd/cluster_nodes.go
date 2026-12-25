@@ -164,8 +164,32 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		return nil
 	}
 
-	fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s  %-15s\n",
-		"ID", "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP", "PROVIDER_STATUS")
+	// Names print whole: generated names share a long prefix
+	// (ankra-ci-sto2b-580176...) and differ only at the end, so a name cut
+	// to a fixed width left every row reading the same. PROVIDER_STATUS is
+	// shown only when the platform recorded one for some node: only
+	// providers with a state read job (OVH) record it, and a column of "-"
+	// everywhere else said nothing.
+	// CPU_POOL is shown the same way: only Ankra Cloud records the pool a
+	// server was placed in, and the pool decides which CPU instructions
+	// (AVX2) its workloads may use.
+	nameWidth, showProviderStatus, showCPUPool := len("NAME"), false, false
+	for _, n := range result.Nodes {
+		nameWidth = max(nameWidth, len(n.Name))
+		showProviderStatus = showProviderStatus || n.ProviderStatus != nil || n.ProviderPowerState != nil
+		showCPUPool = showCPUPool || n.CPUPool != nil
+	}
+	rowFormat := "%-36s  %-*s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s"
+	header := []any{"ID", nameWidth, "NAME", "ROLE", "NODE_GROUP", "INSTANCE_TYPE", "ZONE", "STATE", "PRIVATE_IP", "PUBLIC_IP"}
+	if showProviderStatus {
+		rowFormat += "  %-15s"
+		header = append(header, "PROVIDER_STATUS")
+	}
+	if showCPUPool {
+		rowFormat += "  %s"
+		header = append(header, "CPU_POOL")
+	}
+	fmt.Printf(rowFormat+"\n", header...)
 	anyZoneOnlyRequested := false
 	for _, n := range result.Nodes {
 		state := n.State
@@ -174,9 +198,9 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 		}
 		zone, onlyRequested := zoneDisplay(n.AvailabilityZone, n.AvailabilityZoneSource)
 		anyZoneOnlyRequested = anyZoneOnlyRequested || onlyRequested
-		fmt.Printf("%-36s  %-22s  %-13s  %-14s  %-16s  %-15s  %-12s  %-15s  %-15s  %-15s\n",
+		row := []any{
 			n.ID,
-			truncate(n.Name, 22),
+			nameWidth, n.Name,
 			truncate(stringValue(n.Role), 13),
 			truncate(stringValue(n.NodeGroup), 14),
 			truncate(n.InstanceType, 16),
@@ -184,8 +208,14 @@ func runNodesList(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID st
 			truncate(state, 12),
 			truncate(stringValue(n.PrivateIP), 15),
 			truncate(orDash(stringValue(n.PublicIP)), 15),
-			truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15),
-		)
+		}
+		if showProviderStatus {
+			row = append(row, truncate(providerStatusDisplay(n.ProviderStatus, n.ProviderPowerState), 15))
+		}
+		if showCPUPool {
+			row = append(row, orDash(stringValue(n.CPUPool)))
+		}
+		fmt.Printf(rowFormat+"\n", row...)
 	}
 	if anyZoneOnlyRequested {
 		fmt.Println()
@@ -571,7 +601,13 @@ func runNodesGet(cmd *cobra.Command, opsFn func() clusterNodesOps, clusterID, no
 	fmt.Printf("  State:        %s\n", state)
 	fmt.Printf("  Created at:   %s\n", detail.CreatedAt)
 	fmt.Printf("  Updated at:   %s\n", detail.UpdatedAt)
+	return printNodeRecord(detail)
+}
 
+// printNodeRecord renders the platform's record of a provisioned node: its
+// definition, what the provider and the reconciler last reported, and what it
+// is connected to.
+func printNodeRecord(detail *client.NodeDetail) error {
 	fmt.Println()
 	fmt.Println("Definition:")
 	if err := printJSONBlock(detail.Definition); err != nil {
@@ -685,6 +721,8 @@ included so the saved topology is visible before re-provisioning.`,
 		},
 	})
 
+	markDeprecatedForGenericVerb("ankra cluster nodes list <cluster_id|name>", listCmd)
+	markDeprecatedForGenericVerb("ankra cluster nodes get <cluster_id|name> <node>", getCmd)
 	registerStructuredOutputFlags(listCmd, getCmd)
 	cmd.AddCommand(listCmd, getCmd)
 
@@ -706,6 +744,7 @@ bastion/gateway.`,
 				return runNodesRestart(cmd, opsFn, clusterID, args[1])
 			},
 		})
+		markDeprecatedForGenericVerb("ankra cluster nodes restart <cluster_id|name> <node>", restartCmd)
 		registerStructuredOutputFlags(restartCmd)
 		cmd.AddCommand(restartCmd)
 	}
@@ -720,7 +759,7 @@ lane, as a tracked read-only operation. This is the debug surface for
 node-group user-data: it shows whether the first-boot document ran and what
 it printed, without needing the cluster's SSH key. Repeated calls attach to
 an in-flight fetch instead of dispatching duplicates. Find node ids with
-'nodes list'.`,
+'ankra cluster nodes list'.`,
 			Args: cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				clusterID, resolveError := resolveClusterArg(args[0])
@@ -759,6 +798,7 @@ clusters.operate permission on the cluster.`,
 		})
 		diagnoseCmd.Flags().Duration("timeout", defaultNodeDiagnoseTimeout,
 			"Maximum time to wait for the diagnosis report")
+		markDeprecatedForGenericVerb("ankra cluster nodes diagnose <cluster_id|name> <node>", diagnoseCmd)
 		registerStructuredOutputFlags(diagnoseCmd)
 		cmd.AddCommand(diagnoseCmd)
 	}
@@ -791,6 +831,7 @@ clusters.operate permission on the cluster.`,
 		consoleLogCmd.Flags().Int("lines", 0, "Show only the newest N lines (0 shows every line the platform returned)")
 		consoleLogCmd.Flags().Duration("timeout", defaultNodeConsoleLogTimeout,
 			"Maximum time to wait for the console read")
+		markDeprecatedForGenericVerb("ankra cluster nodes console <cluster_id|name> <node>", consoleLogCmd)
 		registerStructuredOutputFlags(consoleLogCmd)
 		cmd.AddCommand(consoleLogCmd)
 	}

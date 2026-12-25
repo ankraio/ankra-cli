@@ -43,12 +43,16 @@ access to only what is kept in one of them.
 
 Every project has a storage limit; a full one refuses every push. 'ankra
 registry storage' shows how full it is, what fills it, the image retention
-policy that frees it, and asks Ankra for more.`,
+policy that frees it, and asks Ankra for more.
+
+'ankra registry images' lists the repositories, and a repository's tags with
+their size, push time and vulnerability scan summary.`,
 	}
 	registryCommand.AddCommand(newRegistryRobotsCommand())
 	registryCommand.AddCommand(newRegistryProjectsCommand())
 	registryCommand.AddCommand(newRegistryStorageCommand())
 	registryCommand.AddCommand(newRegistryConnectionsCommand())
+	registryCommand.AddCommand(newRegistryImagesCommand())
 	return registryCommand
 }
 
@@ -914,8 +918,8 @@ expires, and when it was created and last rotated. Secrets are never listed.
 
 --kind narrows the listing: user (the ones you created), managed (everything
 Ankra minted), organisation (ci and pull) or application. Managed robots are
-shown so you can see every login that reaches the organisation's images; they
-are rotated by the lane that owns them, not from here.`,
+shown so you can see every login Ankra has recorded for the organisation's
+images; they are rotated by the lane that owns them, not from here.`,
 		Example: `  ankra registry robots list
   ankra registry robots list --kind user
   ankra registry robots list --kind managed -o json`,

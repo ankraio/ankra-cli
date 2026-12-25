@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1371,6 +1372,47 @@ func TestBuildStack(t *testing.T) {
 			t.Errorf("description = %q, want %q", s.Description, "inline wins")
 		}
 	})
+}
+
+// The platform replaces the whole prometheus_metrics block on import, so a
+// member the CLI did not carry was cleared on the cluster: a Mimir's tenant
+// and a certificate check set in the file disappeared on every apply.
+func TestBuildImportRequestKeepsMetricsTenantAndCertificateCheck(t *testing.T) {
+	document := func(extra string) []byte {
+		return []byte(`kind: ImportCluster
+metadata:
+  name: metrics
+spec:
+  prometheus_metrics:
+    endpoint: http://mimir-gateway.mimir.svc/prometheus
+    flavor: grafana_cloud
+` + extra + `  stacks: []
+`)
+	}
+	request, buildError := buildImportRequestFromBytes(document("    tenant_id: team-a\n    verify_ssl: false\n"), t.TempDir())
+	if buildError != nil {
+		t.Fatalf("unexpected error: %v", buildError)
+	}
+	encoded, marshalError := json.Marshal(request.Spec.PrometheusMetrics)
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
+	want := `{"endpoint":"http://mimir-gateway.mimir.svc/prometheus","flavor":"grafana_cloud","verify_ssl":false,"tenant_id":"team-a"}`
+	if string(encoded) != want {
+		t.Errorf("prometheus_metrics = %s, want %s", encoded, want)
+	}
+
+	request, buildError = buildImportRequestFromBytes(document(""), t.TempDir())
+	if buildError != nil {
+		t.Fatalf("unexpected error: %v", buildError)
+	}
+	if encoded, _ := json.Marshal(request.Spec.PrometheusMetrics); strings.Contains(string(encoded), "verify_ssl") || strings.Contains(string(encoded), "tenant_id") {
+		t.Errorf("a file that sets neither sends neither, got %s", encoded)
+	}
+
+	if _, buildError = buildImportRequestFromBytes(document("    verify_ssl: \"no\"\n"), t.TempDir()); buildError == nil || !strings.Contains(buildError.Error(), "verify_ssl") {
+		t.Errorf("a verify_ssl that is not a boolean is refused, got %v", buildError)
+	}
 }
 
 func TestBuildImportRequest(t *testing.T) {

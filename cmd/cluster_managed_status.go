@@ -17,7 +17,9 @@ version, API endpoint and node pools.
 
 On Ankra Cloud a cluster whose control plane waits for room to spread its
 replicas shows a Placement section: the state, since when, why, and how the
-wait is billed.`,
+wait is billed. An Ankra Cloud cluster also shows its API firewall: whether it
+is on and which networks reach the Kubernetes API ('ankra cluster managed
+api-firewall set' changes it).`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider, providerError := parseManagedProviderFlag(cmd)
@@ -51,6 +53,9 @@ func printManagedClusterStatus(result *client.ManagedClusterStatusResponse) {
 	fmt.Printf("  Status: %s\n", result.Status)
 	fmt.Printf("  Version: %s\n", valueOrDash(result.Version))
 	fmt.Printf("  Endpoint: %s\n", valueOrDash(result.Endpoint))
+	if result.APIFirewall != nil {
+		fmt.Printf("  API firewall: %s\n", managedAPIFirewallSummary(*result.APIFirewall))
+	}
 	if result.CNI != nil && *result.CNI != "" {
 		fmt.Printf("  CNI: %s\n", *result.CNI)
 	}

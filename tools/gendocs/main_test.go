@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"ankra/cmd"
 
 	"github.com/spf13/cobra"
 )
@@ -178,5 +182,36 @@ func TestRenderCommandFencesDedentedExample(t *testing.T) {
 	want := "**Examples**\n\n```bash\nankra ai lanes set chat z-ai/glm-5.2\nankra ai lanes list\n```"
 	if !strings.Contains(b.String(), want) {
 		t.Fatalf("example fence not dedented:\n%s", b.String())
+	}
+}
+
+// The house copy rule allows no em or en dash in any spelling. The reference is
+// regenerated from the command tree on every release, so a dash in a template
+// literal or in any command's help text reaches docs.ankra.ai (ankra-ur3z7a).
+func TestGeneratedReferenceHasNoDashes(t *testing.T) {
+	root := cmd.Root()
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	dir := t.TempDir()
+	if err := run(root, dir); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	pages, err := filepath.Glob(filepath.Join(dir, "*.mdx"))
+	if err != nil || len(pages) < 2 {
+		t.Fatalf("expected the index and the command pages, got %d (%v)", len(pages), err)
+	}
+	spellings := []string{"\u2014", `\u2014`, "&mdash;", "&#8212;", "\u2013"}
+	for _, page := range pages {
+		b, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			for _, d := range spellings {
+				if strings.Contains(line, d) {
+					t.Errorf("%s:%d carries %q: %s", filepath.Base(page), i+1, d, line)
+				}
+			}
+		}
 	}
 }

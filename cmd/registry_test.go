@@ -471,9 +471,10 @@ func TestRegistryRobotsCreateRelaysTheBackendRefusal(t *testing.T) {
 }
 
 // The listing shows the robots Ankra manages beside the member's own: every
-// login that reaches the organisation's images, each with its kind, what it
-// may do, the project it is bound to and when it expires. A managed robot on
-// a registry the organisation runs itself shows that registry's project.
+// login Ankra has recorded for the organisation's images, each with its kind,
+// what it may do, the project it is bound to and when it expires. A managed
+// robot on a registry the organisation runs itself shows that registry's
+// project.
 func TestRegistryRobotsListShowsManagedRobotsBesideTheMembersOwn(t *testing.T) {
 	output, runError := runRegistryCommand(t, &registryRobotsMock{list: registryRobotFleetFixture()}, "", "robots", "list")
 	if runError != nil {

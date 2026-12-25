@@ -324,3 +324,163 @@ func TestApplicationDemoDetailRendersLegacySingleComponent(t *testing.T) {
 		}
 	}
 }
+
+// applicationDemoConfigMock serves a saved demo configuration and records the
+// body `demo config set` writes back.
+type applicationDemoConfigMock struct {
+	saved   string
+	written []json.RawMessage
+}
+
+func (mock *applicationDemoConfigMock) GetApplicationDemoConfig(context.Context, string) (json.RawMessage, error) {
+	return json.RawMessage(mock.saved), nil
+}
+
+func (mock *applicationDemoConfigMock) UpdateApplicationDemoConfig(_ context.Context, _ string,
+	configuration json.RawMessage) (json.RawMessage, error) {
+	mock.written = append(mock.written, configuration)
+	return configuration, nil
+}
+
+func (mock *applicationDemoConfigMock) writtenDocument(t *testing.T) map[string]any {
+	t.Helper()
+	if len(mock.written) != 1 {
+		t.Fatalf("wrote %d configurations, want 1", len(mock.written))
+	}
+	var document map[string]any
+	if unmarshalError := json.Unmarshal(mock.written[0], &document); unmarshalError != nil {
+		t.Fatalf("written body is not JSON: %v", unmarshalError)
+	}
+	return document
+}
+
+const savedDemoConfig = `{"env":[{"name":"MODE","value":"demo","secret":false}],"database":true,
+	"migrate_command":"make migrate","protected":false,"access":"open"}`
+
+func TestApplicationDemoConfigSetAccessPreservesTheRest(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+	output, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--access", "Organisation")
+	if executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	document := mockClient.writtenDocument(t)
+	if document["access"] != "organisation" {
+		t.Errorf("access = %v, want organisation", document["access"])
+	}
+	if document["database"] != true || document["migrate_command"] != "make migrate" {
+		t.Errorf("unnamed settings were not carried forward: %v", document)
+	}
+	if environment, _ := document["env"].([]any); len(environment) != 1 {
+		t.Errorf("env = %v, want the saved entry kept", document["env"])
+	}
+	if !strings.Contains(output, "Preview access set to organisation: visitors sign in with Ankra") {
+		t.Errorf("output does not confirm the access change:\n%s", output)
+	}
+}
+
+func TestApplicationDemoConfigSetWithoutAccessKeepsTheSavedValue(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"organisation"}`}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--env", "A=1"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	if access := mockClient.writtenDocument(t)["access"]; access != "organisation" {
+		t.Errorf("access = %v, want the saved organisation carried forward", access)
+	}
+}
+
+func TestApplicationDemoConfigSetOmitsAccessThePlatformDoesNotReport(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false}`}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--database=true"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	if _, present := mockClient.writtenDocument(t)["access"]; present {
+		t.Error("access was sent to a platform that never reported one")
+	}
+}
+
+func TestApplicationDemoConfigSetRefusesBadAccess(t *testing.T) {
+	cases := map[string]struct {
+		saved     string
+		arguments []string
+		want      string
+	}{
+		"unknown value": {
+			saved:     savedDemoConfig,
+			arguments: []string{"--access", "public"},
+			want:      `--access must be "open"`,
+		},
+		"organisation with the password in one command": {
+			saved:     savedDemoConfig,
+			arguments: []string{"--access", "organisation", "--protected=true"},
+			want:      "choose one",
+		},
+		"organisation while the password is saved": {
+			saved:     `{"env":[],"database":false,"protected":true,"access":"open"}`,
+			arguments: []string{"--access", "organisation"},
+			want:      "add --protected=false",
+		},
+		"password while the sign-in is saved": {
+			saved:     `{"env":[],"database":false,"protected":false,"access":"organisation"}`,
+			arguments: []string{"--protected=true"},
+			want:      "add --access open",
+		},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &applicationDemoConfigMock{saved: testCase.saved}
+			arguments := append([]string{"demo", "config", "set", testApplicationID}, testCase.arguments...)
+			_, executeError := runApplicationCommand(t, mockClient, arguments...)
+			if exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("exit = %d (%v), want usage", exitCodeFor(executeError), executeError)
+			}
+			if !strings.Contains(executeError.Error(), testCase.want) {
+				t.Errorf("error = %q, want it to contain %q", executeError, testCase.want)
+			}
+			if len(mockClient.written) != 0 {
+				t.Errorf("a refused configuration was written: %s", mockClient.written)
+			}
+		})
+	}
+}
+
+func TestApplicationDemoConfigSetOrganisationReplacingThePassword(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"protected":true,"access":"open"}`}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--access", "organisation", "--protected=false"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	document := mockClient.writtenDocument(t)
+	if document["access"] != "organisation" || document["protected"] != false {
+		t.Errorf("wrote %v, want organisation access with protection off", document)
+	}
+}
+
+func TestApplicationDemoConfigGetShowsAccess(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"organisation"}`}
+	output, executeError := runApplicationCommand(t, mockClient, "demo", "config", "get", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("demo config get error = %v", executeError)
+	}
+	if !strings.Contains(output, "Preview access: organisation: visitors sign in with Ankra and must belong to the organisation") {
+		t.Errorf("human output does not state the access:\n%s", output)
+	}
+}
+
+func TestApplicationDemoConfigGetStructuredOutputStaysJSON(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"open"}`}
+	output, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "get", testApplicationID, "-o", "json")
+	if executeError != nil {
+		t.Fatalf("demo config get error = %v", executeError)
+	}
+	var document map[string]any
+	if unmarshalError := json.Unmarshal([]byte(output), &document); unmarshalError != nil {
+		t.Fatalf("-o json output is not JSON: %v\n%s", unmarshalError, output)
+	}
+	if document["access"] != "open" {
+		t.Errorf("access = %v, want open", document["access"])
+	}
+}

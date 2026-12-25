@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -102,13 +103,49 @@ type KapsuleClusterOptions struct {
 // the control plane, the only node, the load balancer and its own gateway,
 // sized by the single one-node pool. ControlPlane names the control plane
 // tier of a managed cluster, development or production; empty leaves the
-// platform default.
+// platform default. APIFirewall sets the API firewall the cluster starts
+// with; nil leaves the Kubernetes API endpoint open to every address, and a
+// dev cluster takes none.
 type AnkraCloudK8sClusterOptions struct {
-	PrivateNetworkID *string `json:"private_network_id,omitempty"`
-	NetworkCIDR      *string `json:"network_cidr,omitempty"`
-	PublicIPv4       *bool   `json:"public_ipv4,omitempty"`
-	DevCluster       bool    `json:"dev_cluster,omitempty"`
-	ControlPlane     string  `json:"control_plane,omitempty"`
+	PrivateNetworkID *string             `json:"private_network_id,omitempty"`
+	NetworkCIDR      *string             `json:"network_cidr,omitempty"`
+	PublicIPv4       *bool               `json:"public_ipv4,omitempty"`
+	DevCluster       bool                `json:"dev_cluster,omitempty"`
+	ControlPlane     string              `json:"control_plane,omitempty"`
+	APIFirewall      *ManagedAPIFirewall `json:"api_firewall,omitempty"`
+}
+
+// ManagedAPIFirewall is the API firewall of an Ankra Cloud Kubernetes
+// cluster. With Enabled, the cluster's Kubernetes API endpoint accepts
+// connections only from AllowedNetworks (IPv4 or IPv6 addresses or CIDRs),
+// the cluster's own nodes and Ankra; without it, from every address. Every
+// change replaces the whole setting, so a request always carries the list,
+// empty when no network of the customer's own is allowed.
+type ManagedAPIFirewall struct {
+	Enabled         bool     `json:"enabled" yaml:"enabled"`
+	AllowedNetworks []string `json:"allowed_networks" yaml:"allowed_networks"`
+}
+
+// MarshalJSON sends AllowedNetworks as a list even when it holds nothing:
+// the platform reads the setting as a whole and does not take null for it.
+func (firewall ManagedAPIFirewall) MarshalJSON() ([]byte, error) {
+	type wireFirewall ManagedAPIFirewall
+	wire := wireFirewall(firewall)
+	if wire.AllowedNetworks == nil {
+		wire.AllowedNetworks = []string{}
+	}
+	return json.Marshal(wire)
+}
+
+// ManagedAPIFirewallResponse is the platform's answer to an API firewall
+// change: the setting as it now stands, its networks in canonical CIDR form.
+// The change is applied before the platform answers. APIFirewall is nil when
+// the answer carries no setting, which says nothing about the firewall: it
+// is not read as off. -o json prints the platform's whole answer.
+type ManagedAPIFirewallResponse struct {
+	RawDocument `json:"-" yaml:"-"`
+	ClusterID   string              `json:"cluster_id"`
+	APIFirewall *ManagedAPIFirewall `json:"api_firewall"`
 }
 
 type CreateManagedClusterRequest struct {
@@ -124,8 +161,13 @@ type CreateManagedClusterRequest struct {
 	Kapsule              *KapsuleClusterOptions          `json:"kapsule,omitempty"`
 	AnkraCloudK8s        *AnkraCloudK8sClusterOptions    `json:"ankracloud_k8s,omitempty"`
 	Aks                  *AksClusterOptions              `json:"aks,omitempty"`
-	Environment          *string                         `json:"environment,omitempty"`
-	Criticality          *string                         `json:"criticality,omitempty"`
+	// IncludeNetworking and IncludeDNS are sent only when the caller set
+	// them: the platform defaults both on, and an older platform that does
+	// not know them would otherwise read a value it never asked for.
+	IncludeNetworking *bool   `json:"include_networking,omitempty"`
+	IncludeDNS        *bool   `json:"include_dns,omitempty"`
+	Environment       *string `json:"environment,omitempty"`
+	Criticality       *string `json:"criticality,omitempty"`
 }
 
 type CreateManagedClusterResponse struct {
@@ -275,8 +317,9 @@ type ManagedClusterNodePoolSummary struct {
 }
 
 // ManagedClusterStatusResponse is the provider-side status of a managed
-// cluster. Placement is nil for providers and platforms that report none.
-// -o json prints the platform's whole answer.
+// cluster. Placement is nil for providers and platforms that report none,
+// and APIFirewall is nil when the platform does not know the cluster's API
+// firewall. -o json prints the platform's whole answer.
 type ManagedClusterStatusResponse struct {
 	RawDocument       `json:"-" yaml:"-"`
 	ClusterID         string                          `json:"cluster_id"`
@@ -287,6 +330,7 @@ type ManagedClusterStatusResponse struct {
 	CNI               *string                         `json:"cni"`
 	NodePools         []ManagedClusterNodePoolSummary `json:"node_pools"`
 	Placement         *ManagedClusterPlacement        `json:"placement,omitempty"`
+	APIFirewall       *ManagedAPIFirewall             `json:"api_firewall,omitempty"`
 }
 
 // ManagedControlPlaneOption is one control plane tier a create can name.
@@ -483,6 +527,17 @@ func (c *Client) ChangeManagedControlPlane(provider ManagedK8sProvider, clusterI
 	var response ChangeManagedControlPlaneResponse
 	if err := c.postCSRFJSON(requestURL, request, &response, "change managed control plane"); err != nil {
 		return nil, err
+	}
+	return &response, nil
+}
+
+// SetManagedAPIFirewall replaces a managed cluster's API firewall setting
+// and returns the setting the platform applied.
+func (c *Client) SetManagedAPIFirewall(provider ManagedK8sProvider, clusterID string, firewall ManagedAPIFirewall) (*ManagedAPIFirewallResponse, error) {
+	requestURL := fmt.Sprintf("%s/%s/api-firewall", c.managedClusterBasePath(provider), url.PathEscape(clusterID))
+	var response ManagedAPIFirewallResponse
+	if setError := c.putCSRFJSON(requestURL, firewall, &response, "set managed api firewall"); setError != nil {
+		return nil, setError
 	}
 	return &response, nil
 }

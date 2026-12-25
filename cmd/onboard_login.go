@@ -187,7 +187,7 @@ func (run *onboardRun) reportLoginLink(pending *onboardPendingLogin, isFresh boo
 			instruction += " This command waits for the approval, saves the session and then continues."
 		} else {
 			instruction += " Then run next_command: it waits for the approval and saves the session. Re-running it never replaces this link."
-			nextCommand = "ankra onboard --wait --json"
+			nextCommand = run.command("ankra onboard --wait")
 		}
 		run.events.emit("login_url", instruction, nextCommand,
 			onboardValue("url", pending.AuthURL),
@@ -210,7 +210,7 @@ func (run *onboardRun) reportLoginLink(pending *onboardPendingLogin, isFresh boo
 	}
 	_, _ = fmt.Fprintln(out)
 	_, _ = fmt.Fprintln(out, "Then finish setting up with:")
-	_, _ = fmt.Fprintln(out, "  ankra onboard --wait")
+	_, _ = fmt.Fprintln(out, "  "+run.command("ankra onboard --wait"))
 }
 
 // waitForPendingLogin polls the saved sign-in until the browser releases the

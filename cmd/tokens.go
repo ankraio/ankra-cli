@@ -11,6 +11,7 @@ import (
 
 	"ankra/internal/client"
 
+	"github.com/google/uuid"
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/jedib0t/go-pretty/v6/text"
 	"github.com/spf13/cobra"
@@ -174,7 +175,7 @@ func listServiceTokens(cmd *cobra.Command) error {
 	t := table.NewWriter()
 	t.SetOutputMirror(os.Stdout)
 	t.SetStyle(table.StyleRounded)
-	t.AppendHeader(table.Row{"ID", "Service account", "Label", "Role", "Status", "Expires", "Last Used"})
+	t.AppendHeader(table.Row{"ID", "Service account", "Label", "Role", "Applications", "Status", "Expires", "Last Used"})
 	for _, tok := range tokens {
 		expiry := describeTokenExpiry(client.APIToken{ExpiresAt: tok.ExpiresAt, DaysLeft: tok.DaysLeft, Revoked: tok.Revoked}, now)
 		status := text.FgGreen.Sprint("Active")
@@ -198,7 +199,8 @@ func listServiceTokens(cmd *cobra.Command) error {
 		if tok.LastUsedAt != nil {
 			lastUsed = formatTimeAgo(*tok.LastUsedAt)
 		}
-		t.AppendRow(table.Row{tok.ID, tok.AccountName, tok.Label, role, status, expiry.text, lastUsed})
+		t.AppendRow(table.Row{tok.ID, tok.AccountName, tok.Label, role, pinnedApplicationsCell(tok.ApplicationIDs),
+			status, expiry.text, lastUsed})
 	}
 	t.Render()
 	if expiringSoon > 0 {
@@ -221,6 +223,19 @@ name; for an existing account --role must be the role it already holds.
 --label names the token itself (default: a timestamp). The role may not
 carry permissions you lack, and creating one needs members.manage.
 
+--role deployer is the least-privilege role for deploying applications from
+automation: it reads and deploys applications (applications.read,
+applications.deploy) and reads clusters, so "ankra application deploy" can
+resolve a --cluster name. It cannot change stacks, clusters, members,
+variables or secrets.
+
+--application <id> (repeatable, at most 50, with --service) pins the token to
+those applications. A pinned token is refused (403) on every route about
+another application, on every route about no application except listing
+applications (which lists only the pinned ones) and listing clusters, and on
+the MCP endpoint. Each application must exist in the organisation, and in the
+token's project when the token is pinned to one. A renewed token keeps its pin.
+
 The global --project <slug|name|id> pins the token to that project: it then
 acts only there and cannot be pointed elsewhere. A token with MCP scopes is
 always pinned - to the project you pass, else to the project you are acting
@@ -233,6 +248,7 @@ per command.
 The token value is shown once.`,
 	Example: `  ankra tokens create laptop --expires 2026-12-31T00:00:00Z
   ankra tokens create ci-deployer --service --role member --label github-actions
+  ankra tokens create customer-deploys --service --role deployer --application 0b7c4d41-5f6a-4b8c-9d0e-1f2a3b4c5d6e
   ankra tokens create ci-deployer --service --role member --expires 2027-01-31T00:00:00Z -o json
   ankra tokens create agent-mcp --scopes mcp:read --project platform-team`,
 	Args: cobra.ExactArgs(1),
@@ -248,7 +264,7 @@ The token value is shown once.`,
 		if isService {
 			return createServiceToken(cmd, name, expiresAt, scopes, projectID)
 		}
-		for _, serviceOnly := range []string{"role", "label"} {
+		for _, serviceOnly := range []string{"role", "label", "application"} {
 			if cmd.Flags().Changed(serviceOnly) {
 				return withExitCode(exitUsage, fmt.Errorf("--%s applies only to a service token: add --service", serviceOnly))
 			}
@@ -313,19 +329,65 @@ func tokenProjectPin(cmd *cobra.Command) (*string, error) {
 	return &projectID, nil
 }
 
+// serviceTokenApplicationPin reads the repeatable --application flag: the
+// application ids a new service token is pinned to, each once, or nil when
+// none was passed. Ids are checked against the organisation by the
+// platform, so only the shape is checked here.
+func serviceTokenApplicationPin(cmd *cobra.Command) ([]string, error) {
+	values, _ := cmd.Flags().GetStringArray("application")
+	if len(values) == 0 {
+		return nil, nil
+	}
+	applicationIDs := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		applicationID := strings.ToLower(strings.TrimSpace(value))
+		if _, parseError := uuid.Parse(applicationID); parseError != nil {
+			return nil, withExitCode(exitUsage, fmt.Errorf("invalid --application %q: an application id is a UUID", value))
+		}
+		if seen[applicationID] {
+			continue
+		}
+		seen[applicationID] = true
+		applicationIDs = append(applicationIDs, applicationID)
+	}
+	if len(applicationIDs) > maxPinnedApplications {
+		return nil, withExitCode(exitUsage, fmt.Errorf("a service token can be pinned to at most %d applications, got %d", maxPinnedApplications, len(applicationIDs)))
+	}
+	return applicationIDs, nil
+}
+
+// maxPinnedApplications is the platform's limit on one token's application
+// pin.
+const maxPinnedApplications = 50
+
+// pinnedApplicationsCell renders a service token's application pin for the
+// listing: "all" when it is not pinned, else one application id per line.
+func pinnedApplicationsCell(applicationIDs []string) string {
+	if len(applicationIDs) == 0 {
+		return "all"
+	}
+	return strings.Join(applicationIDs, "\n")
+}
+
 // createServiceToken is 'ankra tokens create <account> --service'.
 func createServiceToken(cmd *cobra.Command, accountName string, expiresAt string, scopes []string, projectID *string) error {
 	role, _ := cmd.Flags().GetString("role")
 	label, _ := cmd.Flags().GetString("label")
 	if strings.TrimSpace(role) == "" {
-		return withExitCode(exitUsage, errors.New("--role is required with --service: the role the service account acts with (owner, admin, operator, member, viewer, or a custom role's slug)"))
+		return withExitCode(exitUsage, errors.New("--role is required with --service: the role the service account acts with (owner, admin, operator, member, viewer, deployer, or a custom role's slug)"))
+	}
+	applicationIDs, applicationError := serviceTokenApplicationPin(cmd)
+	if applicationError != nil {
+		return applicationError
 	}
 	request := client.CreateServiceTokenRequest{
-		Name:      accountName,
-		Label:     strings.TrimSpace(label),
-		RoleSlug:  strings.TrimSpace(role),
-		Scopes:    scopes,
-		ProjectID: projectID,
+		Name:           accountName,
+		Label:          strings.TrimSpace(label),
+		RoleSlug:       strings.TrimSpace(role),
+		Scopes:         scopes,
+		ProjectID:      projectID,
+		ApplicationIDs: applicationIDs,
 	}
 	if trimmed := strings.TrimSpace(expiresAt); trimmed != "" {
 		if _, parseError := time.Parse(time.RFC3339, trimmed); parseError != nil {
@@ -347,6 +409,9 @@ func createServiceToken(cmd *cobra.Command, accountName string, expiresAt string
 	fmt.Printf("  ID:      %s\n", created.ID)
 	fmt.Printf("  Label:   %s\n", created.Label)
 	fmt.Printf("  Expires: %s\n", formatTokenDate(created.ExpiresAt))
+	if len(created.ApplicationIDs) > 0 {
+		fmt.Printf("  Applications: %s\n", strings.Join(created.ApplicationIDs, ", "))
+	}
 	fmt.Println()
 	fmt.Println("Token (save this, it won't be shown again):")
 	fmt.Printf("  %s\n", created.Token)
@@ -693,7 +758,8 @@ func init() {
 	tokensCreateCmd.Flags().StringSlice("scopes", nil,
 		"MCP access scopes: mcp:read or mcp:read,mcp:write; omitted creates a REST-only token")
 	tokensCreateCmd.Flags().Bool("service", false, "Create an organisation service token for the service account <name> instead of a personal token")
-	tokensCreateCmd.Flags().String("role", "", "Role the service account acts with (required with --service)")
+	tokensCreateCmd.Flags().String("role", "", "Role the service account acts with (required with --service): owner, admin, operator, member, viewer, deployer (reads and deploys applications, nothing else), or a custom role's slug")
+	tokensCreateCmd.Flags().StringArray("application", nil, "Pin the service token to this application id (repeatable, at most 50; with --service)")
 	tokensCreateCmd.Flags().String("label", "", "Name of the service token itself (with --service; default: a timestamp)")
 
 	tokensListCmd.Flags().Bool("service", false, "List the organisation's service tokens instead of your personal tokens")
