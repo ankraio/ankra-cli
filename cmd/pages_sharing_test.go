@@ -545,30 +545,10 @@ func TestPagesAccessNamedAsksFirstWhenEveryGrantsSubjectIsGone(t *testing.T) {
 	}
 }
 
-func TestPagesShareSaysAFullMemberAnswerMayLeaveTheAddressOut(t *testing.T) {
-	fake := sharingFake(t)
-	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
-		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
-	}
-	fake.AddMember("user-zoe", "Zoe", "zoe@example.com")
-	for _, subject := range []string{"zoe@example.com", fake.OrganisationMemberID("user-zoe")} {
-		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
-		if refused == nil || exitCodeFor(refused) != exitUsage ||
-			!strings.Contains(refused.Error(), "left zoe@example.com out, by address and by name") ||
-			!strings.Contains(refused.Error(), "sign-in user id") {
-			t.Fatalf("%s, which the member search leaves out by address and by name: %v (exit %d)", subject, refused,
-				exitCodeFor(refused))
-		}
-	}
-	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-zoe"); runError != nil {
-		t.Errorf("share by user id: %v", runError)
-	}
-}
-
 // TestPagesShareAndUnshareTakeTheIDOrgMembersLists pins that a member can be
-// named by the id 'ankra org members -o json' prints, which is not the id a
-// grant names them by: the share sends the sign-in user id the platform
-// checks, and unshare finds the grant by the same id.
+// named by the id 'ankra org members -o json' prints, which is not their
+// sign-in user id: the share sends it as the platform's user_id, and unshare
+// finds the grant by it.
 func TestPagesShareAndUnshareTakeTheIDOrgMembersLists(t *testing.T) {
 	fake := sharingFake(t)
 	fake.SetAccess("docs", client.PagesAccessNamed, false, "")
@@ -581,7 +561,7 @@ func TestPagesShareAndUnshareTakeTheIDOrgMembersLists(t *testing.T) {
 		t.Fatalf("share by the member list's id: %v\n%s%s", runError, stdout, stderr)
 	}
 	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
-	if want := `[{"kind":"member","user_id":"` + pagesTestMemberID + `"}]`; string(subjects) != want {
+	if want := `[{"kind":"member","user_id":"` + memberID + `"}]`; string(subjects) != want {
 		t.Errorf("subjects = %s, want %s", subjects, want)
 	}
 	if !strings.Contains(stdout, "Shared site docs with grace@example.com, with no end.") {
@@ -597,10 +577,10 @@ func TestPagesShareAndUnshareTakeTheIDOrgMembersLists(t *testing.T) {
 	}
 }
 
-// TestPagesShareFindsByNameAMemberTheAddressSearchLeavesOut pins the second
-// lookup: when five other members hold the address, the member is asked for
-// by their name from the organisation's member list.
-func TestPagesShareFindsByNameAMemberTheAddressSearchLeavesOut(t *testing.T) {
+// TestPagesShareNamesByMemberIDAMemberTheAddressSearchLeavesOut pins that a
+// member is shared with though five others' addresses hold theirs and fill
+// the search: the member list has them, and their id there names them.
+func TestPagesShareNamesByMemberIDAMemberTheAddressSearchLeavesOut(t *testing.T) {
 	fake := sharingFake(t)
 	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
 		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
@@ -616,13 +596,14 @@ func TestPagesShareFindsByNameAMemberTheAddressSearchLeavesOut(t *testing.T) {
 			t.Fatalf("share %s sent %d requests", subject, len(bodies)-before)
 		}
 		subjects, _ := json.Marshal(bodies[before]["subjects"])
-		if want := `[{"kind":"member","user_id":"user-zoe"}]`; string(subjects) != want {
+		if want := `[{"kind":"member","user_id":"` + fake.OrganisationMemberID("user-zoe") + `"}]`; string(subjects) != want {
 			t.Errorf("share %s: subjects = %s, want %s", subject, subjects, want)
 		}
-		if grants := fake.Grants("docs"); len(grants) == 1 {
-			if _, _, unshareError := runPages(t, fake, "", "unshare", "docs", grants[0].ID, "--yes"); unshareError != nil {
-				t.Fatal(unshareError)
-			}
+		if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-zoe" {
+			t.Fatalf("share %s: grants = %v", subject, grants)
+		}
+		if _, _, unshareError := runPages(t, fake, "", "unshare", "docs", subject, "--yes"); unshareError != nil {
+			t.Fatalf("unshare %s: %v", subject, unshareError)
 		}
 	}
 }
@@ -655,17 +636,17 @@ func TestPagesShareSendsAnIDTheMemberListDoesNotHaveAsItIs(t *testing.T) {
 // TestPagesShareAndUnshareRefuseAnAddressTwoAccountsHoldInTwoCases pins that
 // an address two accounts hold in two cases (the platform keeps an address's
 // case, and its unique index is on the address as written) names neither:
-// sharing or unsharing by it, or by either member's id, exits 2, naming both
-// sign-in user ids, and sends nothing.
+// sharing or unsharing by it exits 2, naming both sign-in user ids, and sends
+// nothing. Either member's id names that one account.
 func TestPagesShareAndUnshareRefuseAnAddressTwoAccountsHoldInTwoCases(t *testing.T) {
 	fake := sharingFake(t)
 	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
 	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
-	for _, subject := range []string{fake.OrganisationMemberID("user-b"), fake.OrganisationMemberID("user-a"),
-		"zoe@example.com", "ZOE@example.com"} {
+	for _, subject := range []string{"zoe@example.com", "ZOE@example.com"} {
 		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
 		if refused == nil || exitCodeFor(refused) != exitUsage ||
 			!strings.Contains(refused.Error(), "more than one member has the address") ||
+			!strings.Contains(refused.Error(), "the id 'ankra org members -o json' lists") ||
 			!strings.Contains(refused.Error(), "(user-a, user-b)") {
 			t.Errorf("share %s: %v (exit %d)", subject, refused, exitCodeFor(refused))
 		}
@@ -674,10 +655,15 @@ func TestPagesShareAndUnshareRefuseAnAddressTwoAccountsHoldInTwoCases(t *testing
 		t.Fatalf("an ambiguous address sent a share: %v", bodies)
 	}
 
-	if _, _, runError := runPages(t, fake, "", "share", "docs", "user-a"); runError != nil {
-		t.Fatalf("share by sign-in user id: %v", runError)
+	if _, _, runError := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("user-a")); runError != nil {
+		t.Fatalf("share by member id: %v", runError)
 	}
-	for _, subject := range []string{fake.OrganisationMemberID("user-b"), "zoe@example.com", "ZOE@example.com"} {
+	_, _, notTheirs := runPages(t, fake, "", "unshare", "docs", fake.OrganisationMemberID("user-b"), "--yes")
+	if notTheirs == nil || exitCodeFor(notTheirs) != exitNotFound ||
+		!strings.Contains(notTheirs.Error(), "the site is not shared with") {
+		t.Errorf("unshare the other account by member id: %v (exit %d)", notTheirs, exitCodeFor(notTheirs))
+	}
+	for _, subject := range []string{"zoe@example.com", "ZOE@example.com"} {
 		_, _, refused := runPages(t, fake, "", "unshare", "docs", subject, "--yes")
 		if refused == nil || exitCodeFor(refused) != exitUsage ||
 			!strings.Contains(refused.Error(), "more than one member has the address") {
@@ -703,33 +689,30 @@ func TestPagesShareRefusesACaseTwinTheFullSearchLeftOut(t *testing.T) {
 	}
 	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
 	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
-	for _, subject := range []string{"zoe@example.com", fake.OrganisationMemberID("user-b")} {
-		_, _, refused := runPages(t, fake, "", "share", "docs", subject)
-		if refused == nil || exitCodeFor(refused) != exitUsage ||
-			!strings.Contains(refused.Error(), "the member list has 2 of them (Zoe@example.com, zoe@example.com)") {
-			t.Errorf("share %s: %v (exit %d)", subject, refused, exitCodeFor(refused))
-		}
+	_, _, refused := runPages(t, fake, "", "share", "docs", "zoe@example.com")
+	if refused == nil || exitCodeFor(refused) != exitUsage ||
+		!strings.Contains(refused.Error(), "the member list has 2 of them (Zoe@example.com, zoe@example.com)") {
+		t.Errorf("share: %v (exit %d)", refused, exitCodeFor(refused))
 	}
 	if bodies := fake.GrantBodies(); len(bodies) != 0 {
 		t.Fatalf("an ambiguous address sent a share: %v", bodies)
 	}
 }
 
-// TestPagesShareByNameTakesOnlyTheMemberWithTheAddress pins the second
-// lookup against another member of the same name: only the address decides.
-func TestPagesShareByNameTakesOnlyTheMemberWithTheAddress(t *testing.T) {
+// TestPagesShareByAddressIsNotDecidedByAName pins that another member of the
+// same name is never taken for the one with the address.
+func TestPagesShareByAddressIsNotDecidedByAName(t *testing.T) {
 	fake := sharingFake(t)
 	for index, prefix := range []string{"a", "b", "c", "d", "e"} {
 		fake.AddMember(fmt.Sprintf("user-%d", index), prefix, prefix+"zoe@example.com")
 	}
 	fake.AddMember("user-other", "Zoe Ward", "zoe.ward@other.example")
 	fake.AddMember("user-zoe", "Zoe Ward", "zoe@example.com")
-	if _, _, runError := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("user-zoe")); runError != nil {
+	if _, _, runError := runPages(t, fake, "", "share", "docs", "zoe@example.com"); runError != nil {
 		t.Fatalf("share: %v", runError)
 	}
-	subjects, _ := json.Marshal(fake.GrantBodies()[0]["subjects"])
-	if want := `[{"kind":"member","user_id":"user-zoe"}]`; string(subjects) != want {
-		t.Errorf("subjects = %s, want %s", subjects, want)
+	if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-zoe" {
+		t.Errorf("grants = %v", grants)
 	}
 }
 
@@ -757,6 +740,52 @@ func TestPagesShareAndUnshareByTheIDOfAMemberWhoIsNoLongerActive(t *testing.T) {
 	}
 }
 
+// TestPagesUnshareByMemberIDWhenMemberIDsAreHidden pins that a member id
+// finds the member's grant for a caller the platform shows no member id or
+// address of a grant to, and that it never finds another account's: not the
+// one that holds the address in another case.
+func TestPagesUnshareByMemberIDWhenMemberIDsAreHidden(t *testing.T) {
+	fake := sharingFake(t)
+	fake.AddMember("user-a", "Zoe A", "Zoe@example.com")
+	fake.AddMember("user-b", "Zoe B", "zoe@example.com")
+	fake.HideMembers()
+	if _, _, runError := runPages(t, fake, "", "share", "docs", fake.OrganisationMemberID("user-a")); runError != nil {
+		t.Fatalf("share by member id: %v", runError)
+	}
+	_, _, notTheirs := runPages(t, fake, "", "unshare", "docs", fake.OrganisationMemberID("user-b"), "--yes")
+	if notTheirs == nil || exitCodeFor(notTheirs) != exitNotFound ||
+		!strings.Contains(notTheirs.Error(), "the site is not shared with") {
+		t.Errorf("unshare the other account: %v (exit %d)", notTheirs, exitCodeFor(notTheirs))
+	}
+	if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-a" {
+		t.Fatalf("grants = %v", grants)
+	}
+	if _, _, runError := runPages(t, fake, "", "unshare", "docs", fake.OrganisationMemberID("user-a"),
+		"--yes"); runError != nil || len(fake.Grants("docs")) != 0 {
+		t.Errorf("unshare by member id: %v, grants %v", runError, fake.Grants("docs"))
+	}
+}
+
+// TestPagesShareNamesAMemberOnceByAddressAndByMemberID pins that a member
+// given twice, by address and by member id in either order, is shared with
+// once: the platform refuses a request that names one member twice.
+func TestPagesShareNamesAMemberOnceByAddressAndByMemberID(t *testing.T) {
+	for _, isIDFirst := range []bool{false, true} {
+		fake := sharingFake(t)
+		fake.AddMember("user-zoe", "Zoe Ward", "Zoe@example.com")
+		subjects := []string{"zoe@example.com", fake.OrganisationMemberID("user-zoe")}
+		if isIDFirst {
+			subjects[0], subjects[1] = subjects[1], subjects[0]
+		}
+		if _, _, runError := runPages(t, fake, "", append([]string{"share", "docs"}, subjects...)...); runError != nil {
+			t.Fatalf("share %v: %v", subjects, runError)
+		}
+		if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-zoe" {
+			t.Errorf("share %v: grants = %v", subjects, grants)
+		}
+	}
+}
+
 func TestPagesShareByTheIDOfAMemberWithNoAddress(t *testing.T) {
 	fake := sharingFake(t)
 	fake.AddMember("svc-1", "Board agent", "")
@@ -770,13 +799,11 @@ func TestPagesShareTakesAPlusTagAddress(t *testing.T) {
 	fake := sharingFake(t)
 	fake.AddMember("user-plus", "Ada Plus", "ada+pages@example.com")
 	for _, subject := range []string{"ada+pages@example.com", fake.OrganisationMemberID("user-plus")} {
-		before := len(fake.GrantBodies())
 		if _, _, runError := runPages(t, fake, "", "share", "docs", subject); runError != nil {
 			t.Fatalf("share %s: %v", subject, runError)
 		}
-		subjects, _ := json.Marshal(fake.GrantBodies()[before]["subjects"])
-		if want := `[{"kind":"member","user_id":"user-plus"}]`; string(subjects) != want {
-			t.Errorf("share %s: subjects = %s, want %s", subject, subjects, want)
+		if grants := fake.Grants("docs"); len(grants) != 1 || grants[0].UserID != "user-plus" {
+			t.Errorf("share %s: grants = %v", subject, grants)
 		}
 		if _, _, runError := runPages(t, fake, "", "unshare", "docs", subject, "--yes"); runError != nil {
 			t.Fatalf("unshare %s: %v", subject, runError)
@@ -1248,5 +1275,37 @@ func TestPagesShareEmailLinesNameHiddenGuestsByTheAddressesGiven(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "Ankra emails a guest whose address Ankra does not show you (grant ") {
 		t.Errorf("a guest that cannot be told apart from a member is named by an address: %s", stdout)
+	}
+}
+
+// A side of a move the platform leaves out is a project the caller cannot see,
+// which is not the same as no project.
+func TestPagesHistoryNamesTheProjectsOfAMove(t *testing.T) {
+	for _, testCase := range []struct {
+		from, to any
+		want     string
+	}{
+		{"Website", "Internal", "move to project: Website -> Internal"},
+		{nil, "Internal", "move to project: a project you cannot see -> Internal"},
+		{"", "Internal", "move to project: the whole organisation -> Internal"},
+	} {
+		item := client.PagesHistoryItem{Action: "move_to_project", From: testCase.from, To: testCase.to}
+		if what := pagesHistoryWhat(item); what != testCase.want {
+			t.Errorf("%v to %v: %q, want %q", testCase.from, testCase.to, what, testCase.want)
+		}
+	}
+	hostile := client.PagesHistoryItem{Action: "move_to_project", From: "\x1b[2JWebsite", To: "Internal",
+		Actor: client.PagesPublisher{Name: "Grace\x1b[1A"}}
+	if what := pagesHistoryWhat(hostile) + pagesPublisherName(hostile.Actor); strings.Contains(what, "\x1b") ||
+		!strings.Contains(what, `\x1b[2JWebsite`) {
+		t.Errorf("a name that carries an escape sequence: %q", what)
+	}
+	networks := client.PagesHistoryItem{Action: "pages.networks_changed", From: []any{"203.0.113.0/24", "2001:db8::/32"}, To: []any{}}
+	if what := pagesHistoryWhat(networks); what != "networks changed: 203.0.113.0/24, 2001:db8::/32 -> anywhere" {
+		t.Errorf("a change of networks: %q", what)
+	}
+	if what := pagesHistoryWhat(client.PagesHistoryItem{Action: "pages.grant_end_changed", To: "2026-12-31"}); what !=
+		"grant end changed: none -> 2026-12-31" {
+		t.Errorf("another action's missing side: %q", what)
 	}
 }

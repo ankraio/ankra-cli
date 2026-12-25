@@ -42,8 +42,8 @@ production later.
 When the alias moved after the deployment was made, a release would replace a
 newer version, so it is refused until --replace names the deployment the alias
 serves now ('ankra pages get <site>' shows it).`,
-	Example: `  ankra pages release docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e
-  ankra pages release docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e --no-publish`,
+	Example: `  ankra pages release handbook 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra pages release handbook 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e --no-publish`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesRelease,
 }
@@ -57,8 +57,8 @@ rollback can return to it. The rest of the site is untouched.
 The command asks first; with no terminal to ask on it needs --yes. A
 deployment an alias serves is refused: move the alias first, with 'ankra
 pages rollback' or a new deploy.`,
-	Example: `  ankra pages erase docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e
-  ankra pages erase docs 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
+	Example: `  ankra pages erase handbook 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+  ankra pages erase handbook 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: runPagesErase,
 }

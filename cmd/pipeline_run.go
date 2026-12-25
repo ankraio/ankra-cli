@@ -1039,7 +1039,9 @@ func renderPipelineStepNode(step client.PipelineStep) string {
 //
 // A step the agent gave back unrun - the node its run's workspace is pinned
 // to was full - reads pending again, which alone looks like nothing ever
-// tried it; its deferral count says it did.
+// tried it; its deferral count says it did. A step the agent handed back
+// before its setup bound because its pod stalled gets one line per hand-back,
+// the platform's own sentence for it.
 //
 // Nothing is printed when no step carries either fact, which is every run on
 // a platform older than the fields.
@@ -1059,6 +1061,10 @@ func printPipelineStepQueueing(out io.Writer, detail client.PipelineRunDetail) {
 			lines = append(lines, fmt.Sprintf("  %s: returned to the queue %s (its node was full)",
 				step.StepKey, pluralTimes(*step.DeferredCount)))
 		}
+		for handBackIndex, handBack := range step.HandBacks {
+			lines = append(lines, fmt.Sprintf("  %s: %s (hand-back %d)", step.StepKey,
+				pipelineStepHandBackSentence(handBack), handBackIndex+1))
+		}
 	}
 	if len(lines) == 0 {
 		return
@@ -1067,6 +1073,20 @@ func printPipelineStepQueueing(out io.Writer, detail client.PipelineRunDetail) {
 	for _, line := range lines {
 		_, _ = fmt.Fprintln(out, line)
 	}
+}
+
+// pipelineStepHandBackSentence is the platform's line for a hand-back, or one
+// built from its cause and wait when the platform sent none.
+func pipelineStepHandBackSentence(handBack client.PipelineStepHandBack) string {
+	if handBack.Sentence != "" {
+		return handBack.Sentence
+	}
+	reason := handBack.Detail
+	if reason == "" {
+		reason = strings.ReplaceAll(handBack.Cause, "_", " ")
+	}
+	return fmt.Sprintf("handed back after %s: %s; re-queued",
+		(time.Duration(handBack.WaitedSeconds) * time.Second).String(), reason)
 }
 
 // printPipelineStepResourceUse says, under the table, what each step's

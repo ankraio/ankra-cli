@@ -97,7 +97,8 @@ never `helm upgrade --set ci_worker_count=` (the next agent upgrade renders it a
 reports the capability the agent advertised at its **last check-in**, so re-read after a write
 instead of reading a stale `false` as failure. A playground cluster (`ankra cluster playground
 create`) has no StorageClass and cannot host CI steps — a deploy target, not the CI cluster. A
-command below that is "unknown" is an old binary: `ankra upgrade`, never an absent feature.
+command below that is "unknown" is a CLI older than this skill, never an absent feature: ask the
+user to update it (https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli).
 
 ## 2. The fast path: one command to a live URL
 
@@ -437,8 +438,8 @@ Ankra AI is in the loop at four points, and it never holds authority it was not 
   `ankra chat actions confirm <action-id>`. `ankra tickets list --needs-human` is the board's queue
   of decisions waiting on you. To work from your own coding agent instead, `ankra mcp connect
   --client claude-code|cursor|codex` registers the Ankra MCP server with a read-only, 90-day token
-  (`--write` for Agent-mode tools), and `ankra slack connect` installs Ankra in Slack (an admin
-  approves in the browser).
+  (`--write` for Agent-mode tools; ask the user before adding the server), and `ankra slack
+  connect` installs Ankra in Slack (an admin approves in the browser).
 
 What the AI **never** does, by construction: approve a pipeline definition's authority, approve a
 promotion (`promotions.approve` is human-only), merge without a green gate, push to a default
