@@ -40,6 +40,9 @@ const (
 	PagesCodePageRedirectsElsewhere = "pages_page_redirects_elsewhere"
 	PagesCodePageRedirectLoop       = "pages_page_redirect_loop"
 	PagesCodePageAccessUndecided    = "pages_page_access_undecided"
+	// PagesCodePageNetworksRestricted refuses a page of a site that opens only
+	// from listed networks: a read through Ankra comes from none of them.
+	PagesCodePageNetworksRestricted = "pages_page_networks_restricted"
 )
 
 // PagesPage is the file a Pages address serves.

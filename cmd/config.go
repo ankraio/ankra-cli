@@ -25,7 +25,7 @@ func cliSettingsFile() (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(home, ".ankra")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "settings.json"), nil

@@ -29,7 +29,8 @@ would refuse. Nothing is changed.
 The release keeps the values it was installed with. The chart comes from the
 connected Helm registry --registry names ('ankra helm registries list'); without
 --version it is the version the release runs, which shows what upgrading it as it
-is would already change.
+is would already change. For a release you take over ('ankra cluster stacks
+take-over'), that is what Ankra's first upgrade of it would change.
 
 Values that may be secret are not shown: a number, true or false, a resource
 quantity and an image are, and every other value reads "value not shown". An

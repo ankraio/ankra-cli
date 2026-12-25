@@ -324,11 +324,15 @@ type APIClient interface {
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
 	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
+	GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error)
+	ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error)
+	WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error
 	ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error
 	ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error)
+	FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error)
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
@@ -340,11 +344,16 @@ type APIClient interface {
 	DisconnectPagesGitSource(ctx context.Context, siteName string) error
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error)
+	GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error)
+	SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	VerifyPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
 	RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error
+	SetPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
+	ClearPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) error
 	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
 	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
 	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
@@ -498,6 +507,8 @@ type APIClient interface {
 
 	CreateApplication(requestContext context.Context, applicationRequest client.CreateApplicationRequest) (*client.CreateApplicationResponse, error)
 	ImportClaudeDesignApplication(requestContext context.Context, importRequest client.ImportClaudeDesignRequest) (*client.ImportClaudeDesignResponse, error)
+	PreviewGithubImport(requestContext context.Context, credentialName string, sourceURL string) (*client.GithubImportResponse, error)
+	ImportGithubApplications(requestContext context.Context, importRequest client.ImportGithubRequest) (*client.GithubImportResponse, error)
 	ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error)
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
@@ -845,6 +856,8 @@ type APIClient interface {
 	SetClusterAgentAutoUpgrade(ctx context.Context, clusterID string, enabled bool, reason string) (*client.AgentSettingsResult, error)
 	GetAgentCISettings(ctx context.Context, clusterID string) (*client.AgentCISettings, error)
 	UpdateAgentCISettings(ctx context.Context, clusterID string, update client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
+	ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error)
+	UndegradeAgentCINode(ctx context.Context, clusterID string, nodeName string, holdOffMinutes *int) (*client.AgentCINodeUndegradeResult, error)
 	GetAgentResources(ctx context.Context, clusterID string) (*client.AgentResources, error)
 	UpdateAgentResources(ctx context.Context, clusterID string, update client.AgentResourcesUpdate) (*client.AgentResources, error)
 	GetAgentTolerations(ctx context.Context, clusterID string) (*client.AgentTolerations, error)
