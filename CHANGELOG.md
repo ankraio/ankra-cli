@@ -6,6 +6,8 @@
 
 - **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
 
+- **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** Ankra reads the pages and stylesheets of each version a few minutes after it goes live. The command lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media or frames to your visitors. It says when a version has not been read yet, and when some pages could not be read. `--deployment` looks at another version. It only informs: nothing is held back and no site is changed.
+
 ### Fixed
 
 - **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.

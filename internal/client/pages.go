@@ -219,6 +219,44 @@ type PagesDeployment struct {
 	// Hold is why the deployment is held (PagesDeploymentHeld), or was before
 	// it was released; nil on one never held.
 	Hold *PagesHold `json:"hold,omitempty" yaml:"hold,omitempty"`
+	// LinkCheck is what the deployment's own pages link to and load. The
+	// deployments list sets it on a deployment the platform has read; nil
+	// means nothing is known about its links, not that they all work.
+	LinkCheck *PagesLinkCheck `json:"link_check,omitempty" yaml:"link_check,omitempty"`
+}
+
+// PagesLinkCheck is what the pages and stylesheets of a deployment link to and
+// load, read from the files as they are stored.
+type PagesLinkCheck struct {
+	CheckedAt     string `json:"checked_at" yaml:"checked_at"`
+	ReadFileCount int    `json:"read_file_count" yaml:"read_file_count"`
+	// UnreadFileCount is how many pages and stylesheets were not read whole.
+	// Only when it is 0 is what was found all there is.
+	UnreadFileCount int `json:"unread_file_count" yaml:"unread_file_count"`
+	BrokenLinkCount int `json:"broken_link_count" yaml:"broken_link_count"`
+	// BrokenLinks are at most 50 of BrokenLinkCount.
+	BrokenLinks      []PagesBrokenLink `json:"broken_links" yaml:"broken_links"`
+	OutsideHostCount int               `json:"outside_host_count" yaml:"outside_host_count"`
+	// OutsideHosts are at most 50 of OutsideHostCount.
+	OutsideHosts []PagesOutsideHost `json:"outside_hosts" yaml:"outside_hosts"`
+}
+
+// PagesBrokenLink is a path of the site that its own files name and that
+// answers no page or file.
+type PagesBrokenLink struct {
+	Path string `json:"path" yaml:"path"`
+	// Page is the first file, by path, that names it.
+	Page string `json:"page" yaml:"page"`
+	// PageCount is how many files name it.
+	PageCount int `json:"page_count" yaml:"page_count"`
+}
+
+// PagesOutsideHost is another host a deployment's pages load files from.
+type PagesOutsideHost struct {
+	Host string `json:"host" yaml:"host"`
+	// Loads are the kinds of file: fonts, frames, images, media, scripts,
+	// styles or other.
+	Loads []string `json:"loads" yaml:"loads"`
 }
 
 // PagesDeploymentList is a site's newest deployments, newest first.

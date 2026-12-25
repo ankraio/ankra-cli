@@ -230,6 +230,8 @@ type fakeDeployment struct {
 	findings []client.PagesFinding
 	// isStoredOnly is a deployment released without going live.
 	isStoredOnly bool
+	// linkCheck is what its pages link to; nil on one nothing has read.
+	linkCheck *client.PagesLinkCheck
 }
 
 // New starts a fake, closed when the test ends.
@@ -569,6 +571,13 @@ func (fake *Server) AddDeployment(siteName string, alias string, status string) 
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	return fake.insertDeploymentLocked(siteName, alias, status, "cli", nil).id
+}
+
+// CheckLinks records what the pages of a deployment link to and load.
+func (fake *Server) CheckLinks(siteName string, deploymentID string, check client.PagesLinkCheck) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	fake.findDeploymentLocked(siteName, deploymentID).linkCheck = &check
 }
 
 // PointAlias points an alias of the site at a deployment.
@@ -1199,7 +1208,11 @@ func (fake *Server) listDeployments(writer http.ResponseWriter, request *http.Re
 	items := make([]map[string]any, 0)
 	for index := len(fake.deployments) - 1; index >= 0 && len(items) < limit; index-- {
 		if deployment := fake.deployments[index]; deployment.siteName == site.name {
-			items = append(items, fake.deploymentView(deployment, deployment.alias))
+			view := fake.deploymentView(deployment, deployment.alias)
+			if deployment.linkCheck != nil {
+				view["link_check"] = deployment.linkCheck
+			}
+			items = append(items, view)
 		}
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
