@@ -2956,6 +2956,14 @@ func (m mockClientAdapter) GetAlertRule(a0 string) (*client.AlertRuleDetail, err
 	}
 	return baseMock{}.GetAlertRule(a0)
 }
+func (m mockClientAdapter) GetAlertRuleLastTest(a0 string) (*client.AlertRuleLastTest, error) {
+	if target, ok := m.target.(interface {
+		GetAlertRuleLastTest(a0 string) (*client.AlertRuleLastTest, error)
+	}); ok {
+		return target.GetAlertRuleLastTest(a0)
+	}
+	return baseMock{}.GetAlertRuleLastTest(a0)
+}
 func (m mockClientAdapter) GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error) {
 	if target, ok := m.target.(interface {
 		GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
@@ -12874,6 +12882,9 @@ var _ interface {
 } = (*cliParityMock)(nil)
 var _ interface {
 	DeleteResource(a0 string, a1 client.DeleteResourceRequest) (*client.ResourceMutationResponse, error)
+} = (*cliParityMock)(nil)
+var _ interface {
+	GetAlertRuleLastTest(a0 string) (*client.AlertRuleLastTest, error)
 } = (*cliParityMock)(nil)
 var _ interface {
 	GetBillingStanding() (*client.BillingStanding, error)

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -224,6 +225,50 @@ func (c *Client) TestAlertRule(ctx context.Context, alertID string) (*AlertRuleT
 		return nil, testError
 	}
 	return nil, &AlertRuleTestUnconfirmedError{Cause: testError}
+}
+
+// AlertRuleLastTestRecord is the last test of an alert the platform has on
+// record: when its sends had finished, who sent it, and what each place
+// answered or why it was not sent to.
+type AlertRuleLastTestRecord struct {
+	TestedAt            string                 `json:"tested_at"`
+	TestedByUserID      *string                `json:"tested_by_user_id"`
+	TestedByEmail       *string                `json:"tested_by_email"`
+	Success             bool                   `json:"success"`
+	NotificationsSent   int                    `json:"notifications_sent"`
+	NotificationsFailed int                    `json:"notifications_failed"`
+	Results             []AlertRuleTestOutcome `json:"results"`
+	Skipped             []AlertRuleTestSkipped `json:"skipped"`
+}
+
+// AlertRuleLastTest is the platform's answer to reading an alert's last
+// test. LastTest is nil when none is on record, which is not "never tested":
+// a test sent before the platform kept them left no record.
+type AlertRuleLastTest struct {
+	LastTest *AlertRuleLastTestRecord `json:"last_test"`
+}
+
+// ErrAlertRuleLastTestUnreadable is an answer to reading an alert's last test
+// that does not say whether one is on record: it carries no last_test field.
+// It is never read as "none on record".
+var ErrAlertRuleLastTestUnreadable = errors.New("the platform's answer does not say whether a test is on record")
+
+// GetAlertRuleLastTest reads the last test of one alert on record, without
+// sending anything. It needs alerts.read.
+func (c *Client) GetAlertRuleLastTest(alertID string) (*AlertRuleLastTest, error) {
+	var answer map[string]json.RawMessage
+	if getError := c.sendJSON(http.MethodGet, c.alertRuleURL(alertID)+"/test", nil, &answer); getError != nil {
+		return nil, getError
+	}
+	encoded, isPresent := answer["last_test"]
+	if !isPresent {
+		return nil, ErrAlertRuleLastTestUnreadable
+	}
+	lastTest := &AlertRuleLastTest{}
+	if decodeError := json.Unmarshal(encoded, &lastTest.LastTest); decodeError != nil {
+		return nil, fmt.Errorf("%w: %v", ErrAlertRuleLastTestUnreadable, decodeError)
+	}
+	return lastTest, nil
 }
 
 // alertRuleTestWasRefused reports whether testError is an answer that came

@@ -4560,6 +4560,10 @@ func (m baseMock) TestAlertRule(ctx context.Context, alertID string) (*client.Al
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error) {
+	return &client.AlertRuleLastTest{}, nil
+}
+
 func (m baseMock) SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error) {
 	return nil, errors.New("not implemented")
 }
