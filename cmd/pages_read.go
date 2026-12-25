@@ -43,14 +43,14 @@ with --password-stdin, or asks for in a terminal. A public page of another
 organisation is read as anyone on the internet reads it. The project you
 switched to does not narrow the read, since the address names its site; an
 explicit --project does.`,
-	Example: `  ankra pages read https://docs.ankra.page/guide
-  ankra pages read https://review--docs.ankra.page/ --file review.html
+	Example: `  ankra pages read https://handbook.ankra.page/guide
+  ankra pages read https://review--handbook.ankra.page/ --file review.html
   printf '%s' "$SITE_PASSWORD" | ankra pages read https://launch.ankra.page/ --password-stdin`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pageURL := strings.TrimSpace(args[0])
 		if pageURL == "" {
-			return withExitCode(exitUsage, errors.New("give the address of the page to read, such as https://docs.ankra.page/guide"))
+			return withExitCode(exitUsage, errors.New("give the address of the page to read, such as https://handbook.ankra.page/guide"))
 		}
 		if !strings.Contains(pageURL, "://") {
 			pageURL = "https://" + pageURL
@@ -84,7 +84,7 @@ func readPagesPage(ctx context.Context, cmd *cobra.Command, pageURL string) (*cl
 		return readOtherOrganisationPage(ctx, cmd, pageURL)
 	case client.PagesCodePageNotFound:
 		return nil, withExitCode(exitNotFound, fmt.Errorf("read page: the site has no page at %s", pageURL))
-	case client.PagesCodePageAccessRefused:
+	case client.PagesCodePageAccessRefused, client.PagesCodePageNetworksRestricted:
 		return nil, withExitCode(exitForbidden, fmt.Errorf("read page: %s", refusal.Message))
 	case client.PagesCodePageAddressInvalid:
 		return nil, withExitCode(exitUsage, fmt.Errorf("read page: %s", refusal.Message))

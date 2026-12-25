@@ -38,7 +38,8 @@ the plan back until one of these flags answers it, and the plan says which:
   --leave-out-type <question id>      go on without a type that could not be read
 
 For each release, 'ankra cluster helm upgrade-preview' shows what its next upgrade
-would change.
+would change. 'ankra cluster stacks take-over' with the same flags makes the
+releases add-ons Ankra manages, as they run.
 
 Where the platform does not offer Namespaces to a Stack to your organisation, it
 answers not found (exit 3). Needs kubernetes.read on the cluster.`,

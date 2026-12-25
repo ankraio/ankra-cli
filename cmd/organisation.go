@@ -341,7 +341,7 @@ func selectedOrganisationFile() (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(home, ".ankra")
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "organisation.json"), nil
@@ -356,7 +356,12 @@ func saveSelectedOrganisation(org SelectedOrganisation) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	// WriteFile keeps the mode of a file that exists, and earlier versions
+	// wrote this one 0644: tighten it before the new contents go in.
+	if chmodError := os.Chmod(path, 0o600); chmodError != nil && !os.IsNotExist(chmodError) {
+		return chmodError
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func loadSelectedOrganisation() (SelectedOrganisation, error) {

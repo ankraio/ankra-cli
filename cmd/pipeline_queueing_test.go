@@ -48,6 +48,32 @@ func TestPipelineRunDetailPrintsQueueWaitAndDeferrals(t *testing.T) {
 	}
 }
 
+// Each hand-back is one line under Queueing, in the platform's words, so a
+// step waiting pending again says why and how often.
+func TestPipelineRunDetailPrintsHandBacks(t *testing.T) {
+	var output bytes.Buffer
+	printPipelineRunDetail(&output, client.PipelineRunDetail{
+		PipelineRun: client.PipelineRun{RunNumber: 9, ID: "run-9", Status: "running"},
+		Steps: []client.PipelineStep{
+			{StepKey: "go-lint", Status: "pending", HandBacks: []client.PipelineStepHandBack{
+				{Cause: "no_room", WaitedSeconds: 180, Detail: "no node had 10Gi memory free",
+					Sentence: "handed back after 3m: no node had 10Gi memory free; re-queued"},
+				{Cause: "image_pull_slow", WaitedSeconds: 300},
+			}},
+		},
+	}, client.PipelineSelector{})
+	rendered := output.String()
+	for _, expected := range []string{
+		"Queueing:",
+		"  go-lint: handed back after 3m: no node had 10Gi memory free; re-queued (hand-back 1)",
+		"  go-lint: handed back after 5m0s: image pull slow; re-queued (hand-back 2)",
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Errorf("output missing %q:\n%s", expected, rendered)
+		}
+	}
+}
+
 // A platform older than dispatched_at and deferred_count sends neither, and the
 // run detail prints exactly what it printed before - no empty section, and
 // no wait computed from started_at alone.

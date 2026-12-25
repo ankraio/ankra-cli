@@ -602,6 +602,14 @@ func (m mockClientAdapter) ClearCostAutopilotOverride(a0 string) (*client.CostAu
 	}
 	return baseMock{}.ClearCostAutopilotOverride(a0)
 }
+func (m mockClientAdapter) ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error)
@@ -2708,6 +2716,14 @@ func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string
 	}
 	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
 }
+func (m mockClientAdapter) FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FindPagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FindPagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
 		FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error)
@@ -4548,6 +4564,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
 }
+func (m mockClientAdapter) GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.GetPagesSiteHeaders(a0, a1)
+	}
+	return baseMock{}.GetPagesSiteHeaders(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error)
@@ -4555,6 +4579,14 @@ func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2
 		return target.GetPagesSiteHistory(a0, a1, a2)
 	}
 	return baseMock{}.GetPagesSiteHistory(a0, a1, a2)
+}
+func (m mockClientAdapter) GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error)
+	}); ok {
+		return target.GetPagesSiteTraffic(a0, a1, a2)
+	}
+	return baseMock{}.GetPagesSiteTraffic(a0, a1, a2)
 }
 func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
 	if target, ok := m.target.(interface {
@@ -5660,6 +5692,14 @@ func (m mockClientAdapter) ImportClaudeDesignApplication(a0 context.Context, a1 
 	}
 	return baseMock{}.ImportClaudeDesignApplication(a0, a1)
 }
+func (m mockClientAdapter) ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error) {
+	if target, ok := m.target.(interface {
+		ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error)
+	}); ok {
+		return target.ImportGithubApplications(a0, a1)
+	}
+	return baseMock{}.ImportGithubApplications(a0, a1)
+}
 func (m mockClientAdapter) ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error) {
 	if target, ok := m.target.(interface {
 		ImportManagedCluster(a0 client.ManagedK8sProvider, a1 client.ImportManagedClusterRequest) (*client.ImportManagedClusterResponse, error)
@@ -5867,6 +5907,14 @@ func (m mockClientAdapter) ListAddonFixHolds(a0 string) (*client.AddonFixHoldsRe
 		return target.ListAddonFixHolds(a0)
 	}
 	return baseMock{}.ListAddonFixHolds(a0)
+}
+func (m mockClientAdapter) ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error) {
+	if target, ok := m.target.(interface {
+		ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error)
+	}); ok {
+		return target.ListAgentCINodes(a0, a1)
+	}
+	return baseMock{}.ListAgentCINodes(a0, a1)
 }
 func (m mockClientAdapter) ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error) {
 	if target, ok := m.target.(interface {
@@ -7060,6 +7108,14 @@ func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSite
 	}
 	return baseMock{}.ListPagesSites(a0)
 }
+func (m mockClientAdapter) ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error)
+	}); ok {
+		return target.ListPagesTraffic(a0, a1)
+	}
+	return baseMock{}.ListPagesTraffic(a0, a1)
+}
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
 		ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error)
@@ -8177,6 +8233,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 		return target.PreviewApplicationPromotion(a0, a1, a2)
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
+}
+func (m mockClientAdapter) PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error) {
+	if target, ok := m.target.(interface {
+		PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error)
+	}); ok {
+		return target.PreviewGithubImport(a0, a1, a2)
+	}
+	return baseMock{}.PreviewGithubImport(a0, a1, a2)
 }
 func (m mockClientAdapter) PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
 	if target, ok := m.target.(interface {
@@ -9786,6 +9850,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.SetPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesPrimaryCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
 	if target, ok := m.target.(interface {
 		SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
@@ -9801,6 +9873,22 @@ func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 
 		return target.SetPagesSiteAccess(a0, a1, a2)
 	}
 	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.SetPagesSiteHeaders(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteHeaders(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error)
+	}); ok {
+		return target.SetPagesSiteNetworks(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteNetworks(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -10455,6 +10543,14 @@ func (m mockClientAdapter) UnbindServiceConsumer(a0 context.Context, a1 string, 
 		return target.UnbindServiceConsumer(a0, a1, a2)
 	}
 	return baseMock{}.UnbindServiceConsumer(a0, a1, a2)
+}
+func (m mockClientAdapter) UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error) {
+	if target, ok := m.target.(interface {
+		UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error)
+	}); ok {
+		return target.UndegradeAgentCINode(a0, a1, a2, a3)
+	}
+	return baseMock{}.UndegradeAgentCINode(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UndeprecateStackProfileVersion(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -11744,6 +11840,14 @@ func (m mockClientAdapter) WithdrawStackProfileSuggestion(a0 context.Context, a1
 	}
 	return baseMock{}.WithdrawStackProfileSuggestion(a0, a1, a2)
 }
+func (m mockClientAdapter) WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error {
+	if target, ok := m.target.(interface {
+		WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error
+	}); ok {
+		return target.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
+	}
+	return baseMock{}.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
+}
 
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
@@ -11806,6 +11910,12 @@ var _ interface {
 var _ interface {
 	UpdateAgentCISettings(a0 context.Context, a1 string, a2 client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 } = (*agentCIMock)(nil)
+var _ interface {
+	ListAgentCINodes(a0 context.Context, a1 string) (*client.AgentCINodeList, error)
+} = (*agentCINodesMock)(nil)
+var _ interface {
+	UndegradeAgentCINode(a0 context.Context, a1 string, a2 string, a3 *int) (*client.AgentCINodeUndegradeResult, error)
+} = (*agentCINodesMock)(nil)
 var _ interface {
 	GetAgentCISettings(a0 context.Context, a1 string) (*client.AgentCISettings, error)
 } = (*agentCIQuarantineMock)(nil)

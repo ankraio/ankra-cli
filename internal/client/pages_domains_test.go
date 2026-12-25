@@ -24,7 +24,14 @@ func TestPagesCustomDomainRoutesAPlatformLacksReadAsUnavailable(t *testing.T) {
 		_, addError := apiClient.AddPagesCustomDomain(context.Background(), "docs", "www.example.com")
 		_, verifyError := apiClient.VerifyPagesCustomDomain(context.Background(), "docs", "www.example.com")
 		removeError := apiClient.RemovePagesCustomDomain(context.Background(), "docs", "www.example.com")
+		_, setError := apiClient.SetPagesPrimaryCustomDomain(context.Background(), "docs", "www.example.com")
+		clearError := apiClient.ClearPagesPrimaryCustomDomain(context.Background(), "docs", "www.example.com")
 		server.Close()
+		for _, requestError := range []error{setError, clearError} {
+			if !IsPagesError(requestError, PagesCodePrimaryDomainUnavailable) {
+				t.Errorf("status %d answered %#v, want %s", statusCode, requestError, PagesCodePrimaryDomainUnavailable)
+			}
+		}
 		for _, requestError := range []error{listError, addError, verifyError, removeError} {
 			if !IsPagesError(requestError, PagesCodeCustomDomainsUnavailable) {
 				t.Errorf("status %d answered %#v, want %s", statusCode, requestError, PagesCodeCustomDomainsUnavailable)

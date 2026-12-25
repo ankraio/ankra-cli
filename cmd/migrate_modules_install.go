@@ -97,7 +97,7 @@ func runMigrateModulesInstall(cmd *cobra.Command, args []string) error {
 	if directoryError != nil {
 		return directoryError
 	}
-	if mkdirError := os.MkdirAll(directory, 0o755); mkdirError != nil {
+	if mkdirError := os.MkdirAll(directory, 0o700); mkdirError != nil {
 		return mkdirError
 	}
 	staging, stagingError := writeModuleStaging(directory, content)
