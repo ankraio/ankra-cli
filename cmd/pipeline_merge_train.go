@@ -226,6 +226,9 @@ func runPipelineTrainList(command *cobra.Command, selector client.PipelineSelect
 	if sentence := pipelineTrainMainSentence(train.Main); sentence != "" {
 		_, _ = fmt.Fprintln(output, sentence)
 	}
+	if sentence := pipelineTrainFrontCarSentence(train.FrontCar); sentence != "" {
+		_, _ = fmt.Fprintln(output, sentence)
+	}
 	if len(train.Entries) == 0 {
 		_, _ = fmt.Fprintln(output, "No pull requests in the train.")
 	} else {
@@ -360,6 +363,7 @@ func printPipelineTrainAutoAdmit(output io.Writer, settings client.PipelineMerge
 		pipelineTrainTrustedHeadRunSentence(settings),
 		pipelineTrainTreeVerifiedCarsSentence(settings),
 		pipelineTrainRedMainModeSentence(settings),
+		pipelineTrainFrontCarPrioritySentence(settings),
 		pipelineTrainSideLanesSentence(settings),
 		pipelineTrainParallelCarsSentence(settings),
 		pipelineTrainBatchWhenCongestedSentence(settings),
@@ -660,6 +664,61 @@ func pipelineTrainRedMainModeSentence(settings client.PipelineMergeTrainSettings
 	}
 	return "Red main mode: on; while main's push run is red, a car that fails only where main fails waits for " +
 		"main instead of leaving, main's fix goes ahead of the queue, and the waiting cars resume when main is green."
+}
+
+// pipelineTrainFrontCarPrioritySentence says whether the train's front car is
+// served ahead of the cars behind it. It is empty for a platform that sent no
+// value, which predates front car priority.
+func pipelineTrainFrontCarPrioritySentence(settings client.PipelineMergeTrainSettings) string {
+	switch settings.FrontCarPriority {
+	case "off":
+		return "Front car priority: off; every car is held to the same step cap and the cars' steps are " +
+			"dispatched oldest first."
+	case "on":
+		return "Front car priority: on; the car that can merge next may run more steps at once, and the cars' " +
+			"steps are dispatched in train order."
+	}
+	return ""
+}
+
+// pipelineTrainFrontCarSentence is the train's line about its front car: the
+// run, its pull request, the step cap it is held to and the platform's reason,
+// or "" while the train has none or the platform predates front car priority.
+func pipelineTrainFrontCarSentence(frontCar *client.PipelineMergeTrainFrontCar) string {
+	if frontCar == nil {
+		return ""
+	}
+	sentence := fmt.Sprintf("Front car: run #%d (pull request #%d), step cap %d.", frontCar.RunNumber,
+		frontCar.PullRequestNumber, frontCar.StepCap)
+	if frontCar.Reason != "" {
+		sentence += " " + frontCar.Reason
+	}
+	return sentence
+}
+
+// pipelineTrainFrontCarPriorityFromFlag reads --front-car-priority, nil when
+// it is not named.
+func pipelineTrainFrontCarPriorityFromFlag(command *cobra.Command) (*string, error) {
+	if command.Flags().Lookup("front-car-priority") == nil || !command.Flags().Changed("front-car-priority") {
+		return nil, nil
+	}
+	named, _ := command.Flags().GetString("front-car-priority")
+	value := strings.ToLower(strings.TrimSpace(named))
+	if value == "on" || value == "off" {
+		return &value, nil
+	}
+	return nil, withExitCode(exitUsage, fmt.Errorf("--front-car-priority must be on or off, got %q", named))
+}
+
+// pipelineTrainFrontCarPriorityNotStored is pipelineTrainCriterionNotStored
+// for --front-car-priority.
+func pipelineTrainFrontCarPriorityNotStored(request client.SetPipelineMergeTrainSettingsRequest,
+	settings *client.PipelineMergeTrainSettings) error {
+	if request.FrontCarPriority == nil || settings.FrontCarPriority != "" {
+		return nil
+	}
+	return errors.New("the platform did not store --front-car-priority: it predates front car priority; " +
+		"the other settings shown were stored")
 }
 
 // pipelineTrainMainSentence is the train's line about a red main: the
@@ -1358,6 +1417,17 @@ moved ahead of the queue, the organisation is notified once when main turns
 red and once when it recovers, and the waiting entries resume by themselves.
 ankra pipeline train list says "Main is red: ..." while it is.
 
+--front-car-priority on|off decides whether the car that can merge next is
+served ahead of the cars behind it. Off by default: every car is held to the
+same step cap and their steps are dispatched oldest first. On, the cars' steps
+are dispatched in train order, and the front car may run more steps at once:
+the least of 16, a quarter of the CI pool's slots and the steps it has running
+or ready, never fewer than the cap every car has. While main is red under
+--red-main-mode, the car carrying main's fix is the front car. A car keeps the
+steps it ran when it becomes the front car. With ci_max_parallel_steps set to a
+number only the order applies. 'ankra pipeline train list' says which car is
+front, its step cap and why.
+
 --side-lanes <n> sets how many suspects of a failed car run the train tests
 alone at once, beside the train, from 0 to 8. 0, the default, is no side lane:
 a car whose run failed on its own work leaves the train, and a failed batch is
@@ -1428,6 +1498,7 @@ const pipelineTrainEnableExample = `  ankra pipeline train enable --max-cars 4
   ankra pipeline train enable --trusted-head-run on
   ankra pipeline train enable --tree-verified-cars on
   ankra pipeline train enable --red-main-mode on
+  ankra pipeline train enable --front-car-priority on
   ankra pipeline train enable --side-lanes 3
   ankra pipeline train enable --parallel-cars 2
   ankra pipeline train enable --parallel-cars auto --parallel-cars-ceiling 6
@@ -1636,6 +1707,10 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 			if redMainModeError != nil {
 				return redMainModeError
 			}
+			frontCarPriority, frontCarPriorityError := pipelineTrainFrontCarPriorityFromFlag(command)
+			if frontCarPriorityError != nil {
+				return frontCarPriorityError
+			}
 			maxCars, maxCarsError := pipelineTrainCountFromFlag(command, "max-cars", pipelineTrainMinCars,
 				pipelineTrainMaxCars)
 			if maxCarsError != nil {
@@ -1691,6 +1766,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				TrustedHeadRun: trustedHeadRun, AutoAdmitExcludedPaths: excludedPaths,
 				AutoAdmitExcludedLabels: excludedLabels, AutoAdmitMaxChangedFiles: maxChangedFiles,
 				AutoAdmitMaxChangedLines: maxChangedLines, AutoAdmitStaleGreen: staleGreen,
+				FrontCarPriority: frontCarPriority,
 				TreeVerifiedCars: treeVerifiedCars, RedMainMode: redMainMode, MaxCars: maxCars, SideLanes: sideLanes,
 				ParallelCars: parallelCars, ParallelCarsCeiling: parallelCarsCeiling,
 				BatchWhenCongested: batchWhenCongested, IsolateFailures: isolateFailures}
@@ -1718,6 +1794,7 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 				pipelineTrainStaleGreenNotStored(request, settings),
 				pipelineTrainTreeVerifiedCarsNotStored(request, settings),
 				pipelineTrainRedMainModeNotStored(request, settings),
+				pipelineTrainFrontCarPriorityNotStored(request, settings),
 				pipelineTrainSideLanesNotStored(request, settings),
 				pipelineTrainMaxCarsNotStored(request, settings),
 				pipelineTrainParallelCarsNotStored(request, settings),
@@ -1810,6 +1887,9 @@ func newPipelineTrainSettingsCommand(use string, short string, isEnabled bool) *
 		settingsCommand.Flags().String("red-main-mode", "",
 			"Whether a car that fails only where main's own push run fails waits for main instead of leaving the "+
 				"train, and main's fix goes ahead: on or off; omitted keeps the current value")
+		settingsCommand.Flags().String("front-car-priority", "",
+			"Whether the car that can merge next may run more steps at once and the cars' steps are dispatched "+
+				"in train order: on or off; omitted keeps the current value")
 		settingsCommand.Flags().String("side-lanes", "",
 			"How many suspects of a failed car run are tested alone at once on the base branch head while the "+
 				"train goes on: 0-8 (0 for no side lane), or auto for the train to pick it on every pass from the "+

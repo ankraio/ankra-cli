@@ -197,6 +197,42 @@ func TestGetStackHistory(t *testing.T) {
 	}
 }
 
+// The wire shape as the platform sends it: a manifest version carries no
+// change_type, and a GitOps sync's provenance names the commit it applied.
+func TestGetStackHistoryDecodesProvenanceAndANullChangeType(t *testing.T) {
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"history": [{
+			"resource_name": "sample-service", "resource_type": "manifest", "resource_id": "res-1",
+			"version_history": [
+				{"version_id": "v2", "change_type": null, "delta": [{"op": "replace", "path": "/manifest_base64", "value": "eA=="}],
+				 "provenance": {"actor": {"kind": "system"}, "channel": "gitops_sync",
+				                "reason": {"kind": "git_commit", "reference": "4f2a9c1e7b3d5a6f8091a2b3c4d5e6f708192a3b"}}},
+				{"version_id": "v1", "change_type": null, "delta": null, "provenance": null}
+			]}]}`))
+	})
+
+	got, historyError := testClient.GetStackHistory("cluster-id", "stack1")
+	if historyError != nil {
+		t.Fatalf("GetStackHistory() error = %v", historyError)
+	}
+	versions := got.History[0].VersionHistory
+	if len(versions) != 2 {
+		t.Fatalf("got %d versions, want 2", len(versions))
+	}
+	if versions[0].ChangeType != nil {
+		t.Errorf("change type = %q, want none for a manifest version", *versions[0].ChangeType)
+	}
+	reason, hasReason := versions[0].Provenance["reason"].(map[string]any)
+	if versions[0].Provenance["channel"] != "gitops_sync" || !hasReason ||
+		reason["reference"] != "4f2a9c1e7b3d5a6f8091a2b3c4d5e6f708192a3b" {
+		t.Errorf("provenance = %+v, want the channel and the commit", versions[0].Provenance)
+	}
+	if versions[1].Provenance != nil {
+		t.Errorf("provenance = %+v, want nil for a version that records none", versions[1].Provenance)
+	}
+}
+
 func TestGetStackAddonResourceID(t *testing.T) {
 	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.URL.Path, "/stacks/core/history") {

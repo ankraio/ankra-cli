@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// Sharing an Ankra Pages site with named members, organisation roles and
-// projects, and the organisation's Pages rules (ankra-pwj130.93.21, the
-// member half of the sharing design's slice 11). Every route here answers
-// 404 with PagesCodeSharingUnavailable while the organisation's
+// Sharing an Ankra Pages site with members, single sign-on groups,
+// organisation roles, projects, guests by address and whole email domains,
+// and the organisation's Pages rules (ankra-pwj130.93.21 and
+// ankra-pwj130.93.41, the sharing design's slice 11). Every route here
+// answers 404 with PagesCodeSharingUnavailable while the organisation's
 // pages_sharing flag is off.
 
-// PagesAccessNamed opens a site only to the members, roles and projects it
-// is shared with.
+// PagesAccessNamed opens a site only to the people it is shared with.
 const PagesAccessNamed = "named"
 
 // Grant kinds (PagesGrant.Kind, PagesGrantSubject.Kind).
@@ -25,6 +25,15 @@ const (
 	PagesGrantMember  = "member"
 	PagesGrantRole    = "role"
 	PagesGrantProject = "project"
+	// PagesGrantGroup lets in the members the organisation's single sign-on
+	// put in a group at their last sign-in.
+	PagesGrantGroup = "group"
+	// PagesGrantGuest lets in one person outside the organisation, with a
+	// one-time code sent to their address.
+	PagesGrantGuest = "guest"
+	// PagesGrantDomain lets in anyone who proves an address at an email
+	// domain the same way.
+	PagesGrantDomain = "domain"
 )
 
 // Grant subject states (PagesGrant.SubjectState).
@@ -53,6 +62,17 @@ const (
 	// PagesCodeRulesOrganisationOnly refuses a rule change to a member or
 	// token held to one project: the rules hold every site.
 	PagesCodeRulesOrganisationOnly = "pages_rules_organisation_only"
+	// The refusals of a guest or a domain (cluster usecase/pagesites
+	// guests.go).
+	PagesCodeGuestsNotAllowed      = "pages_guests_not_allowed"
+	PagesCodeGuestDomainNotAllowed = "pages_guest_domain_not_allowed"
+	PagesCodeOpenMailDomain        = "pages_open_mail_domain"
+	PagesCodeDisposableAddress     = "pages_disposable_address"
+	PagesCodeGrantEndRequired      = "pages_grant_end_required"
+	PagesCodeGrantEndTooLate       = "pages_grant_end_too_late"
+	// PagesCodeGuestsNeedAudience refuses a guest or a domain on a site with
+	// a password, or one with no setting of its own.
+	PagesCodeGuestsNeedAudience = "pages_guests_need_audience"
 )
 
 // PagesPublisher is who did something, as the sharing routes name them.
@@ -64,14 +84,23 @@ type PagesPublisher struct {
 
 // PagesGrant is one subject a site is shared with.
 type PagesGrant struct {
-	ID        string `json:"id" yaml:"id"`
-	Kind      string `json:"kind" yaml:"kind"`
-	UserID    string `json:"user_id,omitempty" yaml:"user_id,omitempty"`
+	ID     string `json:"id" yaml:"id"`
+	Kind   string `json:"kind" yaml:"kind"`
+	UserID string `json:"user_id,omitempty" yaml:"user_id,omitempty"`
+	// MemberID is a member's id in the organisation's member list, answered
+	// only to a caller who may list members.
+	MemberID  string `json:"member_id,omitempty" yaml:"member_id,omitempty"`
 	Role      string `json:"role,omitempty" yaml:"role,omitempty"`
 	ProjectID string `json:"project_id,omitempty" yaml:"project_id,omitempty"`
+	// Group is a group grant's group, Email a guest's address and Domain a
+	// domain grant's domain.
+	Group  string `json:"group,omitempty" yaml:"group,omitempty"`
+	Email  string `json:"email,omitempty" yaml:"email,omitempty"`
+	Domain string `json:"domain,omitempty" yaml:"domain,omitempty"`
 	// Name is the member's name (their address to a caller who may list
-	// members), or the role's or project's name; empty when the platform
-	// does not name it to this caller.
+	// members), the role's or project's name, the group, the guest's name
+	// or address, or the domain; empty when the platform does not name it
+	// to this caller.
 	Name         string `json:"name,omitempty" yaml:"name,omitempty"`
 	IsNameHidden bool   `json:"is_name_hidden" yaml:"is_name_hidden"`
 	SubjectState string `json:"subject_state" yaml:"subject_state"`
@@ -103,12 +132,16 @@ type PagesSharing struct {
 
 // PagesGrantSubject names one subject a share adds: user_id for a member,
 // role (a built-in role's slug or a custom role's id) for a role, project_id
-// for a project.
+// for a project, group (as the identity provider sends it) for a group,
+// email for a guest and domain for a domain.
 type PagesGrantSubject struct {
 	Kind      string `json:"kind" yaml:"kind"`
 	UserID    string `json:"user_id,omitempty" yaml:"user_id,omitempty"`
 	Role      string `json:"role,omitempty" yaml:"role,omitempty"`
 	ProjectID string `json:"project_id,omitempty" yaml:"project_id,omitempty"`
+	Group     string `json:"group,omitempty" yaml:"group,omitempty"`
+	Email     string `json:"email,omitempty" yaml:"email,omitempty"`
+	Domain    string `json:"domain,omitempty" yaml:"domain,omitempty"`
 }
 
 // PagesGrantRefusal is why one subject of a share was refused.
@@ -125,10 +158,28 @@ type PagesAddGrantsRequest struct {
 	EndsAt   *time.Time          `json:"ends_at"`
 }
 
-// PagesAddGrantsResult is the grants a share added.
+// PagesAddGrantsResult is the grants a share added, and what became of the
+// share email of each member and guest it added.
 type PagesAddGrantsResult struct {
 	RawDocument `json:"-" yaml:"-"`
 	Grants      []PagesGrant `json:"grants" yaml:"grants"`
+	// Emails has one entry per member or guest grant the share emailed; a
+	// group, role, project or domain is emailed to nobody.
+	Emails []PagesShareEmail `json:"emails,omitempty" yaml:"emails,omitempty"`
+}
+
+// PagesShareEmailQueued is a share email on its way; any other outcome
+// (suppressed, limited, no_address) went to nobody, and the grant was made
+// all the same.
+const PagesShareEmailQueued = "queued"
+
+// PagesShareEmail is what became of one grant's share email.
+type PagesShareEmail struct {
+	GrantID string `json:"grant_id" yaml:"grant_id"`
+	Outcome string `json:"outcome" yaml:"outcome"`
+	// Message says it to the sharer; for anything but queued it says to
+	// send the link themselves.
+	Message string `json:"message" yaml:"message"`
 }
 
 // PagesShareCandidateMember is a member a site can be shared with.
@@ -230,10 +281,47 @@ type PagesBreakingGuest struct {
 	Why     string     `json:"why" yaml:"why"`
 }
 
+// PagesBreakingReleaser is a member who can put a held version live before a
+// rule change and could not after it: they hold security.manage, and the
+// unhold_by rule the change puts in force refuses them.
+type PagesBreakingReleaser struct {
+	// Member is the member, named as the platform names them to the caller.
+	Member PagesPublisher `json:"member" yaml:"member"`
+	// Why is the platform's reason the change takes releasing from them.
+	Why string `json:"why" yaml:"why"`
+}
+
+// PagesClosedSite is a site nobody can open: its own networks share no
+// address with the networks the rules allow.
+type PagesClosedSite struct {
+	Name            string   `json:"name" yaml:"name"`
+	URL             string   `json:"url" yaml:"url"`
+	AllowedNetworks []string `json:"allowed_networks" yaml:"allowed_networks"`
+	Why             string   `json:"why" yaml:"why"`
+}
+
 // PagesRulesBreaking is what breaks a rule set.
 type PagesRulesBreaking struct {
 	Sites  []PagesBreakingSite  `json:"sites" yaml:"sites"`
 	Guests []PagesBreakingGuest `json:"guests" yaml:"guests"`
+	// ClosedSites are the sites the networks rule leaves open to nobody. They
+	// break no rule: the two lists together let nobody in. A platform where a
+	// site has no networks of its own leaves the field out.
+	ClosedSites []PagesClosedSite `json:"closed_sites,omitempty" yaml:"closed_sites,omitempty"`
+	// Releasers are the members a rule change, dry run or saved, stops from
+	// putting a held version live, the first 100 (cluster#8183). Saving the
+	// first rule of any key puts the default unhold_by (admins) in force, so
+	// that change lists them too. A read lists none, as an empty, non-nil
+	// slice; a platform that does not hold a release to unhold_by leaves the
+	// field out, and it decodes as nil, as a null does.
+	Releasers []PagesBreakingReleaser `json:"releasers,omitempty" yaml:"releasers,omitempty"`
+	// ReleasersLeftOut is how many more members than Releasers lists the
+	// change stops.
+	ReleasersLeftOut int `json:"releasers_left_out,omitempty" yaml:"releasers_left_out,omitempty"`
+	// ReleasersUnknown is true when the change was saved but whom it stops
+	// could not be read: Releasers is then empty and says nothing about them.
+	// A dry run that cannot read them fails instead.
+	ReleasersUnknown bool `json:"releasers_unknown,omitempty" yaml:"releasers_unknown,omitempty"`
 }
 
 // PagesRuleChange is one saved rule change.

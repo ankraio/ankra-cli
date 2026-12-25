@@ -164,6 +164,19 @@ type AgentCISettings struct {
 	// Both are nil on a platform older than the setting.
 	CIInPlaceCPUResize       *string `json:"ci_in_place_cpu_resize,omitempty" yaml:"ci_in_place_cpu_resize,omitempty"`
 	SupportsInPlaceCPUResize *bool   `json:"supports_in_place_cpu_resize,omitempty" yaml:"supports_in_place_cpu_resize,omitempty"`
+	// CIWarmPods is the most warm step pods the cluster's agent keeps running
+	// for steps to claim, 0 when warm pods are off. SupportsWarmPods says
+	// whether the cluster's agent advertises the capability; without it a
+	// non-zero value keeps nothing warm. Both are nil on a platform older than
+	// the setting, which is "not reported", never 0.
+	CIWarmPods       *int  `json:"ci_warm_pods,omitempty" yaml:"ci_warm_pods,omitempty"`
+	SupportsWarmPods *bool `json:"supports_warm_pods,omitempty" yaml:"supports_warm_pods,omitempty"`
+	// CIAutomaticSizing is the cluster's automatic sizing mode (off, shadow or
+	// on): whether the dispatcher sizes each step from its stage's measured use.
+	// The dispatcher does it, not the agent, so no capability goes with it. It
+	// is nil on a platform older than the setting, which is "not reported",
+	// never "off".
+	CIAutomaticSizing *string `json:"ci_automatic_sizing,omitempty" yaml:"ci_automatic_sizing,omitempty"`
 	// CIStepPacking is the cluster's step packing mode (off or on): whether a
 	// step's pod prefers the CI node that already runs the most pipeline pods.
 	// Nil on a platform that predates the setting.
@@ -295,6 +308,30 @@ const (
 // refusals name them.
 var AgentCIInPlaceCPUResizeModes = []string{AgentCIInPlaceCPUResizeOff, AgentCIInPlaceCPUResizeOn}
 
+// The warm pod bounds. 0 (every cluster's default) keeps no warm step pod and
+// has the agent delete any it kept; above 0 is the most warm pods it holds.
+const (
+	AgentCIWarmPodsMinimum = 0
+	AgentCIWarmPodsMaximum = 128
+)
+
+// The automatic sizing modes. off computes nothing (every cluster's default),
+// shadow records on each dispatched step the size its stage's measured use
+// would give it without changing the pod, and on lowers each step's CPU
+// request to that size, never below a minimum and never above what the step
+// declares, and raises its memory after it was killed for memory.
+const (
+	AgentCIAutomaticSizingOff    = "off"
+	AgentCIAutomaticSizingShadow = "shadow"
+	AgentCIAutomaticSizingOn     = "on"
+)
+
+// AgentCIAutomaticSizingModes lists the modes in the order help text and
+// refusals name them.
+var AgentCIAutomaticSizingModes = []string{
+	AgentCIAutomaticSizingOff, AgentCIAutomaticSizingShadow, AgentCIAutomaticSizingOn,
+}
+
 // The step packing modes. on (every cluster's default) has a step's pod prefer
 // the CI node that already runs the most pipeline pods; off leaves each step's
 // node to the Kubernetes scheduler.
@@ -413,6 +450,11 @@ type AgentCIPlacementToleration struct {
 // CINodeLocalCache, CIInPlaceCPUResize and CIStepPacking are sent only when
 // named. Each rides the next step's payload, so a write naming nothing else re-renders nothing.
 //
+// CIWarmPods and CIAutomaticSizing are sent only when named. The dispatcher
+// reads both at every dispatch, so a write naming nothing else re-renders
+// nothing either. CIWarmPods is a pointer because 0 is meaningful: it turns
+// warm pods off.
+//
 // AnkraWorkspaceStorageClass is sent only when named, and a pointer to ""
 // returns the cluster's Ankra Workspaces to inheriting the CI storage class. No
 // pipeline step and no release carries it: an Ankra Workspace reads it at its
@@ -446,6 +488,10 @@ type AgentCISettingsUpdate struct {
 	CINodeLocalCache *string
 	// CIInPlaceCPUResize is documented on the type.
 	CIInPlaceCPUResize *string
+	// CIWarmPods is documented on the type.
+	CIWarmPods *int
+	// CIAutomaticSizing is documented on the type.
+	CIAutomaticSizing *string
 	// CIStepPacking is documented on the type.
 	CIStepPacking *string
 }
@@ -465,7 +511,8 @@ func (update AgentCISettingsUpdate) NamesChartSetting() bool {
 func (update AgentCISettingsUpdate) NamesStepPayloadSetting() bool {
 	return update.CIPlacement != nil || update.ClearPlacement || update.CIRunReservation != nil ||
 		update.CIImagePrepull != nil || update.CIBuildAppArmorProfile != nil || update.CIStepWorkspaces != nil ||
-		update.CINodeLocalCache != nil || update.CIInPlaceCPUResize != nil || update.CIStepPacking != nil
+		update.CINodeLocalCache != nil || update.CIInPlaceCPUResize != nil || update.CIWarmPods != nil ||
+		update.CIAutomaticSizing != nil || update.CIStepPacking != nil
 }
 
 // MarshalJSON renders the partial body: only the named members, and
@@ -510,6 +557,12 @@ func (update AgentCISettingsUpdate) MarshalJSON() ([]byte, error) {
 	}
 	if update.CIInPlaceCPUResize != nil {
 		body["ci_in_place_cpu_resize"] = *update.CIInPlaceCPUResize
+	}
+	if update.CIWarmPods != nil {
+		body["ci_warm_pods"] = *update.CIWarmPods
+	}
+	if update.CIAutomaticSizing != nil {
+		body["ci_automatic_sizing"] = *update.CIAutomaticSizing
 	}
 	if update.CIStepPacking != nil {
 		body["ci_step_packing"] = *update.CIStepPacking

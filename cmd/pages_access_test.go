@@ -57,7 +57,7 @@ func TestPagesAccessSaysWhenTheSiteHasNoSettingOfItsOwn(t *testing.T) {
 		t.Fatalf("access: %v", runError)
 	}
 	if !strings.Contains(stdout, "Set by:    the platform's default; the site has no setting of its own yet") ||
-		!strings.Contains(stdout, "ankra pages access docs public|organisation|password") {
+		!strings.Contains(stdout, "ankra pages access docs public|organisation|password|named'") {
 		t.Errorf("stdout = %s", stdout)
 	}
 }

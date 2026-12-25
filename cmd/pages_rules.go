@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,7 +37,10 @@ const pagesRulesTable = `  public_by           who may open a site to anyone, wi
   default_audience    who can open a new site: organisation or named
 
 publishers is anyone who can deploy the site; admins is the organisation's
-owners and admins.`
+owners and admins. Releasing a held version always needs security.manage,
+so for unhold_by publishers is anyone whose role manages security, admins
+asks that they are an owner or admin too, and nobody refuses everyone,
+owners included.`
 
 var pagesRulesCmd = &cobra.Command{
 	Use:   "rules",
@@ -44,19 +48,20 @@ var pagesRulesCmd = &cobra.Command{
 	Long: `Show the organisation's Pages rules: one rule set for every site of the
 organisation. It also lists what breaks the rules as they stand (a site open
 to anyone while the rules let nobody open one, a guest the rules no longer
-allow) and the latest five changes, each with the id 'ankra pages rules undo'
-takes.
+allow), the sites nobody can open because their own networks ('ankra pages
+networks') share no address with the rule's, and the latest five changes,
+each with the id 'ankra pages rules undo' takes.
 
 ` + pagesRulesTable + `
 
 Until an owner or admin saves the first change, the rules are the defaults
-and no site is held to them. A tighter rule closes nothing by itself: it is
+and no site is held to them, except that the three guest rules hold every
+guest from the start. A tighter rule closes nothing by itself: it is
 checked when a site is opened or shared from then on, and what already
 breaks it is listed here to fix.
 
 Change a rule with 'ankra pages rules set'. Reading needs the permission to
-read the organisation's sites, and Pages sharing for your organisation.`,
-	Hidden: true,
+read the organisation's sites.`,
 	Example: `  ankra pages rules
   ankra pages rules -o json`,
 	Args: cobra.NoArgs,
@@ -72,16 +77,18 @@ one value to another, recorded with who made it, and can be put back with
 
 ` + pagesRulesTable + `
 
-Before it changes anything the command shows the change and every site and
-guest the new value would break, and asks; --yes skips the question, and a
-run with no terminal needs it. --dry-run shows the same and changes nothing.
+Before it changes anything the command shows the change, every site and
+guest the new value would break, and every member it would stop from
+putting a held version live, and asks; --yes skips the question, and a run
+with no terminal needs it. --dry-run shows the same and changes nothing.
+Saving the first rule of any key puts every rule in force, unhold_by's
+default (admins) included, so that change lists the members whose role
+manages security and who are not owners or admins.
 A tighter rule closes nothing by itself: fix what it lists, for example with
 'ankra pages access <site> organisation'.
 
 Changing the rules needs owner or admin, held organisation-wide (a member or
-token held to one project is refused), and Pages sharing for your
-organisation.`,
-	Hidden: true,
+token held to one project is refused).`,
 	Example: `  ankra pages rules set public_by admins --dry-run
   ankra pages rules set public_by nobody --yes
   ankra pages rules set guest_longest_days 30
@@ -104,9 +111,7 @@ another change of the same rule came after is refused, so the later change
 keeps its own Undo. The command shows what the Undo changes and breaks and
 asks; --yes skips the question, and a run with no terminal needs it.
 
-Needs owner or admin, held organisation-wide, and Pages sharing for your
-organisation.`,
-	Hidden: true,
+Needs owner or admin, held organisation-wide.`,
 	Example: `  ankra pages rules undo 0b7c4d91
   ankra pages rules undo 0b7c4d91-5f6a-4b8c-9d0e-1f2a3b4c5d6e --yes`,
 	Args: cobra.ExactArgs(1),
@@ -212,6 +217,15 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 		return pagesError(action, "", previewError)
 	}
 	out := cmd.OutOrStdout()
+	// A platform that holds releasing to unhold_by lists who a change stops
+	// (an empty list on a read), and says when it could not read them
+	// (releasers_unknown). A list it leaves out, or sends as null, after a
+	// read that listed them is not known either. Only a change of unhold_by,
+	// or the first rule saved, can stop anybody.
+	actsOnUnholdBy := current.Breaking.Releasers != nil || preview.Breaking.Releasers != nil
+	canStopReleasing := request.Key == client.PagesRuleUnholdBy || !current.InForce
+	isPreviewUnread := preview.Breaking.ReleasersUnknown ||
+		(actsOnUnholdBy && canStopReleasing && preview.Breaking.Releasers == nil)
 	if preview.Change == nil {
 		// Nothing changes. Without --dry-run the answer is the rules as they
 		// stand, not the dry run that found it out.
@@ -231,12 +245,20 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 			return renderError
 		}
 		_, _ = fmt.Fprintf(out, "Dry run, nothing was changed. %s.\n", pagesRuleChangeSentence(*preview.Change))
-		renderPagesBreaking(out, preview.Breaking, "With this change, these would break the rules:")
+		renderPagesBreaking(out, preview.Breaking, "With this change, these would break the rules:", isPreviewUnread)
 		return nil
 	}
 	consequence := pagesRuleChangeSentence(*preview.Change) + " for every site of the organisation."
 	if breaking := pagesBreakingCount(preview.Breaking); breaking > 0 {
-		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules; nothing is closed by itself (see --dry-run).", breaking)
+		consequence += fmt.Sprintf(" %d site(s) or guest(s) would break the rules, and stay as they are until you change them (see --dry-run).", breaking)
+	}
+	if closed := pagesClosedSentence(newlyClosedSites(current.Breaking, preview.Breaking)); closed != "" {
+		consequence += " " + closed
+	}
+	if releasers := pagesReleasersSentence(preview.Breaking, "could no longer"); releasers != "" {
+		consequence += " " + releasers
+	} else if isPreviewUnread {
+		consequence += " " + pagesReleasersUnread
 	}
 	if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
 		return confirmError
@@ -259,7 +281,12 @@ func changePagesRule(cmd *cobra.Command, action string, request client.PagesRule
 	if answer.Change.ID != "" {
 		_, _ = fmt.Fprintf(out, "Undo it with: ankra pages rules undo %s\n", answer.Change.ID)
 	}
-	renderPagesBreaking(out, answer.Breaking, "These break the rules now; fix them, the rules close nothing by themselves:")
+	// A saved change's answer may not know whom it stopped, after the
+	// question named them: that is said, never "nothing breaks".
+	isSavedUnread := answer.Breaking.ReleasersUnknown || (actsOnUnholdBy && answer.Breaking.Releasers == nil &&
+		(canStopReleasing || pagesReleasersCount(preview.Breaking) > 0))
+	renderPagesBreaking(out, answer.Breaking, "These break the rules now, and stay as they are until you change them:",
+		isSavedUnread)
 	return nil
 }
 
@@ -328,9 +355,70 @@ func pagesBreakingCount(breaking client.PagesRulesBreaking) int {
 	return len(breaking.Sites) + len(breaking.Guests)
 }
 
-func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string) {
-	if pagesBreakingCount(breaking) == 0 {
+// pagesReleasersShown is how many members a question names before it says
+// how many more there are.
+const pagesReleasersShown = 10
+
+// pagesReleaserName is a member as the platform names them to the caller.
+func pagesReleaserName(releaser client.PagesBreakingReleaser) string {
+	if releaser.Member.Name != "" {
+		return releaser.Member.Name
+	}
+	return "a member Ankra does not name to you"
+}
+
+// pagesReleasersCount is how many members a change stops from putting a held
+// version live: those listed and those the platform left out of the list.
+// Unknown counts none, since the empty list then says nothing about them.
+func pagesReleasersCount(breaking client.PagesRulesBreaking) int {
+	if breaking.ReleasersUnknown {
+		return 0
+	}
+	return len(breaking.Releasers) + breaking.ReleasersLeftOut
+}
+
+// pagesReleasersUnread says that the platform, which holds releasing to
+// unhold_by, did not say whom the change stops.
+const pagesReleasersUnread = "Ankra could not read which members this change stops from putting a held version live."
+
+// pagesReleasersSentence says how many members a change stops from putting
+// a held version live, and names them; empty when it stops none.
+func pagesReleasersSentence(breaking client.PagesRulesBreaking, verb string) string {
+	releasers, total := breaking.Releasers, pagesReleasersCount(breaking)
+	if total == 0 {
+		return ""
+	}
+	names := make([]string, 0, pagesReleasersShown)
+	for index, releaser := range releasers {
+		if index == pagesReleasersShown {
+			break
+		}
+		names = append(names, pagesReleaserName(releaser))
+	}
+	if more := total - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return fmt.Sprintf("%d member(s) %s put a held version live: %s.", total, verb, strings.Join(names, ", "))
+}
+
+// renderPagesBreaking lists what breaks the rules under heading, then the
+// members a change stops from releasing; releasersUnread says the platform
+// did not say whom, which is said in place of "nothing breaks".
+func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, heading string, releasersUnread bool) {
+	if pagesBreakingCount(breaking) == 0 && len(breaking.ClosedSites) == 0 && pagesReleasersCount(breaking) == 0 &&
+		!releasersUnread {
 		_, _ = fmt.Fprintln(out, "Nothing breaks the rules.")
+		return
+	}
+	defer func() {
+		renderPagesClosedSites(out, breaking)
+		if releasersUnread {
+			_, _ = fmt.Fprintln(out, pagesReleasersUnread)
+			return
+		}
+		renderPagesReleasers(out, breaking)
+	}()
+	if pagesBreakingCount(breaking) == 0 {
 		return
 	}
 	_, _ = fmt.Fprintln(out, heading)
@@ -344,6 +432,72 @@ func renderPagesBreaking(out io.Writer, breaking client.PagesRulesBreaking, head
 	}
 	for _, guest := range breaking.Guests {
 		_, _ = fmt.Fprintf(out, "  - %s %s on site %s: %s\n", guest.Kind, guest.Subject, guest.Site, guest.Why)
+	}
+}
+
+// renderPagesClosedSites lists the sites nobody can open, because their own
+// networks share no address with the networks the rules allow.
+func renderPagesClosedSites(out io.Writer, breaking client.PagesRulesBreaking) {
+	if len(breaking.ClosedSites) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "%d site(s) nobody can open, because no address is in both their own networks and the rule's:\n",
+		len(breaking.ClosedSites))
+	for _, site := range breaking.ClosedSites {
+		_, _ = fmt.Fprintf(out, "  - site %s opens only from %s; change its list with 'ankra pages networks %s'\n", site.Name,
+			pagesNetworksWords(site.AllowedNetworks), site.Name)
+	}
+}
+
+// newlyClosedSites are the sites a change would leave open to nobody that the
+// rules in force do not: a site that is closed already is closed whatever rule
+// changes, and this change is not why.
+func newlyClosedSites(before client.PagesRulesBreaking, after client.PagesRulesBreaking) []client.PagesClosedSite {
+	closed := []client.PagesClosedSite{}
+	for _, site := range after.ClosedSites {
+		if !slices.ContainsFunc(before.ClosedSites, func(one client.PagesClosedSite) bool { return one.Name == site.Name }) {
+			closed = append(closed, site)
+		}
+	}
+	return closed
+}
+
+// pagesClosedSentence says which sites a change leaves open to nobody, the
+// first pagesReleasersShown by name; empty when there are none.
+func pagesClosedSentence(closed []client.PagesClosedSite) string {
+	if len(closed) == 0 {
+		return ""
+	}
+	names := []string{}
+	for _, site := range closed[:min(len(closed), pagesReleasersShown)] {
+		names = append(names, site.Name)
+	}
+	if more := len(closed) - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return fmt.Sprintf("%d site(s) list networks of their own that share no address with these, so nobody could open them: %s.",
+		len(closed), strings.Join(names, ", "))
+}
+
+// renderPagesReleasers lists the members a change stops from putting a held
+// version live, with how many there are.
+func renderPagesReleasers(out io.Writer, breaking client.PagesRulesBreaking) {
+	total := pagesReleasersCount(breaking)
+	if total == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "%d member(s) could no longer put a held version live:\n", total)
+	defer func() {
+		if more := total - len(breaking.Releasers); more > 0 {
+			_, _ = fmt.Fprintf(out, "  - and %d more\n", more)
+		}
+	}()
+	for _, releaser := range breaking.Releasers {
+		why := releaser.Why
+		if why == "" {
+			why = "the rules would refuse them"
+		}
+		_, _ = fmt.Fprintf(out, "  - %s: %s\n", pagesReleaserName(releaser), why)
 	}
 }
 
@@ -424,7 +578,7 @@ func renderPagesRules(out io.Writer, answer *client.PagesRulesAnswer) {
 	}
 	writer.Render()
 	_, _ = fmt.Fprintln(out)
-	renderPagesBreaking(out, answer.Breaking, "These break the rules; fix them, the rules close nothing by themselves:")
+	renderPagesBreaking(out, answer.Breaking, "These break the rules, and stay as they are until you change them:", false)
 	if len(answer.Changes) == 0 {
 		return
 	}

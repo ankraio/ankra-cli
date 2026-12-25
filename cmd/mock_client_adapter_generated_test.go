@@ -602,6 +602,14 @@ func (m mockClientAdapter) ClearCostAutopilotOverride(a0 string) (*client.CostAu
 	}
 	return baseMock{}.ClearCostAutopilotOverride(a0)
 }
+func (m mockClientAdapter) ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		ClearPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.ClearPagesPrimaryCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ClearPipelineCache(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (json.RawMessage, error)
@@ -809,6 +817,14 @@ func (m mockClientAdapter) CreateAPIToken(a0 client.CreateAPITokenRequest) (*cli
 		return target.CreateAPIToken(a0)
 	}
 	return baseMock{}.CreateAPIToken(a0)
+}
+func (m mockClientAdapter) CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
+	if target, ok := m.target.(interface {
+		CreateAddonFixHold(a0 client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error)
+	}); ok {
+		return target.CreateAddonFixHold(a0)
+	}
+	return baseMock{}.CreateAddonFixHold(a0)
 }
 func (m mockClientAdapter) CreateAlertDestination(a0 client.CreateAlertDestinationRequest) (*client.AlertDestination, error) {
 	if target, ok := m.target.(interface {
@@ -2604,6 +2620,14 @@ func (m mockClientAdapter) EnsureProxmoxCredentialInfrastructure(a0 context.Cont
 	}
 	return baseMock{}.EnsureProxmoxCredentialInfrastructure(a0, a1)
 }
+func (m mockClientAdapter) ErasePagesDeployment(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		ErasePagesDeployment(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.ErasePagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.ErasePagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		EstimateApplicationCost(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
@@ -2691,6 +2715,14 @@ func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string
 		return target.FinalizePagesDeployment(a0, a1, a2)
 	}
 	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
+}
+func (m mockClientAdapter) FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FindPagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FindPagesDeployment(a0, a1, a2)
 }
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
@@ -2819,6 +2851,30 @@ func (m mockClientAdapter) GetAddonByName(a0 string, a1 string) (*client.Cluster
 		return target.GetAddonByName(a0, a1)
 	}
 	return baseMock{}.GetAddonByName(a0, a1)
+}
+func (m mockClientAdapter) GetAddonFixCluster(a0 string) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixCluster(a0 string) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.GetAddonFixCluster(a0)
+	}
+	return baseMock{}.GetAddonFixCluster(a0)
+}
+func (m mockClientAdapter) GetAddonFixSetting() (*client.AddonFixSetting, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixSetting() (*client.AddonFixSetting, error)
+	}); ok {
+		return target.GetAddonFixSetting()
+	}
+	return baseMock{}.GetAddonFixSetting()
+}
+func (m mockClientAdapter) GetAddonFixTrial(a0 client.AddonFixTrialOptions) (*client.AddonFixTrial, error) {
+	if target, ok := m.target.(interface {
+		GetAddonFixTrial(a0 client.AddonFixTrialOptions) (*client.AddonFixTrial, error)
+	}); ok {
+		return target.GetAddonFixTrial(a0)
+	}
+	return baseMock{}.GetAddonFixTrial(a0)
 }
 func (m mockClientAdapter) GetAddonSettings(a0 string, a1 string) (*client.GetAddonSettingsResponse, error) {
 	if target, ok := m.target.(interface {
@@ -4260,6 +4316,22 @@ func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceI
 	}
 	return baseMock{}.GetNamespaceInventory(a0, a1)
 }
+func (m mockClientAdapter) GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
+	if target, ok := m.target.(interface {
+		GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+	}); ok {
+		return target.GetNamespaceStackPlan(a0, a1, a2)
+	}
+	return baseMock{}.GetNamespaceStackPlan(a0, a1, a2)
+}
+func (m mockClientAdapter) GetNeedsYou() (*client.NeedsYou, error) {
+	if target, ok := m.target.(interface {
+		GetNeedsYou() (*client.NeedsYou, error)
+	}); ok {
+		return target.GetNeedsYou()
+	}
+	return baseMock{}.GetNeedsYou()
+}
 func (m mockClientAdapter) GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error) {
 	if target, ok := m.target.(interface {
 		GetNodeKubeletConfig(a0 string, a1 string) (*client.NodeKubeletConfig, error)
@@ -4492,6 +4564,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
 }
+func (m mockClientAdapter) GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.GetPagesSiteHeaders(a0, a1)
+	}
+	return baseMock{}.GetPagesSiteHeaders(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error)
@@ -4499,6 +4579,14 @@ func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2
 		return target.GetPagesSiteHistory(a0, a1, a2)
 	}
 	return baseMock{}.GetPagesSiteHistory(a0, a1, a2)
+}
+func (m mockClientAdapter) GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error)
+	}); ok {
+		return target.GetPagesSiteTraffic(a0, a1, a2)
+	}
+	return baseMock{}.GetPagesSiteTraffic(a0, a1, a2)
 }
 func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
 	if target, ok := m.target.(interface {
@@ -5804,6 +5892,14 @@ func (m mockClientAdapter) ListAPITokens() ([]client.APIToken, error) {
 	}
 	return baseMock{}.ListAPITokens()
 }
+func (m mockClientAdapter) ListAddonFixHolds(a0 string) (*client.AddonFixHoldsResponse, error) {
+	if target, ok := m.target.(interface {
+		ListAddonFixHolds(a0 string) (*client.AddonFixHoldsResponse, error)
+	}); ok {
+		return target.ListAddonFixHolds(a0)
+	}
+	return baseMock{}.ListAddonFixHolds(a0)
+}
 func (m mockClientAdapter) ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error)
@@ -6996,6 +7092,14 @@ func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSite
 	}
 	return baseMock{}.ListPagesSites(a0)
 }
+func (m mockClientAdapter) ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error)
+	}); ok {
+		return target.ListPagesTraffic(a0, a1)
+	}
+	return baseMock{}.ListPagesTraffic(a0, a1)
+}
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
 		ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error)
@@ -7946,6 +8050,14 @@ func (m mockClientAdapter) OvhNodeConsoleLog(a0 context.Context, a1 string, a2 s
 	}
 	return baseMock{}.OvhNodeConsoleLog(a0, a1, a2)
 }
+func (m mockClientAdapter) PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
+	if target, ok := m.target.(interface {
+		PatchAddonFixSetting(a0 client.AddonFixSettingPatch) (*client.AddonFixSetting, error)
+	}); ok {
+		return target.PatchAddonFixSetting(a0)
+	}
+	return baseMock{}.PatchAddonFixSetting(a0)
+}
 func (m mockClientAdapter) PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error) {
 	if target, ok := m.target.(interface {
 		PatchClusterStackPartial(a0 context.Context, a1 string, a2 string, a3 client.PatchStackRequest) (*client.PatchStackResult, error)
@@ -8105,6 +8217,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 		return target.PreviewApplicationPromotion(a0, a1, a2)
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
+}
+func (m mockClientAdapter) PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
+	if target, ok := m.target.(interface {
+		PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+	}); ok {
+		return target.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) PreviewNotificationRoutes(a0 client.PreviewNotificationRoutesRequest) (*client.NotificationRoutePreview, error) {
 	if target, ok := m.target.(interface {
@@ -8422,6 +8542,14 @@ func (m mockClientAdapter) ReleaseDecision(a0 string, a1 *string) (*client.Decis
 	}
 	return baseMock{}.ReleaseDecision(a0, a1)
 }
+func (m mockClientAdapter) ReleasePagesDeployment(a0 context.Context, a1 string, a2 string, a3 client.PagesReleaseRequest) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		ReleasePagesDeployment(a0 context.Context, a1 string, a2 string, a3 client.PagesReleaseRequest) (*client.PagesDeployment, error)
+	}); ok {
+		return target.ReleasePagesDeployment(a0, a1, a2, a3)
+	}
+	return baseMock{}.ReleasePagesDeployment(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ReleasePipelineTestQuarantine(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (*client.PipelineTestQuarantine, error) {
 	if target, ok := m.target.(interface {
 		ReleasePipelineTestQuarantine(a0 context.Context, a1 client.PipelineSelector, a2 string, a3 string) (*client.PipelineTestQuarantine, error)
@@ -8429,6 +8557,22 @@ func (m mockClientAdapter) ReleasePipelineTestQuarantine(a0 context.Context, a1 
 		return target.ReleasePipelineTestQuarantine(a0, a1, a2, a3)
 	}
 	return baseMock{}.ReleasePipelineTestQuarantine(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) RemoveAddonFixClusterOverride(a0 string, a1 string) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		RemoveAddonFixClusterOverride(a0 string, a1 string) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.RemoveAddonFixClusterOverride(a0, a1)
+	}
+	return baseMock{}.RemoveAddonFixClusterOverride(a0, a1)
+}
+func (m mockClientAdapter) RemoveAddonFixHold(a0 string, a1 string) (*client.AddonFixHold, error) {
+	if target, ok := m.target.(interface {
+		RemoveAddonFixHold(a0 string, a1 string) (*client.AddonFixHold, error)
+	}); ok {
+		return target.RemoveAddonFixHold(a0, a1)
+	}
+	return baseMock{}.RemoveAddonFixHold(a0, a1)
 }
 func (m mockClientAdapter) RemoveApplicationDeployment(a0 context.Context, a1 string, a2 client.RemoveApplicationDeploymentRequest) (*client.RemoveApplicationDeploymentResult, error) {
 	if target, ok := m.target.(interface {
@@ -9436,6 +9580,14 @@ func (m mockClientAdapter) SetAIRemediationSlackWebhook(a0 *string, a1 string) (
 	}
 	return baseMock{}.SetAIRemediationSlackWebhook(a0, a1)
 }
+func (m mockClientAdapter) SetAddonFixClusterOverride(a0 string, a1 client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error) {
+	if target, ok := m.target.(interface {
+		SetAddonFixClusterOverride(a0 string, a1 client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error)
+	}); ok {
+		return target.SetAddonFixClusterOverride(a0, a1)
+	}
+	return baseMock{}.SetAddonFixClusterOverride(a0, a1)
+}
 func (m mockClientAdapter) SetAlertRuleEnabled(a0 string, a1 bool) (*client.AlertRule, error) {
 	if target, ok := m.target.(interface {
 		SetAlertRuleEnabled(a0 string, a1 bool) (*client.AlertRule, error)
@@ -9674,6 +9826,14 @@ func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 strin
 	}
 	return baseMock{}.SetPagesAlias(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
+	if target, ok := m.target.(interface {
+		SetPagesPrimaryCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error)
+	}); ok {
+		return target.SetPagesPrimaryCustomDomain(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesPrimaryCustomDomain(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
 	if target, ok := m.target.(interface {
 		SetPagesRule(a0 context.Context, a1 client.PagesRuleRequest) (*client.PagesRulesAnswer, error)
@@ -9689,6 +9849,22 @@ func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 
 		return target.SetPagesSiteAccess(a0, a1, a2)
 	}
 	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.SetPagesSiteHeaders(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteHeaders(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error)
+	}); ok {
+		return target.SetPagesSiteNetworks(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteNetworks(a0, a1, a2)
 }
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
@@ -10263,6 +10439,14 @@ func (m mockClientAdapter) TakeOverApplicationCustomDomainDNS(a0 context.Context
 		return target.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
 	}
 	return baseMock{}.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error) {
+	if target, ok := m.target.(interface {
+		TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+	}); ok {
+		return target.TakeOverNamespaceStacks(a0, a1, a2)
+	}
+	return baseMock{}.TakeOverNamespaceStacks(a0, a1, a2)
 }
 func (m mockClientAdapter) TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error) {
 	if target, ok := m.target.(interface {
@@ -11615,6 +11799,14 @@ func (m mockClientAdapter) WithdrawStackProfileSuggestion(a0 context.Context, a1
 		return target.WithdrawStackProfileSuggestion(a0, a1, a2)
 	}
 	return baseMock{}.WithdrawStackProfileSuggestion(a0, a1, a2)
+}
+func (m mockClientAdapter) WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error {
+	if target, ok := m.target.(interface {
+		WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error
+	}); ok {
+		return target.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
+	}
+	return baseMock{}.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
 }
 
 var _ interface {
@@ -13461,6 +13653,12 @@ var _ interface {
 	ListExecutions(a0 client.ListExecutionsOptions) (client.ExecutionListResponse, error)
 } = (*executionsPageMock)(nil)
 var _ interface {
+	EnrichExecutionDetailWithDrift(a0 *client.ExecutionDetail) error
+} = (*failedStepsDetailMock)(nil)
+var _ interface {
+	GetExecution(a0 string) (client.ExecutionDetail, error)
+} = (*failedStepsDetailMock)(nil)
+var _ interface {
 	RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error)
 } = (*failingRetryExecutionMock)(nil)
 var _ interface {
@@ -13818,6 +14016,21 @@ var _ interface {
 var _ interface {
 	MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
 } = (*moveMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	ListHelmRegistries(a0 *client.ListHelmRegistriesOptions) (*client.ListHelmRegistriesResponse, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+} = (*namespaceStackMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*noItemMock)(nil)
@@ -15126,6 +15339,9 @@ var _ interface {
 var _ interface {
 	ListSSHKeyCredentials() ([]client.HetznerCredentialListItem, error)
 } = (*sshKeyCredentialsListMock)(nil)
+var _ interface {
+	GetStackHistory(a0 string, a1 string) (*client.GetStackHistoryResponse, error)
+} = (*stackHistoryMock)(nil)
 var _ interface {
 	GetStackProfileVersion(a0 context.Context, a1 string, a2 int) (json.RawMessage, error)
 } = (*stackProfileContentsMock)(nil)
