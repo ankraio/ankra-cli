@@ -214,6 +214,18 @@ type PipelineStepCarProof struct {
 	Reason   *string `json:"reason"`
 }
 
+// PipelineStepHandBack is one entry of a step's hand_backs. Sentence is the
+// platform's line for it: "handed back after 3m: no node had 10Gi memory
+// free; re-queued".
+type PipelineStepHandBack struct {
+	Cause         string  `json:"cause"`
+	NodeName      string  `json:"node_name"`
+	WaitedSeconds int     `json:"waited_seconds"`
+	Detail        string  `json:"detail"`
+	HandedBackAt  *string `json:"handed_back_at"`
+	Sentence      string  `json:"sentence"`
+}
+
 // PipelineStep is the wire shape of a `pipeline_run_steps` row.
 type PipelineStep struct {
 	ID              string          `json:"id"`
@@ -246,6 +258,11 @@ type PipelineStep struct {
 	// because the node its run's workspace is pinned to was full, and Ankra
 	// returned it to the queue. Nil on platforms older than the field.
 	DeferredCount *int `json:"deferred_count,omitempty"`
+	// HandBacks is every time the agent handed this attempt back before its
+	// setup bound because its pod stalled, oldest first, and Ankra returned
+	// it to the queue without spending a retry. Nil on platforms older than
+	// the field.
+	HandBacks []PipelineStepHandBack `json:"hand_backs,omitempty"`
 	// DispatchedAt is when Ankra handed the step to the cluster's agent, and
 	// StartedAt when the agent began it; the time between the two is the
 	// step waiting for a free CI slot. DispatchedAt is nil for a step never
