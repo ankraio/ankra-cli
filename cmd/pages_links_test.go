@@ -86,6 +86,14 @@ func TestPagesLinksOfAVersionNoneOfWhosePagesCouldBeRead(t *testing.T) {
 		strings.Contains(stdout, "Broken links") || strings.Contains(stdout, "Other hosts") {
 		t.Errorf("%v\n%s", runError, stdout)
 	}
+	// What was found in a page read in part is still shown.
+	fake.CheckLinks("handbook", live, client.PagesLinkCheck{UnreadFileCount: 1, BrokenLinkCount: 1,
+		BrokenLinks: []client.PagesBrokenLink{{Path: "/gone", Page: "index.html", PageCount: 1}}})
+	stdout, _, runError = runPages(t, fake, "", "links", "handbook")
+	if runError != nil || !strings.Contains(stdout, "Not read:      1, so there may be more") ||
+		!strings.Contains(stdout, "  /gone  in index.html\n") {
+		t.Errorf("a page read in part: %v\n%s", runError, stdout)
+	}
 }
 
 func TestPagesLinksLooksAtTheVersionNamed(t *testing.T) {

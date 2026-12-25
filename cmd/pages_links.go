@@ -142,7 +142,7 @@ func renderPagesLinks(out io.Writer, links pagesLinks, aliases []client.PagesAli
 	}
 	_, _ = fmt.Fprintf(out, "Read:          %d %s, %s\n", check.ReadFileCount,
 		pluralise(check.ReadFileCount, "page or stylesheet", "pages and stylesheets"), check.CheckedAt)
-	if check.ReadFileCount == 0 && check.UnreadFileCount > 0 {
+	if check.ReadFileCount == 0 && check.UnreadFileCount > 0 && check.BrokenLinkCount == 0 && check.OutsideHostCount == 0 {
 		_, _ = fmt.Fprintf(out, "Links:         not known: none of its %d could be read whole\n", check.UnreadFileCount)
 		return
 	}

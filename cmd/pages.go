@@ -770,7 +770,7 @@ func pagesServed(site client.PagesSite) string {
 	if transfer == nil {
 		reason := pagesNoTransfer(site)
 		if reason == pagesTransferNotShown {
-			reason += ", since the site is limited to named people"
+			reason += " for a site limited to named people"
 		}
 		return reason
 	}

@@ -149,8 +149,8 @@ func TestPagesTransferOfASiteLimitedToNamedPeopleIsNotShown(t *testing.T) {
 	}
 	fake.SetAccess("board", client.PagesAccessNamed, false, "")
 	for arguments, says := range map[string]string{
-		"list": "not shown", "get board": "Served:  not shown, since the site is limited to named people",
-		"usage": "Served bytes leave out 1 site limited to named people.",
+		"list": "not shown", "get board": "Served:  not shown for a site limited to named people",
+		"usage": "while it is limited to named people. Limited now: 1 site.",
 	} {
 		stdout, _, runError := runPages(t, fake, "", strings.Fields(arguments)...)
 		if runError != nil || !strings.Contains(stdout, says) || strings.Contains(stdout, "not measured") {

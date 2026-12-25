@@ -356,8 +356,10 @@ type PagesUsage struct {
 	// Nil when no edge can report transfer, which means not known, not zero.
 	TransferBytes *int64 `json:"transfer_bytes" yaml:"transfer_bytes"`
 	// TransferSitesLeftOut is how many sites are limited to named people,
-	// whose bytes TransferBytes leaves out. Nil when TransferBytes is, and on
-	// a platform that counts every site.
+	// whose bytes TransferBytes leaves out. 0 does not say that nothing is
+	// left out: what a site served while it was limited stays out once it is
+	// opened. Nil when TransferBytes is, and on a platform that counts every
+	// site.
 	TransferSitesLeftOut *int `json:"transfer_sites_left_out,omitempty" yaml:"transfer_sites_left_out,omitempty"`
 	// SiteDomain is the domain sites are served under; empty while the
 	// platform has none configured.
