@@ -36,6 +36,12 @@
 #     that is not tracked, eval, a Makefile target only a pattern rule or a
 #     computed prerequisite makes, and a script that reads nothing the
 #     program can see all answer "all": the stage runs;
+#   - a sourced script moves the shell that sources it, and a function that
+#     changes directory moves the shell where it is called: what runs after
+#     such a call runs in a directory the program does not know;
+#   - in a directory the program does not know, a word that could name a
+#     tracked file answers "all", and so does a script or a package.json
+#     that cannot be read;
 #   - the Go and pnpm dependency graphs of the directories a Go or pnpm
 #     command runs in are added to that directory, so a change in a package
 #     the stage imports from elsewhere in the repository reaches it.
@@ -280,7 +286,7 @@ function input_pnpm(key, directory, command,   project) {
 # command line run in the project's directory: the package manager runs
 # them, and they may read files outside it (a schema the build generates
 # types from, a shared configuration).
-function read_package_scripts(key, project,   manifest, line, in_scripts, name, value, saved_depth) {
+function read_package_scripts(key, project,   manifest, line, in_scripts, name, value, saved_depth, read_status) {
 	if ((key SUBSEP "scripts" SUBSEP project) in unit_seen) {
 		return
 	}
@@ -288,7 +294,7 @@ function read_package_scripts(key, project,   manifest, line, in_scripts, name, 
 	manifest = project "/package.json"
 	in_scripts = 0
 	saved_depth = shell_depth
-	while ((getline line < manifest) > 0) {
+	while ((read_status = (getline line < manifest)) > 0) {
 		if (!in_scripts) {
 			if (line ~ /"scripts"[ \t]*:[ \t]*\{/) {
 				in_scripts = 1
@@ -311,6 +317,9 @@ function read_package_scripts(key, project,   manifest, line, in_scripts, name, 
 		}
 	}
 	close(manifest)
+	if (read_status < 0) {
+		run_everything(key, manifest " could not be read")
+	}
 	shell_depth = saved_depth
 }
 
@@ -419,23 +428,38 @@ function enqueue(kind, argument, second, directory, depth, overrides,   identity
 # read_shell_file reads one script - the stage's own, or a repository
 # script it runs - joining continued lines and leaving out here-document
 # bodies, which are data.
-function read_shell_file(key, unit,   path, line, logical, heredoc_end, read_status, script_path) {
-	path = unit_argument[unit]
-	script_path = unit_kind[unit] == "script" ? path : ""
+function read_shell_file(key, unit,   script_path) {
+	script_path = unit_kind[unit] == "script" ? unit_argument[unit] : ""
+	start_shell(unit_directory[unit], script_path)
+	shell_depth = unit_depth[unit]
+	read_shell_lines(key, unit_argument[unit], unit_directory[unit], script_path == "" ? "the script of the stage" : "the script " script_path)
+}
+
+# start_shell forgets what the previous shell defined.
+function start_shell(directory, script_path) {
 	split("", shell_variable)
 	split("", shell_function)
 	split("", function_runs_arguments)
+	split("", function_changes_directory)
+	split("", sourced_directory)
 	has_external_functions = 0
 	case_depth = 0
 	open_lines = 0
 	source_depth = 0
-	shell_directory = unit_directory[unit]
-	shell_start_directory = unit_directory[unit]
-	shell_depth = unit_depth[unit]
+	shell_start_directory = directory
 	shell_script_path = script_path
+}
+
+# read_shell_lines reads every line of a script whose shell starts in
+# directory, and answers the directory the shell ends in. The body of a
+# function moves the shell where the function is called, not where it is
+# defined, so it is read from the directory of the definition and that
+# directory is what the line after it runs in.
+function read_shell_lines(key, path, directory, description,   line, logical, heredoc_end, read_status, body, indentation, function_directory, in_function, is_moved) {
 	find_functions(path)
 	logical = ""
 	heredoc_end = ""
+	in_function = 0
 	while ((read_status = (getline line < path)) > 0) {
 		sub(/\r$/, "", line)
 		if (heredoc_end != "") {
@@ -456,16 +480,62 @@ function read_shell_file(key, unit,   path, line, logical, heredoc_end, read_sta
 		}
 		open_lines = 0
 		heredoc_end = heredoc_delimiter(logical)
-		shell_directory = scan_line(key, logical, shell_directory, 0)
+		if (in_function) {
+			function_directory = scan_line(key, logical, function_directory, 0)
+			if (function_directory != directory) {
+				is_moved = 1
+			}
+			if (substr(logical, 1, length(indentation) + 1) == indentation "}") {
+				in_function = 0
+			}
+		} else if (function_definition(logical) != "") {
+			body = substr(logical, definition_length + 1)
+			function_directory = scan_line(key, logical, directory, 0)
+			is_moved = function_directory != directory
+			if (!is_whole_body(body)) {
+				if (is_moved && index(body, "}") > 0) {
+					run_everything(key, "the end of a function that changes directory could not be found in " description)
+				}
+				in_function = 1
+				match(logical, /^[ \t]*/)
+				indentation = substr(logical, 1, RLENGTH)
+			}
+		} else {
+			directory = scan_line(key, logical, directory, 0)
+		}
 		logical = ""
 	}
 	if (logical != "") {
-		shell_directory = scan_line(key, logical, shell_directory, 0)
+		directory = scan_line(key, logical, directory, 0)
 	}
 	close(path)
 	if (read_status < 0) {
-		run_everything(key, "the script " (script_path == "" ? "of the stage" : script_path) " could not be read")
+		run_everything(key, description " could not be read")
 	}
+	if (in_function && is_moved) {
+		run_everything(key, "the end of a function that changes directory could not be found in " description)
+	}
+	return directory
+}
+
+# function_definition answers the name of the function a line starts to
+# define, "" when it defines none, and leaves the length of the text up to
+# the body in definition_length.
+function function_definition(line,   name) {
+	if (!match(line, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_.:-]*[ \t]*\(\)/) && !match(line, /^[ \t]*function[ \t]+[A-Za-z_][A-Za-z0-9_.:-]*/)) {
+		return ""
+	}
+	definition_length = RLENGTH
+	name = substr(line, 1, RLENGTH)
+	sub(/^[ \t]*(function[ \t]+)?/, "", name)
+	sub(/[ \t]*\(\)$/, "", name)
+	return name
+}
+
+# is_whole_body reports whether the text after a function's name holds its
+# whole body: a subshell, which is read as one line, or braces that close.
+function is_whole_body(body) {
+	return body ~ /^[ \t]*\(/ || body ~ /^[ \t]*\{.*[; \t]\}[ \t;]*(#.*)?$/
 }
 
 # is_open reports whether a line ends inside a quote or a parenthesis, so the
@@ -521,12 +591,19 @@ function trim_tabs(text) {
 
 # source_file reads a script sourced into the shell that reads it: its
 # functions and variables become the caller's, so it is read at once rather
-# than queued.
-function source_file(key, path, directory,   line, logical, heredoc_end, saved_script_path, saved_case_depth, saved_open_lines) {
-	if ((key SUBSEP "sourced" SUBSEP path) in unit_seen || source_depth >= maximum_depth) {
-		return
+# than queued, and so does the directory it ends in, which it answers.
+function source_file(key, path, directory,   identity, saved_script_path, saved_case_depth, saved_open_lines) {
+	identity = path SUBSEP directory
+	if (identity in sourced_directory) {
+		return sourced_directory[identity]
 	}
-	unit_seen[key SUBSEP "sourced" SUBSEP path] = 1
+	if (source_depth >= maximum_depth) {
+		run_everything(key, "its scripts source each other more than " maximum_depth " levels deep")
+		return "?"
+	}
+	# A script that sources itself again, behind an include guard, moves
+	# nothing the second time.
+	sourced_directory[identity] = directory
 	source_depth++
 	saved_script_path = shell_script_path
 	saved_case_depth = case_depth
@@ -534,60 +611,59 @@ function source_file(key, path, directory,   line, logical, heredoc_end, saved_s
 	shell_script_path = path
 	case_depth = 0
 	open_lines = 0
-	find_functions(path)
-	logical = ""
-	heredoc_end = ""
-	while ((getline line < path) > 0) {
-		sub(/\r$/, "", line)
-		if (heredoc_end != "") {
-			if (trim_tabs(line) == heredoc_end) {
-				heredoc_end = ""
-			}
-			continue
-		}
-		if (line ~ /\\$/) {
-			logical = logical substr(line, 1, length(line) - 1) " "
-			continue
-		}
-		logical = logical line
-		if (is_open(logical) && open_lines < 400) {
-			logical = logical "\n"
-			open_lines++
-			continue
-		}
-		open_lines = 0
-		heredoc_end = heredoc_delimiter(logical)
-		scan_line(key, logical, directory, 1)
-		logical = ""
-	}
-	close(path)
+	sourced_directory[identity] = read_shell_lines(key, path, directory, "the script " path)
 	shell_script_path = saved_script_path
 	case_depth = saved_case_depth
 	open_lines = saved_open_lines
 	source_depth--
+	return sourced_directory[identity]
 }
 
 # find_functions records the functions a script defines before any line of
 # it is read, so a call above the definition is known, and marks those whose
-# body runs its arguments ("$@").
-function find_functions(path,   line, name, current) {
+# body runs its arguments ("$@") and those that may leave the shell in
+# another directory.
+function find_functions(path,   line, name, other, current, is_subshell, bodies, is_changed) {
 	current = ""
 	while ((getline line < path) > 0) {
-		if (match(line, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_.:-]*[ \t]*\(\)/) || match(line, /^[ \t]*function[ \t]+[A-Za-z_][A-Za-z0-9_.:-]*/)) {
-			name = substr(line, RSTART, RLENGTH)
-			sub(/^[ \t]*(function[ \t]+)?/, "", name)
-			sub(/[ \t]*\(\)$/, "", name)
+		sub(/\r$/, "", line)
+		name = function_definition(line)
+		if (name != "") {
 			shell_function[name] = 1
 			current = name
+			line = substr(line, definition_length + 1)
+			is_subshell = line ~ /^[ \t]*\(/
 		}
 		if (current != "" && line ~ /(^|[;&|({][ \t]*|(then|do|if|else|!)[ \t]+|^[ \t]+)"?\$(\{@\}|@|\*)"?([ \t;]|$)/) {
 			function_runs_arguments[current] = 1
 		}
-		if (line ~ /^}/) {
+		if (current != "" && !is_subshell) {
+			bodies[current] = bodies[current] "\n" line
+			if (line ~ /(^|[ \t;&|{])(cd|pushd|popd)([ \t;&|]|$)/) {
+				function_changes_directory[current] = 1
+			}
+		}
+		if (line ~ /^\}/ || (name != "" && is_whole_body(line))) {
 			current = ""
 		}
 	}
 	close(path)
+	# A function that calls one that changes directory changes it too.
+	do {
+		is_changed = 0
+		for (name in bodies) {
+			if (name in function_changes_directory) {
+				continue
+			}
+			for (other in function_changes_directory) {
+				if (bodies[name] ~ ("(^|[^A-Za-z0-9_.:-])" other "([^A-Za-z0-9_.:-]|$)")) {
+					function_changes_directory[name] = 1
+					is_changed = 1
+					break
+				}
+			}
+		}
+	} while (is_changed)
 }
 
 # heredoc_delimiter answers the word that ends a here-document the line
@@ -684,18 +760,11 @@ function record_assignment(line,   text, name, value) {
 # scan_line splits one logical line into simple commands and reads each,
 # answering the directory the next line runs in. In a make recipe
 # (is_recipe) every line is its own shell, so its cd does not carry over.
-function scan_line(key, line, directory, is_recipe,   is_pattern, function_name, length_, position, character, quote, segment, depth, frame_kind, frame_directory, frame_quote, next_character, paren_depth, brace_depth) {
-	if (match(line, /^[ \t]*(function[ \t]+)?[A-Za-z_][A-Za-z0-9_.:-]*[ \t]*\(\)/)) {
-		function_name = substr(line, RSTART, RLENGTH)
-		sub(/^[ \t]*(function[ \t]+)?/, "", function_name)
-		sub(/[ \t]*\(\)$/, "", function_name)
+function scan_line(key, line, directory, is_recipe,   is_pattern, function_name, length_, position, character, quote, segment, depth, frame_segment, frame_kind, frame_directory, frame_quote, next_character, paren_depth, brace_depth) {
+	function_name = function_definition(line)
+	if (function_name != "") {
 		shell_function[function_name] = 1
-		line = substr(line, RSTART + RLENGTH)
-	} else if (match(line, /^[ \t]*function[ \t]+[A-Za-z_][A-Za-z0-9_.:-]*/)) {
-		function_name = substr(line, RSTART, RLENGTH)
-		sub(/^[ \t]*function[ \t]+/, "", function_name)
-		shell_function[function_name] = 1
-		line = substr(line, RSTART + RLENGTH)
+		line = substr(line, definition_length + 1)
 	}
 	if (case_depth > 0 && match(line, /^[ \t]*\(?[^()]*\)/) && substr(line, RSTART, RLENGTH) !~ /\$$/) {
 		line = substr(line, RSTART + RLENGTH)
@@ -1049,9 +1118,13 @@ function command_segment(key, segment, directory,   words, count, first, command
 			for (index_ = first + 1; index_ <= count; index_++) {
 				target = target " " shell_quote(words[index_])
 			}
+			if (command in function_changes_directory) {
+				command_segment(key, target, "?")
+				return "?"
+			}
 			return command_segment(key, target, directory)
 		}
-		return directory
+		return (command in function_changes_directory) ? "?" : directory
 	}
 	if (command ~ /[$`]/ && substr(command, 1, length(root_marker)) != root_marker) {
 		run_everything(key, "it runs a command named by a variable (" command ")")
@@ -1066,8 +1139,7 @@ function command_segment(key, segment, directory,   words, count, first, command
 		return directory
 	}
 	if (command == "bash" || command == "sh" || command == "dash" || command == "zsh" || command == "ksh" || command == "source" || command == ".") {
-		read_script_command(key, words, first, count, directory, command)
-		return directory
+		return read_script_command(key, words, first, count, directory, command)
 	}
 	if (command == "go") {
 		read_go_command(key, words, first, count, directory)
@@ -1183,6 +1255,10 @@ function input_word(key, directory, word,   path) {
 	if (word ~ /[*?\[]/) {
 		return input_glob_parent(key, directory, word)
 	}
+	if (directory == "?" && may_name_tracked(word)) {
+		run_everything(key, "it names " word " after changing to a directory the script computes")
+		return -1
+	}
 	path = resolve(directory, word)
 	if (path == "?") {
 		return index(word, "/") > 0 || substr(word, 1, length(root_marker)) == root_marker ? -1 : 0
@@ -1201,8 +1277,39 @@ function input_glob_parent(key, directory, word,   stem, path) {
 	if (stem == "") {
 		return 0
 	}
+	if (directory == "?" && may_name_tracked(stem)) {
+		run_everything(key, "it names " word " after changing to a directory the script computes")
+		return -1
+	}
 	path = resolve(directory, stem)
 	return input_path(key, path)
+}
+
+# may_name_tracked reports whether a relative word names a tracked file or
+# directory from any directory of the repository: what a word can mean in a
+# directory the program does not know.
+function may_name_tracked(word,   path, ending) {
+	if (word ~ /[$`]/ || word ~ /^[\/~]/ || substr(word, 1, length(root_marker)) == root_marker) {
+		return 0
+	}
+	if (!has_tracked_endings) {
+		has_tracked_endings = 1
+		for (path in tracked) {
+			for (ending = path; ending != ""; ending = index(ending, "/") > 0 ? substr(ending, index(ending, "/") + 1) : "") {
+				tracked_ending[ending] = 1
+			}
+		}
+		for (path in tracked_directory) {
+			for (ending = path; ending != ""; ending = index(ending, "/") > 0 ? substr(ending, index(ending, "/") + 1) : "") {
+				tracked_ending[ending] = 1
+			}
+		}
+	}
+	while (word ~ /^\.\.?\//) {
+		sub(/^\.\.?\/+/, "", word)
+	}
+	word = clean_path(word)
+	return word == "." || word == ".." || word == "" || (word in tracked_ending)
 }
 
 # read_file_tool reads a command that reads the files named on its command
@@ -1305,12 +1412,14 @@ function read_interpreter(key, words, first, count, directory, command,   index_
 	}
 }
 
-function read_script_command(key, words, first, count, directory, command,   index_, word, path, overrides) {
+# read_script_command reads a script a shell runs or sources, and answers
+# the directory the next command runs in.
+function read_script_command(key, words, first, count, directory, command,   index_, word, path, next_directory) {
 	for (index_ = first + 1; index_ <= count; index_++) {
 		word = words[index_]
 		if (word == "-c") {
 			scan_line(key, words[index_ + 1], directory, 1)
-			return
+			return directory
 		}
 		if (word == "-o" || word == "+o") {
 			index_++
@@ -1321,31 +1430,33 @@ function read_script_command(key, words, first, count, directory, command,   ind
 		}
 		if (substr(word, 1, 1) == "/" && (command == "source" || command == ".")) {
 			has_external_functions = 1
-			return
+			return directory
 		}
 		path = resolve(directory, word)
 		if (path == "?") {
 			run_everything(key, "it runs a script whose path is computed (" word ")")
-			return
+			return directory
 		}
 		if (path == "" || !(path in tracked)) {
 			run_everything(key, "it runs " word ", which is not a script of the repository")
-			return
+			return directory
 		}
 		input_path(key, path)
+		next_directory = directory
 		if (command == "source" || command == ".") {
-			source_file(key, path, directory)
+			next_directory = source_file(key, path, directory)
 		} else {
 			enqueue("script", path, "", directory, shell_depth + 1, "")
 		}
 		for (index_++; index_ <= count; index_++) {
 			input_word(key, directory, words[index_])
 		}
-		return
+		return next_directory
 	}
 	if (command != "source" && command != ".") {
 		input_directory(key, directory, command)
 	}
+	return directory
 }
 
 function read_go_command(key, words, first, count, directory,   index_, word, subcommand, named, path) {
@@ -1791,10 +1902,7 @@ function read_make_target(key, unit,   makefile, target, directory, rule_file, p
 	}
 	saved_depth = shell_depth
 	shell_depth = unit_depth[unit]
-	shell_start_directory = directory
-	shell_script_path = ""
-	split("", shell_variable)
-	split("", shell_function)
+	start_shell(directory, "")
 	recipe_count = split(makefile_rule_recipes[rule_file, target], recipes, " ")
 	for (recipe_index = 1; recipe_index <= recipe_count; recipe_index++) {
 		if (recipes[recipe_index] == "") {
