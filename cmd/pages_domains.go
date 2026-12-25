@@ -501,7 +501,11 @@ func pagesDomainNote(domain client.PagesCustomDomain, isLookedAfter bool) string
 		}
 		return domain.CertificateProblem + " Ankra asks for a certificate again after " + domain.CertificateRetryAt + "."
 	case domain.LastCheckMessage != "":
-		note := "Last checked at " + domain.LastCheckedAt + ": " + domain.LastCheckMessage
+		note := domain.LastCheckMessage
+		// The platform dates a check only when it could read every record.
+		if domain.LastCheckedAt != "" {
+			note = "Last checked at " + domain.LastCheckedAt + ": " + note
+		}
 		if isLookedAfter {
 			note += pagesDomainNextCheck(domain.NextCheckAt)
 		}

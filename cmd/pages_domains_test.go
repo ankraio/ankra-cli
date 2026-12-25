@@ -386,6 +386,19 @@ func TestPagesDomainsVerifyOfAHostnameAnotherSiteUses(t *testing.T) {
 	}
 }
 
+// The platform gives a check no time when it could not read every record.
+func TestPagesDomainNoteOfACheckWithNoTimeNamesNone(t *testing.T) {
+	domain := client.PagesCustomDomain{State: client.PagesCustomDomainWaitingForDNS,
+		LastCheckMessage: "Not every record could be read this time."}
+	if note := pagesDomainNote(domain, true); note != domain.LastCheckMessage {
+		t.Errorf("the note reads %q, want %q", note, domain.LastCheckMessage)
+	}
+	domain.LastCheckedAt = "2026-12-24T09:00:00Z"
+	if note := pagesDomainNote(domain, true); note != "Last checked at 2026-12-24T09:00:00Z: "+domain.LastCheckMessage {
+		t.Errorf("with a time the note reads %q", note)
+	}
+}
+
 // With custom domains switched off nothing goes on by itself, so no hostname's
 // note says that it does.
 func TestPagesDomainNotePromisesNothingWhileCustomDomainsAreOff(t *testing.T) {
