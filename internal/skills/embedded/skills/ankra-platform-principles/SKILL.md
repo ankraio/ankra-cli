@@ -76,8 +76,8 @@ Route to the golden-path owner first, then to its detail skill.
 
 Several usually apply at once. Shipping a new service starts at `ankra-ship` and touches
 `ankra-applications`, `ankra-cicd` and `ankra-stack-profiles`; standing up a first cluster touches
-`ankra-getting-started`, `ankra-cloud-clusters` and `ankra-domains-dns`. `ankra skills install` also
-installs workflow commands that walk a path end to end: `/ankra-ship-service`, `/ankra-new-cluster`,
+`ankra-getting-started`, `ankra-cloud-clusters` and `ankra-domains-dns`. The workflow commands
+walk a path end to end: `/ankra-ship-service`, `/ankra-new-cluster`,
 `/ankra-connect-app`, `/ankra-triage`, `/ankra-promote`, `/ankra-harden` and `/ankra-profile`. The
 principles below apply to all of them.
 

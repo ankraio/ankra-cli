@@ -324,11 +324,15 @@ type APIClient interface {
 
 	ListPagesSites(ctx context.Context) (*client.PagesSiteList, error)
 	GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
+	GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error)
+	ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error)
+	WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error
 	ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error)
 	CreatePagesSite(ctx context.Context, name string) (*client.PagesSite, error)
 	GetPagesSite(ctx context.Context, siteName string) (*client.PagesSiteDetail, error)
 	DeletePagesSite(ctx context.Context, siteName string) error
 	ListPagesDeployments(ctx context.Context, siteName string, limit int) (*client.PagesDeploymentList, error)
+	FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
 	DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error)
 	CreatePagesDeployment(ctx context.Context, siteName string, request client.PagesDeploymentRequest) (*client.PagesCreatedDeployment, error)
 	FinalizePagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error)
@@ -340,6 +344,9 @@ type APIClient interface {
 	DisconnectPagesGitSource(ctx context.Context, siteName string) error
 	RollbackPagesAlias(ctx context.Context, siteName string, alias string, expectedDeploymentID string) (*client.PagesDeployment, error)
 	SetPagesSiteAccess(ctx context.Context, siteName string, request client.PagesSiteAccessRequest) (*client.PagesSiteAccessChange, error)
+	SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error)
+	GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error)
+	SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
 	RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error)
 	ListPagesCustomDomains(ctx context.Context, siteName string) (*client.PagesCustomDomainList, error)
 	AddPagesCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error)
@@ -1368,6 +1375,9 @@ type APIClient interface {
 	GetClusterDNSZone(clusterID string) (*client.ClusterDNSZoneResponse, error)
 	GetClusterProviderIncidents(clusterID string) (*client.ProviderIncidentsResponse, error)
 	GetNamespaceInventory(clusterID string, options client.NamespaceInventoryOptions) (*client.NamespaceInventory, error)
+	GetNamespaceStackPlan(ctx context.Context, clusterID string, request client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+	TakeOverNamespaceStacks(ctx context.Context, clusterID string, request client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+	PreviewHelmReleaseUpgrade(ctx context.Context, clusterID, namespace, releaseName string, request client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
 
 	ListAlertRules(options client.ListAlertRulesOptions) (*client.AlertRuleList, error)
 	GetAlertRule(alertID string) (*client.AlertRuleDetail, error)

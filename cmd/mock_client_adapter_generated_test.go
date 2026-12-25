@@ -2708,6 +2708,14 @@ func (m mockClientAdapter) FinalizePagesDeployment(a0 context.Context, a1 string
 	}
 	return baseMock{}.FinalizePagesDeployment(a0, a1, a2)
 }
+func (m mockClientAdapter) FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error) {
+	if target, ok := m.target.(interface {
+		FindPagesDeployment(a0 context.Context, a1 string, a2 string) (*client.PagesDeployment, error)
+	}); ok {
+		return target.FindPagesDeployment(a0, a1, a2)
+	}
+	return baseMock{}.FindPagesDeployment(a0, a1, a2)
+}
 func (m mockClientAdapter) FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error) {
 	if target, ok := m.target.(interface {
 		FindSecurityImageDeclarations(a0 context.Context, a1 client.SecurityImageDeclarationsOptions) (*client.SecurityImageDeclarations, error)
@@ -4300,6 +4308,14 @@ func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceI
 	}
 	return baseMock{}.GetNamespaceInventory(a0, a1)
 }
+func (m mockClientAdapter) GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
+	if target, ok := m.target.(interface {
+		GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+	}); ok {
+		return target.GetNamespaceStackPlan(a0, a1, a2)
+	}
+	return baseMock{}.GetNamespaceStackPlan(a0, a1, a2)
+}
 func (m mockClientAdapter) GetNeedsYou() (*client.NeedsYou, error) {
 	if target, ok := m.target.(interface {
 		GetNeedsYou() (*client.NeedsYou, error)
@@ -4540,6 +4556,14 @@ func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.
 	}
 	return baseMock{}.GetPagesSite(a0, a1)
 }
+func (m mockClientAdapter) GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteHeaders(a0 context.Context, a1 string) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.GetPagesSiteHeaders(a0, a1)
+	}
+	return baseMock{}.GetPagesSiteHeaders(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSiteHistory(a0 context.Context, a1 string, a2 int) (*client.PagesSiteHistory, error)
@@ -4547,6 +4571,14 @@ func (m mockClientAdapter) GetPagesSiteHistory(a0 context.Context, a1 string, a2
 		return target.GetPagesSiteHistory(a0, a1, a2)
 	}
 	return baseMock{}.GetPagesSiteHistory(a0, a1, a2)
+}
+func (m mockClientAdapter) GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSiteTraffic(a0 context.Context, a1 string, a2 int) (*client.PagesSiteTraffic, error)
+	}); ok {
+		return target.GetPagesSiteTraffic(a0, a1, a2)
+	}
+	return baseMock{}.GetPagesSiteTraffic(a0, a1, a2)
 }
 func (m mockClientAdapter) GetPagesUsage(a0 context.Context) (*client.PagesUsage, error) {
 	if target, ok := m.target.(interface {
@@ -7052,6 +7084,14 @@ func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSite
 	}
 	return baseMock{}.ListPagesSites(a0)
 }
+func (m mockClientAdapter) ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error) {
+	if target, ok := m.target.(interface {
+		ListPagesTraffic(a0 context.Context, a1 int) (*client.PagesTrafficList, error)
+	}); ok {
+		return target.ListPagesTraffic(a0, a1)
+	}
+	return baseMock{}.ListPagesTraffic(a0, a1)
+}
 func (m mockClientAdapter) ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error) {
 	if target, ok := m.target.(interface {
 		ListPendingChatActions(a0 string) (*client.PendingChatActionsResult, error)
@@ -8169,6 +8209,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 		return target.PreviewApplicationPromotion(a0, a1, a2)
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
+}
+func (m mockClientAdapter) PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
+	if target, ok := m.target.(interface {
+		PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+	}); ok {
+		return target.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.PreviewHelmReleaseUpgrade(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) PreviewNotificationRoutes(a0 client.PreviewNotificationRoutesRequest) (*client.NotificationRoutePreview, error) {
 	if target, ok := m.target.(interface {
@@ -9786,6 +9834,22 @@ func (m mockClientAdapter) SetPagesSiteAccess(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.SetPagesSiteAccess(a0, a1, a2)
 }
+func (m mockClientAdapter) SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteHeaders(a0 context.Context, a1 string, a2 client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error)
+	}); ok {
+		return target.SetPagesSiteHeaders(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteHeaders(a0, a1, a2)
+}
+func (m mockClientAdapter) SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error) {
+	if target, ok := m.target.(interface {
+		SetPagesSiteNetworks(a0 context.Context, a1 string, a2 []string) (*client.PagesSiteAccess, error)
+	}); ok {
+		return target.SetPagesSiteNetworks(a0, a1, a2)
+	}
+	return baseMock{}.SetPagesSiteNetworks(a0, a1, a2)
+}
 func (m mockClientAdapter) SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error) {
 	if target, ok := m.target.(interface {
 		SetPersonalAIKeysPolicy(a0 bool) (*client.PersonalAIKeysPolicy, error)
@@ -10359,6 +10423,14 @@ func (m mockClientAdapter) TakeOverApplicationCustomDomainDNS(a0 context.Context
 		return target.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
 	}
 	return baseMock{}.TakeOverApplicationCustomDomainDNS(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error) {
+	if target, ok := m.target.(interface {
+		TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+	}); ok {
+		return target.TakeOverNamespaceStacks(a0, a1, a2)
+	}
+	return baseMock{}.TakeOverNamespaceStacks(a0, a1, a2)
 }
 func (m mockClientAdapter) TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error) {
 	if target, ok := m.target.(interface {
@@ -11711,6 +11783,14 @@ func (m mockClientAdapter) WithdrawStackProfileSuggestion(a0 context.Context, a1
 		return target.WithdrawStackProfileSuggestion(a0, a1, a2)
 	}
 	return baseMock{}.WithdrawStackProfileSuggestion(a0, a1, a2)
+}
+func (m mockClientAdapter) WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error {
+	if target, ok := m.target.(interface {
+		WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error
+	}); ok {
+		return target.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
+	}
+	return baseMock{}.WritePagesSiteTrafficCSV(a0, a1, a2, a3)
 }
 
 var _ interface {
@@ -13920,6 +14000,21 @@ var _ interface {
 var _ interface {
 	MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
 } = (*moveMock)(nil)
+var _ interface {
+	GetClusterByID(a0 string) (client.ClusterListItem, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	ListHelmRegistries(a0 *client.ListHelmRegistriesOptions) (*client.ListHelmRegistriesResponse, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	PreviewHelmReleaseUpgrade(a0 context.Context, a1 string, a2 string, a3 string, a4 client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error)
+} = (*namespaceStackMock)(nil)
+var _ interface {
+	TakeOverNamespaceStacks(a0 context.Context, a1 string, a2 client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error)
+} = (*namespaceStackMock)(nil)
 var _ interface {
 	GetResources(a0 string, a1 client.GetResourcesRequest) (*client.GetResourcesResponse, error)
 } = (*noItemMock)(nil)

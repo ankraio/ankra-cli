@@ -2,13 +2,73 @@
 
 ## Unreleased
 
-### Fixed
-
-- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
-
 ### Added
 
 - **`ankra pipeline get` says when a step was handed back because its pod stalled.** When a step's pod waits for a node, or sits on a node without starting, for a few minutes, the agent hands the step back and Ankra queues it again without spending a retry, avoiding the node it stalled on. Each hand-back is a line under "Queueing", such as `go-lint: handed back after 3m: no node had 10Gi memory free; re-queued (hand-back 1)`, and `-o json` carries the step's `hand_backs`. Needs a platform and an agent that hand steps back; older ones print what they always did.
+
+## v0.124.1 - 2026-12-25
+
+### Fixed
+
+- **`ankra onboard` keeps `--no-agent-setup` and `--no-playground` in every rerun it names.** The sign-in link's `next_command`, the expired link and the organisation step dropped them, so a coding agent that left out the assistant setup was told to run a command that offered the skills and the MCP server after all.
+- **The bundled skills ask before more things that leave your machine or become public.** Assistants now ask before sending a worktree to an Ankra Workspace for the first time, turning on hosted logs, publishing a canvas, making a registry project public or editing your shell profile.
+
+## v0.124.0 - 2026-12-25
+
+### Added
+
+- **`ankra pages headers` shows and sets what browsers and search engines are told of a site.** `--search-engines block` asks search engines not to list the site, and `--frames allow` lets other sites show it in a frame. Without a flag it shows both settings, everything else that keeps the site out of search results, and the headers the live version's `_headers` file sets itself. It asks before it lets search engines or other sites in; `--yes` skips the question.
+
+- **`ankra pages links` shows a site's broken links and the other hosts its pages load files from.** It lists the paths of your site that lead nowhere, with a page that names each one, and the hosts outside it that serve scripts, styles, fonts, images, media, frames or other files to your visitors. Ankra reads the pages and stylesheets of a version in the background, usually within a few minutes of an alias serving it. When nothing is known about a version's links, or some pages could not be read, the command says so. `--alias` and `--deployment` look at another version. It only informs: nothing is held back and no site is changed.
+
+### Fixed
+
+- **`ankra pages list`, `get` and `usage` say when served bytes are left out on purpose.** The platform tells nobody what a site limited to named people served, since the figure would say when one of them opened it. Such a site read "not measured"; it now reads "not shown". `usage` says that its total leaves those bytes out, also after the site is opened to others, and how many sites are limited now.
+- **`ankra pages networks` and `ankra pages access` refuse a site name that cannot exist before they call the platform.** An empty name, or one such as `..`, was sent to the platform as part of the address, where it names no site.
+- **The help of every `ankra pages` command uses a site name you can have.** The examples named a site `docs`, which Ankra Pages keeps for itself, so a copied example answered that there is no such site.
+
+## v0.123.0 - 2026-12-25
+
+### Added
+
+- **`ankra cluster stacks take-over` makes running Helm releases add-ons Ankra manages, as they run.** It takes the flags of `ankra cluster stacks plan`, lists each release with the revision, chart and version it runs, and asks first. Nothing on the cluster changes: no upgrade runs and nothing restarts. The next change to the add-on is Ankra's first upgrade of it. Secret values among a release's values go to the organisation's secrets, not to Git. `--yes` skips the question and needs `--plan-digest`, the plan you reviewed: when something has changed since, nothing is taken over and it exits 8. It needs `kubernetes.read` and `stacks.write` on the cluster, and for a release that holds secret values `kubernetes.secrets_reveal` and `variables.write`.
+
+### Fixed
+
+- **The `ankra-cicd` skill names the right account to ask for a fix on a pull request.** It said to mention `@ankra`, which is somebody else's GitHub account and gets no answer. Mention `@ankraai`.
+- **`ankra pipeline import` can connect projects in GitLab subgroups.** With one matching credential it connects the project automatically. Otherwise the suggested connect command keeps the full group path in `--owner`.
+
+## v0.122.0 - 2026-12-24
+
+### Changed
+
+- **The bundled skills leave installing and updating to you.** They told an assistant to install the CLI, run `ankra upgrade` and add the Ankra skills to every assistant on the machine without asking first. Now an assistant that finds the CLI missing or too old says so and links the [install page](https://docs.ankra.ai/integrations/ankra-cli#installation), runs `ankra onboard` with `--no-agent-setup`, and asks before `ankra mcp connect` adds the Ankra MCP server or a migration module is installed. The commands themselves are unchanged. Run `ankra skills install` to refresh the skills you have.
+
+## v0.121.0 - 2026-12-24
+
+### Added
+
+- **`ankra pipeline train enable --front-car-priority on|off` serves the car that can merge next ahead of the cars behind it.** Only the front car of a merge train can merge, and on a full CI pool it was held to the same step cap as every car testing behind it. On, the cars' steps are dispatched in train order and the front car may run more steps at once: the least of 16, a quarter of the CI pool's slots and the steps it has running or ready, never fewer than the cap every car has. A car keeps the steps it ran when it becomes the front car, and while main is red under `--red-main-mode` the car carrying main's fix is the front car. Off by default. `ankra pipeline train list` says which car is front, its step cap and why, and `-o json` carries `front_car`. Needs a platform with front car priority; an older one does not store the flag, and the command says so.
+- **`ankra cluster stacks plan` shows the Stacks that what runs in chosen namespaces would become.** For each namespace you name it reads the objects and Helm releases on the cluster and prints the add-on each release would be, with its chart, version and registry, the manifest each other object would be, and where the secret values are, never the values. Questions the plan cannot decide alone come with the flag that answers each: `--chart-source shop/cache=bitnami`, `--carry`, `--leave-out` and `--leave-out-type`. It writes nothing, and `-o json` prints the platform's whole answer.
+- **`ankra cluster agent ci set --warm-pods <0-128>` and `--automatic-sizing off|shadow|on`.** With warm pods above 0, the cluster's agent keeps up to that many step pods running ahead of time, and a step that matches one claims it instead of creating, placing and pulling the image for a pod of its own; the idle pods hold their requests on the CI nodes, it needs an agent that advertises warm pods, and 0 (the default) turns them off and has the agent delete the ones it kept. Automatic sizing sizes each step from what its stage measurably used: `shadow` records that size on each step without changing its pod, so you can check it first, and `on` lowers each step's CPU request to it, never below a minimum or above what the step declares, and raises its memory after the stage was killed for memory; Ankra does this when it dispatches a step, so it needs nothing from the agent. Both apply to the next step dispatched with no agent restart, and `ankra cluster agent ci get` now shows them (`-o json` carries `ci_warm_pods`, `supports_warm_pods` and `ci_automatic_sizing`). A warm pod count outside 0 to 128 or any other sizing mode exits 2 before anything is sent; a platform that predates a setting is reported as not storing it, with a non-zero exit.
+- **`ankra cluster helm upgrade-preview <release>` shows what an upgrade of a running Helm release would change, before you make it.** The upgrade is tried on the cluster as a dry run with the chart version you name, or the one the release runs now. The command lists the objects and fields that would change, which changes replace pods, what someone set on the cluster that the upgrade would undo, the hooks it runs, and the objects the cluster would refuse (exit 8). Values that may be secret read "value not shown", and an object that could not be tried is listed as not known. It needs `kubernetes.write` on the cluster and an agent of version 2.1.1447 or later.
+- **`ankra pages networks` shows and sets the networks one site opens from.** `ankra pages networks <site> <network>...` holds a site to an office network or a VPN while your other sites stay as they are: everyone outside the list is refused at every address of the site, before any sign-in or password. It replaces the whole list, shows the list before and after and asks first, and changes nothing when somebody else changed the list while it asked; `--clear` takes it away, and `--yes` skips the question. The networks in your organisation's Pages rules apply too, so a list that shares no address with them is refused (exit 2). `ankra pages rules` and `rules set networks` name the sites a rule leaves open to nobody because of it, and `ankra pages read` on a site held to networks prints why it is refused and exits 7.
+- **`ankra pages traffic` shows the visits of your Pages sites.** Without a site it lists every site's visits; with one it shows the visits, page views, most read pages, where visitors came from, their devices and the pages they asked for that the site does not have. Visits are counted without a cookie. `--days` sets how far back it goes, up to 395 days for a site, and `--csv` writes the page views by page and day. A figure that is not known or not shown prints as `-`, never as zero. Organisations whose visits are not counted yet are told so.
+
+### Fixed
+
+- **`os-patches` help describes the update hold as it now works.** Ankra holds the network-restarting packages on every host it builds, advisory clusters included; the help said the hold only applied to automatic clusters.
+
+## v0.120.0 - 2026-12-24
+
+### Added
+
+- **`ankra backup vaults contents` reports storage no object list shows.** A bucket also keeps old object versions, when versioning is on, and the parts of uploads that never finished, and both count against its storage quota. The command warns when it finds either, and `-o json` and `-o yaml` carry the figures under `hidden_usage`. A platform that does not report it yet leaves the field out.
+
+### Fixed
+
+- **`ankra pages share` and `unshare` take the id `ankra org members -o json` lists as the member's own.** A member whose address many others' addresses hold, or whose address another account holds in a different case, could only be named by their sign-in user id; their member id now names exactly them.
+- **Scanner summaries now include clusters with unknown scan freshness.** When the platform reports this count, `ankra security overview` and the coverage warning in `ankra security workloads` show it separately from stale and unscanned clusters. JSON and YAML preserve `unknown_clusters`, including an explicit zero. The overview describes what the scanner reported without declaring the entire fleet clear.
 
 ## v0.119.0 - 2026-12-22
 
