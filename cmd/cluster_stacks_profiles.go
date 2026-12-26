@@ -144,7 +144,7 @@ at launch. --parameter turns a value of this cluster, such as a hostname, into a
 input too. When your organisation already has a profile of that name, the draft
 becomes its next version; --name gives a Stack's profile another name.
 
-The command names the Stacks and asks first. --yes skips the question, and then
+The command shows the plan and asks first, and writes only that plan. --yes skips the question, and then
 --plan-digest has to name the plan you reviewed: when something has changed
 since, nothing is written and the command exits 8.
 
@@ -215,6 +215,10 @@ func runClusterStacksCreateProfiles(command *cobra.Command, _ []string) error {
 	}
 	if refusal := refuseProfilesOfPlan(command.ErrOrStderr(), plan, reviewedDigest, profileNames); refusal != nil {
 		return refusal
+	}
+	if !isConfirmed {
+		printNamespaceStackPlan(command.ErrOrStderr(), cluster.Name, plan)
+		_, _ = fmt.Fprintln(command.ErrOrStderr())
 	}
 	stackNames := make([]string, 0, len(plan.Stacks))
 	for _, stack := range plan.Stacks {

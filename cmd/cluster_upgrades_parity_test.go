@@ -453,7 +453,7 @@ func TestStacksCreateProfiles(t *testing.T) {
 	answerPrompts(t, "n\n")
 	_, stderr, runError := runUpgradesCommand(t, create...)
 	requireUpgradesExit(t, runError, exitCancelled)
-	assertContainsAll(t, stderr, []string{"2 stack profile drafts", "shop, cache"})
+	assertContainsAll(t, stderr, []string{"2 stack profile drafts", "shop, cache", "sha256:one", "shop.example.com"})
 	if len(requestsTo(recorder, "POST", profilesPath)) != 0 {
 		t.Fatal("a declined write must send nothing")
 	}

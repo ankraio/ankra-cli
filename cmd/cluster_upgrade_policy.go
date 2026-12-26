@@ -60,7 +60,8 @@ func newClusterUpgradePolicySetCommand() *cobra.Command {
 		Use:   "set <cluster_id|name>",
 		Short: "Set the upgrade window, or turn automatic patch upgrades on or off",
 		Long: `Set the upgrade window of a cluster, or turn automatic patch upgrades on or off.
-What you leave out stays as it is.
+What you leave out stays as it is. A window is saved as a whole, so a change
+somebody else makes to it at the same moment is overwritten.
 
 The window repeats every week: it opens on each of the days at a full hour in UTC
 and stays open for a number of hours. --default-window goes back to Monday to
