@@ -1458,6 +1458,14 @@ func (m mockClientAdapter) CreateSecurityEvidenceDestination(a0 context.Context,
 	}
 	return baseMock{}.CreateSecurityEvidenceDestination(a0, a1)
 }
+func (m mockClientAdapter) CreateServiceAlert(a0 context.Context, a1 string, a2 client.ServiceAlertRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CreateServiceAlert(a0 context.Context, a1 string, a2 client.ServiceAlertRequest) (json.RawMessage, error)
+	}); ok {
+		return target.CreateServiceAlert(a0, a1, a2)
+	}
+	return baseMock{}.CreateServiceAlert(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateServiceCredentialFamily(a0 context.Context, a1 string) (*client.ServiceCredentialFamily, error) {
 	if target, ok := m.target.(interface {
 		CreateServiceCredentialFamily(a0 context.Context, a1 string) (*client.ServiceCredentialFamily, error)
@@ -2107,6 +2115,14 @@ func (m mockClientAdapter) DeleteSecretSlot(a0 context.Context, a1 string) (*cli
 		return target.DeleteSecretSlot(a0, a1)
 	}
 	return baseMock{}.DeleteSecretSlot(a0, a1)
+}
+func (m mockClientAdapter) DeleteServiceAlert(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeleteServiceAlert(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.DeleteServiceAlert(a0, a1, a2)
+	}
+	return baseMock{}.DeleteServiceAlert(a0, a1, a2)
 }
 func (m mockClientAdapter) DeleteServiceToken(a0 string) (*client.DeleteAPITokenResponse, error) {
 	if target, ok := m.target.(interface {
@@ -2996,6 +3012,14 @@ func (m mockClientAdapter) GetAlertRuleLastTest(a0 string) (*client.AlertRuleLas
 	}
 	return baseMock{}.GetAlertRuleLastTest(a0)
 }
+func (m mockClientAdapter) GetAlertStopSettings(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetAlertStopSettings(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.GetAlertStopSettings(a0)
+	}
+	return baseMock{}.GetAlertStopSettings(a0)
+}
 func (m mockClientAdapter) GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error) {
 	if target, ok := m.target.(interface {
 		GetAnkraCloudAccountQuotas(a0 string) (*client.ClusterQuotaReport, error)
@@ -3675,6 +3699,14 @@ func (m mockClientAdapter) GetClusterAgent(a0 string) (*client.AgentInfo, error)
 		return target.GetClusterAgent(a0)
 	}
 	return baseMock{}.GetClusterAgent(a0)
+}
+func (m mockClientAdapter) GetClusterAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetClusterAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetClusterAlertStopSetting(a0, a1)
+	}
+	return baseMock{}.GetClusterAlertStopSetting(a0, a1)
 }
 func (m mockClientAdapter) GetClusterBackups(a0 string, a1 client.ClusterBackupsOptions) (*client.ClusterBackupsPage, error) {
 	if target, ok := m.target.(interface {
@@ -7724,6 +7756,14 @@ func (m mockClientAdapter) ListSecurityWorkloads(a0 client.SecurityFindingsOptio
 	}
 	return baseMock{}.ListSecurityWorkloads(a0)
 }
+func (m mockClientAdapter) ListServiceAlerts(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListServiceAlerts(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListServiceAlerts(a0, a1)
+	}
+	return baseMock{}.ListServiceAlerts(a0, a1)
+}
 func (m mockClientAdapter) ListServiceConsumers(a0 context.Context, a1 string, a2 client.ServicePageOptions) (*client.ServiceConsumerPage, error) {
 	if target, ok := m.target.(interface {
 		ListServiceConsumers(a0 context.Context, a1 string, a2 client.ServicePageOptions) (*client.ServiceConsumerPage, error)
@@ -8710,6 +8750,14 @@ func (m mockClientAdapter) RemoveApplicationDeployment(a0 context.Context, a1 st
 	}
 	return baseMock{}.RemoveApplicationDeployment(a0, a1, a2)
 }
+func (m mockClientAdapter) RemoveClusterAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		RemoveClusterAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.RemoveClusterAlertStopSetting(a0, a1)
+	}
+	return baseMock{}.RemoveClusterAlertStopSetting(a0, a1)
+}
 func (m mockClientAdapter) RemoveClusterCustomDNSZone(a0 string, a1 string) (string, error) {
 	if target, ok := m.target.(interface {
 		RemoveClusterCustomDNSZone(a0 string, a1 string) (string, error)
@@ -8717,6 +8765,14 @@ func (m mockClientAdapter) RemoveClusterCustomDNSZone(a0 string, a1 string) (str
 		return target.RemoveClusterCustomDNSZone(a0, a1)
 	}
 	return baseMock{}.RemoveClusterCustomDNSZone(a0, a1)
+}
+func (m mockClientAdapter) RemoveEnvironmentAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		RemoveEnvironmentAlertStopSetting(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.RemoveEnvironmentAlertStopSetting(a0, a1)
+	}
+	return baseMock{}.RemoveEnvironmentAlertStopSetting(a0, a1)
 }
 func (m mockClientAdapter) RemoveEtcdMember(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.NodeMaintenanceResult, error) {
 	if target, ok := m.target.(interface {
@@ -9828,6 +9884,14 @@ func (m mockClientAdapter) SetClusterAgentAutoUpgrade(a0 context.Context, a1 str
 	}
 	return baseMock{}.SetClusterAgentAutoUpgrade(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetClusterAlertStopSetting(a0 context.Context, a1 string, a2 client.AlertStopSetting) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetClusterAlertStopSetting(a0 context.Context, a1 string, a2 client.AlertStopSetting) (json.RawMessage, error)
+	}); ok {
+		return target.SetClusterAlertStopSetting(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterAlertStopSetting(a0, a1, a2)
+}
 func (m mockClientAdapter) SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error) {
 	if target, ok := m.target.(interface {
 		SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
@@ -9882,6 +9946,14 @@ func (m mockClientAdapter) SetCostRateCard(a0 context.Context, a1 client.CostRat
 		return target.SetCostRateCard(a0, a1)
 	}
 	return baseMock{}.SetCostRateCard(a0, a1)
+}
+func (m mockClientAdapter) SetEnvironmentAlertStopSetting(a0 context.Context, a1 string, a2 client.AlertStopSetting) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetEnvironmentAlertStopSetting(a0 context.Context, a1 string, a2 client.AlertStopSetting) (json.RawMessage, error)
+	}); ok {
+		return target.SetEnvironmentAlertStopSetting(a0, a1, a2)
+	}
+	return baseMock{}.SetEnvironmentAlertStopSetting(a0, a1, a2)
 }
 func (m mockClientAdapter) SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error) {
 	if target, ok := m.target.(interface {
@@ -9946,6 +10018,14 @@ func (m mockClientAdapter) SetOSPatchPolicy(a0 context.Context, a1 string, a2 st
 		return target.SetOSPatchPolicy(a0, a1, a2, a3)
 	}
 	return baseMock{}.SetOSPatchPolicy(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) SetOrganisationAlertStopSetting(a0 context.Context, a1 client.AlertStopSetting) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetOrganisationAlertStopSetting(a0 context.Context, a1 client.AlertStopSetting) (json.RawMessage, error)
+	}); ok {
+		return target.SetOrganisationAlertStopSetting(a0, a1)
+	}
+	return baseMock{}.SetOrganisationAlertStopSetting(a0, a1)
 }
 func (m mockClientAdapter) SetOrganisationCIPoolMember(a0 context.Context, a1 string, a2 *int, a3 *int) (*client.OrganisationCIPool, error) {
 	if target, ok := m.target.(interface {
@@ -11623,6 +11703,14 @@ func (m mockClientAdapter) UpdateSecuritySettings(a0 client.SecuritySettingsUpda
 		return target.UpdateSecuritySettings(a0)
 	}
 	return baseMock{}.UpdateSecuritySettings(a0)
+}
+func (m mockClientAdapter) UpdateServiceAlert(a0 context.Context, a1 string, a2 string, a3 client.ServiceAlertRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdateServiceAlert(a0 context.Context, a1 string, a2 string, a3 client.ServiceAlertRequest) (json.RawMessage, error)
+	}); ok {
+		return target.UpdateServiceAlert(a0, a1, a2, a3)
+	}
+	return baseMock{}.UpdateServiceAlert(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UpdateStackProfile(a0 context.Context, a1 string, a2 client.UpdateStackProfileRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
