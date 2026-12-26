@@ -390,7 +390,7 @@ whose registrant does not confirm it in time is suspended.`,
 			}
 			domainID := stringValue(domain.CloudDomainID)
 			if domainID == "" {
-				return nil, withExitCode(exitBlocked, fmt.Errorf("%s is not registered yet, so there is no email to send again", domain.Name))
+				return nil, withExitCode(exitBlocked, fmt.Errorf("the registration of %s is not known yet, so no email was sent; try again when 'ankra domains list' shows its status", domain.Name))
 			}
 			return apiClient.ResendDomainVerificationEmail(command.Context(), domainID)
 		},

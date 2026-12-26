@@ -326,7 +326,7 @@ func TestDomainsSetAndResend(t *testing.T) {
 		t.Fatal(runError)
 	}
 	server.responses["GET "+domainsTestPath+"/purchases"] = `{"purchases":[{"id":"a","name":"northstar.dev","cloud_domain_id":null},{"id":"b","name":"northstar.dev"}]}`
-	if _, _, runError = runDomains(t, "", false, "resend-verification", "a"); exitCodeFor(runError) != exitBlocked {
+	if _, _, runError = runDomains(t, "", false, "resend-verification", "a"); exitCodeFor(runError) != exitBlocked || !strings.Contains(runError.Error(), "not known yet") {
 		t.Fatal(runError)
 	}
 	if _, _, runError = runDomains(t, "", false, "resend-verification", "northstar.dev"); exitCodeFor(runError) != exitUsage {
