@@ -14,7 +14,7 @@ import (
 const (
 	// creationEstimateTimeout bounds the read, so a slow answer never holds
 	// the create that follows it for long.
-	creationEstimateTimeout = 5 * time.Second
+	creationEstimateTimeout = 2 * time.Second
 
 	defaultCreateDistribution      = "kubeadm"
 	defaultCreateControlPlaneCount = 1
