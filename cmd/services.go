@@ -635,6 +635,7 @@ type APIClient interface {
 	ListOrganisationUsers(orgID string) ([]client.OrganisationUser, error)
 
 	ListCredentials(provider *string) ([]client.Credential, error)
+	ListGitLabCredentials() ([]client.Credential, error)
 	ValidateCredentialName(name string) (*client.CredentialValidationResult, error)
 	DeleteCredential(ctx context.Context, credentialID, organisationID string) (*client.DeleteCredentialResult, error)
 	GetCredential(credentialID string) (*client.CredentialDetail, error)

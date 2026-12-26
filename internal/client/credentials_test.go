@@ -7,6 +7,20 @@ import (
 	"testing"
 )
 
+func TestListGitLabCredentials(t *testing.T) {
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/org/gitlab/gitops/credentials" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":"a","provider":"gitlab","name":"team","instance_url":"https://code.example.org"},{"id":"b","gitlab_url":"https://gitlab.com"}]`))
+	})
+	got, err := testClient.ListGitLabCredentials()
+	if err != nil || len(got) != 2 || got[0].Name != "team" || got[0].GitLabURL == nil || *got[0].GitLabURL != "https://code.example.org" || got[1].GitLabURL != nil {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestListCredentials(t *testing.T) {
 	tests := []struct {
 		name     string

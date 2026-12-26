@@ -6668,6 +6668,14 @@ func (m mockClientAdapter) ListExecutions(a0 client.ListExecutionsOptions) (clie
 	}
 	return baseMock{}.ListExecutions(a0)
 }
+func (m mockClientAdapter) ListGitLabCredentials() ([]client.Credential, error) {
+	if target, ok := m.target.(interface {
+		ListGitLabCredentials() ([]client.Credential, error)
+	}); ok {
+		return target.ListGitLabCredentials()
+	}
+	return baseMock{}.ListGitLabCredentials()
+}
 func (m mockClientAdapter) ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error) {
 	if target, ok := m.target.(interface {
 		ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error)
@@ -12208,6 +12216,9 @@ var _ interface {
 } = (*applicationAddMock)(nil)
 var _ interface {
 	ListCredentials(a0 *string) ([]client.Credential, error)
+} = (*applicationAddMock)(nil)
+var _ interface {
+	ListGitLabCredentials() ([]client.Credential, error)
 } = (*applicationAddMock)(nil)
 var _ interface {
 	CreateApplicationRestorePoint(a0 string, a1 string, a2 client.CreateRestorePointRequest) (*client.CreateRestorePointResult, error)
