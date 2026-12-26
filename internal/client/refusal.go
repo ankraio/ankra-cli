@@ -86,6 +86,7 @@ func newBackendRefusalError(statusCode int, detail string, body []byte) *Unexpec
 	refused := newBackendDetailError(statusCode, detail)
 	if decoded, isErrorBody := DecodeAPIErrorBody(body); isErrorBody {
 		refused.ErrorCode = decoded.ErrorCode
+		refused.OperationID = operationIDFromBody(body)
 	}
 	refused.Refusal = refusalFromBody(body)
 	return refused

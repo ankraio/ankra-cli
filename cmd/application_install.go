@@ -21,14 +21,17 @@ var newDeployFileReader = deployfile.NewReader
 
 // deployFileInstall is the answer of one install. Application is null, and
 // ApplicationError says why, when the stack was deployed and the platform did
-// not record it as an application.
+// not record it as an application. Warnings are the platform's, a commit that
+// did not reach Git among them. GitPushDeferred is null when the platform
+// answered warnings and did not say whether one of them is about that commit.
 type deployFileInstall struct {
 	Repository       string          `json:"repository"`
 	CommitSHA        string          `json:"commit_sha"`
 	ClusterID        string          `json:"cluster_id"`
 	StackName        string          `json:"stack_name"`
 	OperationID      *string         `json:"operation_id"`
-	GitPushDeferred  bool            `json:"git_push_deferred"`
+	GitPushDeferred  *bool           `json:"git_push_deferred"`
+	Warnings         []string        `json:"warnings"`
 	Application      json.RawMessage `json:"application"`
 	ApplicationError string          `json:"application_error,omitempty"`
 }
@@ -40,7 +43,12 @@ func newApplicationInstallCommand() *cobra.Command {
 		long: `Install what a public GitHub repository describes in its .ankra/deploy.yaml, the
 file behind a "Deploy on Ankra" button: a new stack on your cluster, listed
 under Applications afterwards. The file, and the manifests or the stack profile
-it names, are read at one commit, which the command shows before it asks.
+it names, are read at one commit. Before it asks for a secret or for your
+consent, the command shows that commit and every object the manifests create,
+with the images they run and what applies to the whole cluster. A manifest it
+cannot read is refused. Variables the manifests refer to and the file does not
+declare are listed too: a variable of your organisation or cluster with the same
+name fills them in.
 
 The file can ask for inputs. Give one with --input NAME=value. A secret is
 never an argument: name a secret of your organisation with --secret
@@ -65,7 +73,7 @@ the Deploy page.`,
 			if install.OperationID != nil {
 				_, _ = fmt.Fprintf(out, "Operation: %s\n", *install.OperationID)
 			}
-			if install.GitPushDeferred {
+			if install.GitPushDeferred != nil && *install.GitPushDeferred {
 				_, _ = fmt.Fprintln(out, "Its commit to the cluster's GitOps repository follows in the background.")
 			}
 			var application struct {
@@ -178,6 +186,26 @@ type deployFilePlan struct {
 	inputs    []deployFileInput
 	answers   deployFileAnswers
 	profile   string
+	// review is nil for a stack profile, whose content the platform holds.
+	review *deployfile.Review
+	// awaitedSecrets are the required secrets the person is still asked for.
+	awaitedSecrets []deployFileInput
+}
+
+// stackVariables are the variables the stack is deployed with. A secret is
+// never one of them.
+func (plan deployFilePlan) stackVariables() map[string]string {
+	variables := plan.fetched.File.StackVariables()
+	for _, input := range plan.inputs {
+		if !input.secret {
+			variables[input.name] = valueOrText(plan.answers.values[input.name], input.fallback)
+		}
+	}
+	return variables
+}
+
+func (plan deployFilePlan) isAwaited(name string) bool {
+	return slices.ContainsFunc(plan.awaitedSecrets, func(input deployFileInput) bool { return input.name == name })
 }
 
 func installFromDeployFile(command *cobra.Command, arguments []string) (json.RawMessage, error) {
@@ -199,14 +227,17 @@ func installFromDeployFile(command *cobra.Command, arguments []string) (json.Raw
 		return nil, planError
 	}
 	printDeployFilePlan(command.ErrOrStderr(), plan)
+	if promptError := plan.askForSecrets(); promptError != nil {
+		return nil, promptError
+	}
 	if confirmError := confirmOrganisationChange(command, fmt.Sprintf("This deploys stack %s on cluster %s.", plan.stackName, cluster.Name)); confirmError != nil {
 		return nil, confirmError
 	}
-	references, secretError := storeDeployFileSecrets(command, plan)
+	references, stored, secretError := storeDeployFileSecrets(command, plan)
 	if secretError != nil {
 		return nil, secretError
 	}
-	install := deployFileInstall{Repository: repository.String(), CommitSHA: fetched.Commit, ClusterID: cluster.ID, StackName: plan.stackName}
+	install := deployFileInstall{Repository: repository.String(), CommitSHA: fetched.Commit, ClusterID: cluster.ID, StackName: plan.stackName, Warnings: []string{}}
 	var deployError error
 	if fetched.File.Spec.Profile != nil {
 		deployError = deployFileProfile(command, plan, references, &install)
@@ -214,7 +245,13 @@ func installFromDeployFile(command *cobra.Command, arguments []string) (json.Raw
 		deployError = deployFileStack(command, plan, references, &install)
 	}
 	if deployError != nil {
+		if len(stored) > 0 {
+			return nil, fmt.Errorf("%w. These secrets were stored before that and still exist, see 'ankra secrets list': %s", deployError, strings.Join(stored, ", "))
+		}
 		return nil, deployError
+	}
+	for _, warning := range install.Warnings {
+		_, _ = fmt.Fprintf(command.ErrOrStderr(), "Warning: %s\n", pagesTerminalText(warning))
 	}
 	recordDeployFileInstall(command, fetched, &install)
 	return json.Marshal(install)
@@ -263,6 +300,13 @@ func planDeployFileInstall(command *cobra.Command, cluster client.ClusterListIte
 		if strings.EqualFold(stack.Name(), plan.stackName) {
 			return plan, withExitCode(exitBlocked, fmt.Errorf("cluster %s already has a stack %s; pass --stack-name to install under another name", cluster.Name, plan.stackName))
 		}
+	}
+	if fetched.File.Spec.Profile == nil {
+		review, reviewError := fetched.File.Review(plan.stackName, plan.stackVariables())
+		if reviewError != nil {
+			return plan, withExitCode(exitBlocked, fmt.Errorf("%s at %s: %w; nothing was deployed", fetched.Repository, fetched.Commit[:12], reviewError))
+		}
+		plan.review = &review
 	}
 	return plan, nil
 }
@@ -344,8 +388,8 @@ func (plan *deployFilePlan) readProfile(command *cobra.Command) error {
 }
 
 // checkAnswers refuses an input the file does not ask for and a value on the
-// wrong flag, asks for required secrets that are missing, and names what is
-// still missing after that.
+// wrong flag, and names what is missing. A missing secret is left for
+// askForSecrets when there is a terminal to ask on.
 func (plan *deployFilePlan) checkAnswers(command *cobra.Command) error {
 	declared := map[string]deployFileInput{}
 	for _, input := range plan.inputs {
@@ -369,21 +413,28 @@ func (plan *deployFilePlan) checkAnswers(command *cobra.Command) error {
 			continue
 		}
 		if input.secret && promptIsInteractive(command.InOrStdin()) {
-			value, promptError := maskedSecretPrompt(input.label)
-			if promptError != nil {
-				return promptError
-			}
-			plan.answers.secretValues[input.name] = value
+			plan.awaitedSecrets = append(plan.awaitedSecrets, input)
 			continue
 		}
 		flag := "--input"
 		if input.secret {
 			flag = "--secret or --secret-env"
 		}
-		missing = append(missing, fmt.Sprintf("%s (%s, with %s)", input.name, input.label, flag))
+		missing = append(missing, fmt.Sprintf("%s (%s, with %s)", input.name, pagesTerminalText(input.label), flag))
 	}
 	if len(missing) > 0 {
 		return withExitCode(exitUsage, fmt.Errorf("the repository needs %s", strings.Join(missing, "; ")))
+	}
+	return nil
+}
+
+func (plan *deployFilePlan) askForSecrets() error {
+	for _, input := range plan.awaitedSecrets {
+		value, promptError := maskedSecretPrompt(pagesTerminalText(input.label))
+		if promptError != nil {
+			return promptError
+		}
+		plan.answers.secretValues[input.name] = value
 	}
 	return nil
 }
@@ -399,16 +450,65 @@ func printDeployFilePlan(out io.Writer, plan deployFilePlan) {
 		_, _ = fmt.Fprintf(out, "  %s\n", pagesTerminalText(file.Metadata.Description))
 	}
 	if plan.profile != "" {
-		_, _ = fmt.Fprintf(out, "  Stack profile: %s\n", pagesTerminalText(plan.profile))
-	} else {
-		names := make([]string, 0, len(file.Spec.Stack.Manifests))
-		for _, manifest := range file.Spec.Stack.Manifests {
-			names = append(names, manifest.Name)
-		}
-		_, _ = fmt.Fprintf(out, "  Manifests: %s\n", strings.Join(names, ", "))
+		_, _ = fmt.Fprintf(out, "  Stack profile: %s\n  See what it holds with 'ankra stack-profiles contents %s %d'.\n",
+			pagesTerminalText(plan.profile), file.Spec.Profile.ID, file.Spec.Profile.Version)
+	}
+	if plan.review != nil {
+		printDeployFileReview(out, *plan.review)
 	}
 	for _, input := range plan.inputs {
 		_, _ = fmt.Fprintf(out, "  %s: %s\n", input.name, plan.shownAnswer(input))
+	}
+}
+
+// printDeployFileReview lists what the manifests create, and once more what
+// reaches past the stack's own namespaces.
+func printDeployFileReview(out io.Writer, review deployfile.Review) {
+	clusterWide, unknownReach := []string{}, []string{}
+	for _, manifest := range review.Manifests {
+		_, _ = fmt.Fprintf(out, "  Manifest %s creates:\n", manifest.Name)
+		for _, object := range manifest.Objects {
+			shown := object.Kind + " " + object.Name
+			switch {
+			case object.Namespace != "":
+				shown = object.Kind + " " + object.Namespace + "/" + object.Name
+			case object.Reach == deployfile.ReachNamespace:
+				shown += " (no namespace given)"
+			}
+			if object.GivesRole != "" {
+				shown += ", which gives " + object.GivesRole
+			}
+			shown = pagesTerminalText(shown)
+			images := ""
+			if len(object.Images) > 0 {
+				images = ", image " + pagesTerminalText(strings.Join(object.Images, ", "))
+			}
+			_, _ = fmt.Fprintf(out, "    %s%s\n", shown, images)
+			switch {
+			case object.Reach == deployfile.ReachCluster && object.IsPermission:
+				clusterWide = append(clusterWide, shown+" (permissions in every namespace)")
+			case object.Reach == deployfile.ReachCluster:
+				clusterWide = append(clusterWide, shown)
+			case object.Reach == deployfile.ReachUnknown:
+				unknownReach = append(unknownReach, shown)
+			}
+		}
+	}
+	for _, group := range []struct {
+		heading string
+		entries []string
+	}{
+		{"These apply to the WHOLE CLUSTER, not only to this stack", clusterWide},
+		{"These are custom kinds, which may apply to the whole cluster", unknownReach},
+		{"The file does not declare these variables. If your organisation or cluster has one of the same name, its value is filled in", review.Undeclared},
+	} {
+		if len(group.entries) == 0 {
+			continue
+		}
+		_, _ = fmt.Fprintf(out, "  %s:\n", group.heading)
+		for _, entry := range group.entries {
+			_, _ = fmt.Fprintf(out, "    %s\n", entry)
+		}
 	}
 }
 
@@ -425,6 +525,8 @@ func (plan deployFilePlan) shownAnswer(input deployFileInput) string {
 		return "a secret of your organisation"
 	case plan.answers.secretValues[input.name] != "":
 		return "stored as a new organisation secret"
+	case plan.isAwaited(input.name):
+		return "you are asked for it next, and it is stored as a new organisation secret"
 	case input.generate:
 		return "generated, as a new organisation secret"
 	case input.fallback != "":
@@ -435,9 +537,9 @@ func (plan deployFilePlan) shownAnswer(input deployFileInput) string {
 }
 
 // storeDeployFileSecrets stores the secrets that are not in the organisation
-// yet, and answers every secret input's reference; an empty one refers to
-// nothing.
-func storeDeployFileSecrets(command *cobra.Command, plan deployFilePlan) (map[string]string, error) {
+// yet. It answers every secret input's reference, an empty one for a secret
+// left empty, and the labels of the secrets it stored.
+func storeDeployFileSecrets(command *cobra.Command, plan deployFilePlan) (map[string]string, []string, error) {
 	references := map[string]string{}
 	stored := []string{}
 	for _, input := range plan.inputs {
@@ -466,24 +568,19 @@ func storeDeployFileSecrets(command *cobra.Command, plan deployFilePlan) (map[st
 			if len(stored) > 0 {
 				already = " These were stored before that, see 'ankra secrets list': " + strings.Join(stored, ", ") + "."
 			}
-			return nil, fmt.Errorf("storing the secret %s: %w. Nothing was deployed.%s", input.name, createError, already)
+			return nil, stored, fmt.Errorf("storing the secret %s: %w. Nothing was deployed.%s", input.name, createError, already)
 		}
 		stored = append(stored, request.Label)
 		references[input.name] = secretSlotSentinel(slot)
 	}
-	return references, nil
+	return references, stored, nil
 }
 
 // deployFileStack stages the stack the file declares as a draft and deploys
 // that draft, the way 'ankra cluster stacks deploy-draft' does.
 func deployFileStack(command *cobra.Command, plan deployFilePlan, references map[string]string, install *deployFileInstall) error {
 	file := plan.fetched.File
-	stack := client.Stack{Name: plan.stackName, Description: valueOrText(file.Spec.Stack.Description, file.Metadata.Description), Variables: file.StackVariables()}
-	for _, input := range plan.inputs {
-		if !input.secret {
-			stack.Variables[input.name] = valueOrText(plan.answers.values[input.name], input.fallback)
-		}
-	}
+	stack := client.Stack{Name: plan.stackName, Description: valueOrText(file.Spec.Stack.Description, file.Metadata.Description), Variables: plan.stackVariables()}
 	for _, manifest := range file.Spec.Stack.Manifests {
 		parents := make([]client.Parent, 0, len(manifest.Parents))
 		for _, parent := range manifest.Parents {
@@ -512,8 +609,12 @@ func deployFileStack(command *cobra.Command, plan deployFilePlan, references map
 		return deployFileDraftKept(plan.stackName, errors.New("the draft read back is not the one that was just prepared"))
 	}
 	result, deployError := apiClient.DeployClusterStackDraft(command.Context(), plan.cluster.ID, draft)
-	if client.IsGitPushDeferred(deployError) {
-		install.GitPushDeferred = true
+	if unpushed := client.UnpushedWriteFrom(deployError); unpushed != nil {
+		install.GitPushDeferred = &unpushed.IsDeferred
+		install.Warnings = append(install.Warnings, valueOrText(unpushed.Message, "The stack was saved, but its commit did not reach the GitOps repository."))
+		if unpushed.OperationID != "" {
+			install.OperationID = &unpushed.OperationID
+		}
 		return nil
 	}
 	if deployError != nil {
@@ -528,7 +629,10 @@ func deployFileStack(command *cobra.Command, plan deployFilePlan, references map
 		}
 		return deployFileDraftKept(plan.stackName, errors.New(strings.Join(sentences, "; ")))
 	}
-	install.OperationID = result.OperationID
+	install.OperationID, install.GitPushDeferred = result.OperationID, new(bool)
+	for _, warning := range result.Warnings {
+		install.Warnings = append(install.Warnings, formatValidationWarning(warning))
+	}
 	return nil
 }
 
@@ -567,6 +671,10 @@ func deployFileProfile(command *cobra.Command, plan deployFilePlan, references m
 		return deployFileDraftKept(result.StackName, errors.New("the platform prepared the stack and did not deploy it"))
 	}
 	install.StackName, install.OperationID = result.StackName, result.OperationID
+	install.Warnings = append(install.Warnings, result.Warnings...)
+	if len(result.Warnings) == 0 {
+		install.GitPushDeferred = new(bool)
+	}
 	return nil
 }
 

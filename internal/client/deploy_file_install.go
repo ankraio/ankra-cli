@@ -43,9 +43,36 @@ func (c *Client) GetStackProfileDocument(ctx context.Context, profileID string) 
 	return c.requestDocument(ctx, http.MethodGet, "/api/v1/org/stack-profiles/"+neturl.PathEscape(profileID), nil)
 }
 
-// IsGitPushDeferred says whether a refused write is one the platform saved and
-// deployed, with only its commit to the GitOps repository still to come.
-func IsGitPushDeferred(requestError error) bool {
+// UnpushedWrite is a stack write the platform saved and started deploying
+// while its commit to the GitOps repository did not go through. IsDeferred
+// says the platform commits it by itself later.
+type UnpushedWrite struct {
+	Message     string
+	OperationID string
+	IsDeferred  bool
+}
+
+// UnpushedWriteFrom reads such a write from the refusal the platform answers
+// it with, and nil from any other error.
+func UnpushedWriteFrom(requestError error) *UnpushedWrite {
 	var unexpected *UnexpectedResponseError
-	return errors.As(requestError, &unexpected) && unexpected.ErrorCode == gitPushErrorCodeDeferred
+	if !errors.As(requestError, &unexpected) {
+		return nil
+	}
+	switch unexpected.ErrorCode {
+	case gitPushErrorCodeDeferred, gitPushErrorCodeFailed:
+		return &UnpushedWrite{Message: unexpected.Detail, OperationID: unexpected.OperationID, IsDeferred: unexpected.ErrorCode == gitPushErrorCodeDeferred}
+	default:
+		return nil
+	}
+}
+
+func operationIDFromBody(body []byte) string {
+	var parsed struct {
+		OperationID string `json:"operation_id"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return ""
+	}
+	return parsed.OperationID
 }

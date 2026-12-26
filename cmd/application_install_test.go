@@ -21,7 +21,20 @@ const (
 	installTestImported = "/api/v1/org/clusters/imported/" + testClusterID
 	installTestImport   = "POST /api/v1/org/applications/imports/deploy-file"
 	installTestStage    = "POST /api/v1/clusters/" + testClusterID + "/stacks/drafts"
-	installTestStack    = `apiVersion: ankra.io/v1
+	installTestManifest = `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orbit, namespace: northstar}
+spec:
+  template:
+    spec:
+      containers:
+        - image: ghcr.io/northstar/orbit:1.2
+          env:
+            - {name: KEY, value: "${{ ankra.API_KEY }}"}
+            - {name: SESSION, value: "${{ ankra.SESSION_KEY }}"}
+            - {name: REGION, value: "${{ ankra.REGION }}"}
+`
+	installTestStack = `apiVersion: ankra.io/v1
 kind: Deploy
 metadata: {name: orbit, description: A small app.}
 spec:
@@ -43,9 +56,14 @@ spec:
 
 func useInstallRepository(t *testing.T, deployFile string) {
 	t.Helper()
+	useInstallManifest(t, deployFile, installTestManifest)
+}
+
+func useInstallManifest(t *testing.T, deployFile string, manifest string) {
+	t.Helper()
 	answers := map[string]string{"/repos/northstar/orbit": `{"default_branch":"main"}`, "/repos/northstar/orbit/commits/main": installTestCommit,
 		"/northstar/orbit/" + installTestCommit + "/.ankra/deploy.yaml": deployFile,
-		"/northstar/orbit/" + installTestCommit + "/orbit.yaml":         "key: ${{ ankra.API_KEY }}\nsession: ${{ ankra.SESSION_KEY }}\nregion: ${{ ankra.REGION }}\n"}
+		"/northstar/orbit/" + installTestCommit + "/orbit.yaml":         manifest}
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		answer, isKnown := answers[request.URL.Path]
 		if !isKnown || answer == "" {
@@ -117,7 +135,7 @@ func TestApplicationInstallDeploysTheDeclaredStackAndRecordsIt(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", wanted, stdout)
 		}
 	}
-	for _, wanted := range []string{installTestCommit, "REGION: us", "API_KEY: stored as a new organisation secret", "SESSION_KEY: generated"} {
+	for _, wanted := range []string{installTestCommit, "Deployment northstar/orbit, image ghcr.io/northstar/orbit:1.2", "REGION: us", "API_KEY: stored as a new organisation secret", "SESSION_KEY: generated"} {
 		if !strings.Contains(stderr, wanted) {
 			t.Fatalf("missing %q in:\n%s", wanted, stderr)
 		}
@@ -136,7 +154,7 @@ func TestApplicationInstallDeploysTheDeclaredStackAndRecordsIt(t *testing.T) {
 	}
 	stack := writes[installTestStage][0]["spec"].(map[string]any)["stacks"].([]any)[0].(map[string]any)
 	manifest, _ := base64.StdEncoding.DecodeString(stack["manifests"].([]any)[0].(map[string]any)["manifest_base64"].(string))
-	if string(manifest) != "key: ${SECRET_SLOT:slot-1}\nsession: ${SECRET_SLOT:slot-1}\nregion: ${{ ankra.REGION }}\n" {
+	if string(manifest) != strings.NewReplacer("${{ ankra.API_KEY }}", "${SECRET_SLOT:slot-1}", "${{ ankra.SESSION_KEY }}", "${SECRET_SLOT:slot-1}").Replace(installTestManifest) {
 		t.Fatalf("manifest %s", manifest)
 	}
 	recorded, _ := json.Marshal(writes[installTestImport][0])
@@ -195,15 +213,15 @@ func TestApplicationInstallRefusesBeforeItWrites(t *testing.T) {
 
 func TestApplicationInstallSaysWhatHappenedWhenAStepFails(t *testing.T) {
 	t.Setenv("ORBIT_API_KEY", installTestSecret)
-	run := func(t *testing.T, change func(server *clusterParityServer)) (string, string, error, map[string][]map[string]any) {
+	run := func(t *testing.T, change func(server *clusterParityServer)) (string, string, map[string][]map[string]any, error) {
 		useInstallRepository(t, installTestStack)
 		server := newInstallServer(t)
 		change(server)
 		stdout, stderr, runError := runInstall(t, "", false, "--secret-env", "API_KEY=ORBIT_API_KEY", "--yes", "-o", "json")
-		return stdout, stderr, runError, installWrites(server)
+		return stdout, stderr, installWrites(server), runError
 	}
 	t.Run("a failed import keeps the deployed stack", func(t *testing.T) {
-		stdout, stderr, runError, _ := run(t, func(server *clusterParityServer) {
+		stdout, stderr, _, runError := run(t, func(server *clusterParityServer) {
 			server.statuses[installTestImport] = http.StatusForbidden
 			server.responses[installTestImport] = `{"detail":"permission_denied","permission":"applications.write"}`
 		})
@@ -215,17 +233,41 @@ func TestApplicationInstallSaysWhatHappenedWhenAStepFails(t *testing.T) {
 			t.Fatalf("said %s", stderr)
 		}
 	})
-	t.Run("a commit that follows later is a deploy", func(t *testing.T) {
-		stdout, _, runError, writes := run(t, func(server *clusterParityServer) {
-			server.statuses["POST "+installTestImported+"/stacks"] = http.StatusUnprocessableEntity
-			server.responses["POST "+installTestImported+"/stacks"] = `{"detail":"Saved; the commit follows.","error_code":"GIT_PUSH_DEFERRED"}`
+	for code, isDeferred := range map[string]string{"GIT_PUSH_DEFERRED": "true", "GIT_PUSH_FAILED": "false"} {
+		t.Run("a saved stack whose commit did not go through is a deploy, "+code, func(t *testing.T) {
+			stdout, stderr, writes, runError := run(t, func(server *clusterParityServer) {
+				server.statuses["POST "+installTestImported+"/stacks"] = http.StatusUnprocessableEntity
+				server.responses["POST "+installTestImported+"/stacks"] = `{"detail":"Saved; the push did not go through.","error_code":"` + code + `","operation_id":"operation-9"}`
+			})
+			if runError != nil || !strings.Contains(stdout, `"git_push_deferred": `+isDeferred) || !strings.Contains(stdout, `"operation_id": "operation-9"`) || len(writes[installTestImport]) != 1 {
+				t.Fatalf("%v %s", runError, stdout)
+			}
+			if !strings.Contains(stdout, "Saved; the push did not go through.") || !strings.Contains(stderr, "Warning: Saved; the push did not go through.") {
+				t.Fatalf("the warning is missing in:\n%s\n%s", stdout, stderr)
+			}
 		})
-		if runError != nil || !strings.Contains(stdout, `"git_push_deferred": true`) || len(writes[installTestImport]) != 1 {
-			t.Fatalf("%v %s", runError, stdout)
+	}
+	t.Run("the platform's warnings are shown", func(t *testing.T) {
+		stdout, stderr, _, runError := run(t, func(server *clusterParityServer) {
+			server.responses["POST "+installTestImported+"/stacks"] = `{"stack_name":"orbit","warnings":[{"kind":"manifest","name":"orbit","key":"x","message":"over your quota"}]}`
+		})
+		if runError != nil || !strings.Contains(stdout, "over your quota") || !strings.Contains(stderr, "over your quota") || !strings.Contains(stdout, `"git_push_deferred": false`) {
+			t.Fatalf("%v\n%s\n%s", runError, stdout, stderr)
 		}
 	})
+	for name, failed := range map[string]string{"staging": installTestStage, "deploying": "POST " + installTestImported + "/stacks"} {
+		t.Run("a failure while "+name+" names the stored secrets", func(t *testing.T) {
+			_, _, _, runError := run(t, func(server *clusterParityServer) {
+				server.statuses[failed] = http.StatusForbidden
+				server.responses[failed] = `{"detail":"permission_denied","permission":"stacks.write"}`
+			})
+			if exitCodeFor(runError) != exitForbidden || !strings.Contains(runError.Error(), "ankra secrets list") || !strings.Contains(runError.Error(), "orbit API_KEY 0123456, orbit SESSION_KEY 0123456") {
+				t.Fatalf("exit %d: %v", exitCodeFor(runError), runError)
+			}
+		})
+	}
 	t.Run("a refused deploy is not recorded", func(t *testing.T) {
-		_, _, runError, writes := run(t, func(server *clusterParityServer) {
+		_, _, writes, runError := run(t, func(server *clusterParityServer) {
 			server.responses["POST "+installTestImported+"/stacks"] = `{"stack_name":"orbit","errors":[{"name":"orbit","kind":"manifest","errors":[{"message":"no such namespace"}]}]}`
 		})
 		if runError == nil || !strings.Contains(runError.Error(), "no such namespace") || !strings.Contains(runError.Error(), "show-draft orbit") || len(writes[installTestImport]) != 0 {
@@ -233,7 +275,7 @@ func TestApplicationInstallSaysWhatHappenedWhenAStepFails(t *testing.T) {
 		}
 	})
 	t.Run("a refused secret deploys nothing", func(t *testing.T) {
-		_, _, runError, writes := run(t, func(server *clusterParityServer) {
+		_, _, writes, runError := run(t, func(server *clusterParityServer) {
 			server.statuses["POST /api/v1/org/secret-slots"] = http.StatusForbidden
 			server.responses["POST /api/v1/org/secret-slots"] = `{"detail":"permission_denied","permission":"variables.write"}`
 		})
@@ -248,12 +290,15 @@ func TestApplicationInstallDeploysAProfile(t *testing.T) {
 	profile := `{"profile":{"id":"` + installTestProfile + `","name":"Orbit","organisation_id":"other","publisher_slug":"northstar","visibility":"public"},"versions":[{"version":4}],
 		"current_version_detail":{"version":4,"parameters":[{"name":"size","type":"string","required":true,"default":"small"},{"name":"token","type":"secret","required":true}]}}`
 	t.Setenv("ORBIT_API_KEY", installTestSecret)
+	deployed := `{"draft_id":"d","stack_name":"orbit","deployed":true,"operation_id":"operation-2"}`
+	var stdout, stderr string
 	run := func(t *testing.T, document string) (*clusterParityServer, error) {
 		useInstallRepository(t, installTestProfileFile)
 		server := newInstallServer(t)
 		server.responses[profilePath] = document
-		server.responses[deployPath] = `{"draft_id":"d","stack_name":"orbit","deployed":true,"operation_id":"operation-2"}`
-		_, _, runError := runInstall(t, "", false, "--secret-env", "token=ORBIT_API_KEY", "--yes")
+		server.responses[deployPath] = deployed
+		var runError error
+		stdout, stderr, runError = runInstall(t, "", false, "--secret-env", "token=ORBIT_API_KEY", "--yes", "-o", "json")
 		return server, runError
 	}
 	server, runError := run(t, profile)
@@ -267,6 +312,14 @@ func TestApplicationInstallDeploysAProfile(t *testing.T) {
 	if len(installWrites(server)[installTestImport]) != 1 {
 		t.Fatal("the install was not recorded")
 	}
+	if !strings.Contains(stdout, `"git_push_deferred": false`) || !strings.Contains(stderr, "ankra stack-profiles contents "+installTestProfile+" 4") {
+		t.Fatalf("%s\n%s", stdout, stderr)
+	}
+	deployed = `{"draft_id":"d","stack_name":"orbit","deployed":true,"operation_id":"operation-2","warnings":["The stack was saved, but the push to Git failed."]}`
+	if _, warnedError := run(t, profile); warnedError != nil || !strings.Contains(stdout, `"git_push_deferred": null`) ||
+		!strings.Contains(stdout, "the push to Git failed") || !strings.Contains(stderr, "Warning: The stack was saved, but the push to Git failed.") {
+		t.Fatalf("%v\n%s\n%s", warnedError, stdout, stderr)
+	}
 	for name, document := range map[string]string{
 		"another publisher": strings.Replace(profile, `"northstar"`, `"impostor"`, 1),
 		"not public":        strings.Replace(profile, `"public"`, `"private"`, 1),
@@ -277,5 +330,78 @@ func TestApplicationInstallDeploysAProfile(t *testing.T) {
 		if refused == nil || len(installWrites(refusedServer)) != 0 {
 			t.Errorf("%s: %v", name, refused)
 		}
+	}
+}
+
+func TestApplicationInstallShowsWhatReachesPastTheStack(t *testing.T) {
+	t.Setenv("ORBIT_API_KEY", installTestSecret)
+	useInstallManifest(t, installTestStack, installTestManifest+`---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: "orbit\e[2J"}
+roleRef: {kind: ClusterRole, name: cluster-admin}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: orbit, namespace: northstar}
+spec: {dnsNames: ["${{ ankra.team_domain }}"]}
+`)
+	server := newInstallServer(t)
+	_, stderr, runError := runInstall(t, "n\n", true, "--secret-env", "API_KEY=ORBIT_API_KEY")
+	if exitCodeFor(runError) != exitCancelled || len(installWrites(server)) != 0 {
+		t.Fatal(runError)
+	}
+	for _, wanted := range []string{
+		"apply to the WHOLE CLUSTER, not only to this stack:\n    ClusterRoleBinding orbit\\x1b[2J, which gives ClusterRole cluster-admin (permissions in every namespace)\n",
+		"may apply to the whole cluster:\n    Certificate northstar/orbit\n", "its value is filled in:\n    team_domain\n"} {
+		if !strings.Contains(stderr, wanted) {
+			t.Fatalf("missing %q in:\n%s", wanted, stderr)
+		}
+	}
+	if strings.Contains(stderr, "\x1b") {
+		t.Fatal("a control character reached the terminal")
+	}
+}
+
+func TestApplicationInstallRefusesAManifestItCannotRead(t *testing.T) {
+	t.Setenv("ORBIT_API_KEY", installTestSecret)
+	useInstallManifest(t, installTestStack, installTestManifest+"---\nkind: [")
+	server := newInstallServer(t)
+	_, _, runError := runInstall(t, "", false, "--secret-env", "API_KEY=ORBIT_API_KEY", "--yes")
+	if exitCodeFor(runError) != exitBlocked || !strings.Contains(runError.Error(), "nothing was deployed") || len(installWrites(server)) != 0 {
+		t.Fatalf("%v %v", runError, installWrites(server))
+	}
+}
+
+func TestApplicationInstallShowsThePlanBeforeItAsksForASecret(t *testing.T) {
+	useInstallRepository(t, strings.Replace(installTestStack, "label: Model API key", `label: "Model\e[2J key"`, 1))
+	server := newInstallServer(t)
+	previousPrompt := maskedSecretPrompt
+	t.Cleanup(func() { maskedSecretPrompt = previousPrompt })
+	command := newApplicationInstallCommand()
+	command.SilenceErrors, command.SilenceUsage = true, true
+	previousInteractive := promptIsInteractive
+	promptIsInteractive = func(io.Reader) bool { return true }
+	t.Cleanup(func() { promptIsInteractive = previousInteractive })
+	stderr, asked := new(bytes.Buffer), []string{}
+	maskedSecretPrompt = func(label string) (string, error) {
+		asked = append(asked, label)
+		if shown := stderr.String(); !strings.Contains(shown, installTestCommit) || !strings.Contains(shown, "Deployment northstar/orbit") || !strings.Contains(shown, "API_KEY: you are asked for it next") {
+			t.Fatalf("asked for a secret after showing only:\n%s", shown)
+		}
+		return installTestSecret, nil
+	}
+	command.SetOut(io.Discard)
+	command.SetErr(stderr)
+	command.SetIn(strings.NewReader("y\n"))
+	command.SetArgs([]string{"northstar/orbit"})
+	if runError := command.Execute(); runError != nil {
+		t.Fatal(runError)
+	}
+	if len(asked) != 1 || asked[0] != `Model\x1b[2J key` {
+		t.Fatalf("asked %q", asked)
+	}
+	if slots := installWrites(server)["POST /api/v1/org/secret-slots"]; len(slots) != 2 || slots[0]["value"] != installTestSecret {
+		t.Fatalf("stored %v", slots)
 	}
 }
