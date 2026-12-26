@@ -3,19 +3,24 @@ package cmd
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ankra/internal/client"
 )
 
 const (
-	clusterGroupsPath    = "/api/v1/org/organisation/cluster-groups"
-	clusterGroupListing  = `{"groups":[{"id":"g1","name":"Payments","slug":"payments","description":"","membership_mode":"static"},{"id":"g2","name":"EU","slug":"eu","description":"","membership_mode":"dynamic","selector":{"region":"eu","environment":"production"}}]}`
-	accessRevokeAllPath  = "/api/v1/clusters/" + testClusterID + "/access/revoke-all"
-	heldUpdatesPath      = "/api/v1/org/clusters/" + testClusterID + "/held-platform-updates"
-	creationEstimatePath = "/api/v1/clusters/creation-estimate"
+	clusterGroupsPath          = "/api/v1/org/organisation/cluster-groups"
+	clusterGroupListing        = `{"groups":[{"id":"g1","name":"Payments","slug":"payments","description":"","membership_mode":"static"},{"id":"g2","name":"EU","slug":"eu","description":"","membership_mode":"dynamic","selector":{"region":"eu","environment":"production"}}]}`
+	accessRevokeAllPath        = "/api/v1/clusters/" + testClusterID + "/access/revoke-all"
+	heldUpdatesPath            = "/api/v1/org/clusters/" + testClusterID + "/held-platform-updates"
+	revokeAllOrganisationsPath = "/api/v1/org/organisation"
+	revokeAllOrganisations     = `[{"organisation_id":"org-acme","name":"Acme"},{"organisation_id":"org-other","name":"Other"}]`
+	revokeAllClusterListing    = `{"result":[{"id":"` + testClusterID + `","name":"demo","kind":"hetzner","organisation_id":"org-acme"}],"pagination":{"total_pages":1,"page":1,"page_size":1}}`
+	creationEstimatePath       = "/api/v1/clusters/creation-estimate"
 )
 
 func requireParityExitCode(t *testing.T, runError error, expected int) {
@@ -140,12 +145,14 @@ func TestClusterGroupChangesAskFirst(t *testing.T) {
 
 func TestAccessRevokeAllConfirmsAndReports(t *testing.T) {
 	recorder := newClusterParityServer(t, map[string]string{
-		"POST " + accessRevokeAllPath: `{"revoked_tokens":4,"deleted_grants":2,"retained_role_grants":1,"retained_role_grants_reason":"the role would re-create it"}`,
+		"GET /api/v1/clusters":              revokeAllClusterListing,
+		"GET " + revokeAllOrganisationsPath: revokeAllOrganisations,
+		"POST " + accessRevokeAllPath:       `{"revoked_tokens":4,"deleted_grants":2,"retained_role_grants":1,"retained_role_grants_reason":"the role would re-create it"}`,
 	})
 	promptsAnswerNo(t)
 	_, stderr, runError := runClusterParityCommand(t, "cluster", "access", "revoke-all")
 	requireParityExitCode(t, runError, exitCancelled)
-	assertContainsAll(t, stderr, []string{"test-cluster", "every access grant made by hand", "[y/N]"})
+	assertContainsAll(t, stderr, []string{"cluster 'demo'", `organisation "Acme" (org-acme)`, "every access grant made by hand", "[y/N]"})
 	for _, request := range recorder.seen() {
 		if request.path == accessRevokeAllPath {
 			t.Fatal("a declined revoke-all must not be sent")
@@ -176,6 +183,59 @@ func TestAccessRevokeAllConfirmsAndReports(t *testing.T) {
 	recorder.statuses["POST "+accessRevokeAllPath] = http.StatusForbidden
 	_, _, runError = runClusterParityCommand(t, "cluster", "access", "revoke-all", "--yes")
 	requireParityExitCode(t, runError, exitForbidden)
+	if strings.Contains(runError.Error(), "partly revoked") {
+		t.Fatalf("a refusal revoked nothing: %v", runError)
+	}
+
+	recorder.responses["POST "+accessRevokeAllPath] = `{"detail":"Internal server error"}`
+	recorder.statuses["POST "+accessRevokeAllPath] = http.StatusInternalServerError
+	_, _, runError = runClusterParityCommand(t, "cluster", "access", "revoke-all", "--yes")
+	if runError == nil {
+		t.Fatal("a failed revoke-all must fail the command")
+	}
+	assertContainsAll(t, runError.Error(), []string{"may be partly revoked", "again is safe"})
+}
+
+func TestAccessRevokeAllNeverFollowsTheClusterToAnotherOrganisation(t *testing.T) {
+	var mutex sync.Mutex
+	revocations := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		answer := `{"result":[],"pagination":{"total_pages":0,"page":1,"page_size":1}}`
+		switch request.URL.Path {
+		case accessRevokeAllPath:
+			mutex.Lock()
+			revocations++
+			mutex.Unlock()
+			answer = `{"revoked_tokens":1,"deleted_grants":1,"retained_role_grants":0}`
+		case revokeAllOrganisationsPath:
+			answer = revokeAllOrganisations
+		case "/api/v1/clusters":
+			if request.Header.Get("X-Ankra-Organisation-Id") == "org-acme" {
+				answer = revokeAllClusterListing
+			}
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+			answer = `{"detail":"Not Found"}`
+		}
+		_, _ = writer.Write([]byte(answer))
+	}))
+	t.Cleanup(server.Close)
+	writeSelectedClusterJSON(t)
+	platform := client.New("test-token", server.URL)
+	platform.SetOrganisationOverride("org-other")
+	setMockClient(t, platform)
+
+	for _, arguments := range [][]string{{}, {"--cluster", testClusterID}} {
+		_, _, runError := runClusterParityCommand(t, append([]string{"cluster", "access", "revoke-all", "--yes"}, arguments...)...)
+		requireParityExitCode(t, runError, exitNotFound)
+		assertContainsAll(t, runError.Error(), []string{`belongs to "Acme" (org-acme)`, "ankra --org org-acme"})
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	if revocations != 0 {
+		t.Fatalf("revoke-all reached another organisation %d times", revocations)
+	}
 }
 
 func TestHeldUpdatesList(t *testing.T) {
@@ -195,8 +255,13 @@ func TestHeldUpdatesList(t *testing.T) {
 	}
 	recorder.responses["GET "+heldUpdatesPath] = `{"items":[],"total":0,"page":1,"page_size":25,"total_pages":0}`
 	stdout, _, runError = runClusterParityCommand(t, "cluster", "held-updates", "list")
-	if runError != nil || !strings.Contains(stdout, "No platform add-on update waits") {
+	if runError != nil || !strings.Contains(stdout, "is shown to you") {
 		t.Fatalf("an empty list must say so: %v %q", runError, stdout)
+	}
+	recorder.responses["GET "+heldUpdatesPath] = `{"items":[],"total":3,"page":9,"page_size":25,"total_pages":1}`
+	stdout, _, runError = runClusterParityCommand(t, "cluster", "held-updates", "list", "--page", "9")
+	if runError != nil || !strings.Contains(stdout, "Page 9 is past the end: 3 notifications wait") {
+		t.Fatalf("a page past the end must not say none wait: %v %q", runError, stdout)
 	}
 	_, _, runError = runClusterParityCommand(t, "cluster", "held-updates", "list", "--page", "0")
 	requireParityExitCode(t, runError, exitUsage)

@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +22,13 @@ A grant that comes from a member's organisation role is kept, because the role
 would give it back; the command says how many there are and why. Those members
 can get a new token. Change the member's role, or the role's Kubernetes access,
 to end that.
+
+The cluster has to be in the organisation the command is scoped to. A cluster of
+another organisation, such as one selected before 'ankra org switch', is refused:
+pass --org to name that organisation.
+
+When the command fails part way, some access may already have ended. Running it
+again is safe and ends what is left.
 
 It asks first and exits 4 when you decline. The deleted grants are not restored:
 grant access again with 'ankra cluster access grant'. Needs an organisation
@@ -42,22 +51,20 @@ func runClusterAccessRevokeAll(command *cobra.Command) error {
 	if formatError != nil {
 		return formatError
 	}
-	clusterReference, _ := command.Flags().GetString("cluster")
-	clusterID, _, resolveError := resolveGatewayClusterID(clusterReference, command.ErrOrStderr())
+	cluster, resolveError := resolveClusterInScopedOrganisation(command)
 	if resolveError != nil {
 		return resolveError
 	}
-	clusterName := kubeTokenClusterReference(clusterReference, clusterID)
 	if confirmError := confirmOrganisationChange(command, fmt.Sprintf(
-		"This ends every kubectl token for cluster '%s' and deletes every access grant made by hand, yours included. The grants are not restored.",
-		clusterName)); confirmError != nil {
+		"This ends every kubectl token for cluster '%s' in %s and deletes every access grant made by hand, yours included. The grants are not restored.",
+		cluster.Name, clusterOrganisationPhrase(cluster))); confirmError != nil {
 		return confirmError
 	}
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
-	revocation, revokeError := apiClient.RevokeAllClusterAccess(ctx, clusterID)
+	revocation, revokeError := apiClient.RevokeAllClusterAccess(ctx, cluster.ID)
 	if revokeError != nil {
-		return clusterSettingRouteError("revoking all access", client.ClusterListItem{ID: clusterID, Name: clusterName}, revokeError)
+		return revokeAllAccessError(cluster, revokeError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, revocation)
@@ -72,6 +79,21 @@ func runClusterAccessRevokeAll(command *cobra.Command) error {
 		_, _ = fmt.Fprintf(out, "Why they are kept: %s\n", *revocation.RetainedRoleGrantsReason)
 	}
 	return nil
+}
+
+// revokeAllAccessError words a revoke-all that did not succeed. The platform
+// ends the tokens before it deletes the grants, so anything but a refusal may
+// have ended some access already.
+func revokeAllAccessError(cluster client.ClusterListItem, revokeError error) error {
+	routeError := clusterSettingRouteError("revoking all access", cluster, revokeError)
+	var unexpected *client.UnexpectedResponseError
+	if errors.As(revokeError, &unexpected) && unexpected.StatusCode < http.StatusInternalServerError {
+		return routeError
+	}
+	if code := exitCodeFor(revokeError); code == exitForbidden || code == exitNotFound || code == exitAuth {
+		return routeError
+	}
+	return fmt.Errorf("%w\nAccess may be partly revoked: do not count on it having ended. Running the command again is safe and ends what is left", routeError)
 }
 
 func init() {

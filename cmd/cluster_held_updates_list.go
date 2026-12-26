@@ -17,7 +17,8 @@ func newClusterHeldUpdatesListCommand() *cobra.Command {
 		Long: `List the notifications about platform add-on updates that wait on the cluster.
 Each shows its id and fingerprint, which 'ankra cluster held-updates take' asks
 for, and every update in it: the add-on, the version that runs, the version
-Ankra has, and why it waits.
+Ankra has, and why it waits. It is your own notification feed: a notification you
+dismissed or muted is left out, although its updates still wait.
 
 -o json prints the platform's answer as it is.`,
 		Example: `  ankra cluster held-updates list
@@ -58,7 +59,13 @@ func runClusterHeldUpdatesList(command *cobra.Command) error {
 	}
 	out := command.OutOrStdout()
 	if len(updates.Items) == 0 {
-		_, _ = fmt.Fprintf(out, "No platform add-on update waits on cluster '%s'.\n", cluster.Name)
+		if updates.Total > 0 {
+			_, _ = fmt.Fprintf(out, "Page %d is past the end: %d %s on cluster '%s', on %d %s.\n",
+				page, updates.Total, pluralise(updates.Total, "notification waits", "notifications wait"), cluster.Name,
+				updates.TotalPages, pluralise(updates.TotalPages, "page", "pages"))
+			return nil
+		}
+		_, _ = fmt.Fprintf(out, "No waiting platform add-on update is shown to you on cluster '%s'. Notifications you dismissed or muted are left out.\n", cluster.Name)
 		return nil
 	}
 	for _, notice := range updates.Items {
