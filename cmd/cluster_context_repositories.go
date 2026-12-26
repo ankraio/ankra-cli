@@ -13,6 +13,8 @@ import (
 
 const contextRepositoryNoteCellLength = 60
 
+const contextRepositoriesCheck = "ankra cluster context-repos list"
+
 func newClusterContextRepositoriesCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:     "context-repos",
@@ -111,8 +113,11 @@ func newClusterContextRepositoriesAddCommand() *cobra.Command {
 				Branch:   changedTextFlag(command, "branch"),
 				Note:     changedTextFlag(command, "note"),
 			})
+			if addError == nil && repository.ID == "" {
+				addError = errSettingAnswerIncomplete
+			}
 			if addError != nil {
-				return clusterSettingRouteError("adding a context repository", cluster, addError)
+				return clusterSettingWriteError("adding a context repository", contextRepositoriesCheck, cluster, addError)
 			}
 			if format != outputDefault {
 				return encodeStructured(command.OutOrStdout(), format, repository)
@@ -160,8 +165,11 @@ repository's default branch.`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			repository, updateError := apiClient.UpdateClusterContextRepository(ctx, cluster.ID, arguments[0], change)
+			if updateError == nil && repository.ID == "" {
+				updateError = errSettingAnswerIncomplete
+			}
 			if updateError != nil {
-				return clusterSettingRouteError("changing a context repository", cluster, updateError)
+				return clusterSettingWriteError("changing a context repository", contextRepositoriesCheck, cluster, updateError)
 			}
 			if format != outputDefault {
 				return encodeStructured(command.OutOrStdout(), format, repository)
@@ -195,7 +203,7 @@ func newClusterContextRepositoriesRemoveCommand() *cobra.Command {
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			if removeError := apiClient.RemoveClusterContextRepository(ctx, cluster.ID, arguments[0]); removeError != nil {
-				return clusterSettingRouteError("removing a context repository", cluster, removeError)
+				return clusterSettingWriteError("removing a context repository", contextRepositoriesCheck, cluster, removeError)
 			}
 			_, _ = fmt.Fprintf(command.OutOrStdout(), "Ankra AI no longer reads repository %s for cluster '%s'.\n", arguments[0], cluster.Name)
 			return nil

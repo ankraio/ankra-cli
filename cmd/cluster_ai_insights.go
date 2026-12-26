@@ -195,14 +195,17 @@ func runClusterAIInsightsSet(command *cobra.Command) error {
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	settings, setError := apiClient.UpdateClusterAIInsights(ctx, cluster.ID, update)
+	if setError == nil && settings.Enabled == nil {
+		setError = errSettingAnswerIncomplete
+	}
 	if setError != nil {
-		return clusterSettingRouteError("changing AI insights", cluster, setError)
+		return clusterSettingWriteError("changing AI insights", "", cluster, setError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, settings)
 	}
 	out := command.OutOrStdout()
-	_, _ = fmt.Fprintf(out, "AI insights of cluster '%s': %s\n", cluster.Name, controlPlaneHealLabel(settings.Enabled))
+	_, _ = fmt.Fprintf(out, "AI insights of cluster '%s': %s\n", cluster.Name, controlPlaneHealLabel(*settings.Enabled))
 	if settings.PausedUntil != nil {
 		_, _ = fmt.Fprintf(out, "Paused until: %s\n", *settings.PausedUntil)
 	}

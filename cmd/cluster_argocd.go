@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
@@ -105,8 +106,11 @@ Needs permission to change the cluster (clusters.write).`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			scan, scanError := apiClient.StartArgocdScan(ctx, cluster.ID)
+			if scanError == nil && scan.ExecutionID == "" && !scan.Sandbox {
+				scanError = errSettingAnswerIncomplete
+			}
 			if scanError != nil {
-				return clusterSettingRouteError("scanning for ArgoCD applications", cluster, scanError)
+				return clusterSettingWriteError("scanning for ArgoCD applications", "ankra cluster argocd preflight", cluster, scanError)
 			}
 			if format != outputDefault {
 				return encodeStructured(command.OutOrStdout(), format, scan)
@@ -194,8 +198,11 @@ func runSetDefaultDeploymentEngine(command *cobra.Command, engine string) error 
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	stored, setError := apiClient.SetClusterDeploymentEngine(ctx, cluster.ID, engine)
+	if setError == nil && stored.DefaultDeploymentEngine == "" {
+		setError = errSettingAnswerIncomplete
+	}
 	if setError != nil {
-		return argocdWriteError("changing the default deployment engine", cluster, setError)
+		return argocdWriteError("changing the default deployment engine", "", cluster, setError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, stored)
@@ -246,8 +253,11 @@ func runArgocdDecommission(command *cobra.Command) error {
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	decommission, decommissionError := apiClient.DecommissionArgocd(ctx, cluster.ID, allowWarnings)
+	if decommissionError == nil && decommission.ExecutionID == "" && !decommission.AlreadyDecommissioned {
+		decommissionError = errSettingAnswerIncomplete
+	}
 	if decommissionError != nil {
-		return argocdWriteError("moving off ArgoCD", cluster, decommissionError)
+		return argocdWriteError("moving off ArgoCD", "ankra cluster operations list", cluster, decommissionError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, decommission)
@@ -272,6 +282,9 @@ func readArgocdPreflight(command *cobra.Command, cluster client.ClusterListItem)
 	preflight, readError := apiClient.GetArgocdPreflight(ctx, cluster.ID)
 	if readError != nil {
 		return nil, clusterSettingRouteError("reading the ArgoCD preflight", cluster, readError)
+	}
+	if preflight.AddonsOnArgocd == nil || preflight.Blockers == nil || preflight.Warnings == nil {
+		return nil, fmt.Errorf("reading the ArgoCD preflight for cluster '%s': the answer does not say what runs on ArgoCD or what blocks a move", cluster.Name)
 	}
 	return preflight, nil
 }
@@ -325,6 +338,9 @@ func scanAndReadArgocdPreflight(command *cobra.Command, cluster client.ClusterLi
 func startArgocdScanWhenFree(command *cobra.Command, cluster client.ClusterListItem, waitForNextTry func() error) (*client.ArgocdScan, error) {
 	for {
 		scan, scanError := startArgocdScan(command, cluster)
+		if scanError == nil && scan.ExecutionID == "" && !scan.Sandbox {
+			return nil, fmt.Errorf("scanning cluster '%s': the platform did not say which scan it started; no add-on was moved", cluster.Name)
+		}
 		if scanError == nil {
 			return scan, nil
 		}
@@ -371,12 +387,12 @@ func argocdScanSettled(preflight *client.ArgocdPreflight, scanExecutionID string
 
 // argocdWriteError keeps the platform's own reasons for a refused move and
 // exits with the preflight-blocked code, like the local check does.
-func argocdWriteError(operation string, cluster client.ClusterListItem, writeError error) error {
+func argocdWriteError(operation string, check string, cluster client.ClusterListItem, writeError error) error {
 	var refused *client.ArgocdRefusedError
 	if errors.As(writeError, &refused) {
 		return withExitCode(exitBlocked, fmt.Errorf("%s for cluster '%s' was refused, nothing was changed: %w", operation, cluster.Name, refused))
 	}
-	return clusterSettingRouteError(operation, cluster, writeError)
+	return clusterSettingWriteError(operation, check, cluster, writeError)
 }
 
 func printArgocdPreflight(out io.Writer, cluster client.ClusterListItem, preflight *client.ArgocdPreflight) {
@@ -390,8 +406,13 @@ func printArgocdPreflight(out io.Writer, cluster client.ClusterListItem, preflig
 		}
 		renderRoundedTable(out, table.Row{"Add-on", "Namespace", "Chart version", "Can move"}, rows)
 	}
-	if preflight.ForeignApplicationCount == nil {
+	isScanCutOff := slices.ContainsFunc(preflight.Blockers, func(blocker client.ArgocdPreflightBlocker) bool { return blocker.Kind == "scan_truncated" })
+	if preflight.ForeignApplicationCount == nil && preflight.LastScanExecution != nil {
+		_, _ = fmt.Fprintf(out, "ArgoCD applications Ankra did not create: not known; the last scan is %s\n", preflight.LastScanExecution.Status)
+	} else if preflight.ForeignApplicationCount == nil {
 		_, _ = fmt.Fprintln(out, "ArgoCD applications Ankra did not create: not scanned yet (run 'ankra cluster argocd scan')")
+	} else if isScanCutOff {
+		_, _ = fmt.Fprintf(out, "ArgoCD applications Ankra did not create: at least %d; the scan was cut off\n", *preflight.ForeignApplicationCount)
 	} else {
 		_, _ = fmt.Fprintf(out, "ArgoCD applications Ankra did not create: %d\n", *preflight.ForeignApplicationCount)
 	}

@@ -422,3 +422,83 @@ func TestClusterContextRepositories(t *testing.T) {
 		t.Fatalf("an empty list must say so: %v %q", runError, stdout)
 	}
 }
+
+func TestClusterSettingWritesWithoutAReadableAnswerAreNotFailures(t *testing.T) {
+	fastArgocdScanPolling(t)
+	repositories := clusterSettingsPrefix + "/context-repos"
+	const listed = "Check with 'ankra cluster "
+	for _, scenario := range []struct {
+		route     string
+		check     string
+		arguments []string
+	}{
+		{"PATCH " + clusterSettingsPrefix + "/labels", listed + "label list", []string{"label", "set", "tier=gold"}},
+		{"PATCH " + importedClusterPrefix + "/archive", listed + "list'", []string{"archive", "--yes"}},
+		{"PATCH " + importedClusterPrefix + "/ai-insights/settings", "Setting it again is safe", []string{"ai-insights", "set", "--resume"}},
+		{"PUT " + importedClusterPrefix + "/default-deployment-engine", "Setting it again is safe", []string{"argocd", "set-default-engine", "ankra_native", "--yes"}},
+		{"POST " + argocdDecommissionPath, listed + "operations list", []string{"argocd", "decommission", "--yes"}},
+		{"POST " + argocdScanPath, listed + "argocd preflight", []string{"argocd", "scan"}},
+		{"POST " + repositories, listed + "context-repos list", []string{"context-repos", "add", "acme/payments"}},
+		{"PATCH " + repositories + "/" + contextRepositoryID, listed + "context-repos list", []string{"context-repos", "update", contextRepositoryID, "--note", "n"}},
+	} {
+		for _, answer := range []string{"", `{}`} {
+			recorder := newClusterParityServer(t, map[string]string{
+				"GET /api/v1/clusters":         archiveClusterListing,
+				"GET /api/v1/org/organisation": `[{"organisation_id":"org-acme","name":"Acme"}]`,
+				"POST " + argocdScanPath:       `{"execution_id":"scan-1"}`,
+				"GET " + argocdPreflightPath:   argocdPreflightAnswer(`[]`, `[]`, "success"),
+			})
+			recorder.responses[scenario.route] = answer
+			stdout, _, runError := runClusterParityCommand(t, append([]string{"cluster"}, scenario.arguments...)...)
+			requireExitCode(t, runError, exitError)
+			assertContainsAll(t, runError.Error(), []string{"may or may not have been done", scenario.check})
+			if stdout != "" {
+				t.Fatalf("%v printed a result: %s", scenario.arguments, stdout)
+			}
+		}
+	}
+
+	recorder := newClusterParityServer(t, map[string]string{"DELETE " + repositories + "/" + contextRepositoryID: `<html>`})
+	recorder.statuses["DELETE "+repositories+"/"+contextRepositoryID] = http.StatusBadGateway
+	_, _, runError := runClusterParityCommand(t, "cluster", "context-repos", "remove", contextRepositoryID)
+	requireExitCode(t, runError, exitError)
+	assertContainsAll(t, runError.Error(), []string{"may or may not have been done", listed + "context-repos list"})
+}
+
+func TestArgocdPreflightReadInPartIsNotAnAllClear(t *testing.T) {
+	fastArgocdScanPolling(t)
+	recorder := newClusterParityServer(t, map[string]string{
+		"POST " + argocdScanPath:     `{"execution_id":"scan-1"}`,
+		"GET " + argocdPreflightPath: `{"foreign_application_count":0,"last_scan_execution":{"execution_id":"scan-1","status":"success"}}`,
+	})
+	stdout, _, runError := runClusterParityCommand(t, "cluster", "argocd", "preflight")
+	requireExitCode(t, runError, exitError)
+	if strings.Contains(stdout, "No add-on") {
+		t.Fatalf("a preflight without its lists read as all clear: %s", stdout)
+	}
+	for _, scan := range []string{`{"execution_id":"scan-1"}`, `{}`} {
+		recorder.responses["POST "+argocdScanPath] = scan
+		if scan == `{}` {
+			recorder.responses["GET "+argocdPreflightPath] = argocdPreflightAnswer(`[]`, `[]`, "success")
+		}
+		_, _, runError = runClusterParityCommand(t, "cluster", "argocd", "decommission", "--yes")
+		requireExitCode(t, runError, exitError)
+	}
+	for _, request := range recorder.seen() {
+		if request.path == argocdDecommissionPath {
+			t.Fatal("the move must not start on an answer that says nothing")
+		}
+	}
+
+	truncated := argocdPreflightAnswer(`[{"kind":"scan_truncated","message":"cut off"}]`, `[]`, "success")
+	recorder.responses["GET "+argocdPreflightPath] = truncated
+	stdout, _, runError = runClusterParityCommand(t, "cluster", "argocd", "preflight")
+	if runError != nil || !strings.Contains(stdout, "at least 0") {
+		t.Fatalf("a scan that was cut off read as complete: %v %s", runError, stdout)
+	}
+	recorder.responses["GET "+argocdPreflightPath] = strings.Replace(argocdPreflightAnswer(`[]`, `[]`, "failed"), `"foreign_application_count":0`, `"foreign_application_count":null`, 1)
+	stdout, _, runError = runClusterParityCommand(t, "cluster", "argocd", "preflight")
+	if runError != nil || !strings.Contains(stdout, "the last scan is failed") {
+		t.Fatalf("a failed scan read as none: %v %s", runError, stdout)
+	}
+}

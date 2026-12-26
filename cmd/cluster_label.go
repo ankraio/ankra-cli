@@ -119,8 +119,11 @@ func runClusterLabelChange(command *cobra.Command, change client.ClusterLabelsCh
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	labels, updateError := apiClient.UpdateClusterLabels(ctx, cluster.ID, change)
+	if updateError == nil && labels.Labels == nil {
+		updateError = errSettingAnswerIncomplete
+	}
 	if updateError != nil {
-		return clusterSettingRouteError("changing labels", cluster, updateError)
+		return clusterSettingWriteError("changing labels", "ankra cluster label list", cluster, updateError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, labels)

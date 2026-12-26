@@ -10,7 +10,7 @@ import (
 // ClusterAIInsightsSettings is the cluster's Ankra AI insights switch as the
 // write stored it, and how many open insights the write dismissed.
 type ClusterAIInsightsSettings struct {
-	Enabled         bool    `json:"ai_insights_enabled" yaml:"ai_insights_enabled"`
+	Enabled         *bool   `json:"ai_insights_enabled" yaml:"ai_insights_enabled"`
 	PausedUntil     *string `json:"ai_insights_paused_until" yaml:"ai_insights_paused_until"`
 	SettledInsights int     `json:"settled_insights" yaml:"settled_insights"`
 }

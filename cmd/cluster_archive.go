@@ -75,7 +75,14 @@ func runClusterArchive(command *cobra.Command, archived bool) error {
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	archive, archiveError := apiClient.SetClusterArchived(ctx, cluster.ID, archived)
+	if archiveError == nil && archived != (archive.ArchivedAt != nil) {
+		archiveError = errSettingAnswerIncomplete
+	}
 	if archiveError != nil {
+		// The default cluster list leaves an archived cluster out.
+		if unconfirmed := unconfirmedWrite(operation+" '"+cluster.Name+"'", "ankra cluster list", archiveError); unconfirmed != nil {
+			return unconfirmed
+		}
 		return clusterSettingRouteError(operation, cluster, archiveError)
 	}
 	if format != outputDefault {
