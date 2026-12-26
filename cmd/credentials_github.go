@@ -282,7 +282,7 @@ func newCredentialsGithubSyncCommand() *cobra.Command {
 		Short: "List a GitHub credential's repositories again",
 		Long: `Ask Ankra to list the credential's repositories again, for example after you gave
 the GitHub App access to a new one. It runs in the background;
-'ankra credentials repositories' shows the result.`,
+'ankra credentials list' shows how many it found.`,
 		Example: `  ankra credentials github sync acme-github`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -300,7 +300,7 @@ the GitHub App access to a new one. It runs in the background;
 			if syncError == nil && !started.Syncing {
 				syncError = errAnswerWithoutOutcome
 			}
-			if unconfirmed := unconfirmedWrite("syncing GitHub credential '"+credentialName+"'", "ankra credentials repositories "+credentialName, syncError); unconfirmed != nil {
+			if unconfirmed := unconfirmedWrite("syncing GitHub credential '"+credentialName+"'", "ankra credentials list", syncError); unconfirmed != nil {
 				return unconfirmed
 			}
 			if syncError != nil {

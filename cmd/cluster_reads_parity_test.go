@@ -408,7 +408,7 @@ func TestGithubCredentialSyncAndDelete(t *testing.T) {
 		stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "delete", githubCredentialID, "--yes")
 		requireUnknownOutcome(t, stdout, runError, "ankra credentials list")
 		stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "sync", "acme-github")
-		requireUnknownOutcome(t, stdout, runError, "ankra credentials repositories acme-github")
+		requireUnknownOutcome(t, stdout, runError, "ankra credentials list")
 	}
 	recorder.responses["DELETE "+deletePath] = `{"detail":"Cluster GitOps repositories still reference the credential"}`
 	recorder.statuses["DELETE "+deletePath] = http.StatusConflict
