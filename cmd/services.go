@@ -318,7 +318,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
-	reviewAndRuleHistoryAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
@@ -696,6 +696,7 @@ type APIClient interface {
 	GetSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
 	StartSecurityRemediations(ctx context.Context, findingID string) (json.RawMessage, error)
 	CancelSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
+	reviewAndRuleHistoryAPIClient
 	GetSecurityFindingRebuildPlan(ctx context.Context, findingID string) (json.RawMessage, error)
 	RebuildSecurityFinding(ctx context.Context, findingID string) (json.RawMessage, error)
 	ListSecurityCodeDispositions(ctx context.Context, options client.SecurityCodeDispositionsOptions) (json.RawMessage, error)
