@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,12 @@ const (
 	// after it ran the upgrade preflight.
 	upgradePlanRequestTimeout = 3 * time.Minute
 )
+
+// upgradePlanWaitingReasons are why a plan pauses without a step having
+// failed. A step that was held back is checked again before it starts.
+var upgradePlanWaitingReasons = []string{
+	"requested", "between_hops", "preflight_blocked", "version_guard", "window_too_short", "actor_lost_permission",
+}
 
 func newClusterUpgradePlanCommand() *cobra.Command {
 	command := &cobra.Command{
@@ -95,6 +102,18 @@ func upgradePlanError(errorOutput io.Writer, operation string, cluster client.Cl
 			"%s for cluster '%s': this Ankra platform does not offer upgrade plans to your organisation (it answered 404)", operation, cluster.Name))
 	}
 	return fmt.Errorf("%s for cluster '%s': %w", operation, cluster.Name, apiError)
+}
+
+// upgradePlanWriteError is upgradePlanError for a request that changes
+// something, whose outcome can be unknown. check is the command that shows it.
+func upgradePlanWriteError(errorOutput io.Writer, operation string, check string, cluster client.ClusterListItem, apiError error) error {
+	var refused *client.UpgradePlanRefusedError
+	if !errors.As(apiError, &refused) {
+		if unconfirmed := unconfirmedWrite(fmt.Sprintf("%s for cluster '%s'", operation, cluster.Name), check, apiError); unconfirmed != nil {
+			return unconfirmed
+		}
+	}
+	return upgradePlanError(errorOutput, operation, cluster, apiError)
 }
 
 func registerUpgradePlanStartFlags(command *cobra.Command) {
@@ -271,7 +290,7 @@ func runClusterUpgradePlanCreate(command *cobra.Command, arguments []string) err
 	defer cancelCreate()
 	plan, createError := apiClient.CreateUpgradePlan(createContext, cluster.Kind, cluster.ID, request)
 	if createError != nil {
-		return upgradePlanError(command.ErrOrStderr(), "creating the upgrade plan", cluster, createError)
+		return upgradePlanWriteError(command.ErrOrStderr(), "creating the upgrade plan", "ankra cluster upgrade plan list "+cluster.Name, cluster, createError)
 	}
 	return writeUpgradePlan(command, format, cluster, plan)
 }
@@ -366,7 +385,7 @@ func newClusterUpgradePlanGetCommand() *cobra.Command {
 		Short:   "Show an upgrade plan and where its steps are",
 		Example: `  ankra cluster upgrade plan get prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args:    cobra.ExactArgs(2),
-		RunE: upgradePlanRunner("reading the upgrade plan", func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
+		RunE: upgradePlanRunner("reading the upgrade plan", false, func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.GetUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
 		}, nil),
 	})
@@ -375,8 +394,9 @@ func newClusterUpgradePlanGetCommand() *cobra.Command {
 }
 
 // upgradePlanRunner is the body of a command on one plan. consequence, when
-// given, is confirmed first; an empty one asks nothing.
-func upgradePlanRunner(operation string,
+// given, is confirmed first; an empty one asks nothing. isChange says that the
+// command changes the plan, so its outcome can be unknown.
+func upgradePlanRunner(operation string, isChange bool,
 	run func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error),
 	consequence func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (string, error),
 ) func(command *cobra.Command, arguments []string) error {
@@ -409,6 +429,10 @@ func upgradePlanRunner(operation string,
 		defer cancel()
 		plan, planError := run(ctx, command, cluster, arguments[1])
 		if planError != nil {
+			if isChange {
+				return upgradePlanWriteError(command.ErrOrStderr(), operation,
+					fmt.Sprintf("ankra cluster upgrade plan get %s %s", cluster.Name, arguments[1]), cluster, planError)
+			}
 			return upgradePlanError(command.ErrOrStderr(), operation, cluster, planError)
 		}
 		return writeUpgradePlan(command, format, cluster, plan)
@@ -423,7 +447,7 @@ func newClusterUpgradePlanPauseCommand() *cobra.Command {
 'ankra cluster upgrade plan resume' lets it go on.`,
 		Example: `  ankra cluster upgrade plan pause prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args:    cobra.ExactArgs(2),
-		RunE: upgradePlanRunner("pausing the upgrade plan", func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
+		RunE: upgradePlanRunner("pausing the upgrade plan", true, func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.PauseUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
 		}, nil),
 	})
@@ -439,7 +463,8 @@ func resumeUpgradePlanRequest(command *cobra.Command) client.ResumeUpgradePlanRe
 }
 
 // resumeUpgradePlanConsequence says what a resume goes on in spite of. It is
-// empty for a plan that is only waiting, such as one a person paused.
+// empty for a plan that is only waiting, such as one a person paused. A reason
+// this CLI does not know is asked about, not taken for waiting.
 func resumeUpgradePlanConsequence(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (string, error) {
 	request := resumeUpgradePlanRequest(command)
 	plan, planError := apiClient.GetUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
@@ -458,6 +483,8 @@ func resumeUpgradePlanConsequence(ctx context.Context, command *cobra.Command, c
 		risks = append(risks, "starts the step that was rolled back again")
 	case reason == "rollback_failed":
 		risks = append(risks, "starts the step whose rollback failed again")
+	case reason != "" && !slices.Contains(upgradePlanWaitingReasons, reason):
+		risks = append(risks, fmt.Sprintf("goes on although the plan paused for a reason this CLI does not know (%s)", reason))
 	}
 	if request.ForceDrain {
 		risks = append(risks, "drains nodes past PodDisruptionBudgets")
@@ -489,7 +516,7 @@ without a question.`,
 		Example: `  ankra cluster upgrade plan resume prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e
   ankra cluster upgrade plan resume prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e --accept-failed-check`,
 		Args: cobra.ExactArgs(2),
-		RunE: upgradePlanRunner("resuming the upgrade plan", func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
+		RunE: upgradePlanRunner("resuming the upgrade plan", true, func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.ResumeUpgradePlan(ctx, cluster.Kind, cluster.ID, planID, resumeUpgradePlanRequest(command))
 		}, resumeUpgradePlanConsequence),
 	})
@@ -508,7 +535,7 @@ func newClusterUpgradePlanCancelCommand() *cobra.Command {
 nothing is rolled back: the cluster stays on the version it has reached.`,
 		Example: `  ankra cluster upgrade plan cancel prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args:    cobra.ExactArgs(2),
-		RunE: upgradePlanRunner("cancelling the upgrade plan", func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
+		RunE: upgradePlanRunner("cancelling the upgrade plan", true, func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.CancelUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
 		}, func(_ context.Context, _ *cobra.Command, cluster client.ClusterListItem, _ string) (string, error) {
 			return fmt.Sprintf("This ends the upgrade plan of cluster '%s'. A running step finishes, nothing is rolled back, and the plan cannot be resumed.", cluster.Name), nil

@@ -26,6 +26,8 @@ const (
 	bastionPrivateRouteHealthy       = "healthy"
 	bastionPrivateRouteConverged     = "converged"
 	bastionPrivateRouteAppliesAtBoot = "applies_at_boot"
+	bastionPrivateRouteNotConverged  = "not_converged"
+	bastionPrivateRouteRefused       = "refused"
 )
 
 var bastionHardenActions = []string{
@@ -140,7 +142,11 @@ func runBastionHarden(command *cobra.Command, kind string, clusterArgument strin
 				"no result for the bastion of cluster '%s' within %s; the change may still be running, see 'ankra cluster operations list --cluster %s': %w",
 				clusterArgument, timeout, clusterArgument, hardenError))
 		}
-		return fmt.Errorf("hardening the bastion of cluster '%s': %w", clusterArgument, hardenError)
+		action := fmt.Sprintf("hardening the bastion of cluster '%s'", clusterArgument)
+		if unconfirmed := unconfirmedWrite(action, "ankra cluster operations list --cluster "+clusterArgument, hardenError); unconfirmed != nil {
+			return unconfirmed
+		}
+		return fmt.Errorf("%s: %w", action, hardenError)
 	}
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, result); encodeError != nil {
@@ -214,7 +220,10 @@ func bastionPrivateRouteOutcome(out io.Writer, clusterArgument string, report *c
 		return nil
 	case bastionPrivateRouteAppliesAtBoot:
 		return withExitCode(exitError, fmt.Errorf("the repair is in place but not in effect until the bastion restarts: %s", report.Detail))
-	default:
+	case bastionPrivateRouteNotConverged, bastionPrivateRouteRefused:
 		return withExitCode(exitError, fmt.Errorf("the private default route is not repaired: %s", report.Detail))
+	default:
+		return withExitCode(exitError, fmt.Errorf(
+			"whether the private default route is repaired is not known: the run gave no verdict this CLI can read (%s). %s", orDash(outcome), report.Detail))
 	}
 }

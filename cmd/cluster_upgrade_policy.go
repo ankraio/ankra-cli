@@ -135,7 +135,7 @@ func runClusterUpgradePolicySet(command *cobra.Command, arguments []string) erro
 	}
 	policy, updateError := apiClient.UpdateKubernetesUpgradePolicy(ctx, cluster.Kind, cluster.ID, change)
 	if updateError != nil {
-		return upgradePlanError(command.ErrOrStderr(), "setting the upgrade policy", cluster, updateError)
+		return upgradePlanWriteError(command.ErrOrStderr(), "setting the upgrade policy", "ankra cluster upgrade policy get "+cluster.Name, cluster, updateError)
 	}
 	return writeUpgradePolicy(command, format, cluster, policy)
 }

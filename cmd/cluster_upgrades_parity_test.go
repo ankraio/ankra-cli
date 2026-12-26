@@ -254,9 +254,13 @@ func TestUpgradePlanResumePastAFailureAsks(t *testing.T) {
 	if _, _, runError := runUpgradesCommand(t, resume...); runError != nil {
 		t.Fatalf("a plan a person paused goes on without a question: %v", runError)
 	}
+	recorder.responses["GET "+planPath] = pausedPlan("a_reason_of_tomorrow")
+	_, _, runError := runUpgradesCommand(t, resume...)
+	requireUpgradesExit(t, runError, exitUsage)
+	assertContainsAll(t, runError.Error(), []string{"a reason this CLI does not know (a_reason_of_tomorrow)"})
 	recorder.responses["GET "+planPath] = `{"detail":"Upgrade plan not found"}`
 	recorder.statuses["GET "+planPath] = http.StatusNotFound
-	_, _, runError := runUpgradesCommand(t, resume...)
+	_, _, runError = runUpgradesCommand(t, resume...)
 	requireUpgradesExit(t, runError, exitNotFound)
 	if len(requestsTo(recorder, "POST", planPath+"/resume")) != 1 {
 		t.Fatal("a plan that could not be read must not be resumed")
@@ -467,7 +471,8 @@ func TestBastionRepairPrivateRoute(t *testing.T) {
 		"converged":       {"true", 0, "Repaired the private default route"},
 		"applies_at_boot": {"true", exitError, "until the bastion restarts"},
 		"not_converged":   {"true", exitError, "is not repaired"},
-		"unknown":         {"false", exitError, "is not repaired"},
+		"unknown":         {"false", exitError, "is not known"},
+		"":                {"false", exitError, "is not known"},
 	} {
 		t.Run(outcome, func(t *testing.T) {
 			recorder.responses["POST "+path] = `{"completed":true,"report":{"applied":` + scenario.isApplied + `,"private_route":{"outcome":"` + outcome + `"}}}`
@@ -501,6 +506,12 @@ func TestStacksMap(t *testing.T) {
 	if query := requestsTo(recorder, "GET", path)[0].query; query != "include_graph=false&namespace=shop&namespace=billing&stack=shop" {
 		t.Fatalf("unexpected query %q", query)
 	}
+	recorder.responses["GET "+path] = `{"namespaces":["shop"],"stacks":[],"not_read":[{"api_version":"apps/v1","kind":"Deployment","reason":"forbidden"}]}`
+	stdout, _, runError = runUpgradesCommand(t, "cluster", "stacks", "map", "--namespace", "shop")
+	if runError != nil {
+		t.Fatalf("map failed: %v", runError)
+	}
+	assertContainsAll(t, stdout, []string{"no Stack from what could be read", "there may be more"})
 	for _, flags := range [][]string{{}, {"--namespace", "shop", "--graph"}} {
 		_, _, runError = runUpgradesCommand(t, append([]string{"cluster", "stacks", "map"}, flags...)...)
 		requireUpgradesExit(t, runError, exitUsage)
@@ -574,4 +585,45 @@ func TestStacksCreateProfiles(t *testing.T) {
 	requireUpgradesExit(t, runError, exitError)
 	assertContainsAll(t, stdout, []string{"draft d1", "Stack cache: not written. The write stopped before it."})
 	assertContainsAll(t, runError.Error(), []string{"wrote 1 of 2"})
+
+	recorder.responses["POST "+profilesPath] = `{"profiles":[{"stack":"shop","outcome":"failed","failure":"Treat it as not written."}]}`
+	stdout, _, _ = runUpgradesCommand(t, append(create, "--yes", "--plan-digest", "sha256:one")...)
+	assertContainsAll(t, stdout, []string{"Stack shop: writing failed. Treat it as not written."})
+}
+
+func TestUpgradesWritesWithAnUnreadableAnswerAreNotFailures(t *testing.T) {
+	promptsNotInteractive(t)
+	planPath := upgradeParityPrefix + "/upgrade-plans/" + upgradeParityPlanID
+	stacksPath := "/api/v1/clusters/" + testClusterID + "/namespace-stack-"
+	recorder := newUpgradesPlatform(t, map[string]string{
+		"POST " + upgradeParityPrefix + "/upgrade-plans":     "",
+		"POST " + planPath + "/pause":                        "",
+		"POST " + planPath + "/resume":                       "",
+		"POST " + planPath + "/cancel":                       "",
+		"PUT " + upgradeParityPrefix + "/k8s-upgrade-policy": "",
+		"POST " + upgradeParityPrefix + "/bastion/harden":    "",
+		"POST " + stacksPath + "plan":                        `{"plan_digest":"sha256:one","ready":true,"stacks":[{"name":"shop"}]}`,
+		"POST " + stacksPath + "profiles":                    "",
+		"GET " + planPath:                                    "",
+	})
+	for _, scenario := range []struct {
+		arguments []string
+		check     string
+	}{
+		{[]string{"upgrade", "plan", "create", testClusterID, "v1.36.5", "--yes"}, "ankra cluster upgrade plan list"},
+		{[]string{"upgrade", "plan", "pause", testClusterID, upgradeParityPlanID}, "ankra cluster upgrade plan get"},
+		{[]string{"upgrade", "plan", "resume", testClusterID, upgradeParityPlanID, "--yes"}, "ankra cluster upgrade plan get"},
+		{[]string{"upgrade", "plan", "cancel", testClusterID, upgradeParityPlanID, "--yes"}, "ankra cluster upgrade plan get"},
+		{[]string{"upgrade", "policy", "set", testClusterID, "--default-window"}, "ankra cluster upgrade policy get"},
+		{[]string{"hetzner", "bastion", "harden", testClusterID, "--yes"}, "ankra cluster operations list"},
+		{[]string{"stacks", "create-profiles", "--namespace", "shop", "--yes", "--plan-digest", "sha256:one"}, "ankra stack-profiles drafts list"},
+	} {
+		_, _, runError := runUpgradesCommand(t, append([]string{"cluster"}, scenario.arguments...)...)
+		requireUpgradesExit(t, runError, exitError)
+		assertContainsAll(t, runError.Error(), []string{"may or may not have been done", scenario.check})
+	}
+	_, _, runError := runUpgradesCommand(t, "cluster", "upgrade", "plan", "get", testClusterID, upgradeParityPlanID)
+	if runError == nil || strings.Contains(runError.Error(), "may or may not") || len(requestsTo(recorder, "GET", planPath)) != 1 {
+		t.Fatalf("a read changes nothing, so its outcome is not in doubt: %v", runError)
+	}
 }

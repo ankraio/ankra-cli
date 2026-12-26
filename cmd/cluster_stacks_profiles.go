@@ -93,7 +93,11 @@ func printNamespaceStackMap(out io.Writer, clusterName string, relationshipMap *
 	_, _ = fmt.Fprintf(out, "Namespaces:  %s\n", strings.Join(relationshipMap.Namespaces, ", "))
 	_, _ = fmt.Fprintf(out, "Read:        %s, %s\n",
 		pluralCount(relationshipMap.Summary.Nodes, "object"), pluralCount(relationshipMap.Summary.Edges, "connection"))
-	if len(relationshipMap.Stacks) == 0 {
+	switch {
+	case len(relationshipMap.Stacks) > 0:
+	case len(relationshipMap.NotRead) > 0:
+		_, _ = fmt.Fprintln(out, "\nThe map suggests no Stack from what could be read. Not everything was, so there may be more; see \"Not read\" below.")
+	default:
 		_, _ = fmt.Fprintln(out, "\nThe map suggests no Stack. 'ankra cluster inventory' says who manages each object.")
 	}
 	for _, stack := range relationshipMap.Stacks {
@@ -237,6 +241,9 @@ func runClusterStacksCreateProfiles(command *cobra.Command, _ []string) error {
 		if errors.As(writeError, &refused) && refused.StatusCode == http.StatusConflict {
 			return withExitCode(exitBlocked, wrapped)
 		}
+		if unconfirmed := unconfirmedWrite("writing the stack profile drafts", "ankra stack-profiles drafts list", writeError); unconfirmed != nil {
+			return unconfirmed
+		}
 		return wrapped
 	}
 	rendered, renderError := renderStructured(command, written)
@@ -293,7 +300,9 @@ func printNamespaceStackProfiles(out io.Writer, written *client.NamespaceStackPr
 			}
 		case client.NamespaceStackProfileRefused:
 			_, _ = fmt.Fprintf(out, "Stack %s: refused. %s\n", profile.Stack, profile.Refusal)
-		case client.NamespaceStackProfileFailed, client.NamespaceStackProfileNotAttempted:
+		case client.NamespaceStackProfileFailed:
+			_, _ = fmt.Fprintf(out, "Stack %s: writing failed. %s\n", profile.Stack, profile.Failure)
+		case client.NamespaceStackProfileNotAttempted:
 			_, _ = fmt.Fprintf(out, "Stack %s: not written. %s\n", profile.Stack, profile.Failure)
 		default:
 			_, _ = fmt.Fprintf(out, "Stack %s: not known. The platform answered %q, which this version of the CLI does not know.\n", profile.Stack, profile.Outcome)
