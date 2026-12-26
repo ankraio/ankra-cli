@@ -21,6 +21,7 @@ const (
 	// ssoRequestTimeout covers the calls the platform answers only after it
 	// spoke to the identity provider or looked a DNS record up.
 	ssoRequestTimeout = time.Minute
+	ssoShowCommand    = "ankra org sso show"
 )
 
 func newOrgSSOCommand() *cobra.Command {
@@ -95,14 +96,28 @@ func requiresSSO(settings *client.OrganisationSSO) bool {
 	return settings.Connection != nil && settings.Connection.IsEnabled && settings.Connection.Enforcement == ssoEnforcementRequired
 }
 
-// changeOrganisationSSO sends a change and prints the settings it left.
+// ssoWriteError words a change that did not succeed, or whose outcome is not
+// known.
+func ssoWriteError(operation string, writeError error) error {
+	if unconfirmed := unconfirmedWrite(operation, ssoShowCommand, writeError); unconfirmed != nil {
+		return unconfirmed
+	}
+	return fmt.Errorf("%s: %w", operation, writeError)
+}
+
+// changeOrganisationSSO sends a change and prints the settings it left. Every
+// change leaves a connection, so settings without one do not show what
+// happened.
 func changeOrganisationSSO(command *cobra.Command, operation string, done string,
 	change func(ctx context.Context) (*client.OrganisationSSO, error)) error {
 	ctx, cancel := organisationSSOContext(command)
 	defer cancel()
 	settings, changeError := change(ctx)
+	if changeError == nil && settings.Connection == nil {
+		changeError = errors.New("the answer does not hold the settings")
+	}
 	if changeError != nil {
-		return fmt.Errorf("%s: %w", operation, changeError)
+		return ssoWriteError(operation, changeError)
 	}
 	if rendered, renderError := renderStructured(command, settings); rendered || renderError != nil {
 		return renderError
@@ -328,7 +343,14 @@ provider.`,
 			}
 			return changeOrganisationSSO(command, "verifying domain "+domain.Domain, fmt.Sprintf("Domain %s is verified.", domain.Domain),
 				func(ctx context.Context) (*client.OrganisationSSO, error) {
-					return apiClient.VerifyOrganisationSSODomain(ctx, organisation.OrganisationID, domain.ID)
+					verified, verifyError := apiClient.VerifyOrganisationSSODomain(ctx, organisation.OrganisationID, domain.ID)
+					if verifyError != nil {
+						return nil, verifyError
+					}
+					if current, findError := findSSODomain(organisation, verified, domain.ID); findError != nil || !current.IsVerified {
+						return nil, errors.New("the answer does not show the domain as verified")
+					}
+					return verified, nil
 				})
 		},
 	}
@@ -641,8 +663,14 @@ suspended stay suspended. It asks first.`,
 			ctx, cancel := organisationSSOContext(command)
 			defer cancel()
 			deletion, deleteError := apiClient.DeleteOrganisationSSO(ctx, organisation.OrganisationID)
+			if deleteError == nil && deletion.Success == nil {
+				deleteError = errors.New("the answer does not say whether it was removed")
+			}
 			if deleteError != nil {
-				return fmt.Errorf("removing single sign-on: %w", deleteError)
+				return ssoWriteError("removing single sign-on", deleteError)
+			}
+			if !*deletion.Success {
+				return withExitCode(exitError, fmt.Errorf("the platform did not remove single sign-on: %s", deletion.Message))
 			}
 			if rendered, renderError := renderStructured(command, deletion); rendered || renderError != nil {
 				return renderError

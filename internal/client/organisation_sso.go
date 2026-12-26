@@ -77,8 +77,9 @@ type OrganisationSSOPolicyChange struct {
 }
 
 // OrganisationSSODeletion is the platform's answer to a deleted connection.
+// Success is nil when the answer does not say.
 type OrganisationSSODeletion struct {
-	Success bool   `json:"success"`
+	Success *bool  `json:"success"`
 	Message string `json:"message"`
 }
 

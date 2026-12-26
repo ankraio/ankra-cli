@@ -32,7 +32,7 @@ func newSSOServer(t *testing.T, settings string) *organisationParityServer {
 		"PUT " + ssoPath: ssoSettings("optional"), "PATCH " + ssoPath: ssoSettings("optional"),
 		"DELETE " + ssoPath:                                       `{"success":true,"message":"Single sign-on was removed."}`,
 		"POST " + ssoPath + "/domains":                            ssoSettings("optional"),
-		"POST " + ssoPath + "/domains/" + ssoDomainID + "/verify": ssoSettings("optional"),
+		"POST " + ssoPath + "/domains/" + ssoDomainID + "/verify": strings.Replace(ssoSettings("optional"), `"is_verified":false`, `"is_verified":true`, 1),
 		"DELETE " + ssoPath + "/domains/" + ssoDomainID:           ssoSettings("optional"),
 		"PUT " + ssoPath + "/group-mappings":                      ssoSettings("optional"),
 		"GET /api/v1/org/organisation":                            `[{"organisation_id":"` + ssoOrganisationID + `","name":"Acme","user_current":true}]`,
@@ -241,6 +241,40 @@ func TestOrgSSOPolicyWarnsAndConfirms(t *testing.T) {
 	_, _, runError = runOrganisationParityCommand(t, "y\n", require...)
 	requireSSOExit(t, runError, exitError)
 	assertContainsAll(t, runError.Error(), []string{"successfully once before requiring it"})
+}
+
+func TestOrgSSOWritesWithoutAReadableAnswerAreNotFailures(t *testing.T) {
+	recorder := newSSOServer(t, ssoSettings("optional"))
+	verifyPath := ssoPath + "/domains/" + ssoDomainID + "/verify"
+	expectUnknown := func(arguments ...string) {
+		t.Helper()
+		stdout, _, runError := runOrganisationParityCommand(t, ssoSecret, append([]string{"org", "sso"}, arguments...)...)
+		requireSSOExit(t, runError, exitError)
+		assertContainsAll(t, runError.Error(), []string{"may or may not have been done", "ankra org sso show"})
+		if stdout != "" {
+			t.Errorf("%v printed a result: %q", arguments, stdout)
+		}
+	}
+	for _, answer := range []string{"", `{}`} {
+		for _, route := range []string{"PUT " + ssoPath, "PATCH " + ssoPath, "DELETE " + ssoPath, "POST " + ssoPath + "/domains",
+			"POST " + verifyPath, "DELETE " + ssoPath + "/domains/" + ssoDomainID, "PUT " + ssoPath + "/group-mappings"} {
+			recorder.responses[route] = answer
+		}
+		expectUnknown("configure", "--issuer", "https://idp.example.com", "--client-id", "ankra", "--client-secret-stdin", "--yes")
+		expectUnknown("policy", "--enabled", "on", "--yes")
+		expectUnknown("domain", "add", "example.org")
+		expectUnknown("domain", "verify", "example.com")
+		expectUnknown("domain", "remove", "example.com", "--yes")
+		expectUnknown("groups", "set", "--clear", "--yes")
+		expectUnknown("delete", "--yes")
+	}
+	recorder.responses["POST "+verifyPath] = ssoSettings("optional")
+	expectUnknown("domain", "verify", "example.com")
+
+	recorder.responses["DELETE "+ssoPath] = `{"success":false,"message":"It is in use."}`
+	_, _, runError := runOrganisationParityCommand(t, "", "org", "sso", "delete", "--yes")
+	requireSSOExit(t, runError, exitError)
+	assertContainsAll(t, runError.Error(), []string{"did not remove", "It is in use."})
 }
 
 func TestOrgSSODelete(t *testing.T) {
