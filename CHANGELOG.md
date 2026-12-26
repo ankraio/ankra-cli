@@ -21,6 +21,7 @@
 
 ### Changed
 
+- **`ankra pipeline definitions approve` says which run the approval started again.** Approving starts the newest run that waited for it on each branch and open pull request, and the command now prints which, or that one did not start; `-o json` carries them in `reran_runs`. The bundled skills no longer tell an assistant to push or run the pipeline by hand after an approval, and describe the message a run gives while it waits for one.
 - **The CLI no longer runs a plugin that every user of the machine can replace.** When an `ankra-<command>` executable, or the directory it is found in or links to, is writable by everyone, `ankra <command>` names the path and the `chmod` that fixes it and exits 1, and `ankra plugins` warns about it. Windows is not checked.
 - **`~/.ankra` is created readable by you alone.** Some commands created it, and the selected organisation in `organisation.json`, readable by other users of the machine when they ran first. Tokens were already in files only you can read. `organisation.json` is tightened the next time you select an organisation; a directory that already exists keeps its mode, and `chmod 700 ~/.ankra` tightens it.
 
