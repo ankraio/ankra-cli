@@ -4,6 +4,12 @@
 
 ### Added
 
+- **`ankra application env-values` manages the plain environment values an application's workloads read.** `list` shows them, shared or for one environment, `set` stores one from `--value` or stdin, `delete` removes a shared value or turns a key off in one environment, and `inherit` makes an environment use the shared value again. A value that looks like a secret is refused unless you pass `--confirm-plain`. A change reaches what is running when you apply it with `ankra application env-secrets apply`.
+- **`ankra application metrics-tabs` and `ankra cluster metrics tabs` arrange the tabs of a Metrics page.** `get` shows them, `set` and `reset` change the order for everyone, `set-own` adds dashboards only you see, and `set-last` chooses the tab your page opens on.
+- **`ankra application log-pattern-marks` marks a log pattern of one environment resolved or ignored**, lists the marks and takes them off again.
+- **`ankra application alerts` takes alerts on log lines, and shows what is firing.** `create` and `update` take `--metric log_lines` with the search in `--log-words`, `--log-level`, `--log-exclude`, `--log-exclude-level` and `--log-source`; `preview` says how often such an alert would have fired in the last 7 days; `firing` lists the alerts about the application that are firing now.
+- **`ankra application decisions` shows and answers what an application's setup waits for you to decide**, such as a risk to accept or a value only you know. A value is read from a masked prompt or `--value-stdin` and is never printed.
+- **`ankra cluster applications list` lists the applications deployed on a cluster**, with the namespace and environment of each.
 - **`ankra cluster label list|set|rm` shows and changes a cluster's labels.** `ankra cluster label set tier=gold team=payments` adds labels or changes their values and leaves the others alone; `rm` takes keys. Dynamic cluster groups select clusters by label, so a change can move the cluster into or out of a group. Needs `clusters.write` for the whole organisation.
 - **`ankra cluster archive` and `ankra cluster unarchive` take a cluster out of the default cluster lists and bring it back.** Nothing running on the cluster changes, but until you unarchive it its scheduled backups and the notices about missed backups stop, old restore points are not cleaned up, alerts on the state of the cluster stop, and service storage no longer grows by itself. `archive` says so and asks first, naming the cluster and its organisation; `--yes` skips the question. A cluster that is being created or deprovisioned is refused.
 - **`ankra cluster argocd preflight` shows what keeps a cluster on ArgoCD, and `ankra cluster argocd decommission` moves its add-ons to Ankra's deployment engine.** `decommission` scans the cluster for ArgoCD applications Ankra did not create, waits for the scan and prints the preflight. A blocker, or a warning you have not accepted with `--allow-warnings`, exits 8 with nothing changed; otherwise it asks before it starts, and `--yes` skips the question. There is no command that moves the add-ons back, and ArgoCD itself stays installed. `scan` runs the scan alone and `set-default-engine` chooses the engine new add-ons deploy with. The preflight needs a personal token without scopes that is not limited to a project.
@@ -22,6 +28,10 @@
 
 - **The CLI no longer runs a plugin that every user of the machine can replace.** When an `ankra-<command>` executable, or the directory it is found in or links to, is writable by everyone, `ankra <command>` names the path and the `chmod` that fixes it and exits 1, and `ankra plugins` warns about it. Windows is not checked.
 - **`~/.ankra` is created readable by you alone.** Some commands created it, and the selected organisation in `organisation.json`, readable by other users of the machine when they ran first. Tokens were already in files only you can read. `organisation.json` is tightened the next time you select an organisation; a directory that already exists keeps its mode, and `chmod 700 ~/.ankra` tightens it.
+
+### Fixed
+
+- **`ankra application alerts update` changes an alert on log lines without breaking it.** It used to send the alert back as a metric alert without its search.
 
 ## v0.124.1 - 2026-12-25
 

@@ -48,6 +48,7 @@ type APIClient interface {
 	GetZoneMove(ctx context.Context, sourceClusterID string) (*client.ZoneMove, error)
 	AdvanceZoneMove(ctx context.Context, sourceClusterID string, action client.ZoneMoveAction) (*client.ZoneMove, error)
 	SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string, reason string) (*client.ClusterEnvironmentResult, error)
+	clusterSettingsParityAPIClient
 	RenameCluster(ctx context.Context, clusterID string, newName string) (*client.ClusterRenameResult, error)
 	SetClusterDescription(ctx context.Context, clusterID string, description string) (*client.ClusterDescriptionResult, error)
 	RollToClusterResourceVersion(ctx context.Context, clusterID, versionID string) (*client.RollToClusterResourceVersionResult, error)
@@ -318,7 +319,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
-	clusterSettingsParityAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error

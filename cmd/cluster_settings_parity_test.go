@@ -18,13 +18,6 @@ const (
 	contextRepositoryID    = "0b7c4d11-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
 )
 
-func requireExitCode(t *testing.T, runError error, expected int) {
-	t.Helper()
-	if runError == nil || exitCodeFor(runError) != expected {
-		t.Fatalf("expected exit %d, got %v (exit %d)", expected, runError, exitCodeFor(runError))
-	}
-}
-
 func fastArgocdScanPolling(t *testing.T) {
 	t.Helper()
 	previous := argocdScanPollInterval
