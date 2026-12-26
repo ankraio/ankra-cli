@@ -344,7 +344,7 @@ roleRef: {kind: ClusterRole, name: cluster-admin}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata: {name: orbit, namespace: northstar}
-spec: {dnsNames: ["${{ ankra.team_domain }}"]}
+spec: {dnsNames: ["${{ ankra.cluster_domain }}"]}
 `)
 	server := newInstallServer(t)
 	_, stderr, runError := runInstall(t, "n\n", true, "--secret-env", "API_KEY=ORBIT_API_KEY")
@@ -353,7 +353,7 @@ spec: {dnsNames: ["${{ ankra.team_domain }}"]}
 	}
 	for _, wanted := range []string{
 		"apply to the WHOLE CLUSTER, not only to this stack:\n    ClusterRoleBinding orbit\\x1b[2J, which gives ClusterRole cluster-admin (permissions in every namespace)\n",
-		"may apply to the whole cluster:\n    Certificate northstar/orbit\n", "its value is filled in:\n    team_domain\n"} {
+		"may apply to the whole cluster:\n    Certificate northstar/orbit\n"} {
 		if !strings.Contains(stderr, wanted) {
 			t.Fatalf("missing %q in:\n%s", wanted, stderr)
 		}
@@ -363,13 +363,24 @@ spec: {dnsNames: ["${{ ankra.team_domain }}"]}
 	}
 }
 
-func TestApplicationInstallRefusesAManifestItCannotRead(t *testing.T) {
+func TestApplicationInstallRefusesWhatItCannotReadOrTheFileDoesNotDeclare(t *testing.T) {
 	t.Setenv("ORBIT_API_KEY", installTestSecret)
-	useInstallManifest(t, installTestStack, installTestManifest+"---\nkind: [")
+	for manifest, says := range map[string]string{
+		installTestManifest + "---\nkind: [":              "nothing was deployed",
+		installTestManifest + "# ${{ankra.team_token}}\n": "variables it does not declare: team_token. The repository's author has to declare",
+	} {
+		useInstallManifest(t, installTestStack, manifest)
+		server := newInstallServer(t)
+		_, _, runError := runInstall(t, "", false, "--secret-env", "API_KEY=ORBIT_API_KEY", "--yes")
+		if exitCodeFor(runError) != exitBlocked || !strings.Contains(runError.Error(), says) || len(installWrites(server)) != 0 {
+			t.Fatalf("%v %v", runError, installWrites(server))
+		}
+	}
+	useInstallRepository(t, installTestStack)
 	server := newInstallServer(t)
-	_, _, runError := runInstall(t, "", false, "--secret-env", "API_KEY=ORBIT_API_KEY", "--yes")
-	if exitCodeFor(runError) != exitBlocked || !strings.Contains(runError.Error(), "nothing was deployed") || len(installWrites(server)) != 0 {
-		t.Fatalf("%v %v", runError, installWrites(server))
+	_, _, runError := runInstall(t, "", false, "--secret-env", "API_KEY=ORBIT_API_KEY", "--yes", "--input", "REGION=${{ ankra.team_token }}")
+	if exitCodeFor(runError) != exitBlocked || len(installWrites(server)) != 0 {
+		t.Fatalf("an input's value: %v %v", runError, installWrites(server))
 	}
 }
 

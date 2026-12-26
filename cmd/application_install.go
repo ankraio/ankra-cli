@@ -46,9 +46,8 @@ under Applications afterwards. The file, and the manifests or the stack profile
 it names, are read at one commit. Before it asks for a secret or for your
 consent, the command shows that commit and every object the manifests create,
 with the images they run and what applies to the whole cluster. A manifest it
-cannot read is refused. Variables the manifests refer to and the file does not
-declare are listed too: a variable of your organisation or cluster with the same
-name fills them in.
+cannot read is refused, and so is a file that uses a variable it does not
+declare.
 
 The file can ask for inputs. Give one with --input NAME=value. A secret is
 never an argument: name a secret of your organisation with --secret
@@ -187,7 +186,7 @@ type deployFilePlan struct {
 	answers   deployFileAnswers
 	profile   string
 	// review is nil for a stack profile, whose content the platform holds.
-	review *deployfile.Review
+	review []deployfile.ManifestReview
 	// awaitedSecrets are the required secrets the person is still asked for.
 	awaitedSecrets []deployFileInput
 }
@@ -306,7 +305,7 @@ func planDeployFileInstall(command *cobra.Command, cluster client.ClusterListIte
 		if reviewError != nil {
 			return plan, withExitCode(exitBlocked, fmt.Errorf("%s at %s: %w; nothing was deployed", fetched.Repository, fetched.Commit[:12], reviewError))
 		}
-		plan.review = &review
+		plan.review = review
 	}
 	return plan, nil
 }
@@ -454,7 +453,7 @@ func printDeployFilePlan(out io.Writer, plan deployFilePlan) {
 			pagesTerminalText(plan.profile), file.Spec.Profile.ID, file.Spec.Profile.Version)
 	}
 	if plan.review != nil {
-		printDeployFileReview(out, *plan.review)
+		printDeployFileReview(out, plan.review)
 	}
 	for _, input := range plan.inputs {
 		_, _ = fmt.Fprintf(out, "  %s: %s\n", input.name, plan.shownAnswer(input))
@@ -463,9 +462,9 @@ func printDeployFilePlan(out io.Writer, plan deployFilePlan) {
 
 // printDeployFileReview lists what the manifests create, and once more what
 // reaches past the stack's own namespaces.
-func printDeployFileReview(out io.Writer, review deployfile.Review) {
+func printDeployFileReview(out io.Writer, review []deployfile.ManifestReview) {
 	clusterWide, unknownReach := []string{}, []string{}
-	for _, manifest := range review.Manifests {
+	for _, manifest := range review {
 		_, _ = fmt.Fprintf(out, "  Manifest %s creates:\n", manifest.Name)
 		for _, object := range manifest.Objects {
 			shown := object.Kind + " " + object.Name
@@ -500,7 +499,6 @@ func printDeployFileReview(out io.Writer, review deployfile.Review) {
 	}{
 		{"These apply to the WHOLE CLUSTER, not only to this stack", clusterWide},
 		{"These are custom kinds, which may apply to the whole cluster", unknownReach},
-		{"The file does not declare these variables. If your organisation or cluster has one of the same name, its value is filled in", review.Undeclared},
 	} {
 		if len(group.entries) == 0 {
 			continue

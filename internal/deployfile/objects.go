@@ -76,55 +76,93 @@ type ManifestReview struct {
 	Objects []Object
 }
 
-// Review is what a deploy file's manifests create once their variables are
-// filled in. Undeclared are the variables they refer to that the file does not
-// declare and the platform has no value for itself.
-type Review struct {
-	Manifests  []ManifestReview
-	Undeclared []string
+// UndeclaredError names the variables a deploy file refers to and does not
+// declare.
+type UndeclaredError struct {
+	Names []string
+}
+
+func (undeclared *UndeclaredError) Error() string {
+	return fmt.Sprintf("it uses variables it does not declare: %s. The repository's author has to declare each one in %s, under spec.inputs or spec.stack.variables",
+		strings.Join(undeclared.Names, ", "), Path)
 }
 
 // Review reads every manifest as the platform will apply it: with the stack's
 // variables filled in, since a value can add an object of its own. A manifest
-// that is not Kubernetes YAML then is refused.
-func (file *File) Review(stackName string, variables map[string]string) (Review, error) {
+// that is not Kubernetes YAML then is refused, and so is a file that uses a
+// variable it does not declare and that is not one of the platform's own.
+func (file *File) Review(stackName string, variables map[string]string) ([]ManifestReview, error) {
 	declared := map[string]string{stackNameVariable: stackName}
 	for name, value := range variables {
 		declared[name] = value
 	}
-	if expandError := expandVariables(declared); expandError != nil {
-		return Review{}, expandError
-	}
-	secrets := map[string]string{}
-	for _, input := range file.Spec.Inputs {
-		if input.Secret {
-			secrets[input.Name] = fmt.Sprintf(placeholderTemplate, input.Name)
+	undeclared := []string{}
+	note := func(name string) {
+		if !slices.Contains(undeclared, name) {
+			undeclared = append(undeclared, name)
 		}
 	}
-	var review Review
+	refuse := func(text string) {
+		for _, match := range anyReferencePattern.FindAllStringSubmatch(text, -1) {
+			if _, isDeclared := declared[match[1]]; !isDeclared && !slices.Contains(platformVariables, match[1]) {
+				note(match[1])
+			}
+		}
+		for _, standIn := range []string{"", placeholderOf("value")} {
+			for _, match := range anyReferencePattern.FindAllStringSubmatch(anyReferencePattern.ReplaceAllString(text, standIn), -1) {
+				note(match[1])
+			}
+		}
+	}
+	if expandError := expandVariables(declared); expandError != nil {
+		return nil, expandError
+	}
+	for _, value := range declared {
+		refuse(value)
+	}
+	secrets, emptySecrets := map[string]string{}, map[string]string{}
+	for _, input := range file.Spec.Inputs {
+		if input.Secret {
+			secrets[input.Name], emptySecrets[input.Name] = placeholderOf(input.Name), ""
+		}
+	}
+	texts := []string{}
 	for _, manifest := range file.Spec.Stack.Manifests {
 		text, fillError := fillVariables(WithSecretReferences(manifest.Text, secrets), declared)
 		if fillError != nil {
-			return Review{}, fmt.Errorf("the manifest %s: %w", manifest.Name, fillError)
+			return nil, fmt.Errorf("the manifest %s: %w", manifest.Name, fillError)
 		}
-		for _, match := range anyReferencePattern.FindAllStringSubmatch(text, -1) {
-			name := match[1]
-			if _, isDeclared := declared[name]; isDeclared {
-				return Review{}, fmt.Errorf("the manifest %s: the variable %s refers to other variables too many times over", manifest.Name, name)
-			}
-			if !slices.Contains(platformVariables, name) && !slices.Contains(review.Undeclared, name) {
-				review.Undeclared = append(review.Undeclared, name)
+		withoutSecrets, fillError := fillVariables(WithSecretReferences(manifest.Text, emptySecrets), declared)
+		if fillError != nil {
+			return nil, fmt.Errorf("the manifest %s: %w", manifest.Name, fillError)
+		}
+		refuse(text)
+		refuse(withoutSecrets)
+		texts = append(texts, text)
+	}
+	if len(undeclared) > 0 {
+		slices.Sort(undeclared)
+		return nil, &UndeclaredError{Names: undeclared}
+	}
+	reviews := []ManifestReview{}
+	for index, manifest := range file.Spec.Stack.Manifests {
+		for _, match := range anyReferencePattern.FindAllStringSubmatch(texts[index], -1) {
+			if _, isDeclared := declared[match[1]]; isDeclared {
+				return nil, fmt.Errorf("the manifest %s: the variable %s refers to other variables too many times over", manifest.Name, match[1])
 			}
 		}
-		text = anyReferencePattern.ReplaceAllString(text, fmt.Sprintf(placeholderTemplate, "${1}"))
+		text := anyReferencePattern.ReplaceAllString(texts[index], placeholderOf("${1}"))
 		objects, objectsError := objectsOf(text)
 		if objectsError != nil {
-			return Review{}, fmt.Errorf("the manifest %s cannot be read, so what it creates is not known: %w", manifest.Name, objectsError)
+			return nil, fmt.Errorf("the manifest %s cannot be read, so what it creates is not known: %w", manifest.Name, objectsError)
 		}
-		review.Manifests = append(review.Manifests, ManifestReview{Name: manifest.Name, Objects: objects})
+		reviews = append(reviews, ManifestReview{Name: manifest.Name, Objects: objects})
 	}
-	slices.Sort(review.Undeclared)
-	return review, nil
+	return reviews, nil
+}
+
+func placeholderOf(name string) string {
+	return fmt.Sprintf(placeholderTemplate, name)
 }
 
 // expandVariables fills in the variables that variables refer to, as many
@@ -176,6 +214,9 @@ func objectsOf(text string) ([]Object, error) {
 		if document == nil {
 			continue
 		}
+		if names := referencesIn(nil, document); len(names) > 0 {
+			return nil, fmt.Errorf("it writes the variable %s with YAML escapes", names[0])
+		}
 		found, objectError := objectsIn(document)
 		if objectError != nil {
 			return nil, objectError
@@ -186,6 +227,31 @@ func objectsOf(text string) ([]Object, error) {
 		return nil, errors.New("it holds no Kubernetes object")
 	}
 	return objects, nil
+}
+
+// referencesIn collects the references in the document's own text. They were
+// all replaced before it was parsed, so one that is left was written with
+// escapes.
+func referencesIn(names []string, value any) []string {
+	switch node := value.(type) {
+	case string:
+		for _, match := range anyReferencePattern.FindAllStringSubmatch(node, -1) {
+			names = append(names, match[1])
+		}
+	case []any:
+		for _, entry := range node {
+			names = referencesIn(names, entry)
+		}
+	case map[string]any:
+		for name, entry := range node {
+			names = referencesIn(referencesIn(names, name), entry)
+		}
+	case map[any]any:
+		for name, entry := range node {
+			names = referencesIn(referencesIn(names, name), entry)
+		}
+	}
+	return names
 }
 
 func objectsIn(document any) ([]Object, error) {
@@ -285,7 +351,7 @@ func textField(fields map[string]any, name string) string {
 	}
 }
 
-// withReferences shows a variable that has no value yet as the file wrote it.
+// withReferences shows a variable the platform fills in as the file wrote it.
 func withReferences(text string) string {
 	return placeholderPattern.ReplaceAllString(text, "$${{ ankra.$1 }}")
 }
