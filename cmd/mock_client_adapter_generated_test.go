@@ -54,6 +54,14 @@ func (m mockClientAdapter) AddAwsNodeGroup(a0 context.Context, a1 string, a2 cli
 	}
 	return baseMock{}.AddAwsNodeGroup(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) AddClusterContextRepository(a0 context.Context, a1 string, a2 client.AddClusterContextRepositoryRequest) (*client.ClusterContextRepository, error) {
+	if target, ok := m.target.(interface {
+		AddClusterContextRepository(a0 context.Context, a1 string, a2 client.AddClusterContextRepositoryRequest) (*client.ClusterContextRepository, error)
+	}); ok {
+		return target.AddClusterContextRepository(a0, a1, a2)
+	}
+	return baseMock{}.AddClusterContextRepository(a0, a1, a2)
+}
 func (m mockClientAdapter) AddClusterCustomDNSZone(a0 string, a1 string, a2 string, a3 string) (*client.CustomDNSZone, error) {
 	if target, ok := m.target.(interface {
 		AddClusterCustomDNSZone(a0 string, a1 string, a2 string, a3 string) (*client.CustomDNSZone, error)
@@ -1601,6 +1609,14 @@ func (m mockClientAdapter) DecideTicket(a0 string, a1 client.TicketDecision) (*c
 		return target.DecideTicket(a0, a1)
 	}
 	return baseMock{}.DecideTicket(a0, a1)
+}
+func (m mockClientAdapter) DecommissionArgocd(a0 context.Context, a1 string, a2 bool) (*client.ArgocdDecommission, error) {
+	if target, ok := m.target.(interface {
+		DecommissionArgocd(a0 context.Context, a1 string, a2 bool) (*client.ArgocdDecommission, error)
+	}); ok {
+		return target.DecommissionArgocd(a0, a1, a2)
+	}
+	return baseMock{}.DecommissionArgocd(a0, a1, a2)
 }
 func (m mockClientAdapter) DecryptYAML(a0 string) (string, error) {
 	if target, ok := m.target.(interface {
@@ -3396,6 +3412,14 @@ func (m mockClientAdapter) GetApplicationWorkflowRuns(a0 context.Context, a1 str
 	}
 	return baseMock{}.GetApplicationWorkflowRuns(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) GetArgocdPreflight(a0 context.Context, a1 string) (*client.ArgocdPreflight, error) {
+	if target, ok := m.target.(interface {
+		GetArgocdPreflight(a0 context.Context, a1 string) (*client.ArgocdPreflight, error)
+	}); ok {
+		return target.GetArgocdPreflight(a0, a1)
+	}
+	return baseMock{}.GetArgocdPreflight(a0, a1)
+}
 func (m mockClientAdapter) GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error) {
 	if target, ok := m.target.(interface {
 		GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error)
@@ -3747,6 +3771,14 @@ func (m mockClientAdapter) GetClusterKubeToken(a0 context.Context, a1 string) (*
 		return target.GetClusterKubeToken(a0, a1)
 	}
 	return baseMock{}.GetClusterKubeToken(a0, a1)
+}
+func (m mockClientAdapter) GetClusterLabels(a0 context.Context, a1 string) (*client.ClusterLabels, error) {
+	if target, ok := m.target.(interface {
+		GetClusterLabels(a0 context.Context, a1 string) (*client.ClusterLabels, error)
+	}); ok {
+		return target.GetClusterLabels(a0, a1)
+	}
+	return baseMock{}.GetClusterLabels(a0, a1)
 }
 func (m mockClientAdapter) GetClusterManifestConfiguration(a0 context.Context, a1 string, a2 string) (string, error) {
 	if target, ok := m.target.(interface {
@@ -6380,6 +6412,14 @@ func (m mockClientAdapter) ListCloudflareRecords(a0 context.Context, a1 string, 
 	}
 	return baseMock{}.ListCloudflareRecords(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) ListClusterAIInsights(a0 context.Context, a1 string, a2 url.Values) (*client.ClusterAIInsightList, error) {
+	if target, ok := m.target.(interface {
+		ListClusterAIInsights(a0 context.Context, a1 string, a2 url.Values) (*client.ClusterAIInsightList, error)
+	}); ok {
+		return target.ListClusterAIInsights(a0, a1, a2)
+	}
+	return baseMock{}.ListClusterAIInsights(a0, a1, a2)
+}
 func (m mockClientAdapter) ListClusterAccessGrants(a0 context.Context, a1 string) (*client.ListClusterAccessGrantsResponse, error) {
 	if target, ok := m.target.(interface {
 		ListClusterAccessGrants(a0 context.Context, a1 string) (*client.ListClusterAccessGrantsResponse, error)
@@ -6403,6 +6443,14 @@ func (m mockClientAdapter) ListClusterAddonListing(a0 string) (client.ClusterAdd
 		return target.ListClusterAddonListing(a0)
 	}
 	return baseMock{}.ListClusterAddonListing(a0)
+}
+func (m mockClientAdapter) ListClusterContextRepositories(a0 context.Context, a1 string) (*client.ClusterContextRepositoryList, error) {
+	if target, ok := m.target.(interface {
+		ListClusterContextRepositories(a0 context.Context, a1 string) (*client.ClusterContextRepositoryList, error)
+	}); ok {
+		return target.ListClusterContextRepositories(a0, a1)
+	}
+	return baseMock{}.ListClusterContextRepositories(a0, a1)
 }
 func (m mockClientAdapter) ListClusterCustomDNSZones(a0 string) ([]client.CustomDNSZone, error) {
 	if target, ok := m.target.(interface {
@@ -8614,6 +8662,14 @@ func (m mockClientAdapter) RemoveApplicationDeployment(a0 context.Context, a1 st
 	}
 	return baseMock{}.RemoveApplicationDeployment(a0, a1, a2)
 }
+func (m mockClientAdapter) RemoveClusterContextRepository(a0 context.Context, a1 string, a2 string) error {
+	if target, ok := m.target.(interface {
+		RemoveClusterContextRepository(a0 context.Context, a1 string, a2 string) error
+	}); ok {
+		return target.RemoveClusterContextRepository(a0, a1, a2)
+	}
+	return baseMock{}.RemoveClusterContextRepository(a0, a1, a2)
+}
 func (m mockClientAdapter) RemoveClusterCustomDNSZone(a0 string, a1 string) (string, error) {
 	if target, ok := m.target.(interface {
 		RemoveClusterCustomDNSZone(a0 string, a1 string) (string, error)
@@ -9716,6 +9772,22 @@ func (m mockClientAdapter) SetClusterAgentAutoUpgrade(a0 context.Context, a1 str
 	}
 	return baseMock{}.SetClusterAgentAutoUpgrade(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetClusterArchived(a0 context.Context, a1 string, a2 bool) (*client.ClusterArchive, error) {
+	if target, ok := m.target.(interface {
+		SetClusterArchived(a0 context.Context, a1 string, a2 bool) (*client.ClusterArchive, error)
+	}); ok {
+		return target.SetClusterArchived(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterArchived(a0, a1, a2)
+}
+func (m mockClientAdapter) SetClusterDeploymentEngine(a0 context.Context, a1 string, a2 string) (*client.ClusterDeploymentEngine, error) {
+	if target, ok := m.target.(interface {
+		SetClusterDeploymentEngine(a0 context.Context, a1 string, a2 string) (*client.ClusterDeploymentEngine, error)
+	}); ok {
+		return target.SetClusterDeploymentEngine(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterDeploymentEngine(a0, a1, a2)
+}
 func (m mockClientAdapter) SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error) {
 	if target, ok := m.target.(interface {
 		SetClusterDescription(a0 context.Context, a1 string, a2 string) (*client.ClusterDescriptionResult, error)
@@ -10135,6 +10207,14 @@ func (m mockClientAdapter) StartApplicationRollback(a0 context.Context, a1 strin
 		return target.StartApplicationRollback(a0, a1, a2, a3)
 	}
 	return baseMock{}.StartApplicationRollback(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) StartArgocdScan(a0 context.Context, a1 string) (*client.ArgocdScan, error) {
+	if target, ok := m.target.(interface {
+		StartArgocdScan(a0 context.Context, a1 string) (*client.ArgocdScan, error)
+	}); ok {
+		return target.StartArgocdScan(a0, a1)
+	}
+	return baseMock{}.StartArgocdScan(a0, a1)
 }
 func (m mockClientAdapter) StartAwsCluster(a0 string, a1 client.StartClusterOptions) (*client.ProviderStartClusterResult, error) {
 	if target, ok := m.target.(interface {
@@ -10919,6 +10999,30 @@ func (m mockClientAdapter) UpdateCloudflareRecord(a0 context.Context, a1 string,
 		return target.UpdateCloudflareRecord(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateCloudflareRecord(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdateClusterAIInsights(a0 context.Context, a1 string, a2 client.ClusterAIInsightsUpdate) (*client.ClusterAIInsightsSettings, error) {
+	if target, ok := m.target.(interface {
+		UpdateClusterAIInsights(a0 context.Context, a1 string, a2 client.ClusterAIInsightsUpdate) (*client.ClusterAIInsightsSettings, error)
+	}); ok {
+		return target.UpdateClusterAIInsights(a0, a1, a2)
+	}
+	return baseMock{}.UpdateClusterAIInsights(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateClusterContextRepository(a0 context.Context, a1 string, a2 string, a3 client.ClusterContextRepositoryChange) (*client.ClusterContextRepository, error) {
+	if target, ok := m.target.(interface {
+		UpdateClusterContextRepository(a0 context.Context, a1 string, a2 string, a3 client.ClusterContextRepositoryChange) (*client.ClusterContextRepository, error)
+	}); ok {
+		return target.UpdateClusterContextRepository(a0, a1, a2, a3)
+	}
+	return baseMock{}.UpdateClusterContextRepository(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) UpdateClusterLabels(a0 context.Context, a1 string, a2 client.ClusterLabelsChange) (*client.ClusterLabels, error) {
+	if target, ok := m.target.(interface {
+		UpdateClusterLabels(a0 context.Context, a1 string, a2 client.ClusterLabelsChange) (*client.ClusterLabels, error)
+	}); ok {
+		return target.UpdateClusterLabels(a0, a1, a2)
+	}
+	return baseMock{}.UpdateClusterLabels(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateClusterTerminalRecording(a0 string, a1 client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error) {
 	if target, ok := m.target.(interface {
