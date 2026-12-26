@@ -17,6 +17,7 @@
   "/api/v1/clusters/%s/kubernetes/%s  (internal/client/kubernetes.go)",
   "/api/v1/credentials/%s/%s/capacity?%s  (internal/client/provider_quotas.go)",
   "/api/v1/credentials/%s/%s/quotas?%s  (internal/client/provider_quotas.go)",
+  "/api/v1/org/clusters/imported/%s/decommission-argocd/preflight  (internal/client/cluster_argocd.go)",
   "/api/v1/org/manifest-addons  (internal/client/manifest_addons.go)",
   "/api/v1/org/security  (internal/client/security.go)"
 ]
