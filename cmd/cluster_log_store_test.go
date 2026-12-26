@@ -105,6 +105,9 @@ func TestLogStorePatternsAndVolume(t *testing.T) {
 func TestLogStoreStepFitsTheWindow(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	command := newLogStoreVolumeCommand()
+	if step, stepError := logStoreStep(command, client.LogStoreRequest{Since: "999999w"}, now); stepError != nil || step != 604800 {
+		t.Errorf("a window past the clock's range: step %d (%v)", step, stepError)
+	}
 	for wanted, request := range map[int]client.LogStoreRequest{
 		300:    {},
 		30:     {Since: "15m"},

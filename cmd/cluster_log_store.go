@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -130,7 +131,8 @@ func logStoreWindow(request client.LogStoreRequest, now time.Time) time.Duration
 	}
 	if match := logStoreSincePattern.FindStringSubmatch(request.Since); match != nil {
 		amount, _ := strconv.Atoi(match[1])
-		return time.Duration(amount) * logStoreSinceUnits[match[2]]
+		unit := logStoreSinceUnits[match[2]]
+		return min(time.Duration(amount), math.MaxInt64/unit) * unit
 	}
 	return time.Hour
 }
