@@ -7,6 +7,7 @@ import (
 	json "encoding/json"
 	io "io"
 	url "net/url"
+	time "time"
 )
 
 type mockClientAdapter struct{ target any }
@@ -524,6 +525,14 @@ func (m mockClientAdapter) ChangeOvhControlPlaneInstanceType(a0 string, a1 strin
 	}
 	return baseMock{}.ChangeOvhControlPlaneInstanceType(a0, a1, a2)
 }
+func (m mockClientAdapter) ChangePagesGrantEnd(a0 context.Context, a1 string, a2 string, a3 *time.Time) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ChangePagesGrantEnd(a0 context.Context, a1 string, a2 string, a3 *time.Time) (json.RawMessage, error)
+	}); ok {
+		return target.ChangePagesGrantEnd(a0, a1, a2, a3)
+	}
+	return baseMock{}.ChangePagesGrantEnd(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ChangeProxmoxControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error) {
 	if target, ok := m.target.(interface {
 		ChangeProxmoxControlPlaneCount(a0 string, a1 int) (*client.ChangeControlPlaneCountResult, error)
@@ -633,6 +642,14 @@ func (m mockClientAdapter) CloneStackToCluster(a0 context.Context, a1 string, a2
 		return target.CloneStackToCluster(a0, a1, a2)
 	}
 	return baseMock{}.CloneStackToCluster(a0, a1, a2)
+}
+func (m mockClientAdapter) ClosePagesOutside(a0 context.Context, a1 client.PagesCloseOutsideRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ClosePagesOutside(a0 context.Context, a1 client.PagesCloseOutsideRequest) (json.RawMessage, error)
+	}); ok {
+		return target.ClosePagesOutside(a0, a1)
+	}
+	return baseMock{}.ClosePagesOutside(a0, a1)
 }
 func (m mockClientAdapter) CloseSupportTicket(a0 context.Context, a1 string) (*client.SupportTicket, error) {
 	if target, ok := m.target.(interface {
@@ -793,6 +810,22 @@ func (m mockClientAdapter) ConvertCIConfiguration(a0 context.Context, a1 client.
 		return target.ConvertCIConfiguration(a0, a1)
 	}
 	return baseMock{}.ConvertCIConfiguration(a0, a1)
+}
+func (m mockClientAdapter) CountClusterLogStoreFields(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CountClusterLogStoreFields(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.CountClusterLogStoreFields(a0, a1, a2)
+	}
+	return baseMock{}.CountClusterLogStoreFields(a0, a1, a2)
+}
+func (m mockClientAdapter) CountClusterLogStoreVolume(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CountClusterLogStoreVolume(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.CountClusterLogStoreVolume(a0, a1, a2)
+	}
+	return baseMock{}.CountClusterLogStoreVolume(a0, a1, a2)
 }
 func (m mockClientAdapter) CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error) {
 	if target, ok := m.target.(interface {
@@ -2619,6 +2652,14 @@ func (m mockClientAdapter) EncryptYAML(a0 string, a1 []string) (string, error) {
 		return target.EncryptYAML(a0, a1)
 	}
 	return baseMock{}.EncryptYAML(a0, a1)
+}
+func (m mockClientAdapter) EndPagesGuestSessions(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		EndPagesGuestSessions(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.EndPagesGuestSessions(a0, a1, a2)
+	}
+	return baseMock{}.EndPagesGuestSessions(a0, a1, a2)
 }
 func (m mockClientAdapter) EnqueuePipelineMergeTrain(a0 context.Context, a1 client.PipelineSelector, a2 client.EnqueuePipelineMergeTrainRequest) (*client.PipelineMergeTrainEntry, error) {
 	if target, ok := m.target.(interface {
@@ -4604,6 +4645,14 @@ func (m mockClientAdapter) GetPagesSharing(a0 context.Context, a1 string) (*clie
 	}
 	return baseMock{}.GetPagesSharing(a0, a1)
 }
+func (m mockClientAdapter) GetPagesSharingDocument(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetPagesSharingDocument(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetPagesSharingDocument(a0, a1)
+	}
+	return baseMock{}.GetPagesSharingDocument(a0, a1)
+}
 func (m mockClientAdapter) GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error) {
 	if target, ok := m.target.(interface {
 		GetPagesSite(a0 context.Context, a1 string) (*client.PagesSiteDetail, error)
@@ -5396,6 +5445,14 @@ func (m mockClientAdapter) GetStackProfileDemoLogs(a0 context.Context, a1 string
 	}
 	return baseMock{}.GetStackProfileDemoLogs(a0, a1, a2)
 }
+func (m mockClientAdapter) GetStackProfileDocument(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetStackProfileDocument(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetStackProfileDocument(a0, a1)
+	}
+	return baseMock{}.GetStackProfileDocument(a0, a1)
+}
 func (m mockClientAdapter) GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error) {
 	if target, ok := m.target.(interface {
 		GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
@@ -5740,6 +5797,14 @@ func (m mockClientAdapter) ImportClaudeDesignApplication(a0 context.Context, a1 
 	}
 	return baseMock{}.ImportClaudeDesignApplication(a0, a1)
 }
+func (m mockClientAdapter) ImportDeployFileInstall(a0 context.Context, a1 client.DeployFileImportRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ImportDeployFileInstall(a0 context.Context, a1 client.DeployFileImportRequest) (json.RawMessage, error)
+	}); ok {
+		return target.ImportDeployFileInstall(a0, a1)
+	}
+	return baseMock{}.ImportDeployFileInstall(a0, a1)
+}
 func (m mockClientAdapter) ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error) {
 	if target, ok := m.target.(interface {
 		ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error)
@@ -5859,6 +5924,14 @@ func (m mockClientAdapter) LeaveClusterMesh(a0 string, a1 string) error {
 		return target.LeaveClusterMesh(a0, a1)
 	}
 	return baseMock{}.LeaveClusterMesh(a0, a1)
+}
+func (m mockClientAdapter) LetInPagesAsk(a0 context.Context, a1 string, a2 string, a3 *time.Time) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		LetInPagesAsk(a0 context.Context, a1 string, a2 string, a3 *time.Time) (json.RawMessage, error)
+	}); ok {
+		return target.LetInPagesAsk(a0, a1, a2, a3)
+	}
+	return baseMock{}.LetInPagesAsk(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) LinkHelmAddonChart(a0 context.Context, a1 string, a2 client.HelmAddonChartLinkRequest) (*client.HelmAddonChartLink, error) {
 	if target, ok := m.target.(interface {
@@ -7188,6 +7261,22 @@ func (m mockClientAdapter) ListPagesDeployments(a0 context.Context, a1 string, a
 	}
 	return baseMock{}.ListPagesDeployments(a0, a1, a2)
 }
+func (m mockClientAdapter) ListPagesOutsideGuests(a0 context.Context, a1 int, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListPagesOutsideGuests(a0 context.Context, a1 int, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListPagesOutsideGuests(a0, a1, a2)
+	}
+	return baseMock{}.ListPagesOutsideGuests(a0, a1, a2)
+}
+func (m mockClientAdapter) ListPagesOutsideSites(a0 context.Context, a1 int, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListPagesOutsideSites(a0 context.Context, a1 int, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListPagesOutsideSites(a0, a1, a2)
+	}
+	return baseMock{}.ListPagesOutsideSites(a0, a1, a2)
+}
 func (m mockClientAdapter) ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error) {
 	if target, ok := m.target.(interface {
 		ListPagesShareCandidates(a0 context.Context, a1 string) (*client.PagesShareCandidates, error)
@@ -7195,6 +7284,14 @@ func (m mockClientAdapter) ListPagesShareCandidates(a0 context.Context, a1 strin
 		return target.ListPagesShareCandidates(a0, a1)
 	}
 	return baseMock{}.ListPagesShareCandidates(a0, a1)
+}
+func (m mockClientAdapter) ListPagesSiteHistory(a0 context.Context, a1 string, a2 int, a3 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListPagesSiteHistory(a0 context.Context, a1 string, a2 int, a3 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListPagesSiteHistory(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListPagesSiteHistory(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ListPagesSites(a0 context.Context) (*client.PagesSiteList, error) {
 	if target, ok := m.target.(interface {
@@ -8536,6 +8633,14 @@ func (m mockClientAdapter) QuarantinePipelineTest(a0 context.Context, a1 client.
 	}
 	return baseMock{}.QuarantinePipelineTest(a0, a1, a2)
 }
+func (m mockClientAdapter) QueryClusterLogStore(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		QueryClusterLogStore(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.QueryClusterLogStore(a0, a1, a2)
+	}
+	return baseMock{}.QueryClusterLogStore(a0, a1, a2)
+}
 func (m mockClientAdapter) QueryPrometheusInstant(a0 string, a1 string, a2 int) (*client.PrometheusQueryResult, error) {
 	if target, ok := m.target.(interface {
 		QueryPrometheusInstant(a0 string, a1 string, a2 int) (*client.PrometheusQueryResult, error)
@@ -8551,6 +8656,14 @@ func (m mockClientAdapter) QueryPrometheusRange(a0 string, a1 client.PrometheusR
 		return target.QueryPrometheusRange(a0, a1)
 	}
 	return baseMock{}.QueryPrometheusRange(a0, a1)
+}
+func (m mockClientAdapter) ReadClusterLogStorePatterns(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterLogStorePatterns(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.ReadClusterLogStorePatterns(a0, a1, a2)
+	}
+	return baseMock{}.ReadClusterLogStorePatterns(a0, a1, a2)
 }
 func (m mockClientAdapter) ReadClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeResult, error) {
 	if target, ok := m.target.(interface {
@@ -8836,6 +8949,14 @@ func (m mockClientAdapter) ReopenCanvasComment(a0 context.Context, a1 string, a2
 	}
 	return baseMock{}.ReopenCanvasComment(a0, a1, a2)
 }
+func (m mockClientAdapter) ReopenPagesSite(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ReopenPagesSite(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ReopenPagesSite(a0, a1, a2)
+	}
+	return baseMock{}.ReopenPagesSite(a0, a1, a2)
+}
 func (m mockClientAdapter) ReorderPersonalAIKeys(a0 []string) (*client.PersonalAIKeyList, error) {
 	if target, ok := m.target.(interface {
 		ReorderPersonalAIKeys(a0 []string) (*client.PersonalAIKeyList, error)
@@ -8891,6 +9012,14 @@ func (m mockClientAdapter) RerunPipelineRun(a0 context.Context, a1 client.Pipeli
 		return target.RerunPipelineRun(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.RerunPipelineRun(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) ResendPagesShareEmail(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ResendPagesShareEmail(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ResendPagesShareEmail(a0, a1, a2)
+	}
+	return baseMock{}.ResendPagesShareEmail(a0, a1, a2)
 }
 func (m mockClientAdapter) ResetAIMemoryProfile(a0 context.Context) error {
 	if target, ok := m.target.(interface {
@@ -10624,6 +10753,14 @@ func (m mockClientAdapter) TakeOverNamespaceStacks(a0 context.Context, a1 string
 	}
 	return baseMock{}.TakeOverNamespaceStacks(a0, a1, a2)
 }
+func (m mockClientAdapter) TakeOverPagesGrant(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		TakeOverPagesGrant(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.TakeOverPagesGrant(a0, a1, a2)
+	}
+	return baseMock{}.TakeOverPagesGrant(a0, a1, a2)
+}
 func (m mockClientAdapter) TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error) {
 	if target, ok := m.target.(interface {
 		TemplateChart(a0 client.TemplateChartRequest) (*client.TemplateChartResult, error)
@@ -10687,6 +10824,14 @@ func (m mockClientAdapter) TriggerReconcile(a0 context.Context, a1 string) (*cli
 		return target.TriggerReconcile(a0, a1)
 	}
 	return baseMock{}.TriggerReconcile(a0, a1)
+}
+func (m mockClientAdapter) TurnDownPagesAsks(a0 context.Context, a1 string, a2 []string, a3 bool) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		TurnDownPagesAsks(a0 context.Context, a1 string, a2 []string, a3 bool) (json.RawMessage, error)
+	}); ok {
+		return target.TurnDownPagesAsks(a0, a1, a2, a3)
+	}
+	return baseMock{}.TurnDownPagesAsks(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UnbindServiceConsumer(a0 context.Context, a1 string, a2 int64) error {
 	if target, ok := m.target.(interface {
@@ -11991,6 +12136,14 @@ func (m mockClientAdapter) WithdrawStackProfileSuggestion(a0 context.Context, a1
 		return target.WithdrawStackProfileSuggestion(a0, a1, a2)
 	}
 	return baseMock{}.WithdrawStackProfileSuggestion(a0, a1, a2)
+}
+func (m mockClientAdapter) WritePagesAccessRecord(a0 context.Context, a1 string, a2 string, a3 io.Writer) error {
+	if target, ok := m.target.(interface {
+		WritePagesAccessRecord(a0 context.Context, a1 string, a2 string, a3 io.Writer) error
+	}); ok {
+		return target.WritePagesAccessRecord(a0, a1, a2, a3)
+	}
+	return baseMock{}.WritePagesAccessRecord(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) WritePagesSiteTrafficCSV(a0 context.Context, a1 string, a2 int, a3 io.Writer) error {
 	if target, ok := m.target.(interface {

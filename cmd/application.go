@@ -56,6 +56,7 @@ func newApplicationCommand() *cobra.Command {
 	applicationCommand.AddCommand(newApplicationRollbackCommand(), newApplicationRollbacksCommand())
 	applicationCommand.AddCommand(newApplicationPreviewsCommand())
 	applicationCommand.AddCommand(newApplicationImportCommand())
+	applicationCommand.AddCommand(newApplicationInstallCommand())
 	applicationCommand.AddCommand(newApplicationDataMigrationCommand())
 	applicationCommand.AddCommand(newApplicationTimelineCommand(), newApplicationLaunchPlanCommand())
 	registerApplicationResourceCommands(applicationCommand)
