@@ -596,6 +596,14 @@ func (m mockClientAdapter) CheckClusterMeshReadiness(a0 []string) (map[string]cl
 	}
 	return baseMock{}.CheckClusterMeshReadiness(a0)
 }
+func (m mockClientAdapter) CheckDomainName(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CheckDomainName(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.CheckDomainName(a0, a1)
+	}
+	return baseMock{}.CheckDomainName(a0, a1)
+}
 func (m mockClientAdapter) ClearAIMemories() (int, error) {
 	if target, ok := m.target.(interface{ ClearAIMemories() (int, error) }); ok {
 		return target.ClearAIMemories()
@@ -1863,6 +1871,14 @@ func (m mockClientAdapter) DeleteDisasterRecoveryPair(a0 string) error {
 		return target.DeleteDisasterRecoveryPair(a0)
 	}
 	return baseMock{}.DeleteDisasterRecoveryPair(a0)
+}
+func (m mockClientAdapter) DeleteDomainLandingLogo(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeleteDomainLandingLogo(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.DeleteDomainLandingLogo(a0)
+	}
+	return baseMock{}.DeleteDomainLandingLogo(a0)
 }
 func (m mockClientAdapter) DeleteHelmAddonDefinition(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -4035,6 +4051,22 @@ func (m mockClientAdapter) GetDisasterRecoveryPair(a0 string) (*client.DisasterR
 		return target.GetDisasterRecoveryPair(a0)
 	}
 	return baseMock{}.GetDisasterRecoveryPair(a0)
+}
+func (m mockClientAdapter) GetDomainLandingLogo(a0 context.Context) ([]byte, error) {
+	if target, ok := m.target.(interface {
+		GetDomainLandingLogo(a0 context.Context) ([]byte, error)
+	}); ok {
+		return target.GetDomainLandingLogo(a0)
+	}
+	return baseMock{}.GetDomainLandingLogo(a0)
+}
+func (m mockClientAdapter) GetDomainLandingPage(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetDomainLandingPage(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.GetDomainLandingPage(a0)
+	}
+	return baseMock{}.GetDomainLandingPage(a0)
 }
 func (m mockClientAdapter) GetDraftSummaryStatus(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -7436,6 +7468,14 @@ func (m mockClientAdapter) ListProxmoxTemplates(a0 string, a1 string) ([]client.
 	}
 	return baseMock{}.ListProxmoxTemplates(a0, a1)
 }
+func (m mockClientAdapter) ListPurchasedDomains(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListPurchasedDomains(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.ListPurchasedDomains(a0)
+	}
+	return baseMock{}.ListPurchasedDomains(a0)
+}
 func (m mockClientAdapter) ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error) {
 	if target, ok := m.target.(interface {
 		ListRegistryImages(a0 context.Context, a1 client.RegistryImagesQuery) (*client.RegistryImagePage, error)
@@ -8338,6 +8378,14 @@ func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 st
 	}
 	return baseMock{}.PreviewApplicationPromotion(a0, a1, a2)
 }
+func (m mockClientAdapter) PreviewDomainLandingPage(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		PreviewDomainLandingPage(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error)
+	}); ok {
+		return target.PreviewDomainLandingPage(a0, a1, a2)
+	}
+	return baseMock{}.PreviewDomainLandingPage(a0, a1, a2)
+}
 func (m mockClientAdapter) PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error) {
 	if target, ok := m.target.(interface {
 		PreviewGithubImport(a0 context.Context, a1 string, a2 string) (*client.GithubImportResponse, error)
@@ -8487,6 +8535,14 @@ func (m mockClientAdapter) PublishStackProfileDraft(a0 string, a1 client.Publish
 		return target.PublishStackProfileDraft(a0, a1)
 	}
 	return baseMock{}.PublishStackProfileDraft(a0, a1)
+}
+func (m mockClientAdapter) PurchaseDomain(a0 context.Context, a1 client.DomainPurchaseRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		PurchaseDomain(a0 context.Context, a1 client.DomainPurchaseRequest) (json.RawMessage, error)
+	}); ok {
+		return target.PurchaseDomain(a0, a1)
+	}
+	return baseMock{}.PurchaseDomain(a0, a1)
 }
 func (m mockClientAdapter) PutBackApplicationOverviewLayoutVersion(a0 context.Context, a1 string, a2 string, a3 *string) (*client.ApplicationOverviewLayout, error) {
 	if target, ok := m.target.(interface {
@@ -8891,6 +8947,14 @@ func (m mockClientAdapter) RerunPipelineRun(a0 context.Context, a1 client.Pipeli
 		return target.RerunPipelineRun(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.RerunPipelineRun(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) ResendDomainVerificationEmail(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ResendDomainVerificationEmail(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ResendDomainVerificationEmail(a0, a1)
+	}
+	return baseMock{}.ResendDomainVerificationEmail(a0, a1)
 }
 func (m mockClientAdapter) ResetAIMemoryProfile(a0 context.Context) error {
 	if target, ok := m.target.(interface {
@@ -9660,6 +9724,14 @@ func (m mockClientAdapter) SearchCharts(a0 string) ([]client.ChartItem, error) {
 	}
 	return baseMock{}.SearchCharts(a0)
 }
+func (m mockClientAdapter) SearchDomainNames(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SearchDomainNames(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.SearchDomainNames(a0, a1)
+	}
+	return baseMock{}.SearchDomainNames(a0, a1)
+}
 func (m mockClientAdapter) SendSecurityEvidence(a0 context.Context, a1 client.SendSecurityEvidenceRequest) (*client.SecurityEvidenceDelivery, error) {
 	if target, ok := m.target.(interface {
 		SendSecurityEvidence(a0 context.Context, a1 client.SendSecurityEvidenceRequest) (*client.SecurityEvidenceDelivery, error)
@@ -9882,6 +9954,22 @@ func (m mockClientAdapter) SetCostRateCard(a0 context.Context, a1 client.CostRat
 		return target.SetCostRateCard(a0, a1)
 	}
 	return baseMock{}.SetCostRateCard(a0, a1)
+}
+func (m mockClientAdapter) SetDomainLandingLogo(a0 context.Context, a1 string, a2 []byte) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetDomainLandingLogo(a0 context.Context, a1 string, a2 []byte) (json.RawMessage, error)
+	}); ok {
+		return target.SetDomainLandingLogo(a0, a1, a2)
+	}
+	return baseMock{}.SetDomainLandingLogo(a0, a1, a2)
+}
+func (m mockClientAdapter) SetDomainLandingPage(a0 context.Context, a1 json.RawMessage) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetDomainLandingPage(a0 context.Context, a1 json.RawMessage) (json.RawMessage, error)
+	}); ok {
+		return target.SetDomainLandingPage(a0, a1)
+	}
+	return baseMock{}.SetDomainLandingPage(a0, a1)
 }
 func (m mockClientAdapter) SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error) {
 	if target, ok := m.target.(interface {
@@ -11527,6 +11615,14 @@ func (m mockClientAdapter) UpdateProxmoxNodeGroupTaints(a0 context.Context, a1 s
 		return target.UpdateProxmoxNodeGroupTaints(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateProxmoxNodeGroupTaints(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdatePurchasedDomain(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		UpdatePurchasedDomain(a0 context.Context, a1 string, a2 map[string]any) (json.RawMessage, error)
+	}); ok {
+		return target.UpdatePurchasedDomain(a0, a1, a2)
+	}
+	return baseMock{}.UpdatePurchasedDomain(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateRegistryRetention(a0 context.Context, a1 client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error) {
 	if target, ok := m.target.(interface {
@@ -13799,6 +13895,9 @@ var _ interface {
 var _ interface {
 	UpdateOrganisationDnsRecord(a0 context.Context, a1 string, a2 string, a3 *int) (*client.DnsRecord, error)
 } = (*dnsMock)(nil)
+var _ interface {
+	CheckDomainName(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*domainsPriceChange)(nil)
 var _ interface {
 	CreateStackDrafts(a0 context.Context, a1 string, a2 []client.Stack, a3 bool) (*client.StackDraftsResult, error)
 } = (*draftAnswerMock)(nil)
