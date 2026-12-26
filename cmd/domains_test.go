@@ -195,13 +195,14 @@ func TestDomainsBuyDeclined(t *testing.T) {
 func TestDomainsBuyRefusesWhatItCannotPriceOrAlreadyHas(t *testing.T) {
 	path := registrantFile(t, domainsTestPerson)
 	for name, responses := range map[string]map[string]string{
-		"taken":           {"/availability": `{"name":"northstar.dev","is_available":false,"reason":"tld_not_offered","suggestions":[{"name":"northstar.example","is_available":true}]}`},
-		"no price":        {"/availability": strings.Replace(domainsTestOffer, "1205", "null", 1)},
-		"a price of zero": {"/availability": strings.Replace(domainsTestOffer, "1205", "0", 1)},
-		"no currency":     {"/availability": strings.Replace(domainsTestOffer, `"EUR"`, `""`, 1)},
-		"another name":    {"/availability": strings.Replace(domainsTestOffer, "northstar.dev", "northstar.com", 1)},
-		"bought already":  {"/purchases": domainsTestOwned},
-		"status unknown":  {"/purchases": `{"purchases":[{"id":"x","name":"northstar.dev","status":null}],"registrations_unavailable":true}`},
+		"taken":            {"/availability": `{"name":"northstar.dev","is_available":false,"reason":"tld_not_offered","suggestions":[{"name":"northstar.example","is_available":true}]}`},
+		"no price":         {"/availability": strings.Replace(domainsTestOffer, "1205", "null", 1)},
+		"a price of zero":  {"/availability": strings.Replace(domainsTestOffer, "1205", "0", 1)},
+		"no currency":      {"/availability": strings.Replace(domainsTestOffer, `"EUR"`, `""`, 1)},
+		"another name":     {"/availability": strings.Replace(domainsTestOffer, "northstar.dev", "northstar.com", 1)},
+		"bought already":   {"/purchases": domainsTestOwned},
+		"status unknown":   {"/purchases": `{"purchases":[{"id":"x","name":"northstar.dev","status":null}],"registrations_unavailable":true}`},
+		"not answered yet": {"/purchases": `{"purchases":[{"id":"x","name":"northstar.dev","status":null,"cloud_domain_id":null}],"registrations_unavailable":false}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newDomainsTestServer(t)
@@ -228,6 +229,15 @@ func (changing *domainsPriceChange) CheckDomainName(ctx context.Context, name st
 		return json.RawMessage(strings.Replace(domainsTestOffer, "1205", "9900", 1)), nil
 	}
 	return json.RawMessage(domainsTestOffer), nil
+}
+
+func TestDomainsBuyAgainOnceTheRegistrationIsGone(t *testing.T) {
+	server := newDomainsTestServer(t)
+	server.responses["GET "+domainsTestPath+"/purchases"] = `{"purchases":[{"id":"x","name":"northstar.dev","status":null,"cloud_domain_id":"dom-1"}],"registrations_unavailable":false}`
+	_, stderr, runError := runDomains(t, "y\nnorthstar.dev\n12.05 EUR\n", true, "buy", "northstar.dev", "--registrant", registrantFile(t, domainsTestPerson))
+	if runError != nil || len(domainPurchases(server)) != 1 {
+		t.Fatalf("%v\n%s", runError, stderr)
+	}
 }
 
 func TestDomainsBuyStopsWhenThePriceChanges(t *testing.T) {

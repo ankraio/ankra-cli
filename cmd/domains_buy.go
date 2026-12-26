@@ -153,6 +153,11 @@ func refuseSecondDomainPurchase(command *cobra.Command, name string) error {
 		switch status := stringValue(domain.Status); status {
 		case "failed", "expired", "deleted":
 		case "":
+			// A refused purchase leaves nothing behind, so one without a
+			// registration was not answered yet or its answer was lost.
+			if stringValue(domain.CloudDomainID) == "" && !listing.RegistrationsUnavailable {
+				return withExitCode(exitBlocked, fmt.Errorf("your organisation already asked for %s and no registration is known yet, so it may still be bought; nothing more was bought. 'ankra domains list' shows when it is known", name))
+			}
 			if listing.RegistrationsUnavailable {
 				return withExitCode(exitBlocked, fmt.Errorf("your organisation already asked for %s, and whether it was registered cannot be read just now; nothing was bought", name))
 			}
