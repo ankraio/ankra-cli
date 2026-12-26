@@ -3892,6 +3892,14 @@ func (m mockClientAdapter) GetCredentialAnkraCloudAccount(a0 string) (*client.Cr
 	}
 	return baseMock{}.GetCredentialAnkraCloudAccount(a0)
 }
+func (m mockClientAdapter) GetCredentialCallUsage(a0 string, a1 int) (*client.CredentialCallUsage, error) {
+	if target, ok := m.target.(interface {
+		GetCredentialCallUsage(a0 string, a1 int) (*client.CredentialCallUsage, error)
+	}); ok {
+		return target.GetCredentialCallUsage(a0, a1)
+	}
+	return baseMock{}.GetCredentialCallUsage(a0, a1)
+}
 func (m mockClientAdapter) GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error) {
 	if target, ok := m.target.(interface {
 		GetCredentialCapacity(a0 string, a1 string) (*client.CredentialCapacity, error)

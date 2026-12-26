@@ -927,6 +927,7 @@
     "ankra credentials upcloud quotas",
     "ankra credentials upcloud ssh-key create",
     "ankra credentials upcloud ssh-key list",
+    "ankra credentials usage",
     "ankra credentials validate",
     "ankra delete cluster",
     "ankra deployments get",
