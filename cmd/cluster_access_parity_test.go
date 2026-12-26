@@ -143,6 +143,38 @@ func TestClusterGroupChangesAskFirst(t *testing.T) {
 	requireParityExitCode(t, runError, exitUsage)
 }
 
+func TestAccessWritesWithoutAReadableAnswerAreNotFailures(t *testing.T) {
+	takePath := heldUpdatesPath + "/n1/take"
+	recorder := newClusterParityServer(t, map[string]string{
+		"GET /api/v1/clusters":                      clusterParityListing,
+		"GET " + clusterGroupsPath:                  clusterGroupListing,
+		"POST " + clusterGroupsPath:                 "",
+		"PUT " + clusterGroupsPath + "/g1/members":  "",
+		"PUT " + clusterGroupsPath + "/g1/selector": "",
+		"DELETE " + clusterGroupsPath + "/g1":       "",
+		"POST " + takePath:                          "",
+	})
+	for _, route := range []string{"PUT " + clusterGroupsPath + "/g1/members", "PUT " + clusterGroupsPath + "/g1/selector", "DELETE " + clusterGroupsPath + "/g1"} {
+		recorder.statuses[route] = http.StatusGatewayTimeout
+	}
+	for _, scenario := range []struct {
+		arguments []string
+		check     string
+	}{
+		{[]string{"create", "Payments", "--slug", "payments"}, "cluster-groups list"},
+		{[]string{"set-clusters", "payments", "demo", "--yes"}, "cluster-groups clusters payments"},
+		{[]string{"set-selector", "payments", "region=eu", "--yes"}, "cluster-groups list"},
+		{[]string{"delete", "payments", "--yes"}, "cluster-groups list"},
+	} {
+		_, _, runError := runClusterGroupsCommand(t, scenario.arguments...)
+		requireParityExitCode(t, runError, exitError)
+		assertContainsAll(t, runError.Error(), []string{"may or may not have been done", scenario.check})
+	}
+	_, _, runError := runClusterParityCommand(t, "cluster", "held-updates", "take", "n1", "--fingerprint", "fp1")
+	requireParityExitCode(t, runError, exitError)
+	assertContainsAll(t, runError.Error(), []string{"may or may not have been done", "held-updates list"})
+}
+
 func TestAccessRevokeAllConfirmsAndReports(t *testing.T) {
 	recorder := newClusterParityServer(t, map[string]string{
 		"GET /api/v1/clusters":              revokeAllClusterListing,

@@ -15,6 +15,8 @@ import (
 const (
 	staticClusterGroup  = "static"
 	dynamicClusterGroup = "dynamic"
+
+	clusterGroupsListCommand = "ankra org cluster-groups list"
 )
 
 func newOrgClusterGroupsCommand() *cobra.Command {
@@ -118,7 +120,7 @@ starts empty; fill it with 'ankra org cluster-groups set-clusters'.`,
 			defer cancel()
 			group, createError := apiClient.CreateClusterGroup(ctx, request)
 			if createError != nil {
-				return fmt.Errorf("creating the cluster group: %w", createError)
+				return clusterGroupWriteError("creating the cluster group", clusterGroupsListCommand, createError)
 			}
 			if format != outputDefault {
 				return encodeStructured(command.OutOrStdout(), format, group)
@@ -219,7 +221,7 @@ first, because roles assigned to the group move with it.`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			if setError := apiClient.SetClusterGroupMembers(ctx, group.ID, clusterIDs); setError != nil {
-				return fmt.Errorf("changing the clusters of group '%s': %w", group.Slug, setError)
+				return clusterGroupWriteError(fmt.Sprintf("changing the clusters of group '%s'", group.Slug), "ankra org cluster-groups clusters "+group.Slug, setError)
 			}
 			_, _ = fmt.Fprintf(command.OutOrStdout(), "Group '%s' now holds %d %s.\n",
 				group.Slug, len(clusterIDs), pluralise(len(clusterIDs), "cluster", "clusters"))
@@ -257,7 +259,7 @@ because roles assigned to the group move with it.`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			if setError := apiClient.SetClusterGroupSelector(ctx, group.ID, selector); setError != nil {
-				return fmt.Errorf("changing the selector of group '%s': %w", group.Slug, setError)
+				return clusterGroupWriteError(fmt.Sprintf("changing the selector of group '%s'", group.Slug), clusterGroupsListCommand, setError)
 			}
 			_, _ = fmt.Fprintf(command.OutOrStdout(), "Group '%s' now selects clusters with %s.\n", group.Slug, clusterSelectorText(selector))
 			return nil
@@ -289,7 +291,7 @@ clusters themselves are not touched. It asks first.`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			if deleteError := apiClient.DeleteClusterGroup(ctx, group.ID); deleteError != nil {
-				return fmt.Errorf("deleting cluster group '%s': %w", group.Slug, deleteError)
+				return clusterGroupWriteError(fmt.Sprintf("deleting cluster group '%s'", group.Slug), clusterGroupsListCommand, deleteError)
 			}
 			_, _ = fmt.Fprintf(command.OutOrStdout(), "Deleted the cluster group '%s'.\n", group.Slug)
 			return nil
@@ -297,6 +299,15 @@ clusters themselves are not touched. It asks first.`,
 	}
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	return command
+}
+
+// clusterGroupWriteError words a change that did not succeed, or whose
+// outcome is not known. check is the command that shows it.
+func clusterGroupWriteError(action string, check string, writeError error) error {
+	if unconfirmed := unconfirmedWrite(action, check, writeError); unconfirmed != nil {
+		return unconfirmed
+	}
+	return fmt.Errorf("%s: %w", action, writeError)
 }
 
 func resolveClusterGroup(command *cobra.Command, reference string) (client.ClusterGroup, error) {

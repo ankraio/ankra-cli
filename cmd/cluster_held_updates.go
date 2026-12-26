@@ -94,6 +94,10 @@ func runClusterHeldUpdatesTake(command *cobra.Command, notificationID string) er
 			return fmt.Errorf(
 				"nothing was taken for cluster '%s': %w. Read it again with 'ankra cluster held-updates list' and pass its current fingerprint", cluster.Name, takeError)
 		}
+		if unconfirmed := unconfirmedWrite(fmt.Sprintf("taking the held platform update for cluster '%s'", cluster.Name),
+			"ankra cluster held-updates list --cluster "+cluster.Name, takeError); unconfirmed != nil {
+			return unconfirmed
+		}
 		return clusterSettingRouteError("taking the held platform update", cluster, takeError)
 	}
 	if format != outputDefault {
