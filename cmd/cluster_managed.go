@@ -721,7 +721,7 @@ func parseManagedProviderFlag(cmd *cobra.Command) (client.ManagedK8sProvider, er
 
 // ankraCloudK8sOnlyFlags are the create flags that only Ankra Cloud
 // Kubernetes reads.
-var ankraCloudK8sOnlyFlags = []string{"network-cidr", "public-ipv4", "dev-cluster", "control-plane"}
+var ankraCloudK8sOnlyFlags = []string{"network-cidr", "public-ipv4", "dev-cluster", "control-plane", "api-firewall", "api-allowed-network"}
 
 // ankraCloudK8sControlPlanes are the control plane tiers --control-plane
 // accepts.
@@ -767,6 +767,9 @@ func applyDevClusterFlags(cmd *cobra.Command, request *client.CreateManagedClust
 	if cmd.Flags().Changed("control-plane") {
 		return withExitCode(exitUsage, errors.New("--dev-cluster is one server with no managed control plane: omit --control-plane"))
 	}
+	if cmd.Flags().Changed("api-firewall") || cmd.Flags().Changed("api-allowed-network") {
+		return withExitCode(exitUsage, errors.New("--dev-cluster takes no API firewall: omit --api-firewall and --api-allowed-network"))
+	}
 	pool := &request.NodePools[0]
 	pool.Count = 1
 	if !cmd.Flags().Changed("node-pool-name") {
@@ -777,8 +780,9 @@ func applyDevClusterFlags(cmd *cobra.Command, request *client.CreateManagedClust
 
 // applyManagedNetworkOptionFlags reads the provider-specific network flags
 // into the create request: Kapsule requires --private-network-id, Ankra Cloud
-// Kubernetes takes it optionally with --network-cidr, --public-ipv4 and
-// --control-plane, and every other provider refuses all of them.
+// Kubernetes takes it optionally with --network-cidr, --public-ipv4,
+// --control-plane and the API firewall flags, and every other provider
+// refuses all of them.
 func applyManagedNetworkOptionFlags(cmd *cobra.Command, provider client.ManagedK8sProvider, request *client.CreateManagedClusterRequest) error {
 	privateNetworkID, _ := cmd.Flags().GetString("private-network-id")
 	if provider != client.ManagedK8sProviderAnkraCloudK8s {
@@ -826,6 +830,14 @@ func applyManagedNetworkOptionFlags(cmd *cobra.Command, provider client.ManagedK
 			options.ControlPlane = controlPlane
 			isSet = true
 		}
+		apiFirewall, apiFirewallError := parseManagedCreateAPIFirewallFlags(cmd)
+		if apiFirewallError != nil {
+			return apiFirewallError
+		}
+		if apiFirewall != nil {
+			options.APIFirewall = apiFirewall
+			isSet = true
+		}
 		if isSet {
 			request.AnkraCloudK8s = &options
 		}
@@ -835,6 +847,27 @@ func applyManagedNetworkOptionFlags(cmd *cobra.Command, provider client.ManagedK
 		}
 	}
 	return nil
+}
+
+// parseManagedCreateAPIFirewallFlags reads --api-firewall and
+// --api-allowed-network into the API firewall a new Ankra Cloud Kubernetes
+// cluster starts with. nil when --api-firewall was not passed, which leaves
+// the choice to the platform. Networks without --api-firewall are refused:
+// they would be dropped, and the cluster would come up open to every address.
+func parseManagedCreateAPIFirewallFlags(cmd *cobra.Command) (*client.ManagedAPIFirewall, error) {
+	isEnabled, _ := cmd.Flags().GetBool("api-firewall")
+	if cmd.Flags().Changed("api-allowed-network") && !isEnabled {
+		return nil, withExitCode(exitUsage, errors.New(
+			"--api-allowed-network lists the networks the API firewall lets through and does nothing without it: add --api-firewall"))
+	}
+	if !cmd.Flags().Changed("api-firewall") {
+		return nil, nil
+	}
+	networks, networksError := parseAPIFirewallNetworksFlag(cmd, "api-allowed-network")
+	if networksError != nil {
+		return nil, networksError
+	}
+	return &client.ManagedAPIFirewall{Enabled: isEnabled, AllowedNetworks: networks}, nil
 }
 
 // parseManagedAutoscalingFlags reads the shared --autoscaling trio on
@@ -1063,6 +1096,8 @@ func init() {
 	managedCreateCmd.Flags().Bool("public-ipv4", true, "Ankra Cloud Kubernetes: give the API endpoint a public IPv4 address")
 	managedCreateCmd.Flags().Bool("dev-cluster", false, "Ankra Cloud Kubernetes: create a dev cluster, one server that is control plane, node, load balancer and gateway, sized by --node-pool-size (development only, no control-plane fee)")
 	managedCreateCmd.Flags().String("control-plane", "", "Control plane tier for an Ankra Cloud managed cluster: development (one replica, no control plane fee, you pay for the nodes only, not for production) or production (three replicas, the default)")
+	managedCreateCmd.Flags().Bool("api-firewall", false, "Ankra Cloud Kubernetes: turn on the API firewall, so the Kubernetes API endpoint accepts connections only from the --api-allowed-network networks, the cluster's own nodes and Ankra (not with --dev-cluster; change it later with 'ankra cluster managed api-firewall set')")
+	managedCreateCmd.Flags().StringSlice("api-allowed-network", nil, "Ankra Cloud Kubernetes: IPv4 or IPv6 address or CIDR the API firewall lets through (repeatable, or comma-separated; requires --api-firewall)")
 	managedCreateCmd.Flags().Bool("include-networking", true, "Install the networking stack once the cluster's agent is online: Traefik behind the provider's load balancer, cert-manager and the letsencrypt-prod ClusterIssuer on the traefik class, so an ingress gets an HTTPS certificate with no stack of your own. An Ankra Cloud dev cluster keeps its bundled Traefik and gets cert-manager and the issuer only (default on; pass --include-networking=false to skip)")
 	registerIncludeDNSFlag(managedCreateCmd)
 	managedCreateCmd.Flags().Bool("autoscaling", false, "Enable autoscaling for the initial node pool")

@@ -158,6 +158,10 @@ ankra alerts routes create --destination-id <id> \
   degraded, AND/OR conditions) are authored in the portal under **Alerts** or with
   `ankra alerts rules create -f alert.yaml` (the platform's create body, YAML or JSON).
   `ankra alerts rules list|get|update|delete` manage them (alerts.manage to change one);
+  `ankra alerts rules test <id>` sends a real test of one alert to every place it sends to
+  and says what each place answered (alerts.manage; it asks first, `--yes` in a script, and
+  exits non-zero when a place did not accept it), and with `--last` sends nothing and reads
+  the last test Ankra has on record (alerts.read);
   `ankra alerts rules disable <id>` mutes one and keeps its history (alerts.write), and
   `ankra alerts triggers acknowledge|snooze <alert-id> <trigger-id>` act on one firing.
 - **Silences on a cluster's own Alertmanager** (kube-prometheus-stack or the Alertmanager

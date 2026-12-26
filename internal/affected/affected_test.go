@@ -71,7 +71,7 @@ func TestAnalyseFollowsTheGraphAcrossModulesAndWorkspaces(t *testing.T) {
 		if analyseError != nil {
 			t.Fatalf("%v: %v\n%s", testCase.changed, analyseError, log)
 		}
-		if !reflect.DeepEqual(answers, testCase.want) {
+		if !reflect.DeepEqual(answers.Affected, testCase.want) {
 			t.Fatalf("%v: answers = %v, want %v (a typo gets no verdict)\n%s", testCase.changed, answers, testCase.want, log)
 		}
 	}
@@ -82,7 +82,7 @@ func TestAnalyseOutsideARepositoryAnswersNothing(t *testing.T) {
 		t.Skip("the analysis needs a POSIX shell")
 	}
 	answers, _, analyseError := Analyse(context.Background(), t.TempDir(), []string{"a.go"}, fixtureTargets)
-	if analyseError == nil || len(answers) != 0 {
+	if analyseError == nil || len(answers.Affected) != 0 {
 		t.Fatalf("answers %v, error %v; want no verdict and an error", answers, analyseError)
 	}
 }
@@ -91,8 +91,11 @@ func TestProgramDigestIsAHexSHA256OfTheProgram(t *testing.T) {
 	if digest := ProgramDigest(); len(digest) != 64 {
 		t.Fatalf("ProgramDigest() = %q", digest)
 	}
-	if parsed := parseAnswers("ankra.affected.a=true\nankra.affected.b=false\nankra.affected.c=maybe\nsha=x\n"); !reflect.DeepEqual(parsed, map[string]bool{"a": true, "b": false}) {
-		t.Fatalf("parseAnswers = %v", parsed)
+	parsed := parseAnswers("ankra.affected.a=true\nankra.affected.b=false\nankra.affected.c=maybe\n" +
+		"ankra.affected.b.reason=skipped: no change under web/\nsha=x\n")
+	if !reflect.DeepEqual(parsed.Affected, map[string]bool{"a": true, "b": false}) ||
+		!reflect.DeepEqual(parsed.Reasons, map[string]string{"b": "skipped: no change under web/"}) {
+		t.Fatalf("parseAnswers = %+v", parsed)
 	}
 }
 
@@ -106,5 +109,28 @@ func TestAnalyseRefusesATargetTheDataFileCannotCarry(t *testing.T) {
 		[]Target{{Stage: "api\tgo", Go: []string{"dir:api"}}})
 	if analyseError == nil || !strings.Contains(analyseError.Error(), "cannot be handed to the analysis") {
 		t.Fatalf("error = %v, want a refusal naming the target", analyseError)
+	}
+}
+
+// A stage under changes: auto hands over its script, and the analysis infers
+// what it reads: the directory it changes into and the Go packages it
+// imports from other modules, with the sentence a person reads.
+func TestAnalyseInfersTheInputsOfAStagesScript(t *testing.T) {
+	root := fixtureRepository(t)
+	targets := []Target{
+		{Stage: "api", Scripts: []Script{{Text: "cd api && go test ./..."}}},
+		{Stage: "web", Scripts: []Script{{WorkingDirectory: "web/app", Text: "pnpm test"}}},
+		{Stage: "everything", Scripts: []Script{{Text: "go test ./..."}}},
+	}
+	answers, log, analyseError := Analyse(context.Background(), root, []string{"engine/plan/plan.go"}, targets)
+	if analyseError != nil {
+		t.Fatalf("%v\n%s", analyseError, log)
+	}
+	if !reflect.DeepEqual(answers.Affected, map[string]bool{"api": true, "web": false, "everything": true}) {
+		t.Fatalf("answers = %+v\n%s", answers, log)
+	}
+	if !strings.HasPrefix(answers.Reasons["web"], "skipped: no change under web/app/") ||
+		!strings.Contains(answers.Reasons["everything"], "in the repository root") {
+		t.Fatalf("reasons = %v", answers.Reasons)
 	}
 }

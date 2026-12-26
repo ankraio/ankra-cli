@@ -48,6 +48,10 @@ func dispatchExternalPlugin(arguments []string) (bool, int) {
 	if path == "" {
 		return false, 0
 	}
+	if trustError := pluginTrustError(path); trustError != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "not running %s: %v\n", path, trustError)
+		return true, 1
+	}
 	command := exec.Command(path, arguments[consumed:]...)
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
@@ -159,6 +163,56 @@ func isExecutableFile(path string) bool {
 	return info.Mode()&0o111 != 0
 }
 
+// pluginTrustError says why a plugin must not run: every user of the machine
+// can replace it. That is so when the file, or the directory it is found in
+// or links to, is writable by everyone, or when a directory above those is
+// writable by everyone without the sticky bit, so another user can rename the
+// directory below it and put their own in its place. Windows has no such mode
+// bits and is not checked.
+func pluginTrustError(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	resolvedPath, resolveError := filepath.EvalSymlinks(path)
+	if resolveError != nil {
+		return resolveError
+	}
+	for _, candidate := range []string{resolvedPath, filepath.Dir(resolvedPath), filepath.Dir(path)} {
+		if writableError := everyoneWritableError(candidate, false); writableError != nil {
+			return writableError
+		}
+	}
+	for _, start := range []string{filepath.Dir(resolvedPath), filepath.Dir(path)} {
+		resolvedStart, startError := filepath.EvalSymlinks(start)
+		if startError != nil {
+			return startError
+		}
+		for directory := filepath.Dir(resolvedStart); ; directory = filepath.Dir(directory) {
+			if writableError := everyoneWritableError(directory, true); writableError != nil {
+				return writableError
+			}
+			if directory == filepath.Dir(directory) {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// everyoneWritableError refuses a path every user can write to. With
+// isStickyEnough the sticky bit is enough, because it stops other users
+// renaming or removing what they do not own in that directory.
+func everyoneWritableError(path string, isStickyEnough bool) error {
+	info, statError := os.Stat(path)
+	if statError != nil {
+		return statError
+	}
+	if info.Mode().Perm()&0o002 == 0 || (isStickyEnough && info.Mode()&os.ModeSticky != 0) {
+		return nil
+	}
+	return fmt.Errorf("every user of this machine can write to %s; run 'chmod o-w %s' if you trust the plugin", path, shellQuote(path))
+}
+
 // discoveredPlugin is one plugin as `ankra plugins` reports it.
 type discoveredPlugin struct {
 	Name    string `json:"name" yaml:"name"`
@@ -181,7 +235,9 @@ ANKRA_CLI_VERSION in its environment; its exit code is the CLI's. Built-in
 commands always win, and multi-word names resolve longest first, so
 'ankra foo bar' prefers ankra-foo-bar over ankra-foo.
 
-Plugins run with your permissions; install only ones you trust. Executables
+Plugins run with your permissions; install only ones you trust. A plugin
+that every user of the machine can write to, or whose directory they can, is
+not run (exit 1), because any of them could have replaced it. Executables
 named ankra-module-<name> are migrate modules, a separate mechanism listed
 by 'ankra migrate modules', and ankra-cli - the CLI's own release binary -
 is never a plugin.`,
@@ -218,6 +274,8 @@ func runPlugins(cmd *cobra.Command, _ []string) error {
 	for _, plugin := range plugins {
 		if plugin.Shadowed {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is shadowed by the built-in command %q and will never run\n", plugin.Path, plugin.Command)
+		} else if trustError := pluginTrustError(plugin.Path); trustError != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s will not run: %v\n", plugin.Path, trustError)
 		}
 	}
 	return nil

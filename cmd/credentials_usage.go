@@ -13,13 +13,7 @@ import (
 	"ankra/internal/client"
 )
 
-// credentialUsageDefaultWindowHours and credentialUsageMaximumWindowHours
-// mirror the window the platform keeps per-credential call counts for: seven
-// days.
-const (
-	credentialUsageDefaultWindowHours = 24
-	credentialUsageMaximumWindowHours = 168
-)
+const credentialUsageDefaultWindowHours = 24
 
 var credentialsUsageCmd = &cobra.Command{
 	Use:   "usage <credential_id|name>",
@@ -32,9 +26,6 @@ var credentialsUsageCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		windowHours, _ := cmd.Flags().GetInt("window-hours")
-		if windowHours < 1 || windowHours > credentialUsageMaximumWindowHours {
-			return withExitCode(exitUsage, fmt.Errorf("--window-hours must be between 1 and %d", credentialUsageMaximumWindowHours))
-		}
 		credentialID, resolveError := resolveCredentialID(args[0])
 		if resolveError != nil {
 			return resolveError
@@ -43,8 +34,13 @@ var credentialsUsageCmd = &cobra.Command{
 		usage, usageError := apiClient.GetCredentialCallUsage(credentialID, windowHours)
 		if usageError != nil {
 			var unexpected *client.UnexpectedResponseError
-			if errors.As(usageError, &unexpected) && unexpected.StatusCode == http.StatusNotFound {
-				return withExitCode(exitNotFound, fmt.Errorf("credential %q not found; run `ankra credentials list` to see available credentials", args[0]))
+			if errors.As(usageError, &unexpected) {
+				switch unexpected.StatusCode {
+				case http.StatusNotFound:
+					return withExitCode(exitNotFound, fmt.Errorf("credential %q not found; run `ankra credentials list` to see available credentials", args[0]))
+				case http.StatusUnprocessableEntity:
+					return withExitCode(exitUsage, fmt.Errorf("--window-hours %d refused: %w", windowHours, usageError))
+				}
 			}
 			return fmt.Errorf("reading credential usage: %w", usageError)
 		}
@@ -80,9 +76,9 @@ func printCredentialCallUsage(usage *client.CredentialCallUsage) {
 			return features[left].Calls > features[right].Calls
 		})
 		writer := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(writer, "  FEATURE\tKIND\tCALLS\tRATE LIMITED\tTIMEOUTS\tERRORS")
+		_, _ = fmt.Fprintln(writer, "  FEATURE\tKIND\tCALLS\tRATE LIMITED\tTIMEOUTS\tERRORS")
 		for _, feature := range features {
-			fmt.Fprintf(writer, "  %s\t%s\t%d\t%d\t%d\t%d\n", feature.Feature, feature.Kind,
+			_, _ = fmt.Fprintf(writer, "  %s\t%s\t%d\t%d\t%d\t%d\n", feature.Feature, feature.Kind,
 				feature.Calls, feature.RateLimited, feature.Timeouts, feature.Errors)
 		}
 		_ = writer.Flush()
@@ -110,7 +106,7 @@ func describeReportedCount(count *int64) string {
 
 func init() {
 	credentialsUsageCmd.Flags().Int("window-hours", credentialUsageDefaultWindowHours,
-		fmt.Sprintf("How many hours back to read, 1 to %d", credentialUsageMaximumWindowHours))
+		"How many hours back to read; the platform says how far back it keeps them when you ask for more")
 	registerStructuredOutputFlags(credentialsUsageCmd)
 	credentialsCmd.AddCommand(credentialsUsageCmd)
 }

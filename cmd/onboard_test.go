@@ -719,6 +719,74 @@ func TestOnboardOrganisationsInJSON(t *testing.T) {
 	})
 }
 
+// A rerun that onboard names keeps the steps the caller left out. Without that,
+// an agent that passed --no-agent-setup was told to run a command that offered
+// the skills and the MCP server again.
+func TestOnboardRerunCommandsKeepTheOptOuts(t *testing.T) {
+	const optOuts = " --no-playground --no-agent-setup"
+	optOutFlags := []string{"--no-playground", "--no-agent-setup"}
+
+	t.Run("the sign-in link", func(t *testing.T) {
+		setUpOnboardTest(t, &onboardMock{})
+		newOnboardFakePlatform(t, "WXYZ-1234")
+		stdout, _, runError := executeOnboard(t, "", append([]string{"--json"}, optOutFlags...)...)
+		if runError != nil {
+			t.Fatal(runError)
+		}
+		link := findOnboardEvent(t, parseOnboardEvents(t, stdout), "login_url")
+		if link["next_command"] != "ankra onboard --wait --json"+optOuts {
+			t.Fatalf("next_command = %v", link["next_command"])
+		}
+	})
+	t.Run("the sign-in link for a person", func(t *testing.T) {
+		setUpOnboardTest(t, &onboardMock{})
+		newOnboardFakePlatform(t, "WXYZ-1234")
+		stdout, _, runError := executeOnboard(t, "", optOutFlags...)
+		if runError != nil {
+			t.Fatal(runError)
+		}
+		if !strings.Contains(stdout, "  ankra onboard --wait"+optOuts+"\n") {
+			t.Fatalf("stdout = %s", stdout)
+		}
+	})
+	t.Run("an expired link", func(t *testing.T) {
+		setUpOnboardTest(t, &onboardMock{})
+		platform := newOnboardFakePlatform(t, "")
+		platform.poll = func(int) (int, any) {
+			return http.StatusGone, map[string]string{"detail": "Your login session expired."}
+		}
+		if saveError := saveOnboardPendingLogin(&onboardPendingLogin{
+			BaseURL: platform.server.URL, MachineID: "m", Ticket: "old-ticket", CodeVerifier: "v",
+			AuthURL: "https://auth.example.test/old", CreatedAt: time.Now().Add(-11 * time.Minute), ExpiresAt: time.Now().Add(-time.Minute),
+		}); saveError != nil {
+			t.Fatal(saveError)
+		}
+		stdout, _, _ := executeOnboard(t, "", append([]string{"--json", "--wait"}, optOutFlags...)...)
+		events := parseOnboardEvents(t, stdout)
+		if failure := events[len(events)-1]; failure["next_command"] != "ankra onboard --json"+optOuts {
+			t.Fatalf("last event = %v", failure)
+		}
+	})
+	for _, testCase := range []struct {
+		name          string
+		organisations []client.OrganisationSummary
+	}{
+		{"no organisation", []client.OrganisationSummary{}},
+		{"several, one current", []client.OrganisationSummary{onboardOrg("org-a", "Alpha", false), onboardOrg("org-b", "Beta", true)}},
+		{"several, none current", []client.OrganisationSummary{onboardOrg("org-a", "Alpha", false), onboardOrg("org-b", "Beta", false)}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			setUpOnboardTest(t, &onboardMock{organisations: testCase.organisations, clusters: 1})
+			writeAnkraConfig(t, map[string]string{"token": "saved-token", "base-url": "https://platform.example.test"})
+			stdout, _, _ := executeOnboard(t, "", append([]string{"--json"}, optOutFlags...)...)
+			event := findOnboardEvent(t, parseOnboardEvents(t, stdout), "organisation")
+			if !strings.Contains(event["instruction"].(string), "then run `ankra onboard --json"+optOuts+"` again") {
+				t.Fatalf("instruction = %q", event["instruction"])
+			}
+		})
+	}
+}
+
 func TestOnboardOffersAPlaygroundWithoutClusters(t *testing.T) {
 	mock := &onboardMock{organisations: []client.OrganisationSummary{onboardOrg("org-1", "Acme", true)}}
 	setUpOnboardTest(t, mock)

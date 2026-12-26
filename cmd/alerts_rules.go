@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -24,17 +25,18 @@ func newAlertsRulesCommand() *cobra.Command {
 		Long: `Manage the organisation's alert definitions: the rules Ankra evaluates
 against your clusters and opens incidents from.
 
-Reading needs alerts.read. Creating, editing and deleting a definition needs
-alerts.manage; muting one (disable) and re-enabling it needs alerts.write,
-the same as acknowledging or snoozing a firing.
+Reading needs alerts.read. Creating, editing, deleting and sending a test of
+a definition needs alerts.manage; muting one (disable) and re-enabling it
+needs alerts.write, the same as acknowledging or snoozing a firing.
 
   ankra alerts rules list --enabled
   ankra alerts rules create -f alert.yaml
+  ankra alerts rules test <alert-id>
   ankra alerts rules disable <alert-id>
   ankra alerts rules delete <alert-id> --yes`,
 	}
 	command.AddCommand(newAlertsRulesListCommand(), newAlertsRulesGetCommand(), newAlertsRulesCreateCommand(),
-		newAlertsRulesUpdateCommand(), newAlertsRulesDeleteCommand(),
+		newAlertsRulesUpdateCommand(), newAlertsRulesDeleteCommand(), newAlertsRulesTestCommand(),
 		newAlertsRulesSetEnabledCommand(true), newAlertsRulesSetEnabledCommand(false))
 	return command
 }
@@ -250,6 +252,244 @@ disable' instead.`,
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(command)
 	return command
+}
+
+// newAlertsRulesTestCommand builds `ankra alerts rules test`: one test of an
+// alert, sent to every place the alert sends to, with what each answered.
+func newAlertsRulesTestCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "test <alert-id>",
+		Short: "Send a test of an alert to the places it sends to",
+		Long: `Send a test notification of one alert to every place the alert sends to,
+and report what each place answered.
+
+These are real messages: they arrive in the channels and at the receivers
+the alert is linked to, marked as a test. The command asks first; pass --yes
+to skip the question in a script. Nothing about the alert changes, and no
+firing is opened.
+
+Each place gets one line. "accepted" means the place took the message (an
+HTTP answer from 200 to 299): it does not show that a person saw it. A place
+that is switched off is not sent the test and is listed as such. When a
+place did not accept the test, or the alert has no place to send to, the
+command exits non-zero so CI can gate on it; the lines are still printed
+(or emitted with -o json).
+
+The test is requested once and may take up to two minutes: the places are
+sent to one after the other. If the platform's answer does not come, the
+command says the test may or may not have been sent, never that it was not.
+
+Sending a test needs alerts.manage.
+
+--last sends nothing: it reads the last test of the alert that Ankra has on
+record, with when it was sent, who sent it and what each place answered.
+It exits zero whether or not a test is on record, and needs alerts.read.
+
+  ankra alerts rules test <alert-id>
+  ankra alerts rules test <alert-id> --yes -o json
+  ankra alerts rules test <alert-id> --last`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if isLast, _ := cmd.Flags().GetBool("last"); isLast {
+				lastTest, readError := apiClient.GetAlertRuleLastTest(args[0])
+				if readError != nil {
+					return alertRuleLastTestError(readError)
+				}
+				return reportAlertRuleLastTest(cmd, lastTest)
+			}
+			yes, _ := cmd.Flags().GetBool("yes")
+			if confirmError := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(),
+				fmt.Sprintf("Send a test of alert %q to every place it sends to? These are real messages. [y/N]: ", args[0]),
+				yes); confirmError != nil {
+				return confirmError
+			}
+			result, testError := apiClient.TestAlertRule(cmd.Context(), args[0])
+			if testError != nil {
+				return alertRuleTestError(testError)
+			}
+			return reportAlertRuleTest(cmd, result)
+		},
+	}
+	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
+	command.Flags().Bool("last", false, "Send nothing: read the last test of the alert on record")
+	registerStructuredOutputFlags(command)
+	return command
+}
+
+// alertRuleLastTestError wraps a failed read of an alert's last test. A
+// platform that keeps no tests has no such read and answers the router's own
+// 404 or 405: that is said plainly, and never as "no test on record".
+func alertRuleLastTestError(apiError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if isRouteAbsent(apiError) ||
+		(errors.As(apiError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed) {
+		return withExitCode(exitError, errors.New(
+			"reading the alert's last test: this Ankra platform does not keep alert tests yet, "+
+				"so it cannot say when this alert was last tested. Try again after the platform is updated"))
+	}
+	return fmt.Errorf("reading the alert's last test: %w", apiError)
+}
+
+// alertRuleNoLastTestNote is what the CLI says when the platform holds no
+// test of an alert. It does not say the alert was never tested.
+const alertRuleNoLastTestNote = "No test of this alert is on record. A test sent before Ankra kept them is not on record either."
+
+// reportAlertRuleLastTest prints the last test of an alert on record: one
+// sentence on when and by whom, then one line for each place, in the words
+// the test itself used. Nothing was sent, so a place that did not accept
+// that test does not fail this command.
+func reportAlertRuleLastTest(cmd *cobra.Command, lastTest *client.AlertRuleLastTest) error {
+	rendered, renderError := renderStructured(cmd, lastTest)
+	if renderError != nil || rendered {
+		return renderError
+	}
+	out := cmd.OutOrStdout()
+	record := lastTest.LastTest
+	if record == nil {
+		_, _ = fmt.Fprintln(out, alertRuleNoLastTestNote)
+		return nil
+	}
+	sentence := "The last test of this alert on record"
+	if testedAt := strings.TrimSpace(record.TestedAt); testedAt != "" {
+		sentence += " was sent " + testedAt
+	} else {
+		sentence += " carries no time"
+	}
+	if record.TestedByEmail != nil && strings.TrimSpace(*record.TestedByEmail) != "" {
+		sentence += " by " + strings.TrimSpace(*record.TestedByEmail)
+	}
+	_, _ = fmt.Fprintln(out, sentence+".")
+	for _, line := range alertRuleTestLines(&client.AlertRuleTestResult{Results: record.Results, Skipped: record.Skipped}) {
+		_, _ = fmt.Fprintln(out, line)
+	}
+	return nil
+}
+
+// alertRuleTestError wraps a failed alert test for the terminal. A platform
+// from before API tokens could send a test has no such route and answers the
+// router's own 404 or 405: that is not "the alert does not exist", so it is
+// said plainly and exits 1 rather than the not-found code. An answer that
+// never came is said as a test that may or may not have been sent.
+func alertRuleTestError(apiError error) error {
+	var unconfirmed *client.AlertRuleTestUnconfirmedError
+	if errors.As(apiError, &unconfirmed) {
+		return withExitCode(exitError, fmt.Errorf(
+			"testing alert definition: the result of this test could not be confirmed, so it may or may not have been sent (%w). "+
+				"Look in the places the alert sends to before you send another test", unconfirmed.Cause))
+	}
+	var unexpected *client.UnexpectedResponseError
+	if isRouteAbsent(apiError) ||
+		(errors.As(apiError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed) {
+		return withExitCode(exitError, errors.New(
+			"testing alert definition: this Ankra platform does not send an alert test for the CLI yet. "+
+				"No test was sent. Send it from the alert's page in the portal, or try again after the platform is updated"))
+	}
+	return fmt.Errorf("testing alert definition: %w", apiError)
+}
+
+// reportAlertRuleTest prints what each place answered to a test of an alert
+// and returns an error when the test did not succeed everywhere it was sent,
+// so the command exits non-zero. Structured output is written first and
+// stays pure.
+func reportAlertRuleTest(cmd *cobra.Command, result *client.AlertRuleTestResult) error {
+	rendered, renderError := renderStructured(cmd, result)
+	if renderError != nil {
+		return renderError
+	}
+	if !rendered {
+		out := cmd.OutOrStdout()
+		for _, line := range alertRuleTestLines(result) {
+			_, _ = fmt.Fprintln(out, line)
+		}
+		if note := alertRuleTestKeptNote(result); note != "" {
+			_, _ = fmt.Fprintln(out, note)
+		}
+	}
+	if len(result.Results) == 0 {
+		if len(result.Skipped) > 0 {
+			return errors.New("the test was sent nowhere: every place this alert sends to is switched off")
+		}
+		message := strings.TrimSpace(result.Message)
+		if message == "" {
+			message = "the alert has no place to send to"
+		}
+		return fmt.Errorf("the test was sent nowhere: %s", message)
+	}
+	refused := 0
+	for _, outcome := range result.Results {
+		if !outcome.Success {
+			refused++
+		}
+	}
+	if refused > 0 {
+		return fmt.Errorf("%d of %d places did not accept the test", refused, len(result.Results))
+	}
+	if !result.Success {
+		return fmt.Errorf("the platform reported the test as failed: %s", strings.TrimSpace(result.Message))
+	}
+	return nil
+}
+
+// alertRuleTestLines is one line for each place a test names: what it
+// answered, or that it was not sent the test. A place that gave no HTTP
+// answer is never said to have not received the message.
+func alertRuleTestLines(result *client.AlertRuleTestResult) []string {
+	lines := make([]string, 0, len(result.Results)+len(result.Skipped))
+	for _, outcome := range result.Results {
+		name := alertRuleTestPlaceName(outcome.DestinationName, outcome.DestinationID)
+		reason := ""
+		if outcome.Error != nil {
+			reason = strings.TrimSpace(*outcome.Error)
+		}
+		switch {
+		case outcome.Success && outcome.StatusCode != nil:
+			lines = append(lines, fmt.Sprintf("%s accepted the test (HTTP %d).", name, *outcome.StatusCode))
+		case outcome.Success:
+			lines = append(lines, fmt.Sprintf("%s accepted the test.", name))
+		case outcome.StatusCode != nil:
+			lines = append(lines, fmt.Sprintf("%s did not accept the test (HTTP %d).", name, *outcome.StatusCode))
+		case reason != "":
+			lines = append(lines, fmt.Sprintf("%s gave no answer: %s. It may or may not have received the test.",
+				name, strings.TrimSuffix(reason, ".")))
+		default:
+			lines = append(lines, fmt.Sprintf("%s gave no answer. It may or may not have received the test.", name))
+		}
+	}
+	for _, skipped := range result.Skipped {
+		name := alertRuleTestPlaceName(skipped.DestinationName, skipped.DestinationID)
+		if skipped.Reason == alertRuleTestSkipReasonDisabled {
+			lines = append(lines, fmt.Sprintf("%s was not sent the test: it is switched off.", name))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s was not sent the test.", name))
+	}
+	return lines
+}
+
+// alertRuleTestSkipReasonDisabled is the platform's reason code for a place
+// that is switched off.
+const alertRuleTestSkipReasonDisabled = "disabled"
+
+// alertRuleTestPlaceName is the name a place is printed under: the one the
+// organisation gave it, or its id when the platform sent no name.
+func alertRuleTestPlaceName(name string, id string) string {
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		return trimmed
+	}
+	return id
+}
+
+// alertRuleTestKeptNote says what became of the result, and only when the
+// platform said: a platform that keeps no tests sends no word on it, and the
+// CLI then says nothing either.
+func alertRuleTestKeptNote(result *client.AlertRuleTestResult) string {
+	if result.Recorded == nil || len(result.Results)+len(result.Skipped) == 0 {
+		return ""
+	}
+	if *result.Recorded {
+		return "Ankra kept this result as the alert's last test."
+	}
+	return "Ankra could not keep this result as the alert's last test."
 }
 
 // newAlertsRulesSetEnabledCommand builds `enable` (enabled true) or

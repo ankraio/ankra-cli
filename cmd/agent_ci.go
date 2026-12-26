@@ -122,11 +122,17 @@ default) or on. In-place CPU resize decides whether a step's pod starts at a
 low CPU request and is raised to its full request when the step's own work
 starts: off (the default) or on.
 
+Warm pods are the most step pods the agent keeps running ahead of time for
+steps to claim, so a step skips creating its own pod: 0 (the default) keeps
+none. Automatic sizing decides whether each step is sized from what its stage
+measurably used: off (the default), shadow (recorded, nothing changes) or on.
+
 The Ankra Workspace class is the storage class the cluster's Ankra Workspaces
 cut their volume from, when they cannot share the one pipeline steps use. Left
 empty, they inherit it.`,
 	}
-	ciCommand.AddCommand(newClusterAgentCIGetCommand(), newClusterAgentCISetCommand())
+	ciCommand.AddCommand(newClusterAgentCIGetCommand(), newClusterAgentCISetCommand(),
+		newClusterAgentCINodesCommand(), newClusterAgentCINodeCommand())
 	return ciCommand
 }
 
@@ -139,13 +145,22 @@ that has to honour them, whether that agent currently advertises it can run
 pipeline steps, and how the last write was applied. The placement block names
 the node group, node selector, tolerations and mode, and how many Ready nodes
 it admits right now. The run reservation, image pre-pull, step workspaces,
-node-local cache and in-place CPU resize modes are shown with whether the agent advertises each; a platform that
-predates a setting shows neither of its lines. The Ankra Workspace class is
+node-local cache and in-place CPU resize modes and the warm pods are shown with
+whether the agent advertises each, and the automatic sizing mode on its own,
+since Ankra does that when it dispatches a step; a platform that predates a
+setting shows none of its lines. The Ankra Workspace class is
 the storage class the cluster's Ankra Workspaces use, and says when they
 inherit it; a platform that predates it shows no such line. Run workspaces
 says where a new run's workspace is kept: the storage class set for
 pipelines, the cluster's default StorageClass, or the disk of each run's
 node on a cluster with no StorageClass that creates volumes.
+
+In auto or shadow worker mode get also shows the worker ceiling and Ankra's
+newest decision: the count chosen, the count allowed (in shadow the number
+set), the room the CI nodes have in steps, the floor and ceiling, what limited
+it, the warnings that backed it off, the reason, what would raise or lower
+it, and when it last changed. -o json carries the same as ci_worker_mode,
+ci_worker_ceiling and ci_auto_workers.
 
 An agent that has not yet re-rendered its release reports pipeline steps as
 not advertised even with a non-zero worker count stored: the capability is
@@ -231,16 +246,26 @@ once. A slot is not a node; the nodes steps run on come from the cluster's
 node group autoscaler. Agents that support live resize accept up to 128
 workers, older agents up to 32.
 
---workers auto is not available yet: Ankra does not store the auto worker
-mode until the platform supports it, and the command says so and changes
-nothing. Once it does, auto has Ankra size the slots instead: from the CPU and memory the
-cluster's CI nodes have left for pipelines, and the nodes its node groups'
-autoscaling may still add, against what its pipeline steps request. The count
-grows as the autoscaler's room grows and shrinks as nodes leave, up to 128,
-and the agent takes each new count without restarting, so it needs an agent
-that supports live resize and workers already switched on. 'get' shows the
-count and what it was worked out from. Pass a number to go back to a fixed
-count.
+--workers auto has Ankra keep the slots in step with the room the cluster's
+CI nodes have: how many steps of the size of the steps in flight the nodes
+hold, nodes its node groups may still add included. Once a minute the count
+moves in bounded steps: up by at most a fifth every 5 minutes after 15
+minutes with no warning, down towards a smaller room by at most a quarter
+every 2 minutes, and back by a fifth every 3 minutes when step pods wait
+unscheduled, start slowly, end as infrastructure errors or are handed back.
+It never goes below a floor that keeps the merge train's front car running,
+nor above --workers-ceiling. The agent takes each new count on its next job
+pull without restarting, so auto needs an agent that supports live resize and
+workers already switched on.
+
+--workers shadow keeps the count you set and records beside it what auto
+would choose and why, so the two can be compared before auto is switched on.
+It changes nothing the agent reads. 'get' shows the decision in both modes
+(chosen, allowed, room, floor, ceiling, what limited it, the reason, and when
+it last changed). Pass a number to go back to a fixed count.
+
+--workers-ceiling <n> is the most auto or shadow may choose, 1 to 128; 0
+clears it, which leaves 128. It may be named alone or beside --workers.
 
 The write always stores the values. Whether they reach the agent now depends
 on the agent: an agent that supports live resize takes a new worker count on
@@ -257,7 +282,14 @@ every taint the group carries, so a dedicated, tainted pool needs nothing
 else. --node-selector and --toleration add to it, or stand alone on a cluster
 without Ankra node groups. --placement required (the default) keeps pods on
 those nodes; preferred favours them and lets pods run elsewhere when they have
-no room, and still carries the tolerations. The placement is replaced whole by
+no room, and still carries the tolerations. --fallback-node-groups names, in
+order, the node groups pipeline pods may also run on when --node-group cannot
+add a node, for example while its provider has no stock of its server type: the
+scheduler prefers the node group first, then each fallback in turn, and the
+cluster autoscaler grows the first one in that order that can grow. A fallback
+may cost more than the node group, so it is off until you name one; it needs
+--node-group, takes up to 4 groups the cluster has, and is replaced with the
+rest of the placement. The placement is replaced whole by
 any placement flag, applies to the next step dispatched with no agent restart,
 and is never held to the organisation's runs_on allow-lists. --clear-placement
 removes it. --workers is optional when only the storage class or the placement
@@ -323,6 +355,35 @@ an agent that advertises in-place CPU resize and a Kubernetes that serves pod
 resize; without either, steps get their full request from the start. It
 applies to the next step dispatched, and off (the default) is the way back.
 
+--warm-pods <0-128> is the most step pods the agent keeps running ahead of
+time, claimed ones included, so a step that matches one claims it instead of
+creating, placing and pulling the image for a pod of its own. The idle pods
+hold their requests on the cluster's CI nodes. It needs an agent that
+advertises warm pods; until it does, every step creates its own pod. 0 (the
+default) turns them off, and the agent deletes the warm pods it kept. It
+applies to the next step dispatched, with no agent restart.
+
+--automatic-sizing off|shadow|on decides whether each step is sized from what
+its stage measurably used rather than from what it declares. off (every
+cluster's default) computes nothing. shadow records on each step the size it
+would get, beside what it declared, and changes no pod: use it to check the
+sizes first. on lowers each step's CPU request to that size, never below a
+minimum and never above what the step declares, keeps its CPU limit and any
+cpu_request the step declares itself, and raises a step's memory after its
+stage was killed for memory. Ankra does the sizing when it dispatches a step,
+so it needs nothing from the agent; it applies to the next step dispatched,
+and shadow or off is the way back.
+
+--step-packing off|on decides which CI node a step's pod prefers. on (the
+default) has each step prefer the node that already runs the most pipeline
+pods, so the others empty and the autoscaler can remove them. off leaves it to
+the Kubernetes scheduler, which favours the emptiest node, so a few steps can
+hold every node of an autoscaled node group. It is a preference: a step
+goes to another node when that one has no room and never waits for it. Steps
+that run in parallel on one shared workspace keep choosing the emptiest node,
+because they must all fit beside each other. It needs an agent that advertises
+step packing; it applies to the next step dispatched with no agent restart.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -346,10 +407,12 @@ Pass an empty value to turn it off: the agent removes its loader and builds
 go back to the runtime's default.`,
 		Example: `  ankra cluster agent ci set
   ankra cluster agent ci set --workers 50 --storage-class proxmox-csi
-  ankra cluster agent ci set --workers auto --cluster ci-01
+  ankra cluster agent ci set --workers auto --workers-ceiling 24 --cluster ci-01
+  ankra cluster agent ci set --workers shadow --cluster ci-01
   ankra cluster agent ci set --workers 0 --cluster edge-01
   ankra cluster agent ci set --ankra-workspace-storage-class ankra-ci-disposable --cluster ci-01
   ankra cluster agent ci set --node-group pipelines
+  ankra cluster agent ci set --node-group ci-b3-128 --fallback-node-groups ci-c3-128,ci-b3-64
   ankra cluster agent ci set --node-selector pool=ci --toleration dedicated=ci:NoSchedule --placement preferred
   ankra cluster agent ci set --clear-placement
   ankra cluster agent ci set --run-reservation shadow --cluster ci-01
@@ -357,6 +420,9 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --step-workspaces shadow --cluster ci-01
   ankra cluster agent ci set --node-local-cache on --cluster ci-01
   ankra cluster agent ci set --in-place-cpu-resize on --cluster ci-01
+  ankra cluster agent ci set --warm-pods 4 --cluster ci-01
+  ankra cluster agent ci set --automatic-sizing shadow --cluster ci-01
+  ankra cluster agent ci set --step-packing on --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
@@ -368,9 +434,11 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("workers", "",
 		"CI slots: pipeline steps the agent watches at once, not nodes (nodes come from the node group "+
 			"autoscaler); up to 128 on agents that support live resize, 32 otherwise; 0 disables the scheduler; "+
-			"auto (not available until the platform supports it) has Ankra size them from the CI nodes and the "+
-			"autoscaler's room and keep them current; "+
+			"auto has Ankra keep them in step with the room the CI nodes have; shadow keeps the count and records "+
+			"what auto would choose; "+
 			"omitted with no other flag on a cluster with pipeline steps off, 50")
+	setCommand.Flags().Int("workers-ceiling", 0,
+		"Most workers auto or shadow mode may choose, 1 to 128; 0 clears it (128)")
 	setCommand.Flags().String("storage-class", "",
 		"Storage class for pipeline step workspaces: pipeline steps take it at the next agent re-render, and "+
 			"Ankra Workspaces on the cluster that have no workspace class of their own are replaced on next use; "+
@@ -380,6 +448,9 @@ go back to the runtime's default.`,
 			"each workspace on next use; pass empty to inherit --storage-class (omit the flag to keep the stored value)")
 	setCommand.Flags().String("node-group", "",
 		"Run every pipeline pod on this Ankra node group: selects its nodes and tolerates its taints")
+	setCommand.Flags().StringSlice("fallback-node-groups", nil,
+		"Node groups, in order, pipeline pods may run on when --node-group cannot add a node "+
+			"(comma-separated, up to 4; needs --node-group)")
 	setCommand.Flags().StringArray("node-selector", nil,
 		"Node label every pipeline pod selects, as key=value (repeatable)")
 	setCommand.Flags().StringArray("toleration", nil,
@@ -403,6 +474,16 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("in-place-cpu-resize", "",
 		"In-place CPU resize: off (default) schedules each step at its full CPU request, on starts its pod low and "+
 			"raises it to the full request in place when the step's own work starts")
+	setCommand.Flags().Int("warm-pods", 0,
+		"Warm pods: the most step pods (0-128) the agent keeps running for steps to claim instead of creating "+
+			"their own; 0 (default) keeps none and deletes the ones kept (omit the flag to keep the stored value)")
+	setCommand.Flags().String("automatic-sizing", "",
+		"Automatic sizing: off (default) sizes each step as it declares, shadow records the size its stage's "+
+			"measured use would give it without changing the pod, on lowers each step's CPU request to it and "+
+			"raises memory after an out-of-memory kill")
+	setCommand.Flags().String("step-packing", "",
+		"Step packing: on (default) has each step prefer the CI node that already runs the most pipeline pods, "+
+			"so an autoscaler can remove the emptied nodes; off leaves each step's node to the Kubernetes scheduler")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -412,7 +493,7 @@ go back to the runtime's default.`,
 }
 
 // agentCIPlacementFlags are the flags that write the placement block.
-var agentCIPlacementFlags = []string{"node-group", "node-selector", "toleration", "placement"}
+var agentCIPlacementFlags = []string{"node-group", "fallback-node-groups", "node-selector", "toleration", "placement"}
 
 // agentCIPlacementFromFlags builds the placement a set names, nil when it
 // names no placement flag. It refuses malformed values as usage errors before
@@ -437,6 +518,16 @@ func agentCIPlacementFromFlags(command *cobra.Command) (*client.AgentCIPlacement
 	placement := &client.AgentCIPlacement{
 		NodeGroup: strings.TrimSpace(mustFlagString(command, "node-group")),
 		Mode:      strings.TrimSpace(mustFlagString(command, "placement")),
+	}
+	fallbackNodeGroups, _ := command.Flags().GetStringSlice("fallback-node-groups")
+	for _, fallbackNodeGroup := range fallbackNodeGroups {
+		if trimmed := strings.TrimSpace(fallbackNodeGroup); trimmed != "" {
+			placement.FallbackNodeGroups = append(placement.FallbackNodeGroups, trimmed)
+		}
+	}
+	if len(placement.FallbackNodeGroups) > 0 && placement.NodeGroup == "" {
+		return nil, false, withExitCode(exitUsage, fmt.Errorf(
+			"--fallback-node-groups names the node groups to use after --node-group; pass --node-group too"))
 	}
 	switch placement.Mode {
 	case "", client.AgentCIPlacementModeRequired, client.AgentCIPlacementModePreferred:
@@ -593,8 +684,24 @@ func agentCIBuildAppArmorProfileFromFlag(command *cobra.Command) (*string, error
 	return &profile, nil
 }
 
-// agentCIWorkersFromFlag reads --workers: a worker count, or auto, which
-// answers the worker mode instead. Both are nil when the flag is not named.
+// agentCIWarmPodsFromFlag reads --warm-pods, nil when it is not named. A count
+// outside 0..128 is refused here before anything is sent; the platform
+// validates it again.
+func agentCIWarmPodsFromFlag(command *cobra.Command) (*int, error) {
+	if !command.Flags().Changed("warm-pods") {
+		return nil, nil
+	}
+	warmPods := mustFlagInt(command, "warm-pods")
+	if warmPods < client.AgentCIWarmPodsMinimum || warmPods > client.AgentCIWarmPodsMaximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--warm-pods must be between %d and %d, got %d",
+			client.AgentCIWarmPodsMinimum, client.AgentCIWarmPodsMaximum, warmPods))
+	}
+	return &warmPods, nil
+}
+
+// agentCIWorkersFromFlag reads --workers: a worker count, or auto or shadow,
+// which answer the worker mode instead. Both are nil when the flag is not
+// named.
 // Anything else is refused here before anything is sent; the platform
 // validates the count's bounds and auto's conditions again.
 func agentCIWorkersFromFlag(command *cobra.Command) (*int, *string, error) {
@@ -602,16 +709,35 @@ func agentCIWorkersFromFlag(command *cobra.Command) (*int, *string, error) {
 		return nil, nil, nil
 	}
 	value := strings.TrimSpace(mustFlagString(command, "workers"))
-	if strings.EqualFold(value, client.AgentCIWorkerModeAuto) {
-		mode := client.AgentCIWorkerModeAuto
-		return nil, &mode, nil
+	for _, mode := range []string{client.AgentCIWorkerModeAuto, client.AgentCIWorkerModeShadow} {
+		if strings.EqualFold(value, mode) {
+			return nil, &mode, nil
+		}
 	}
 	workerCount, parseError := strconv.Atoi(value)
 	if parseError != nil || workerCount < 0 {
-		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--workers must be a number of workers or auto, "+
-			"got %q", value))
+		return nil, nil, withExitCode(exitUsage, fmt.Errorf("--workers must be a number of workers, auto or "+
+			"shadow, got %q", value))
 	}
 	return &workerCount, nil, nil
+}
+
+// agentCIWorkerCeilingFromFlag reads --workers-ceiling: nil when the flag is
+// not named, 0 to clear the ceiling, otherwise 1 to
+// client.AgentCIWorkerCeilingMaximum.
+func agentCIWorkerCeilingFromFlag(command *cobra.Command) (*int, error) {
+	if !command.Flags().Changed("workers-ceiling") {
+		return nil, nil
+	}
+	ceiling, getError := command.Flags().GetInt("workers-ceiling")
+	if getError != nil {
+		return nil, getError
+	}
+	if ceiling < 0 || ceiling > client.AgentCIWorkerCeilingMaximum {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--workers-ceiling must be between 1 and %d, or 0 to "+
+			"clear it, got %d", client.AgentCIWorkerCeilingMaximum, ceiling))
+	}
+	return &ceiling, nil
 }
 
 func runClusterAgentCISet(command *cobra.Command) error {
@@ -653,6 +779,19 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if inPlaceCPUResizeError != nil {
 		return inPlaceCPUResizeError
 	}
+	warmPods, warmPodsError := agentCIWarmPodsFromFlag(command)
+	if warmPodsError != nil {
+		return warmPodsError
+	}
+	automaticSizing, automaticSizingError := agentCIModeFromFlag(command, "automatic-sizing",
+		client.AgentCIAutomaticSizingModes)
+	if automaticSizingError != nil {
+		return automaticSizingError
+	}
+	stepPacking, stepPackingError := agentCIModeFromFlag(command, "step-packing", client.AgentCIStepPackingModes)
+	if stepPackingError != nil {
+		return stepPackingError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
@@ -661,9 +800,14 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if workersError != nil {
 		return workersError
 	}
+	workerCeiling, workerCeilingError := agentCIWorkerCeilingFromFlag(command)
+	if workerCeilingError != nil {
+		return workerCeilingError
+	}
 	update := client.AgentCISettingsUpdate{
 		CIWorkerCount:          workerCount,
 		CIWorkerMode:           workerMode,
+		CIWorkerCeiling:        workerCeiling,
 		CIStorageClass:         changedStringFlag(command, "storage-class"),
 		CIPlacement:            placement,
 		ClearPlacement:         isClearingPlacement,
@@ -673,11 +817,14 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIStepWorkspaces:       stepWorkspaces,
 		CINodeLocalCache:       nodeLocalCache,
 		CIInPlaceCPUResize:     inPlaceCPUResize,
+		CIWarmPods:             warmPods,
+		CIAutomaticSizing:      automaticSizing,
+		CIStepPacking:          stepPacking,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
 	isNamingNothing := !update.NamesChartSetting() && !update.NamesStepPayloadSetting() &&
-		update.AnkraWorkspaceStorageClass == nil && update.CIWorkerMode == nil
+		update.AnkraWorkspaceStorageClass == nil && update.CIWorkerMode == nil && update.CIWorkerCeiling == nil
 	if isNamingNothing {
 		current, getError := apiClient.GetAgentCISettings(command.Context(), cluster.ID)
 		if getError != nil {
@@ -691,8 +838,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --build-apparmor-profile, or a placement flag (--node-group, `+
-			`--node-selector, --toleration, --placement, --clear-placement)`))
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --warm-pods, --automatic-sizing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
+			`--fallback-node-groups, --node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
 	settings, updateError := apiClient.UpdateAgentCISettings(command.Context(), cluster.ID, update)
@@ -709,10 +856,14 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	unstoredError := errors.Join(agentCIRunReservationNotStored(update, settings),
 		agentCIImagePrepullNotStored(update, settings), agentCIStepWorkspacesNotStored(update, settings),
 		agentCIBuildAppArmorProfileNotStored(update, settings), agentCIAnkraWorkspaceStorageClassNotStored(update, settings),
-		agentCIWorkerModeNotStored(update, settings),
+		agentCIWorkerModeNotStored(update, settings), agentCIWorkerCeilingNotStored(update, settings),
 		agentCIModeNotStored("node-local-cache", "node-local cache", update.CINodeLocalCache, settings.CINodeLocalCache),
 		agentCIModeNotStored("in-place-cpu-resize", "in-place CPU resize", update.CIInPlaceCPUResize,
-			settings.CIInPlaceCPUResize))
+			settings.CIInPlaceCPUResize),
+		agentCIWarmPodsNotStored(update, settings),
+		agentCIModeNotStored("automatic-sizing", "automatic sizing", update.CIAutomaticSizing,
+			settings.CIAutomaticSizing),
+		agentCIModeNotStored("step-packing", "step packing", update.CIStepPacking, settings.CIStepPacking))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -752,45 +903,62 @@ func agentCIRunReservationNotStored(update client.AgentCISettingsUpdate, setting
 		"setting; the other settings shown were stored", *update.CIRunReservation)
 }
 
-// agentCIWorkersAutoUnavailableSentence says why --workers auto changed
-// nothing: the platform serving this organisation does not take the auto
-// worker mode yet.
-const agentCIWorkersAutoUnavailableSentence = "--workers auto is not available yet: the platform does not " +
-	"support the auto worker mode, so it was not stored. Pass a number of workers for a fixed count meanwhile"
+// agentCIWorkerModeUnknownMarker is the platform's refusal of a write that
+// names no setting it knows: a platform older than the worker mode drops
+// ci_worker_mode and ci_worker_ceiling as unknown members, and a write that
+// named only those is left naming nothing.
+const agentCIWorkerModeUnknownMarker = "at least one CI setting must be named"
 
-// agentCIWorkersAutoUnknownMarker is the platform's refusal of a write that
-// names no setting it knows: a platform without the auto worker mode drops
-// ci_worker_mode as an unknown member, and a write that named only that is
-// left naming nothing.
-const agentCIWorkersAutoUnknownMarker = "at least one CI setting must be named"
+// agentCIWorkerModePredatesSentence says why a worker mode or ceiling was not
+// stored: the platform serving this organisation predates them.
+const agentCIWorkerModePredatesSentence = "the platform did not store the worker mode or ceiling: it predates " +
+	"auto and shadow workers. Pass a number of workers for a fixed count"
 
 // agentCIWorkerModeRefused turns the platform's refusal of a write that named
-// only the auto worker mode, because it does not know the mode, into
-// agentCIWorkersAutoUnavailableSentence, keeping the platform's own answer
-// after it. Any other refusal, of this write or of one naming other settings,
-// is returned as it came: a platform that has the mode may refuse it for a
-// reason of its own.
+// only the worker mode or ceiling, because it does not know them, into
+// agentCIWorkerModePredatesSentence, keeping the platform's own answer after
+// it. Any other refusal, of this write or of one naming other settings, is
+// returned as it came: a platform that has the mode may refuse it for a
+// reason of its own, such as an agent that cannot take a count live.
 func agentCIWorkerModeRefused(update client.AgentCISettingsUpdate, updateError error) error {
-	isOnlyWorkerMode := update.CIWorkerMode != nil && !update.NamesChartSetting() &&
-		!update.NamesStepPayloadSetting() && update.AnkraWorkspaceStorageClass == nil
+	isOnlyWorkerMode := (update.CIWorkerMode != nil || update.CIWorkerCeiling != nil) &&
+		!update.NamesChartSetting() && !update.NamesStepPayloadSetting() && update.AnkraWorkspaceStorageClass == nil
 	var responseError *client.UnexpectedResponseError
 	if !isOnlyWorkerMode || !errors.As(updateError, &responseError) ||
 		(responseError.StatusCode != http.StatusUnprocessableEntity && responseError.StatusCode != http.StatusBadRequest) ||
-		!strings.Contains(updateError.Error(), agentCIWorkersAutoUnknownMarker) {
+		!strings.Contains(updateError.Error(), agentCIWorkerModeUnknownMarker) {
 		return updateError
 	}
 	return withExitCode(exitError, fmt.Errorf("%s; nothing was changed (the platform answered: %w)",
-		agentCIWorkersAutoUnavailableSentence, updateError))
+		agentCIWorkerModePredatesSentence, updateError))
 }
 
-// agentCIWorkerModeNotStored is the error for a write that asked for auto
-// workers and got an answer not in auto mode: a platform without the mode
-// stored whatever else the write named and not the mode.
+// agentCIWorkerModeNotStored is the error for a write that named a worker
+// mode and got an answer in another: a platform without the mode stored
+// whatever else the write named and not the mode.
 func agentCIWorkerModeNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
 	if update.CIWorkerMode == nil || (settings.CIWorkerMode != nil && *settings.CIWorkerMode == *update.CIWorkerMode) {
 		return nil
 	}
-	return fmt.Errorf("%s; the other settings shown were stored", agentCIWorkersAutoUnavailableSentence)
+	return fmt.Errorf("the platform did not store --workers %s: it predates auto and shadow workers; the other "+
+		"settings shown were stored", *update.CIWorkerMode)
+}
+
+// agentCIWorkerCeilingNotStored is the error for a write that named a ceiling
+// the answer does not carry. A cleared ceiling (0) is served as no ceiling,
+// which a platform older than the setting answers too, so a clear is read as
+// stored only from a platform that answers the worker mode beside it.
+func agentCIWorkerCeilingNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWorkerCeiling == nil {
+		return nil
+	}
+	isCleared := *update.CIWorkerCeiling == 0 && settings.CIWorkerCeiling == nil && settings.CIWorkerMode != nil
+	isSet := settings.CIWorkerCeiling != nil && *settings.CIWorkerCeiling == *update.CIWorkerCeiling
+	if isCleared || isSet {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --workers-ceiling %d: it predates the worker ceiling; the "+
+		"other settings shown were stored", *update.CIWorkerCeiling)
 }
 
 // agentCIImagePrepullNotStored is the error for a write that named an image
@@ -824,6 +992,17 @@ func agentCIModeNotStored(flagName string, settingName string, requested *string
 	}
 	return fmt.Errorf("the platform did not store --%s %s: it predates the %s setting; the other "+
 		"settings shown were stored", flagName, *requested, settingName)
+}
+
+// agentCIWarmPodsNotStored is the error for a write that named a warm pod
+// count the platform's answer does not carry: the platform predates the
+// setting, so whatever else the write named is stored and the count is not.
+func agentCIWarmPodsNotStored(update client.AgentCISettingsUpdate, settings *client.AgentCISettings) error {
+	if update.CIWarmPods == nil || settings.CIWarmPods != nil {
+		return nil
+	}
+	return fmt.Errorf("the platform did not store --warm-pods %d: it predates the warm pods setting; the other "+
+		"settings shown were stored", *update.CIWarmPods)
 }
 
 // agentCIBuildAppArmorProfileNotStored is the error for a write that named a
@@ -865,6 +1044,10 @@ func agentCIWriteOutcomeSentence(update client.AgentCISettingsUpdate, settings *
 		return agentCIPayloadOnlySentence
 	case update.CIWorkerMode != nil && *update.CIWorkerMode == client.AgentCIWorkerModeAuto:
 		return agentCIAutoWorkersSentence
+	case update.CIWorkerMode != nil && *update.CIWorkerMode == client.AgentCIWorkerModeShadow:
+		return agentCIShadowWorkersSentence
+	case update.CIWorkerCeiling != nil:
+		return agentCIWorkerCeilingSentence
 	default:
 		return ""
 	}
@@ -873,14 +1056,23 @@ func agentCIWriteOutcomeSentence(update client.AgentCISettingsUpdate, settings *
 // agentCIAutoWorkersSentence reports a write that switched the workers to auto:
 // the count changes later, each time Ankra works it out again, and the agent
 // takes it without restarting.
-const agentCIAutoWorkersSentence = "Stored; Ankra now sizes the pipeline-step workers from the cluster's CI " +
-	"nodes and its node groups' room to grow, and the agent takes each new count on its next job pull, with " +
-	"no restart."
+const agentCIAutoWorkersSentence = "Stored; Ankra now keeps the pipeline-step workers in step with the room " +
+	"the cluster's CI nodes have, within the ceiling, and the agent takes each new count on its next job pull, " +
+	"with no restart."
+
+// agentCIShadowWorkersSentence reports a write that switched the workers to
+// shadow: nothing the agent reads moves.
+const agentCIShadowWorkersSentence = "Stored; the worker count stays the one set, and Ankra records beside it " +
+	"what auto would choose. 'get' shows the decision once one is made."
+
+// agentCIWorkerCeilingSentence reports a write that named only the ceiling.
+const agentCIWorkerCeilingSentence = "Stored; auto and shadow mode choose no more workers than the ceiling from " +
+	"their next decision."
 
 // agentCIPayloadOnlySentence reports a write that named only settings the
 // platform carries on each step's payload (the placement, the run
 // reservation, the image pre-pull, the build AppArmor profile, the node-local
-// cache, the in-place CPU resize). Nothing was published to the agent, so the apply state, which
+// cache, the in-place CPU resize, the warm pods, the automatic sizing). Nothing was published to the agent, so the apply state, which
 // describes the agent's release, would say "re-rendering" for a release
 // nobody touched.
 const agentCIPayloadOnlySentence = "Stored; it applies to the next pipeline step dispatched, " +
@@ -899,44 +1091,109 @@ const agentCIStepWorkspacesFirstStepSentence = "A run takes its workspace mode a
 const agentCIAnkraWorkspaceStorageClassSentence = "An Ankra Workspace reads this class at its next use, with no " +
 	"agent restart. One already on a different class is replaced then, and whatever runs in it stops."
 
-// agentCIWorkerCountLabel renders the worker count, marked when Ankra derives
-// it (auto mode).
+// agentCIWorkerCountLabel renders the worker count, marked when Ankra decides
+// it (auto mode) or records what it would decide (shadow mode).
 func agentCIWorkerCountLabel(settings *client.AgentCISettings) string {
-	if isAgentCIWorkerModeAuto(settings) {
+	switch agentCIWorkerMode(settings) {
+	case client.AgentCIWorkerModeAuto:
 		return fmt.Sprintf("%d (auto)", settings.CIWorkerCount)
+	case client.AgentCIWorkerModeShadow:
+		return fmt.Sprintf("%d (shadow)", settings.CIWorkerCount)
+	default:
+		return strconv.Itoa(settings.CIWorkerCount)
 	}
-	return strconv.Itoa(settings.CIWorkerCount)
 }
 
-// isAgentCIWorkerModeAuto reports whether the platform answered auto mode.
-func isAgentCIWorkerModeAuto(settings *client.AgentCISettings) bool {
-	return settings.CIWorkerMode != nil && *settings.CIWorkerMode == client.AgentCIWorkerModeAuto
-}
-
-// agentCIAutoWorkersLine says what an auto count was worked out from, empty in
-// fixed mode.
-func agentCIAutoWorkersLine(settings *client.AgentCISettings) string {
-	if !isAgentCIWorkerModeAuto(settings) {
+// agentCIWorkerMode is the worker mode the platform answered, "" when it
+// predates the setting.
+func agentCIWorkerMode(settings *client.AgentCISettings) string {
+	if settings.CIWorkerMode == nil {
 		return ""
 	}
-	derivation := settings.CIAutoWorkers
-	if derivation == nil {
+	return *settings.CIWorkerMode
+}
+
+// isAgentCIWorkerModeDecided reports whether Ankra decides a count for the
+// cluster: auto, which applies it, and shadow, which records it.
+func isAgentCIWorkerModeDecided(settings *client.AgentCISettings) bool {
+	mode := agentCIWorkerMode(settings)
+	return mode == client.AgentCIWorkerModeAuto || mode == client.AgentCIWorkerModeShadow
+}
+
+// agentCIWorkerCeilingLabel renders the ceiling, the platform's maximum when
+// none is set.
+func agentCIWorkerCeilingLabel(settings *client.AgentCISettings) string {
+	if settings.CIWorkerCeiling == nil {
+		return fmt.Sprintf("none set (%d)", client.AgentCIWorkerCeilingMaximum)
+	}
+	return strconv.Itoa(*settings.CIWorkerCeiling)
+}
+
+// agentCIAutoWorkersLine says what an auto or shadow count was worked out
+// from, empty in fixed mode.
+func agentCIAutoWorkersLine(settings *client.AgentCISettings) string {
+	if !isAgentCIWorkerModeDecided(settings) {
+		return ""
+	}
+	decision := settings.CIAutoWorkers
+	if decision == nil {
 		return "not worked out yet; the count shown is the one the cluster had"
 	}
-	nodes := fmt.Sprintf("%d CI nodes", derivation.Nodes)
-	if derivation.GrowthNodes > 0 {
-		nodes += fmt.Sprintf(" + %d the autoscaler may add", derivation.GrowthNodes)
+	nodes := fmt.Sprintf("%d CI nodes", decision.Nodes)
+	if decision.GrowthNodes > 0 {
+		nodes += fmt.Sprintf(" + %d the autoscaler may add", decision.GrowthNodes)
 	}
 	stepSource := "measured"
-	if !derivation.IsStepRequestMeasured {
+	if !decision.IsStepRequestMeasured {
 		stepSource = "default"
 	}
-	line := fmt.Sprintf("limited by %s; %s; %.1f CPU / %.1f GiB a step (%s)", derivation.LimitedBy, nodes,
-		float64(derivation.StepCPUMillicores)/1000, float64(derivation.StepMemoryBytes)/(1<<30), stepSource)
-	if derivation.DerivedAt != "" {
-		line += "; worked out " + formatTimeAgo(derivation.DerivedAt)
+	line := fmt.Sprintf("limited by %s; %s; %.1f CPU / %.1f GiB a step (%s)", decision.LimitedBy, nodes,
+		float64(decision.StepCPUMillicores)/1000, float64(decision.StepMemoryBytes)/(1<<30), stepSource)
+	if decision.DerivedAt != "" {
+		line += "; worked out " + formatTimeAgo(decision.DerivedAt)
 	}
 	return line
+}
+
+// printAgentCIAutoWorkersDecision renders the newest decision in auto or
+// shadow mode: the figures that bounded it, why, and what would move it.
+func printAgentCIAutoWorkersDecision(out io.Writer, settings *client.AgentCISettings) {
+	decision := settings.CIAutoWorkers
+	if !isAgentCIWorkerModeDecided(settings) || decision == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "    Chosen:              %d\n", decision.WorkerCount)
+	_, _ = fmt.Fprintf(out, "    Allowed:             %d\n", decision.AllowedWorkerCount)
+	_, _ = fmt.Fprintf(out, "    Room:                %d steps\n", decision.RoomSteps)
+	if decision.UseBoundSteps > 0 {
+		_, _ = fmt.Fprintf(out, "    Use allows:          %d steps\n", decision.UseBoundSteps)
+	}
+	_, _ = fmt.Fprintf(out, "    Floor / ceiling:     %d / %d\n", decision.FloorWorkerCount,
+		decision.CeilingWorkerCount)
+	if decision.Direction != "" {
+		_, _ = fmt.Fprintf(out, "    Direction:           %s\n", decision.Direction)
+	}
+	if len(decision.Warnings) > 0 {
+		_, _ = fmt.Fprintf(out, "    Warnings:            %s\n", strings.Join(decision.Warnings, "; "))
+	}
+	if decision.Reason != "" {
+		_, _ = fmt.Fprintf(out, "    Reason:              %s\n", decision.Reason)
+	}
+	if decision.RaiseWhen != "" {
+		_, _ = fmt.Fprintf(out, "    Raises when:         %s\n", decision.RaiseWhen)
+	}
+	if decision.LowerWhen != "" {
+		_, _ = fmt.Fprintf(out, "    Lowers when:         %s\n", decision.LowerWhen)
+	}
+	if decision.LastChangedAt != "" {
+		_, _ = fmt.Fprintf(out, "    Last change:         %s\n", formatTimeAgo(decision.LastChangedAt))
+	} else {
+		_, _ = fmt.Fprintln(out, "    Last change:         never")
+	}
+	if decision.PinnedBound != "" && decision.PinnedSince != "" {
+		_, _ = fmt.Fprintf(out, "    Pinned:              at the %s since %s\n", decision.PinnedBound,
+			formatTimeAgo(decision.PinnedSince))
+	}
 }
 
 // printAgentCISettings renders the settings block. outcomeSentence says how the
@@ -944,9 +1201,13 @@ func agentCIAutoWorkersLine(settings *client.AgentCISettings) string {
 // write what agentCIWriteOutcomeSentence answers. Empty prints none.
 func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outcomeSentence string) {
 	_, _ = fmt.Fprintf(out, "  Pipeline-step workers: %s\n", agentCIWorkerCountLabel(settings))
+	if isAgentCIWorkerModeDecided(settings) {
+		_, _ = fmt.Fprintf(out, "  Worker ceiling:        %s\n", agentCIWorkerCeilingLabel(settings))
+	}
 	if line := agentCIAutoWorkersLine(settings); line != "" {
 		_, _ = fmt.Fprintf(out, "  Auto workers:          %s\n", line)
 	}
+	printAgentCIAutoWorkersDecision(out, settings)
 	_, _ = fmt.Fprintf(out, "  Storage class:         %s\n", agentCIStorageClassLabel(settings.CIStorageClass))
 	printAgentCIAnkraWorkspaceStorageClass(out, settings)
 	printAgentCIRunWorkspaces(out, settings)
@@ -964,6 +1225,10 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		settings.CINodeLocalCache, settings.SupportsNodeLocalCache)
 	printAgentCIMode(out, "In-place CPU resize:   ", "Resize support:        ",
 		settings.CIInPlaceCPUResize, settings.SupportsInPlaceCPUResize)
+	printAgentCIWarmPods(out, settings)
+	printAgentCIMode(out, "Automatic sizing:      ", "", settings.CIAutomaticSizing, nil)
+	printAgentCIMode(out, "Step packing:          ", "Packing support:       ",
+		settings.CIStepPacking, settings.SupportsStepPacking)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -984,7 +1249,13 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	if note := agentCINodeLocalCacheNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
+	if note := agentCIStepPackingNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
 	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIWarmPodsNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
@@ -1343,6 +1614,44 @@ func agentCIInPlaceCPUResizeNote(settings *client.AgentCISettings) string {
 		"their full CPU request, as under off, until the agent is upgraded."
 }
 
+// printAgentCIWarmPods renders the warm pod count and whether the agent can
+// honour it. A platform that predates the setting sends neither, and the lines
+// are left out rather than printed as 0: nobody chose off there.
+func printAgentCIWarmPods(out io.Writer, settings *client.AgentCISettings) {
+	if settings.CIWarmPods == nil {
+		return
+	}
+	label := strconv.Itoa(*settings.CIWarmPods)
+	if *settings.CIWarmPods == 0 {
+		label = "0 (off)"
+	}
+	_, _ = fmt.Fprintf(out, "  Warm pods:             %s\n", label)
+	if settings.SupportsWarmPods != nil {
+		_, _ = fmt.Fprintf(out, "  Warm pods support:     %s\n", agentCICapabilityLabel(*settings.SupportsWarmPods))
+	}
+}
+
+// agentCIWarmPodsNote says what a non-zero count means when the agent cannot
+// do it: every step creates its own pod, as at 0.
+func agentCIWarmPodsNote(settings *client.AgentCISettings) string {
+	if settings.CIWarmPods == nil || *settings.CIWarmPods == 0 || settings.SupportsWarmPods == nil ||
+		*settings.SupportsWarmPods {
+		return ""
+	}
+	return fmt.Sprintf("Warm pods are set to %d, but this cluster's agent does not advertise them: every step "+
+		"creates its own pod, as at 0, until the agent is upgraded.", *settings.CIWarmPods)
+}
+
+// agentCIStepPackingNote says what "on" means when the agent cannot do it: the
+// Kubernetes scheduler keeps choosing each step's node, as under off.
+func agentCIStepPackingNote(settings *client.AgentCISettings) string {
+	if !isAgentCIModeOnWithoutSupport(settings.CIStepPacking, settings.SupportsStepPacking) {
+		return ""
+	}
+	return "Step packing is on, but this cluster's agent does not advertise it: the Kubernetes scheduler keeps " +
+		"choosing each step's node, as under off, until the agent is upgraded."
+}
+
 // printAgentCIRunReservation renders the mode and whether the agent can honour
 // it. A platform that predates the setting sends neither, and the lines are
 // left out rather than printed as "off": nobody chose off there.
@@ -1390,6 +1699,13 @@ func printAgentCIPlacement(out io.Writer, settings *client.AgentCISettings) {
 		mode = client.AgentCIPlacementModeRequired
 	}
 	_, _ = fmt.Fprintf(out, "    Node group:          %s\n", nodeGroup)
+	if len(placement.FallbackNodeGroups) > 0 {
+		_, _ = fmt.Fprintf(out, "    Falls back to:       %s\n", strings.Join(placement.FallbackNodeGroups, ", then "))
+		if settings.SupportsPlacementFallback != nil && !*settings.SupportsPlacementFallback {
+			_, _ = fmt.Fprintln(out, "                         (not used yet: this cluster's agent does not support "+
+				"fallback node groups, so steps stay on the node group until the agent is upgraded)")
+		}
+	}
 	_, _ = fmt.Fprintf(out, "    Node selector:       %s\n", agentCISelectorLabel(placement.NodeSelector))
 	_, _ = fmt.Fprintf(out, "    Tolerations:         %s\n", agentCITolerationsLabel(placement.Tolerations))
 	_, _ = fmt.Fprintf(out, "    Mode:                %s\n", mode)

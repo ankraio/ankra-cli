@@ -97,6 +97,7 @@ func Execute() {
 	}
 	executedCommand, err := rootCmd.ExecuteC()
 	if err != nil {
+		printRefusalRemedies(os.Stderr, err)
 		printBillingRestrictedHint(os.Stderr, err)
 		printOrganisationSelectionHint(os.Stderr, err)
 		printSupportHintForUnexpectedError(os.Stderr, executedCommand, err)

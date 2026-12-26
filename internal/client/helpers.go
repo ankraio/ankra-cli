@@ -106,7 +106,7 @@ func readErrorFromResponse(statusCode int, status string, body []byte) error {
 			// route the platform does not serve from a handler's 404.
 			return &UnexpectedResponseError{StatusCode: statusCode, message: unexpected, Detail: detail}
 		}
-		return newBackendDetailError(statusCode, detail)
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	if title := titleFromBody(body); title != "" && !strings.EqualFold(title, http.StatusText(statusCode)) {
 		return newUnexpectedResponseErrorWithMessage(statusCode, unexpected+": "+title)
@@ -209,30 +209,43 @@ func (c *Client) getAccepting(ctx context.Context, url string, accept string) ([
 
 // sendAuthenticated sends request with the client's bearer token through
 // httpClient and answers the body of a 2xx, or the error errorFromResponse
-// answers for any other status. It is the one place a request is sent and
-// its answer read, for JSON calls (sendJSONThrough) and others
-// (getAccepting) alike.
+// answers for any other status. JSON calls (sendJSONThrough) and others
+// (getAccepting) alike go through it.
 func (c *Client) sendAuthenticated(httpClient *http.Client, request *http.Request) ([]byte, error) {
-	request.Header.Set("Authorization", "Bearer "+c.Token)
-	response, doError := httpClient.Do(request)
-	if doError != nil {
-		return nil, fmt.Errorf("request failed: %w", doError)
+	statusCode, body, exchangeError := c.exchangeAuthenticated(httpClient, request)
+	if exchangeError != nil {
+		return nil, exchangeError
 	}
-	defer closeBody(response)
-
-	body, readError := readResponseBody(response)
-	if readError != nil {
-		return nil, fmt.Errorf("read response: %w", readError)
-	}
-	if responseError := errorFromResponse(response.StatusCode, body); responseError != nil {
+	if responseError := errorFromResponse(statusCode, body); responseError != nil {
 		return nil, responseError
 	}
 	return body, nil
 }
 
+// exchangeAuthenticated sends request with the client's bearer token through
+// httpClient and answers the status and the whole body, whatever the status.
+// It is the one place such a request is sent and its answer read: a caller
+// whose refusal is a document of its own reads that document first, and
+// hands every other answer to errorFromResponse.
+func (c *Client) exchangeAuthenticated(httpClient *http.Client, request *http.Request) (int, []byte, error) {
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+	response, doError := httpClient.Do(request)
+	if doError != nil {
+		return 0, nil, fmt.Errorf("request failed: %w", doError)
+	}
+	defer closeBody(response)
+
+	body, readError := readResponseBody(response)
+	if readError != nil {
+		return 0, nil, fmt.Errorf("read response: %w", readError)
+	}
+	return response.StatusCode, body, nil
+}
+
 // errorFromResponse is the error sendJSON answers for a status that is not
 // 2xx, nil for a 2xx: ErrUnauthorized for a 401, the RBAC and billing
-// refusals, the backend's detail sentence, else the redacted body. A caller
+// refusals, the backend's detail sentence, else the redacted body, each of the
+// last two with the body's error_code when it named one. A caller
 // that reads one refusal's body as a document of its own (the Overview
 // layout's 409) answers that one first and hands every other status here.
 func errorFromResponse(statusCode int, body []byte) error {
@@ -248,10 +261,16 @@ func errorFromResponse(statusCode int, body []byte) error {
 	if restricted := BillingRestrictedFromResponse(body); restricted != nil {
 		return restricted
 	}
+	errorCode := ""
+	if decoded, isAPIError := DecodeAPIErrorBody(body); isAPIError {
+		errorCode = decoded.ErrorCode
+	}
 	if detail := detailFromBody(body); detail != "" {
-		return newBackendDetailError(statusCode, detail)
+		// Carries the body's error_code (and its refusal) itself.
+		return newBackendRefusalError(statusCode, detail, body)
 	}
 	unexpected := newUnexpectedResponseError("request failed", statusCode, redactedBodyForError(body, 500))
+	unexpected.ErrorCode = errorCode
 	if statusCode == http.StatusConflict {
 		// Kept only for a 409, the one answer a caller reads as a
 		// document (ResolveCloudWasteBatch); every other body is

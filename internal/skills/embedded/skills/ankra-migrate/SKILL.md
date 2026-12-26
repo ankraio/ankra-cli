@@ -136,13 +136,13 @@ a worked example lives in the CLI repository under `examples/modules/`.
 
 ```bash
 ankra migrate modules
-ankra migrate modules install https://example.com/ankra-module-procfile --sha256 <hex>
+ankra migrate modules install https://example.com/v1.2.0/ankra-module-procfile --sha256 <hex>   # only one the user chose
 ankra migrate modules uninstall procfile
 ```
 
-A module runs with your permissions, on your files and your Docker socket. **Install only
-modules you trust and pass `--sha256`** when the author publishes a checksum; `--name` refuses
-a module that calls itself something else.
+A module runs with your permissions, on your files and your Docker socket. **Install one only
+when the user names it and says yes, from a versioned URL, with the author's checksum in
+`--sha256`**; `--name` refuses a module that calls itself something else.
 
 ## Rules
 

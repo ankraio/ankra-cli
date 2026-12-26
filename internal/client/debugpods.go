@@ -205,6 +205,24 @@ type TerminalSession struct {
 	// TranscriptPrunedAt is set once the platform's retention removed the
 	// recorded bytes; the facts stay, the transcript is gone.
 	TranscriptPrunedAt *string `json:"transcript_pruned_at"`
+	// RecordingMode is the terminal recording mode the session ran under:
+	// full, or metadata_only when no transcript was kept by the
+	// organisation's setting. RecordingModeSource says where that mode came
+	// from (default, organisation, cluster, or settings_unreadable when the
+	// platform could not read the settings). Both are nil for sessions
+	// recorded before the setting existed.
+	RecordingMode       *string `json:"recording_mode"`
+	RecordingModeSource *string `json:"recording_mode_source"`
+	// Via is how the session was opened: pod_terminal (the Ankra pod
+	// terminal) or kube_gateway (kubectl exec or attach through the Ankra
+	// kube gateway).
+	Via *string `json:"via"`
+}
+
+// IsMetadataOnly reports whether the session ran under the metadata_only
+// recording mode, so it never had a transcript.
+func (session *TerminalSession) IsMetadataOnly() bool {
+	return session.RecordingMode != nil && *session.RecordingMode == TerminalRecordingModeMetadataOnly
 }
 
 type TerminalTranscriptChunk struct {

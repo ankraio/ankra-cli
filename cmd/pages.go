@@ -31,18 +31,24 @@ var pagesCmd = &cobra.Command{
 	Long: `Deploy a folder, a single file or a zip as a static site at
 https://<site>.<pages domain>, and manage the sites of your organisation.
 
-  ankra pages deploy ./dist --site docs
+  ankra pages deploy ./dist --site handbook
   ankra pages deploy report.html
-  ankra pages deployments docs
-  ankra pages rollback docs
-  ankra pages access docs organisation
-  ankra pages domains add docs www.example.com
+  ankra pages deployments handbook
+  ankra pages rollback handbook
+  ankra pages access handbook organisation
+  ankra pages domains add handbook www.example.com
 
 Every deploy is kept. An alias names the deployment it serves: production
 answers at the site's own address, any other alias at
 https://<alias>--<site>.<pages domain>. Deploy with --alias preview to try a
-change, then 'ankra pages promote docs --from preview' to put it live, and
-'ankra pages rollback docs' to go back.
+change, then 'ankra pages promote handbook --from preview' to put it live, and
+'ankra pages rollback handbook' to go back. 'ankra pages erase' deletes one for good.
+
+A deploy whose files carry what looks like a credential is held: it is stored
+and served nowhere until it is released with 'ankra pages release'. Releasing
+needs security.manage and whatever the organisation's unhold_by Pages rule
+asks; under 'nobody' no one can, and the files are deployed again without the
+credential instead.
 
 Who can open a site is the site's own setting: everyone, people in your
 organisation after Ankra sign-in, or anyone with the site's password. 'ankra
@@ -90,11 +96,17 @@ never changes an audience someone set, so change it with 'ankra pages access'.
 In password mode Ankra mints the password and the deploy does not print it;
 'ankra pages access <site> --reveal' does.
 
+A deploy whose files carry what looks like a credential is held instead of
+going live: the deploy prints what was found, file and line, on stderr, prints
+no address, and exits with code 9. What the alias served before stays live.
+Take the credential out and deploy again, or have an owner or admin publish it
+anyway with 'ankra pages release'.
+
 The address is printed last, on its own line, so scripts can take the final
 line of output; with -o json the deployment is printed as a JSON document
 instead.`,
-	Example: `  ankra pages deploy ./dist --site docs
-  ankra pages deploy ./dist --site docs --alias preview
+	Example: `  ankra pages deploy ./dist --site handbook
+  ankra pages deploy ./dist --site handbook --alias preview
   ankra pages deploy ./dist --site handbook --access organisation
   ankra pages deploy report.html
   URL=$(ankra pages deploy site.zip --site handbook | tail -n 1)`,
@@ -142,7 +154,7 @@ month and last month, and the deployment each of its aliases serves.
 Served bytes are a lower bound, as the Pages edges have reported them so far.
 On a platform where no edge reports what it serves they show as "not
 measured", which is not zero.`,
-	Example: `  ankra pages get docs`,
+	Example: `  ankra pages get handbook`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -168,8 +180,8 @@ var pagesDeploymentsCmd = &cobra.Command{
 	Long: `List a site's newest deployments, newest first, with the aliases that
 serve each one now. ALIAS is the alias a deployment was made for; SERVING is
 where it is live.`,
-	Example: `  ankra pages deployments docs
-  ankra pages deployments docs --limit 100`,
+	Example: `  ankra pages deployments handbook
+  ankra pages deployments handbook --limit 100`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -209,8 +221,8 @@ deployment it served before that move, whether the move was a deploy, a
 'promote', a --to or another rollback. So a second rollback undoes the first.
 --to names any ready deployment of the site instead ('ankra pages
 deployments' lists them).`,
-	Example: `  ankra pages rollback docs
-  ankra pages rollback docs --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
+	Example: `  ankra pages rollback handbook
+  ankra pages rollback handbook --to 0b7c4d0a-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -261,8 +273,8 @@ var pagesPromoteCmd = &cobra.Command{
 	Short: "Put the deployment an alias serves live in production",
 	Long: `Point the site's production alias at the deployment another alias serves
 now, and print the production address. The other alias keeps serving it.`,
-	Example: `  ankra pages deploy ./dist --site docs --alias preview
-  ankra pages promote docs --from preview`,
+	Example: `  ankra pages deploy ./dist --site handbook --alias preview
+  ankra pages promote handbook --from preview`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
@@ -310,8 +322,8 @@ var pagesDeleteCmd = &cobra.Command{
 serving at once. Your organisation can take the name again at any time. For
 30 days no other organisation can, so for that time a link to the deleted site
 cannot open another organisation's page.`,
-	Example: `  ankra pages delete docs
-  ankra pages delete docs --yes`,
+	Example: `  ankra pages delete handbook
+  ankra pages delete handbook --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		siteName := args[0]
@@ -394,9 +406,14 @@ func runPagesDeploy(cmd *cobra.Command, args []string) error {
 	for _, notice := range result.Deployment.Notices {
 		_, _ = fmt.Fprintln(notes, notice)
 	}
+	isHeld := result.Deployment.Status == client.PagesDeploymentHeld
 	if out != outputDefault {
-		_, renderError := renderStructured(cmd, &result.Deployment)
-		return renderError
+		if _, renderError := renderStructured(cmd, &result.Deployment); renderError != nil || !isHeld {
+			return renderError
+		}
+	}
+	if isHeld {
+		return heldPagesDeployError(notes, siteName, result.Deployment)
 	}
 	summary := fmt.Sprintf("Deployed %s (%s) to %s as %s", pluralize(len(bundle.Files), "file", "files"),
 		humanize.IBytes(uint64(bundle.TotalBytes)), siteName, result.Deployment.Alias)
@@ -499,6 +516,7 @@ func pagesError(action string, siteName string, err error) error {
 	if !isPagesRefusal {
 		return fmt.Errorf("%s: %w", action, err)
 	}
+	pagesRefusal = pagesRefusalByItsSubjects(pagesRefusal)
 	message := pagesRefusal.Message
 	switch pagesRefusal.Code {
 	case client.PagesCodeNotAvailable:
@@ -519,6 +537,17 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitNotFound, fmt.Errorf("%s: no such deployment of %s; run 'ankra pages deployments %s'", action, siteName, siteName))
 	case client.PagesCodeDeploymentNotReady:
 		return fmt.Errorf("%s: only a ready deployment can serve an alias; pick one marked ready in 'ankra pages deployments %s'", action, siteName)
+	case client.PagesCodeDeploymentHeld:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: the deployment is held because its files carry what looks like a credential, so no alias can serve it; release it with 'ankra pages release %s <deployment>' if your role manages security and the organisation's Pages rules (unhold_by) let you, or deploy the files again without the credential", action, siteName))
+	case client.PagesCodeDeploymentNotHeld:
+		return fmt.Errorf("%s: the deployment is not held, so there is nothing to release", action)
+	case client.PagesCodeReleaseNotAllowed:
+		if message == "" {
+			message = "your organisation's Pages rules do not let you put a held version live; an owner or admin can change who may with 'ankra pages rules set unhold_by <publishers|admins|nobody>'"
+		}
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeDeploymentLive:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: an alias of %s serves the deployment, so nothing was erased; move the alias first, with 'ankra pages rollback %s' or a new deploy", action, siteName, siteName))
 	case client.PagesCodeUploadsMissing:
 		return fmt.Errorf("%s: %d file(s) did not reach storage after a second upload; deploy again", action, len(pagesRefusal.MissingSHA256))
 	case client.PagesCodeDeploymentNotUploading:
@@ -548,7 +577,11 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitForbidden, fmt.Errorf("%s: %s Sign in as yourself with 'ankra login' to connect it", action, message))
 	case client.PagesCodeAccessNotAvailable:
 		return fmt.Errorf("%s: this Ankra platform cannot show or set who can open a site yet; it needs the platform update that adds site access settings. Until then the _access file of each deploy decides", action)
-	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid:
+	case client.PagesCodeHeadersNotAvailable:
+		return fmt.Errorf("%s: this Ankra platform has no settings for it yet", action)
+	case client.PagesCodeNetworksNotAvailable:
+		return fmt.Errorf("%s: this Ankra platform cannot hold a site to networks of its own yet", action)
+	case client.PagesCodeAccessModeInvalid, client.PagesCodePasswordInvalid, client.PagesCodeNetworksInvalid:
 		if message == "" {
 			message = pagesRefusal.Code
 		}
@@ -566,6 +599,8 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: Ankra holds no copy of the password that opens site %q; set a new one with 'ankra pages access %s password --rotate'", action, siteName, siteName)
 	case client.PagesCodeCustomDomainsUnavailable:
 		return fmt.Errorf("%s: Custom domains are not available on this platform yet", action)
+	case client.PagesCodePrimaryDomainUnavailable:
+		return fmt.Errorf("%s: this platform cannot choose the custom domain visitors land at yet; each address of the site answers itself", action)
 	case client.PagesCodeDomainInvalid:
 		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, message))
 	case client.PagesCodeDomainNotFound:
@@ -576,8 +611,36 @@ func pagesError(action string, siteName string, err error) error {
 		return withExitCode(exitUsage, fmt.Errorf("%s: that hostname already serves another Ankra Pages site", action))
 	case client.PagesCodeDomainLimitReached:
 		return fmt.Errorf("%s: the site or your organisation holds as many custom domains as it may (10 a site, 50 an organisation, verified or not); remove one it no longer needs with 'ankra pages domains remove <site> <hostname>'", action)
+	case client.PagesCodeDomainNotServing:
+		return withExitCode(exitWaiting, fmt.Errorf("%s: visitors can only be sent to a hostname that serves the site; 'ankra pages domains list %s' says what it waits for", action, siteName))
 	case client.PagesCodeDomainLookupFailed:
 		return fmt.Errorf("%s: the DNS lookup for the hostname failed, which says nothing about its records; try again in a few minutes", action)
+	case client.PagesCodeSharingUnavailable:
+		return fmt.Errorf("%s: sharing Pages sites with named people, a site's own networks and the organisation's Pages rules are not available for your organisation yet; nothing was changed", action)
+	case client.PagesCodeGrantSubjectInvalid, client.PagesCodeGrantKindUnavailable, client.PagesCodeGrantEndInvalid,
+		client.PagesCodeRuleInvalid:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesRefusalSentence(pagesRefusal)))
+	case client.PagesCodeGrantExists:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s; 'ankra pages sharing %s' lists who it is shared with", action,
+			pagesRefusalSentence(pagesRefusal), siteName))
+	case client.PagesCodeGuestsNotAllowed, client.PagesCodeGuestDomainNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeOpenMailDomain, client.PagesCodeDisposableAddress, client.PagesCodeGrantEndRequired,
+		client.PagesCodeGrantEndTooLate:
+		return withExitCode(exitUsage, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeGuestsNeedAudience:
+		return withExitCode(exitBlocked, fmt.Errorf("%s: %s", action, pagesGuestRefusalSentence(pagesRefusal, siteName)))
+	case client.PagesCodeGrantLimit:
+		return fmt.Errorf("%s: %s; remove a grant it no longer needs with 'ankra pages unshare %s <subject>'", action,
+			pagesRefusalSentence(pagesRefusal), siteName)
+	case client.PagesCodeGrantNotFound:
+		return withExitCode(exitNotFound, fmt.Errorf("%s: site %s is not shared with that grant (it may have been removed already); 'ankra pages sharing %s' lists its grants", action, siteName, siteName))
+	case client.PagesCodeRulesStale:
+		return fmt.Errorf("%s: the organisation's Pages rules changed while this ran, and nothing was changed; check them with 'ankra pages rules' and run the command again", action)
+	case client.PagesCodePublicNotAllowed:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: %s", action, message))
+	case client.PagesCodeRulesOrganisationOnly:
+		return withExitCode(exitForbidden, fmt.Errorf("%s: the Pages rules hold every site of the organisation, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	case client.PagesCodeUsageOrganisationOnly:
 		return withExitCode(exitForbidden, fmt.Errorf("%s: Pages usage is the whole organisation's, and you are signed in as a member or with a token held to one project; use a token that is not pinned to a project", action))
 	}
@@ -585,6 +648,69 @@ func pagesError(action string, siteName string, err error) error {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 	return fmt.Errorf("%s: %s", action, message)
+}
+
+// pagesRefusalByItsSubjects answers a share refused for several subjects as
+// refused for their common reason. The platform codes a refusal of several
+// subjects pages_grant_subject_invalid whatever each was refused for
+// (cluster pagesitesapi sharing.go writeSharingError), which would make two
+// guests refused by one rule exit 2 where one exits 7. Refusals with no
+// common reason keep the platform's code. Each subject's own reason is in the
+// refusal either way.
+func pagesRefusalByItsSubjects(refusal *client.PagesError) *client.PagesError {
+	if refusal.Code != client.PagesCodeGrantSubjectInvalid || len(refusal.Refusals) < 2 {
+		return refusal
+	}
+	common := refusal.Refusals[0].Code
+	for _, subject := range refusal.Refusals[1:] {
+		if subject.Code == common {
+			continue
+		}
+		isRuleRefusal := func(code string) bool {
+			return code == client.PagesCodeGuestsNotAllowed || code == client.PagesCodeGuestDomainNotAllowed
+		}
+		if !isRuleRefusal(subject.Code) || !isRuleRefusal(common) {
+			return refusal
+		}
+		common = client.PagesCodeGuestDomainNotAllowed
+	}
+	recoded := *refusal
+	recoded.Code = common
+	return &recoded
+}
+
+// pagesGuestRefusalSentence is a guest or domain refusal's sentence with what
+// to do next. A share's refusal already carries it, after each subject
+// (pagesShareRefusalNamingSubjects); a refusal that names no subject gets it
+// here.
+func pagesGuestRefusalSentence(refusal *client.PagesError, siteName string) string {
+	sentence := pagesRefusalSentence(refusal)
+	if len(refusal.Refusals) > 0 || strings.HasPrefix(sentence, "the site could not be shared") {
+		return sentence
+	}
+	if next := pagesGuestRefusalNextStep(refusal.Code, siteName); next != "" {
+		return sentence + " " + next
+	}
+	return sentence
+}
+
+// pagesRefusalSentence is a refusal's sentence, followed by each refused
+// subject's own when the platform refused several.
+func pagesRefusalSentence(refusal *client.PagesError) string {
+	sentence := refusal.Message
+	if sentence == "" {
+		sentence = refusal.Code
+	}
+	if len(refusal.Refusals) < 2 {
+		return sentence
+	}
+	var builder strings.Builder
+	builder.WriteString(sentence)
+	for _, subject := range refusal.Refusals {
+		builder.WriteString("\n  - ")
+		builder.WriteString(subject.Message)
+	}
+	return builder.String()
 }
 
 func renderPagesSites(out io.Writer, sites []client.PagesSite) {
@@ -602,7 +728,7 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 	if !reportsAccess {
 		writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "SERVED THIS MONTH", "CREATED"})
 		for _, site := range sites {
-			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesServedThisMonth(site.Transfer),
+			writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesServedThisMonth(site),
 				site.CreatedAt})
 		}
 		writer.Render()
@@ -611,7 +737,7 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 	writer.AppendHeader(table.Row{"NAME", "URL", "STATUS", "ACCESS", "SERVED THIS MONTH", "CREATED"})
 	for _, site := range sites {
 		writer.AppendRow(table.Row{site.Name, site.URL, pagesSiteStatus(site), pagesAccessSummary(site.Access),
-			pagesServedThisMonth(site.Transfer), site.CreatedAt})
+			pagesServedThisMonth(site), site.CreatedAt})
 	}
 	writer.Render()
 }
@@ -620,19 +746,37 @@ func renderPagesSites(out io.Writer, sites []client.PagesSite) {
 // not measure them: not known, which is not zero.
 const pagesNotMeasured = "not measured"
 
-// pagesServedThisMonth is the bytes a site served this month in a human
-// size, or pagesNotMeasured.
-func pagesServedThisMonth(transfer *client.PagesSiteTransfer) string {
-	if transfer == nil {
-		return pagesNotMeasured
+// pagesTransferNotShown is what they read for a site limited to named people:
+// the platform tells nobody, since the figure would say when one of them
+// opened the site.
+const pagesTransferNotShown = "not shown"
+
+// pagesNoTransfer says why a site has no figure for what it served.
+func pagesNoTransfer(site client.PagesSite) string {
+	if site.Access != nil && site.Access.Mode == client.PagesAccessNamed {
+		return pagesTransferNotShown
 	}
-	return pagesUsageBytes(transfer.BytesServed)
+	return pagesNotMeasured
+}
+
+// pagesServedThisMonth is the bytes a site served this month in a human
+// size, or why there is no figure.
+func pagesServedThisMonth(site client.PagesSite) string {
+	if site.Transfer == nil {
+		return pagesNoTransfer(site)
+	}
+	return pagesUsageBytes(site.Transfer.BytesServed)
 }
 
 // pagesServed is a site's served bytes this month and last, for 'pages get'.
-func pagesServed(transfer *client.PagesSiteTransfer) string {
+func pagesServed(site client.PagesSite) string {
+	transfer := site.Transfer
 	if transfer == nil {
-		return pagesNotMeasured
+		reason := pagesNoTransfer(site)
+		if reason == pagesTransferNotShown {
+			reason += " for a site limited to named people"
+		}
+		return reason
 	}
 	return fmt.Sprintf("%s this month (%s, so far), %s last month (%s)", pagesUsageBytes(transfer.BytesServed),
 		transfer.Month.UTC().Format("January 2006"), pagesUsageBytes(transfer.PreviousMonthBytesServed),
@@ -672,7 +816,7 @@ func renderPagesSite(out io.Writer, site *client.PagesSiteDetail) {
 	if site.Access != nil {
 		_, _ = fmt.Fprintf(out, "Access:  %s (%s)\n", pagesAccessSummary(site.Access), pagesAccessDecidedBy(site.Access.DecidedBy))
 	}
-	_, _ = fmt.Fprintf(out, "Served:  %s\n", pagesServed(site.Transfer))
+	_, _ = fmt.Fprintf(out, "Served:  %s\n", pagesServed(site.PagesSite))
 	_, _ = fmt.Fprintf(out, "Created: %s\n", site.CreatedAt)
 	if len(site.Aliases) == 0 {
 		_, _ = fmt.Fprintln(out, "\nNo alias serves a deployment yet.")

@@ -151,13 +151,17 @@ func TestCredentialUsageOfANonSourceControlCredentialSaysWhy(t *testing.T) {
 	}
 }
 
-func TestCredentialUsageRefusesAWindowOutsideTheKeptWeek(t *testing.T) {
-	serveCallUsage(t, http.StatusOK, unreportedLimitUsageBody)
+func TestCredentialUsageOfAWindowThePlatformRefusesExitsUsageWithItsReason(t *testing.T) {
+	serveCallUsage(t, http.StatusUnprocessableEntity, `{"detail":[{"type":"less_than_equal",`+
+		`"loc":["query","window_hours"],"msg":"Input should be less than or equal to 168","input":"169","ctx":{"le":168}}]}`)
 
 	_, runError := runCallUsage(t, "169")
 
 	var coded *codedError
 	if !errors.As(runError, &coded) || coded.code != exitUsage {
 		t.Fatalf("error = %v, want exit code %d", runError, exitUsage)
+	}
+	if !strings.Contains(runError.Error(), "less than or equal to 168") {
+		t.Fatalf("error = %v, want the platform's own limit", runError)
 	}
 }

@@ -44,7 +44,8 @@ func newEtcdCommand(provider string, label string) *cobra.Command {
 		Long: `Read the cluster's etcd membership from one control-plane node, and remove
 the stale member a dead control-plane node left behind so its replacement can
 join. Both run over the platform's bastion SSH lane as tracked operations and
-need clusters.operate on the cluster. Find node ids with 'nodes list'.`,
+need clusters.operate on the cluster. Find node ids with 'ankra cluster
+nodes list'.`,
 	}
 
 	members := withClusterArgument(clusterMustBeNamed, &cobra.Command{
@@ -128,10 +129,11 @@ func newOSPatchesCommand(provider string, label string, hasLane bool, hasNodePol
 	command := &cobra.Command{
 		Use:   "os-patches",
 		Short: fmt.Sprintf("Roll OS security patches across a %s cluster, one host at a time", label),
-		Long: `On a host whose OS updates are automatic, unattended upgrades hold back the
-packages whose maintainer scripts restart networking in place; the rolling OS
-patch lane installs them instead, one host at a time, drained and returned to
-service before the next.
+		Long: `On every host Ankra builds, unattended upgrades hold back the packages whose
+maintainer scripts restart networking in place, whatever the OS updates mode;
+the rolling OS patch lane installs them instead, one host at a time, drained
+and returned to service before the next. On an advisory cluster they wait
+until a person starts a run.
 
   status       the policy, the newest run host by host, the last dry run
   plan         the dry run: what each host would install

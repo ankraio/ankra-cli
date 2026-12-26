@@ -123,7 +123,7 @@ No log store of your own: the cluster's agent ships every container's log lines 
 
 ```bash
 ankra cluster logs-ship status --cluster prod   # on/off, platform availability, agent new enough
-ankra cluster logs-ship enable --cluster prod   # asks first; --yes in scripts
+ankra cluster logs-ship enable --cluster prod   # asks first; with no terminal, add --yes once the user agreed
 ankra cluster logs-ship disable --cluster prod
 ```
 

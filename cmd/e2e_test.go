@@ -165,7 +165,7 @@ func (m baseMock) AdvanceZoneMove(ctx context.Context, sourceClusterID string, a
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) SetClusterEnvironment(context.Context, string, string, string) (*client.ClusterEnvironmentResult, error) {
+func (m baseMock) SetClusterEnvironment(context.Context, string, string, string, string) (*client.ClusterEnvironmentResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -563,6 +563,14 @@ func (m baseMock) ConvertApplicationPipeline(requestContext context.Context, app
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ConvertCIConfiguration(requestContext context.Context, request client.CIConversionRequest) (*client.CIConversion, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetGitHubActionCompatibility(requestContext context.Context) (*client.GitHubActionCompatibilityList, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListApplicationPlatformBuilds(requestContext context.Context, applicationID string) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
@@ -609,6 +617,14 @@ func (m baseMock) CreateApplication(requestContext context.Context, applicationR
 
 func (m baseMock) ImportClaudeDesignApplication(context.Context, client.ImportClaudeDesignRequest) (*client.ImportClaudeDesignResponse, error) {
 	return nil, nil
+}
+
+func (m baseMock) PreviewGithubImport(context.Context, string, string) (*client.GithubImportResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ImportGithubApplications(context.Context, client.ImportGithubRequest) (*client.GithubImportResponse, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error) {
@@ -1382,6 +1398,18 @@ func (m baseMock) GetPagesUsage(ctx context.Context) (*client.PagesUsage, error)
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSiteTraffic(ctx context.Context, siteName string, days int) (*client.PagesSiteTraffic, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesTraffic(ctx context.Context, days int) (*client.PagesTrafficList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) WritePagesSiteTrafficCSV(ctx context.Context, siteName string, days int, out io.Writer) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ReadPagesPage(ctx context.Context, pageURL string) (*client.PagesPage, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1402,6 +1430,10 @@ func (m baseMock) ListPagesDeployments(ctx context.Context, siteName string, lim
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) FindPagesDeployment(ctx context.Context, siteName string, deploymentID string) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeployPagesArchive(ctx context.Context, siteName string, alias string, archive []byte) (*client.PagesDeployment, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1416,6 +1448,14 @@ func (m baseMock) FinalizePagesDeployment(ctx context.Context, siteName string, 
 
 func (m baseMock) SetPagesAlias(ctx context.Context, siteName string, alias string, deploymentID string) (*client.PagesDeployment, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReleasePagesDeployment(ctx context.Context, siteName string, deploymentID string, request client.PagesReleaseRequest) (*client.PagesDeployment, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ErasePagesDeployment(ctx context.Context, siteName string, deploymentID string) error {
+	return errors.New("not implemented")
 }
 
 func (m baseMock) GetPagesGitSource(ctx context.Context, siteName string) (*client.PagesGitSource, error) {
@@ -1438,6 +1478,18 @@ func (m baseMock) SetPagesSiteAccess(ctx context.Context, siteName string, reque
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetPagesSiteHeaders(ctx context.Context, siteName string) (*client.PagesSiteHeaders, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteHeaders(ctx context.Context, siteName string, request client.PagesSiteHeadersRequest) (*client.PagesSiteHeaders, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesSiteNetworks(ctx context.Context, siteName string, networks []string) (*client.PagesSiteAccess, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) RevealPagesSitePassword(ctx context.Context, siteName string) (*client.PagesSitePassword, error) {
 	return nil, errors.New("not implemented")
 }
@@ -1456,6 +1508,46 @@ func (m baseMock) VerifyPagesCustomDomain(ctx context.Context, siteName string, 
 
 func (m baseMock) RemovePagesCustomDomain(ctx context.Context, siteName string, hostname string) error {
 	return errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) (*client.PagesCustomDomain, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ClearPagesPrimaryCustomDomain(ctx context.Context, siteName string, hostname string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemovePagesGrant(ctx context.Context, siteName string, grantID string) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetPagesRule(ctx context.Context, request client.PagesRuleRequest) (*client.PagesRulesAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListOrganisationRoles(ctx context.Context) ([]client.PagesOrganisationRole, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) ListOrganisationClusterDnsZones(ctx context.Context) (*client.DnsClusterZonesListResult, error) {
@@ -2032,6 +2124,58 @@ func (m baseMock) UpdateSecuritySettings(client.SecuritySettingsUpdate) (*client
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetTerminalRecordingSettings() (*client.TerminalRecordingSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTerminalRecordingSettings(client.TerminalRecordingSettingsUpdate) (*client.TerminalRecordingSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetClusterTerminalRecording(string) (*client.ClusterTerminalRecording, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateClusterTerminalRecording(string, client.ClusterTerminalRecordingUpdate) (*client.ClusterTerminalRecording, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixSetting() (*client.AddonFixSetting, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PatchAddonFixSetting(client.AddonFixSettingPatch) (*client.AddonFixSetting, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixCluster(string) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetAddonFixClusterOverride(string, client.AddonFixOverrideUpdate) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveAddonFixClusterOverride(string, string) (*client.AddonFixCluster, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListAddonFixHolds(string) (*client.AddonFixHoldsResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateAddonFixHold(client.AddonFixHoldCreate) (*client.AddonFixHoldResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RemoveAddonFixHold(string, string) (*client.AddonFixHold, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAddonFixTrial(client.AddonFixTrialOptions) (*client.AddonFixTrial, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetSecurityReportSchedule(string) (*client.SecurityReportScheduleStatus, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2410,6 +2554,15 @@ func (m baseMock) UpdateAgentResources(ctx context.Context, clusterID string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UndegradeAgentCINode(ctx context.Context, clusterID string, nodeName string,
+	holdOffMinutes *int) (*client.AgentCINodeUndegradeResult, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetAgentTolerations(ctx context.Context, clusterID string) (*client.AgentTolerations, error) {
 	return nil, errors.New("not implemented")
 }
@@ -2720,6 +2873,30 @@ func (m baseMock) GetHetznerClusterNode(clusterID, nodeID string) (*client.NodeD
 }
 
 func (m baseMock) HetznerNodeCloudInitLog(clusterID, nodeID string) (*client.NodeCloudInitLogResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNodeCapabilities(ctx context.Context, clusterID string) (*client.ClusterNodeCapabilitiesResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNodes(ctx context.Context, clusterID string) (*client.ClusterNodeListResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestartClusterNode(ctx context.Context, clusterID string, node string) (*client.ClusterNodeRestartResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ReadClusterNodeConsole(ctx context.Context, clusterID string, node string) (*client.ClusterNodeConsoleResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DiagnoseNodeOfCluster(ctx context.Context, clusterID string, node string) (*client.ClusterNodeDiagnosisResult, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -4311,6 +4488,10 @@ func (m baseMock) ChangeManagedControlPlane(provider client.ManagedK8sProvider, 
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) SetManagedAPIFirewall(provider client.ManagedK8sProvider, clusterID string, firewall client.ManagedAPIFirewall) (*client.ManagedAPIFirewallResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetManagedClusterStatus(provider client.ManagedK8sProvider, clusterID string) (*client.ManagedClusterStatusResponse, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4332,6 +4513,18 @@ func (m baseMock) GetClusterProviderIncidents(clusterID string) (*client.Provide
 }
 
 func (m baseMock) GetNamespaceInventory(clusterID string, options client.NamespaceInventoryOptions) (*client.NamespaceInventory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetNamespaceStackPlan(ctx context.Context, clusterID string, request client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) TakeOverNamespaceStacks(ctx context.Context, clusterID string, request client.NamespaceStackTakeOverRequest) (*client.NamespaceStackTakeOver, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PreviewHelmReleaseUpgrade(ctx context.Context, clusterID, namespace, releaseName string, request client.HelmUpgradePreviewRequest) (*client.HelmUpgradePreview, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -4367,6 +4560,14 @@ func (m baseMock) DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error) {
+	return &client.AlertRuleLastTest{}, nil
+}
+
 func (m baseMock) SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error) {
 	return nil, errors.New("not implemented")
 }
@@ -4384,6 +4585,10 @@ func (m baseMock) GetAlertDeliverySummary() (*client.AlertDeliverySummary, error
 }
 
 func (m baseMock) ListOrgNotifications(options client.ListOrgNotificationsOptions) (*client.OrgNotificationList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetNeedsYou() (*client.NeedsYou, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -6573,6 +6778,10 @@ func (m baseMock) SetAIAutonomyPause(paused bool, reason string) (*client.AIAuto
 }
 
 func (m baseMock) GetAIRemediationPolicy() (*client.AIRemediationPolicy, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SetAIRemediationSlackWebhook(slackWebhookID *string, reason string) (*client.AIRemediationPolicy, error) {
 	return nil, errors.New("not implemented")
 }
 

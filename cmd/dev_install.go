@@ -245,7 +245,7 @@ func shellQuote(value string) string {
 // take is reported on notes and skipped; only a failure to write its own
 // files is an error.
 func installDevShims(installation devInstallation, shouldReplaceLegacy bool, notes io.Writer) error {
-	if mkdirError := os.MkdirAll(installation.ShimDir, 0o755); mkdirError != nil {
+	if mkdirError := os.MkdirAll(installation.ShimDir, 0o700); mkdirError != nil {
 		return fmt.Errorf("creating the shim directory: %w", mkdirError)
 	}
 	for _, tool := range installation.Tools {

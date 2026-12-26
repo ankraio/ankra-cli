@@ -333,6 +333,8 @@ pipeline cluster with an empty value:
   ankra org ci-settings set --run-admission resources
   ankra org ci-settings set --pull-request-ageing-minutes 120
   ankra org ci-settings set --run-budget-from-first-dispatch
+  ankra org ci-settings set --step-placement shadow
+  ankra org ci-settings set --automatic-memory-requests shadow
 
 --always-run-stage, --full-run-on-default-branch and --skip-markers are the
 safety net around path filters. An always-run stage (and every stage it
@@ -385,6 +387,22 @@ run's first dispatched step instead of at its creation, so time spent queued
 spends none of it. A run nothing ever started still ends 24 hours after it
 was created. It is off by default; =false counts from creation again.
 
+--step-placement decides where a later step of a run with per-step
+workspaces goes when the CI pool member the run is on has no room for it.
+off (Ankra's default) keeps every step on the run's own member, where it waits
+for room. on sends it to another member of the CI pool that has room. shadow
+places as off does and records the member on would have sent the step to, so
+you can see how often it would move a step before you turn it on.
+
+--automatic-memory-requests decides how much memory a step holds on its node.
+off (Ankra's default) requests what the step declares, so a step that declares
+32Gi and uses 6Gi keeps 26Gi from every other step. on requests what the
+step's recent runs used, with room on top, and leaves its memory limit as
+declared, so it can still grow to it. It only ever lowers a request, needs a
+few finished runs of the step first, and keeps the declared request for a step
+that recently ran out of memory. shadow requests as off does and records what
+on would have requested.
+
 --allowed-image-prefix and --egress-allowed-cidr replace their whole list
 rather than adding to it, because a list you can only grow is one you cannot
 correct. Passing either once with an empty value clears it: no image
@@ -426,8 +444,8 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 					"--egress-allowed-cidr, --artifact-retention-days, --cache-retention-days, "+
 					"--run-retention-days, --image-gate, --ignore-unfixed, --always-run-stage, "+
 					"--full-run-on-default-branch, --skip-markers, --auto-playground, "+
-					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes "+
-					"or --run-budget-from-first-dispatch"))
+					"--playground-idle-minutes, --run-admission, --pull-request-ageing-minutes, "+
+					"--run-budget-from-first-dispatch, --step-placement or --automatic-memory-requests"))
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
@@ -441,10 +459,17 @@ Requires organisation admin. A member's attempt is refused with exit code 7.`,
 		// setting is named, stores the rest and answers without it. Exiting 0
 		// would say a rule is in force that the platform never stored.
 		unstoredError := organisationCISettingsNotStored(changes, settings)
+		ineligibleMembers := stepPlacementWriteIneligibleMembers(changes, settings)
 		if rendered, renderError := renderStructured(cmd, settings); rendered || renderError != nil {
+			renderStepPlacementWriteWarning(cmd.ErrOrStderr(), ineligibleMembers)
 			return errors.Join(renderError, unstoredError)
 		}
-		renderOrganisationCISettings(cmd, settings)
+		humanSettings := *settings
+		if ineligibleMembers != nil {
+			humanSettings.StepPlacementIneligibleMembers = nil
+		}
+		renderOrganisationCISettings(cmd, &humanSettings)
+		renderStepPlacementWriteWarning(cmd.ErrOrStderr(), ineligibleMembers)
 		return unstoredError
 	},
 }
@@ -465,6 +490,9 @@ func organisationCISettingsNotStored(changes map[string]any, settings *client.Or
 			settings.PullRequestAgeingMinutes != nil},
 		{"ci_run_budget_from_first_dispatch", "run-budget-from-first-dispatch", "run budget",
 			settings.RunBudgetFromFirstDispatch != nil},
+		{"ci_step_placement", "step-placement", "step placement", settings.StepPlacement != ""},
+		{"ci_automatic_memory_requests", "automatic-memory-requests", "automatic memory requests",
+			settings.AutomaticMemoryRequests != ""},
 	}
 	var unstored []error
 	for _, check := range checks {
@@ -644,6 +672,28 @@ func organisationCISettingsChanges(cmd *cobra.Command) (map[string]any, error) {
 		changes["ci_run_budget_from_first_dispatch"] = runBudgetFromFirstDispatch
 	}
 
+	if cmd.Flags().Changed("step-placement") {
+		stepPlacement, _ := cmd.Flags().GetString("step-placement")
+		stepPlacement = strings.TrimSpace(stepPlacement)
+		if !slices.Contains(client.CIStepPlacementModes, stepPlacement) {
+			modes := client.CIStepPlacementModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--step-placement must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
+		}
+		changes["ci_step_placement"] = stepPlacement
+	}
+
+	if cmd.Flags().Changed("automatic-memory-requests") {
+		memoryRequests, _ := cmd.Flags().GetString("automatic-memory-requests")
+		memoryRequests = strings.TrimSpace(memoryRequests)
+		if !slices.Contains(client.CIAutomaticMemoryRequestsModes, memoryRequests) {
+			modes := client.CIAutomaticMemoryRequestsModes
+			return nil, withExitCode(exitUsage, fmt.Errorf("--automatic-memory-requests must be %s or %s",
+				strings.Join(modes[:len(modes)-1], ", "), modes[len(modes)-1]))
+		}
+		changes["ci_automatic_memory_requests"] = memoryRequests
+	}
+
 	if cmd.Flags().Changed("auto-playground") {
 		// Presence from Changed, as for --ignore-unfixed: =false is a write.
 		autoPlayground, _ := cmd.Flags().GetBool("auto-playground")
@@ -763,6 +813,16 @@ func renderOrganisationCISettings(cmd *cobra.Command, settings *client.Organisat
 		_, _ = fmt.Fprintf(out, "Run budget counts from:  %s\n",
 			runBudgetStartLabel(*settings.RunBudgetFromFirstDispatch))
 	}
+	// Absent from a platform that predates the setting, which then prints no
+	// line rather than an empty value.
+	if settings.StepPlacement != "" {
+		_, _ = fmt.Fprintf(out, "Step placement:          %s\n", stepPlacementLabel(settings.StepPlacement))
+		renderStepPlacementIneligibleMembers(out, settings)
+	}
+	if settings.AutomaticMemoryRequests != "" {
+		_, _ = fmt.Fprintf(out, "Memory requests:         %s\n",
+			automaticMemoryRequestsLabel(settings.AutomaticMemoryRequests))
+	}
 	if len(settings.AllowedImagePrefixes) == 0 {
 		_, _ = fmt.Fprintln(out, "Allowed image prefixes:  (any)")
 	} else {
@@ -840,6 +900,105 @@ func runBudgetStartLabel(isFromFirstDispatch bool) string {
 		return "first dispatched step (time queued before it spends none of the budget)"
 	}
 	return "run creation (time queued spends the budget)"
+}
+
+// automaticMemoryRequestsLabel says beside a value how much memory a step
+// requests under it. A value this build does not know is printed as the
+// platform sent it.
+func automaticMemoryRequestsLabel(memoryRequests string) string {
+	switch memoryRequests {
+	case client.CIAutomaticMemoryRequestsOff:
+		return "off (a step requests the memory it declares)"
+	case client.CIAutomaticMemoryRequestsShadow:
+		return "shadow (as off; the request on would make is recorded)"
+	case client.CIAutomaticMemoryRequestsOn:
+		return "on (a step requests what its recent runs used, with its limit as declared)"
+	default:
+		return memoryRequests
+	}
+}
+
+// renderStepPlacementIneligibleMembers prints one line per CI pool member
+// that takes no part in step placement, with why and, where one command fixes
+// it, that command. A platform that predates the field prints nothing: it
+// has said nothing about the members, which is not the same as every member
+// taking part.
+func renderStepPlacementIneligibleMembers(out io.Writer, settings *client.OrganisationCISettings) {
+	if settings.StepPlacementIneligibleMembers == nil {
+		return
+	}
+	for _, member := range *settings.StepPlacementIneligibleMembers {
+		_, _ = fmt.Fprintf(out, "  %s\n", stepPlacementIneligibleMemberLine(member))
+	}
+}
+
+// stepPlacementWriteIneligibleMembers answers the members a write that set
+// step placement to on or shadow warns about, after the write, on stderr: nil
+// when the write did not name --step-placement on or shadow, or when the
+// platform's answer does not carry the field.
+func stepPlacementWriteIneligibleMembers(changes map[string]any,
+	settings *client.OrganisationCISettings) []client.CIStepPlacementIneligibleMember {
+	placement, isNamed := changes["ci_step_placement"].(string)
+	if !isNamed || (placement != client.CIStepPlacementOn && placement != client.CIStepPlacementShadow) {
+		return nil
+	}
+	if settings.StepPlacementIneligibleMembers == nil {
+		return nil
+	}
+	return *settings.StepPlacementIneligibleMembers
+}
+
+// renderStepPlacementWriteWarning prints the members a step placement write
+// leaves out, one line each, and nothing when there are none.
+func renderStepPlacementWriteWarning(out io.Writer, members []client.CIStepPlacementIneligibleMember) {
+	if len(members) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "\nStep placement cannot use every CI pool member:")
+	for _, member := range members {
+		_, _ = fmt.Fprintf(out, "  %s\n", stepPlacementIneligibleMemberLine(member))
+	}
+}
+
+// stepPlacementIneligibleMemberLine says why one CI pool member takes no part
+// in step placement. A reason this build does not know is printed as the
+// platform sent it.
+func stepPlacementIneligibleMemberLine(member client.CIStepPlacementIneligibleMember) string {
+	name := member.ClusterName
+	if name == "" {
+		name = member.ClusterID
+	}
+	const consequence = "runs that start there keep every step there, and no step moves to it"
+	switch member.Reason {
+	case client.CIStepPlacementIneligibleStepWorkspacesOff:
+		return fmt.Sprintf("%s: not used by step placement, its step workspaces are off, so %s. "+
+			"Fix: ankra cluster agent ci set --step-workspaces on --cluster %s", name, consequence, name)
+	case client.CIStepPlacementIneligibleAgentWithoutStepWorkspaces:
+		return fmt.Sprintf("%s: not used by step placement, its agent does not run per-step workspaces, so %s. "+
+			"Upgrade the agent first", name, consequence)
+	case client.CIStepPlacementIneligibleNoAgent:
+		return fmt.Sprintf("%s: not used by step placement, it has no agent", name)
+	case client.CIStepPlacementIneligibleUnknown:
+		return fmt.Sprintf("%s: not known to be used by step placement, its step workspaces could not be read", name)
+	default:
+		return fmt.Sprintf("%s: not used by step placement (%s)", name, member.Reason)
+	}
+}
+
+// stepPlacementLabel says beside a step-placement value where a later step
+// goes when its run's CI pool member has no room for it. A value this build
+// does not know is printed as the platform sent it.
+func stepPlacementLabel(stepPlacement string) string {
+	switch stepPlacement {
+	case client.CIStepPlacementOff:
+		return "off (a later step waits for room on its run's CI pool member)"
+	case client.CIStepPlacementShadow:
+		return "shadow (as off; the member on would choose is recorded)"
+	case client.CIStepPlacementOn:
+		return "on (a later step with no room on its run's member goes to another CI pool member)"
+	default:
+		return stepPlacement
+	}
 }
 
 // renderPlatformBuildsNote says what platform_builders cannot promise on its
@@ -922,6 +1081,14 @@ func init() {
 	orgCISettingsSetCmd.Flags().Bool("run-budget-from-first-dispatch", false,
 		"Count a run's overall time budget from its first dispatched step instead of its creation, so time "+
 			"queued spends none of it; =false counts from creation")
+	orgCISettingsSetCmd.Flags().String("step-placement", "",
+		"Where a later step of a run with per-step workspaces goes when the run's CI pool member has no room "+
+			"for it: off (default; it waits there), shadow (as off; the member on would choose is recorded) "+
+			"or on (another CI pool member with room)")
+	orgCISettingsSetCmd.Flags().String("automatic-memory-requests", "",
+		"How much memory a step requests on its node: off (default; what it declares), shadow (as off; what on "+
+			"would request is recorded) or on (what its recent runs used, never more than it declares, with its "+
+			"limit unchanged)")
 	// The defaults shown are Ankra's own, as for --ignore-unfixed; neither is
 	// sent unless the flag is passed.
 	orgCISettingsSetCmd.Flags().Bool("auto-playground", true,

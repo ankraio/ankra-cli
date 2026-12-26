@@ -228,10 +228,11 @@ preview). Turn protection on first with 'demo config set --protected'.`,
 func newApplicationDemoConfigGetCommand() *cobra.Command {
 	getCommand := &cobra.Command{
 		Use:   "get <application-id>",
-		Short: "Show the saved demo defaults (env, database, migration command, extensions)",
+		Short: "Show the saved demo defaults (env, database, migration command, extensions, access)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
-			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
+			format, formatError := structuredFormatFromFlags(command)
+			if formatError != nil {
 				return formatError
 			}
 			applicationID, resolveError := resolveApplicationArgument(command, arguments)
@@ -242,7 +243,15 @@ func newApplicationDemoConfigGetCommand() *cobra.Command {
 			if getError != nil {
 				return getError
 			}
-			return renderApplicationPayload(command, payload)
+			if renderError := renderApplicationPayload(command, payload); renderError != nil {
+				return renderError
+			}
+			if format == outputDefault {
+				if access := demoConfigAccess(payload); access != "" {
+					command.PrintErrf("Preview access: %s.\n", demoAccessDescription(access))
+				}
+			}
+			return nil
 		},
 	}
 	registerStructuredOutputFlags(getCommand)
@@ -262,6 +271,70 @@ type demoConfigDocument struct {
 	// mints the shared demo password, which the answer carries exactly once
 	// as generated_password.
 	Protected *bool `json:"protected,omitempty"`
+	// Access is who may open a preview: open (anyone with the link) or
+	// organisation (Ankra sign-in, members only). A platform that predates
+	// the field answers none, and none is sent back.
+	Access *string `json:"access,omitempty"`
+}
+
+const (
+	demoAccessOpen         = "open"
+	demoAccessOrganisation = "organisation"
+)
+
+// demoAccessFromFlag validates --access before anything is fetched, so a
+// typo fails as a usage error instead of a platform refusal.
+func demoAccessFromFlag(command *cobra.Command) (string, error) {
+	value, _ := command.Flags().GetString("access")
+	access := strings.ToLower(strings.TrimSpace(value))
+	if access != demoAccessOpen && access != demoAccessOrganisation {
+		return "", withExitCode(exitUsage, fmt.Errorf(
+			"--access must be %q (anyone with the link) or %q (members of the organisation sign in with Ankra), got %q",
+			demoAccessOpen, demoAccessOrganisation, value))
+	}
+	return access, nil
+}
+
+// demoAccessDescription is the one-line meaning of an access value, shared by
+// `demo config get` and `application previews`.
+func demoAccessDescription(access string) string {
+	switch access {
+	case demoAccessOrganisation:
+		return "organisation: visitors sign in with Ankra and must belong to the organisation, and to the project when the application has one"
+	case demoAccessOpen:
+		return "open: anyone with the link can open a preview"
+	default:
+		return access
+	}
+}
+
+// demoAccessProtectionConflict refuses a configuration the platform would
+// refuse: the organisation sign-in and the shared password are alternatives.
+// The message names the flag that resolves it, which depends on which half
+// this command changed and which half was already saved.
+func demoAccessProtectionConflict(document demoConfigDocument, accessChanged bool) error {
+	if document.Access == nil || *document.Access != demoAccessOrganisation ||
+		document.Protected == nil || !*document.Protected {
+		return nil
+	}
+	if accessChanged {
+		return withExitCode(exitUsage, errors.New(
+			"previews are password-protected, which cannot be combined with --access organisation: add --protected=false to replace the password with the organisation sign-in"))
+	}
+	return withExitCode(exitUsage, errors.New(
+		"previews sit behind the organisation sign-in, which cannot be combined with the password: add --access open to replace the sign-in with the password"))
+}
+
+// demoConfigAccess reads the access a demo-config answer carries; empty when
+// the platform does not report one.
+func demoConfigAccess(payload json.RawMessage) string {
+	var answer struct {
+		Access string `json:"access"`
+	}
+	if unmarshalError := json.Unmarshal(payload, &answer); unmarshalError != nil {
+		return ""
+	}
+	return answer.Access
 }
 
 func newApplicationDemoConfigSetCommand() *cobra.Command {
@@ -270,14 +343,32 @@ func newApplicationDemoConfigSetCommand() *cobra.Command {
 		Short: "Update the saved demo defaults, preserving everything you do not name",
 		Long: `Update the application's saved demo defaults. The command fetches the
 current configuration first and applies only the flags you set: --env
-entries override by name, everything else is carried forward.`,
+entries override by name, everything else is carried forward.
+
+--access organisation puts every preview behind the organisation sign-in:
+visitors sign in with Ankra and must belong to the organisation, and to the
+project when the application has one. It needs https on the staging cluster.
+It cannot be combined with the password protection (--protected): choose one.`,
 		Example: `  ankra application demo config set <app-id> --database=true --env DATABASE_URL='${{ ankra.demo_database.url }}'
   ankra application demo config set <app-id> --migrate-command 'pnpm run db:migrate' --database-extension vector
-  ankra application demo config set <app-id> --protected=true   # prints the minted password once`,
+  ankra application demo config set <app-id> --protected=true   # prints the minted password once
+  ankra application demo config set <app-id> --access organisation`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
 				return formatError
+			}
+			access := ""
+			if command.Flags().Changed("access") {
+				validated, accessError := demoAccessFromFlag(command)
+				if accessError != nil {
+					return accessError
+				}
+				access = validated
+			}
+			if access == demoAccessOrganisation && command.Flags().Changed("protected") && mustFlagBool(command, "protected") {
+				return withExitCode(exitUsage, errors.New(
+					"--access organisation and --protected=true cannot be combined: previews use either the organisation sign-in or the shared password, choose one"))
 			}
 			applicationID, resolveError := resolveApplicationArgument(command, arguments)
 			if resolveError != nil {
@@ -341,6 +432,12 @@ entries override by name, everything else is carried forward.`,
 				protected, _ := command.Flags().GetBool("protected")
 				document.Protected = &protected
 			}
+			if access != "" {
+				document.Access = &access
+			}
+			if conflictError := demoAccessProtectionConflict(document, access != ""); conflictError != nil {
+				return conflictError
+			}
 
 			body, marshalError := json.Marshal(document)
 			if marshalError != nil {
@@ -352,6 +449,9 @@ entries override by name, everything else is carried forward.`,
 			}
 			if command.Flags().Changed("protected") && document.Protected != nil && !*document.Protected {
 				command.PrintErrln("Demo protection is off: the shared password is cleared and new launches answer without a login. Running demos keep their guard until their next redeploy.")
+			}
+			if access != "" {
+				command.PrintErrf("Preview access set to %s.\n", demoAccessDescription(access))
 			}
 			if command.Flags().Changed("protected") && document.Protected != nil && *document.Protected {
 				// The one time this password is visible anywhere. It goes to
@@ -374,6 +474,7 @@ entries override by name, everything else is carried forward.`,
 		},
 	}
 	setCommand.Flags().Bool("protected", false, "Put every demo behind Ankra's edge password guard (--protected=false turns it off); turning it on prints the minted password once")
+	setCommand.Flags().String("access", demoAccessOpen, "Who may open a preview: open (anyone with the link) or organisation (members sign in with Ankra; needs https on the staging cluster)")
 	setCommand.Flags().StringArray("env", nil, "Set an env entry as NAME=VALUE (repeatable; overrides by name)")
 	setCommand.Flags().StringArray("remove-env", nil, "Remove an env entry by name (repeatable)")
 	setCommand.Flags().Bool("database", false, "Provision the throwaway per-demo Postgres")

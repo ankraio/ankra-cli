@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ankra/internal/client"
 	"ankra/internal/pages/pagestest"
 )
 
@@ -128,6 +129,32 @@ func TestPagesUsageShareRoundsDownAndNeverHidesUsage(t *testing.T) {
 	for _, testCase := range cases {
 		if got := pagesUsageShare(testCase.used, testCase.limit); got != testCase.want {
 			t.Errorf("pagesUsageShare(%d, %d) = %q, want %q", testCase.used, testCase.limit, got, testCase.want)
+		}
+	}
+}
+
+// The platform tells nobody what a site limited to named people served, which
+// is neither unmeasured nor zero.
+func TestPagesTransferOfASiteLimitedToNamedPeopleIsNotShown(t *testing.T) {
+	fake := pagestest.New(t)
+	fake.EnableSharing()
+	fake.AddSite("handbook")
+	fake.AddSite("board")
+	fake.SetSiteTransfer("handbook", 1536, 0)
+	fake.SetSiteTransfer("board", 1536, 0)
+	fake.ReportTransfer(1536)
+	stdout, _, runError := runPages(t, fake, "", "usage")
+	if runError != nil || strings.Contains(stdout, "leave out") {
+		t.Errorf("usage with no limited site: %v\n%s", runError, stdout)
+	}
+	fake.SetAccess("board", client.PagesAccessNamed, false, "")
+	for arguments, says := range map[string]string{
+		"list": "not shown", "get board": "Served:  not shown for a site limited to named people",
+		"usage": "while it is limited to named people. Limited now: 1 site.",
+	} {
+		stdout, _, runError := runPages(t, fake, "", strings.Fields(arguments)...)
+		if runError != nil || !strings.Contains(stdout, says) || strings.Contains(stdout, "not measured") {
+			t.Errorf("%s, want %q: %v\n%s", arguments, says, runError, stdout)
 		}
 	}
 }

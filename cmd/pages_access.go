@@ -19,7 +19,7 @@ const (
 )
 
 var pagesAccessCmd = &cobra.Command{
-	Use:   "access <site> [public|organisation|password]",
+	Use:   "access <site> [public|organisation|password|named]",
 	Short: "Show or set who can open a site",
 	Long: `Show who can open a site and where that comes from, or set it.
 
@@ -28,6 +28,8 @@ A site answers one audience on every alias:
   public        everyone with the address
   organisation  people in your organisation, after Ankra sign-in
   password      anyone with the site's password (user name ankra)
+  named         only the people the site is shared with; see
+                'ankra pages share'
 
 The site's own setting decides. A site with no setting of its own yet is
 decided by the _access file of the version production serves, or by the
@@ -37,7 +39,9 @@ After that a deployment's _access file is ignored, and the deploy says so.
 With no mode the command prints the site's access and changes nothing. With
 a mode it sets it: every alias answers the new setting within seconds, and
 nothing is redeployed. Opening a site, or its previews, to everyone asks
-first; --yes skips the question, and a run with no terminal needs it.
+first, and so does setting a site to named while it is shared with nobody,
+because then nobody can open it; --yes skips the question, and a run with no
+terminal needs it.
 
 --previews organisation keeps every alias but production to people in your
 organisation, whatever the site's mode, so a public site's previews stay
@@ -53,13 +57,14 @@ argument, where it would land in shell history and the process list.
 
 Setting access needs the permission to deploy the site, and so does
 --reveal.`,
-	Example: `  ankra pages access docs
-  ankra pages access docs organisation
-  ankra pages access docs public --previews organisation
-  ankra pages access docs password
-  ankra pages access docs password --rotate
-  printf '%s' "$SITE_PASSWORD" | ankra pages access docs password --password-stdin
-  ankra pages access docs --reveal`,
+	Example: `  ankra pages access handbook
+  ankra pages access handbook organisation
+  ankra pages access handbook public --previews organisation
+  ankra pages access handbook named
+  ankra pages access handbook password
+  ankra pages access handbook password --rotate
+  printf '%s' "$SITE_PASSWORD" | ankra pages access handbook password --password-stdin
+  ankra pages access handbook --reveal`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: runPagesAccess,
 }
@@ -69,9 +74,12 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		return formatError
 	}
 	siteName := args[0]
+	if validationError := pages.ValidateSiteName(siteName); validationError != nil {
+		return withExitCode(exitUsage, validationError)
+	}
 	mode := ""
 	if len(args) == 2 {
-		parsed, parseError := pages.ParseAccessMode(args[1])
+		parsed, parseError := pages.ParseSiteAccessMode(args[1])
 		if parseError != nil {
 			return withExitCode(exitUsage, parseError)
 		}
@@ -151,11 +159,20 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		mode = current.Mode
 	}
 	if consequence := pagesAccessOpening(siteName, current, mode, previewsOrganisationOnly); consequence != "" {
-		if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
+		if confirmError := confirmOrganisationChange(cmd, consequence+pagesOwnNetworksSentence(current)); confirmError != nil {
 			return confirmError
 		}
 	}
-	change, setError := apiClient.SetPagesSiteAccess(ctx, siteName, client.PagesSiteAccessRequest{
+	if mode == client.PagesAccessNamed && current.Mode != client.PagesAccessNamed {
+		if consequence := pagesNamedClosing(ctx, siteName); consequence != "" {
+			if confirmError := confirmOrganisationChange(cmd, consequence); confirmError != nil {
+				return confirmError
+			}
+		}
+	}
+	writeContext, cancelWrite := context.WithTimeout(cmd.Context(), pagesRequestTimeout)
+	defer cancelWrite()
+	change, setError := apiClient.SetPagesSiteAccess(writeContext, siteName, client.PagesSiteAccessRequest{
 		Mode: mode, Password: password, RotatePassword: rotate, PreviewsOrganisationOnly: previewsOrganisationOnly,
 	})
 	if setError != nil {
@@ -176,8 +193,40 @@ func runPagesAccess(cmd *cobra.Command, args []string) error {
 		_, _ = fmt.Fprintf(out, "User name: %s\nPassword:  %s\n", pagesAccessUsername(access), change.Password)
 	case password != "":
 		_, _ = fmt.Fprintln(out, "\nThe site answers the password you set.")
+	case access.Mode == client.PagesAccessNamed:
+		_, _ = fmt.Fprintf(out, "\nShare it with 'ankra pages share %s <subject>'; 'ankra pages sharing %s' shows who can open it.\n",
+			siteName, siteName)
 	}
 	return nil
+}
+
+// pagesNamedClosing answers the sentence that asks before a site becomes
+// named while no grant opens it to anyone, or "" when one does: one that has
+// not ended and whose subject the organisation still has. A named
+// site opens only to the people its grants name, so with none it opens to
+// nobody. When the grants could not be read that is said too, and asked: it
+// is not known that anyone can open the site. A platform or organisation
+// without sharing asks nothing; the change itself is refused.
+func pagesNamedClosing(ctx context.Context, siteName string) string {
+	sharing, sharingError := apiClient.GetPagesSharing(ctx, siteName)
+	if client.IsPagesError(sharingError, client.PagesCodeSharingUnavailable) {
+		return ""
+	}
+	if sharingError != nil {
+		return fmt.Sprintf("Who site %s is shared with could not be read (%v). Set to named, it opens only to the people it is shared with, which may be nobody.",
+			siteName, sharingError)
+	}
+	for _, grant := range sharing.Grants {
+		if !grant.HasEnded && grant.SubjectState == client.PagesSubjectCurrent {
+			return ""
+		}
+	}
+	if len(sharing.Grants) > 0 {
+		return fmt.Sprintf("Every grant of site %s has ended or names someone or something your organisation no longer has, so once it is named nobody can open it until you share it with 'ankra pages share %s <subject>'.",
+			siteName, siteName)
+	}
+	return fmt.Sprintf("Site %s is shared with nobody, so once it is named nobody can open it until you share it with 'ankra pages share %s <subject>'.",
+		siteName, siteName)
 }
 
 // pagesAccessOpening answers what a change opens to everyone that was not
@@ -259,6 +308,7 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 		previews = "organisation only"
 	}
 	_, _ = fmt.Fprintf(out, "Previews:  %s\n", previews)
+	renderPagesOwnNetworks(out, access)
 	if access.Mode == client.PagesAccessPassword {
 		_, _ = fmt.Fprintf(out, "User name: %s\n", pagesAccessUsername(*access))
 		if access.PasswordRotatedAt != "" {
@@ -267,17 +317,22 @@ func renderPagesAccess(out io.Writer, siteName string, access *client.PagesSiteA
 		}
 	}
 	if access.DecidedBy != client.PagesAccessDecidedBySite {
-		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password'.\n",
+		_, _ = fmt.Fprintf(out, "\nGive the site a setting of its own with 'ankra pages access %s public|organisation|password|named'.\n",
 			siteName)
 	}
 }
 
 // pagesAudienceSentence says who can open the alias a deploy just put live,
-// or "" when the platform did not say.
+// and from which networks when the site lists its own, or "" when the
+// platform did not say.
 func pagesAudienceSentence(access *client.PagesSiteAccess, alias string) string {
 	if access == nil {
 		return ""
 	}
+	return pagesAudience(access, alias) + pagesOwnNetworksSentence(access)
+}
+
+func pagesAudience(access *client.PagesSiteAccess, alias string) string {
 	if access.Mode == "" {
 		return "Who can open it is not known: the _access file of the version production serves could not be read."
 	}
@@ -298,6 +353,6 @@ func init() {
 	pagesAccessCmd.Flags().Bool("password-stdin", false, "Read the site's password from stdin (password mode)")
 	pagesAccessCmd.Flags().Bool("rotate", false, "Have Ankra mint a new password (password mode)")
 	pagesAccessCmd.Flags().Bool("reveal", false, "Print the site's password")
-	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone")
+	pagesAccessCmd.Flags().Bool("yes", false, "Skip the question before opening the site or its previews to everyone, or setting it to named while it is shared with nobody")
 	pagesCmd.AddCommand(pagesAccessCmd)
 }

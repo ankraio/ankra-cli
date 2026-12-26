@@ -90,6 +90,7 @@ func TestAgentCISettingsLaneParity(t *testing.T) {
 	})
 
 	nodeLocalCache, inPlaceCPUResize := AgentCINodeLocalCacheOn, AgentCIInPlaceCPUResizeOff
+	stepPacking := AgentCIStepPackingOn
 	lanes = append(lanes, struct {
 		name       string
 		wantMethod string
@@ -102,6 +103,38 @@ func TestAgentCISettingsLaneParity(t *testing.T) {
 		call: func(testClient *Client) error {
 			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
 				AgentCISettingsUpdate{CINodeLocalCache: &nodeLocalCache, CIInPlaceCPUResize: &inPlaceCPUResize})
+			return updateError
+		},
+	}, struct {
+		name       string
+		wantMethod string
+		wantBody   map[string]any
+		call       func(testClient *Client) error
+	}{
+		name:       "set sends step packing when it alone is named",
+		wantMethod: http.MethodPut,
+		wantBody:   map[string]any{"ci_step_packing": "on"},
+		call: func(testClient *Client) error {
+			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
+				AgentCISettingsUpdate{CIStepPacking: &stepPacking})
+			return updateError
+		},
+	})
+
+	// 0 turns warm pods off, so a pointer to 0 must reach the body.
+	warmPodsOff, automaticSizing := 0, AgentCIAutomaticSizingShadow
+	lanes = append(lanes, struct {
+		name       string
+		wantMethod string
+		wantBody   map[string]any
+		call       func(testClient *Client) error
+	}{
+		name:       "set sends the warm pods, 0 included, and automatic sizing when they alone are named",
+		wantMethod: http.MethodPut,
+		wantBody:   map[string]any{"ci_warm_pods": float64(0), "ci_automatic_sizing": "shadow"},
+		call: func(testClient *Client) error {
+			_, updateError := testClient.UpdateAgentCISettings(context.Background(), "cluster-1",
+				AgentCISettingsUpdate{CIWarmPods: &warmPodsOff, CIAutomaticSizing: &automaticSizing})
 			return updateError
 		},
 	})
@@ -318,6 +351,50 @@ func TestGetAgentCISettingsDecodesTheStepWorkspaces(t *testing.T) {
 			if (settings.SupportsStepWorkspaces == nil) != (testCase.wantSupported == nil) ||
 				(settings.SupportsStepWorkspaces != nil && *settings.SupportsStepWorkspaces != *testCase.wantSupported) {
 				t.Errorf("supports_step_workspaces = %v, want %v", settings.SupportsStepWorkspaces, testCase.wantSupported)
+			}
+		})
+	}
+}
+
+// The warm pods and automatic sizing decode when the platform sends them, a
+// warm pod count of 0 included, and stay nil when it predates them: "not
+// reported" is never read as 0 or "off".
+func TestGetAgentCISettingsDecodesTheWarmPodsAndAutomaticSizing(t *testing.T) {
+	zero := 0
+	for name, testCase := range map[string]struct {
+		body          string
+		wantWarmPods  *int
+		wantSupported *bool
+		wantSizing    *string
+	}{
+		"current platform": {
+			body:          `{"ci_warm_pods":0,"supports_warm_pods":false,"ci_automatic_sizing":"on"}`,
+			wantWarmPods:  &zero,
+			wantSupported: boolPtr(false),
+			wantSizing:    strPtr(AgentCIAutomaticSizingOn),
+		},
+		"older platform": {body: `{"ci_worker_count":2}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = writer.Write([]byte(testCase.body))
+			})
+			settings, getError := testClient.GetAgentCISettings(context.Background(), "cluster-1")
+			if getError != nil {
+				t.Fatalf("GetAgentCISettings error = %v", getError)
+			}
+			if (settings.CIWarmPods == nil) != (testCase.wantWarmPods == nil) ||
+				(settings.CIWarmPods != nil && *settings.CIWarmPods != *testCase.wantWarmPods) {
+				t.Errorf("ci_warm_pods = %v, want %v", settings.CIWarmPods, testCase.wantWarmPods)
+			}
+			if (settings.SupportsWarmPods == nil) != (testCase.wantSupported == nil) ||
+				(settings.SupportsWarmPods != nil && *settings.SupportsWarmPods != *testCase.wantSupported) {
+				t.Errorf("supports_warm_pods = %v, want %v", settings.SupportsWarmPods, testCase.wantSupported)
+			}
+			if (settings.CIAutomaticSizing == nil) != (testCase.wantSizing == nil) ||
+				(settings.CIAutomaticSizing != nil && *settings.CIAutomaticSizing != *testCase.wantSizing) {
+				t.Errorf("ci_automatic_sizing = %v, want %v", settings.CIAutomaticSizing, testCase.wantSizing)
 			}
 		})
 	}

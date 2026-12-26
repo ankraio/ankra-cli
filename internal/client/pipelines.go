@@ -214,6 +214,18 @@ type PipelineStepCarProof struct {
 	Reason   *string `json:"reason"`
 }
 
+// PipelineStepHandBack is one entry of a step's hand_backs. Sentence is the
+// platform's line for it: "handed back after 3m: no node had 10Gi memory
+// free; re-queued".
+type PipelineStepHandBack struct {
+	Cause         string  `json:"cause"`
+	NodeName      string  `json:"node_name"`
+	WaitedSeconds int     `json:"waited_seconds"`
+	Detail        string  `json:"detail"`
+	HandedBackAt  *string `json:"handed_back_at"`
+	Sentence      string  `json:"sentence"`
+}
+
 // PipelineStep is the wire shape of a `pipeline_run_steps` row.
 type PipelineStep struct {
 	ID              string          `json:"id"`
@@ -246,6 +258,11 @@ type PipelineStep struct {
 	// because the node its run's workspace is pinned to was full, and Ankra
 	// returned it to the queue. Nil on platforms older than the field.
 	DeferredCount *int `json:"deferred_count,omitempty"`
+	// HandBacks is every time the agent handed this attempt back before its
+	// setup bound because its pod stalled, oldest first, and Ankra returned
+	// it to the queue without spending a retry. Nil on platforms older than
+	// the field.
+	HandBacks []PipelineStepHandBack `json:"hand_backs,omitempty"`
 	// DispatchedAt is when Ankra handed the step to the cluster's agent, and
 	// StartedAt when the agent began it; the time between the two is the
 	// step waiting for a free CI slot. DispatchedAt is nil for a step never
@@ -592,6 +609,18 @@ type PipelineRepositoryReference struct {
 	ApplicationID *string `json:"application_id"`
 }
 
+// StoredDefinitionID is the stored definition's id: definition_id when the
+// platform answers it, else id, else empty.
+func (definition *PipelineDefinition) StoredDefinitionID() string {
+	if definition == nil {
+		return ""
+	}
+	if definition.DefinitionID != "" {
+		return definition.DefinitionID
+	}
+	return definition.ID
+}
+
 // PipelineStage is one stage of a resolved definition, flattened across its
 // three declaration blocks (Section is "stages", "on_failure" or "finally").
 type PipelineStage struct {
@@ -604,6 +633,13 @@ type PipelineStage struct {
 // PipelineDefinition is the GET/PUT …/pipeline body: the definition of
 // record. ProtectedHash is nil until the fork-policy lane (WS-D) computes it.
 type PipelineDefinition struct {
+	// DefinitionID is the stored definition's own id, the one
+	// 'ankra pipeline definitions approve' takes, named as the connect
+	// response's definition.definition_id names it. ID is the same id under
+	// the plain key. Both are empty when the platform does not name it; read
+	// it with StoredDefinitionID.
+	DefinitionID  string                      `json:"definition_id,omitempty"`
+	ID            string                      `json:"id,omitempty"`
 	Source        string                      `json:"source"`
 	SpecYAML      string                      `json:"spec_yaml"`
 	SpecHash      string                      `json:"spec_hash"`
@@ -668,11 +704,30 @@ type PipelineAffectedAnalysis struct {
 	ProgramDigest string                   `json:"program_sha256"`
 }
 
-// PipelineAffectedTarget is one stage's resolved affected: targets.
+// PipelineAffectedTarget is one stage's resolved affected: targets, and for
+// a stage under changes: auto the scripts whose inputs are inferred.
 type PipelineAffectedTarget struct {
-	Stage string   `json:"stage"`
-	Go    []string `json:"go"`
-	Pnpm  []string `json:"pnpm"`
+	Stage   string                   `json:"stage"`
+	Go      []string                 `json:"go"`
+	Pnpm    []string                 `json:"pnpm"`
+	Scripts []PipelineAffectedScript `json:"scripts,omitempty"`
+}
+
+// PipelineAffectedScript is one script handed to the inference.
+type PipelineAffectedScript struct {
+	WorkingDirectory string `json:"working_directory"`
+	Text             string `json:"text"`
+}
+
+// PipelineAutoChangesOutcome is what changes: auto decided for one stage:
+// ran, left_out, checkout (the run's checkout decides from what its script
+// reads), not_inferred (it runs on every change) or skipped_other, and the
+// sentence that says why.
+type PipelineAutoChangesOutcome struct {
+	Stage   string   `json:"stage"`
+	Outcome string   `json:"outcome"`
+	Reason  string   `json:"reason"`
+	Group   []string `json:"group,omitempty"`
 }
 
 // PipelineSkippedStage is one stage a dry run would not execute.
@@ -696,6 +751,13 @@ type PipelineEventPlan struct {
 	// AffectedAnalysis is the dependency-graph request, nil when no stage's
 	// answer is left to the run's checkout.
 	AffectedAnalysis *PipelineAffectedAnalysis `json:"affected_analysis,omitempty"`
+	// AutoChanges is what changes: auto decided for each stage it reaches.
+	// An Ankra older than the setting sends none.
+	AutoChanges []PipelineAutoChangesOutcome `json:"auto_changes,omitempty"`
+	// LocalReasons is filled by `ankra pipeline validate`, not the API: for
+	// a stage whose inputs were inferred, the local analysis' sentence for
+	// why it runs or is skipped.
+	LocalReasons map[string]string `json:"local_reasons,omitempty"`
 	// LocalAffected is filled by `ankra pipeline validate`, not the API: the
 	// answer the same analysis gave against the local checkout, per stage
 	// (true: a changed file reaches it). A stage it gave no answer for is
