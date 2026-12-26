@@ -633,6 +633,7 @@ type APIClient interface {
 	CreateRoleAssignment(request client.CreateRoleAssignmentRequest) (*client.RoleAssignment, error)
 	UpdateMemberRole(request client.UpdateMemberRoleRequest) (*client.UpdateMemberRoleResponse, error)
 	RemoveUserFromOrganisation(removeReq client.RemoveUserRequest) (*client.RemoveUserResponse, error)
+	organisationSSOAPIClient
 	ListOrganisationUsers(orgID string) ([]client.OrganisationUser, error)
 
 	ListCredentials(provider *string) ([]client.Credential, error)

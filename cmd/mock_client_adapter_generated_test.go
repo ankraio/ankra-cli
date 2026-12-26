@@ -110,6 +110,14 @@ func (m mockClientAdapter) AddOrganisationCustomDNSZone(a0 string, a1 string, a2
 	}
 	return baseMock{}.AddOrganisationCustomDNSZone(a0, a1, a2)
 }
+func (m mockClientAdapter) AddOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		AddOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.AddOrganisationSSODomain(a0, a1, a2)
+	}
+	return baseMock{}.AddOrganisationSSODomain(a0, a1, a2)
+}
 func (m mockClientAdapter) AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error) {
 	if target, ok := m.target.(interface {
 		AddOvhNodeGroup(a0 context.Context, a1 string, a2 client.AddNodeGroupRequest, a3 bool) (*client.AddNodeGroupResult, bool, error)
@@ -681,6 +689,14 @@ func (m mockClientAdapter) CompleteClusterGitopsPreservedDiff(a0 context.Context
 		return target.CompleteClusterGitopsPreservedDiff(a0, a1, a2)
 	}
 	return baseMock{}.CompleteClusterGitopsPreservedDiff(a0, a1, a2)
+}
+func (m mockClientAdapter) ConfigureOrganisationSSO(a0 context.Context, a1 string, a2 client.ConfigureOrganisationSSORequest) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		ConfigureOrganisationSSO(a0 context.Context, a1 string, a2 client.ConfigureOrganisationSSORequest) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.ConfigureOrganisationSSO(a0, a1, a2)
+	}
+	return baseMock{}.ConfigureOrganisationSSO(a0, a1, a2)
 }
 func (m mockClientAdapter) ConfirmChatAction(a0 client.ConfirmChatActionRequest) (*client.ConfirmChatActionResult, error) {
 	if target, ok := m.target.(interface {
@@ -1981,6 +1997,14 @@ func (m mockClientAdapter) DeleteOrganisationDnsRecord(a0 context.Context, a1 st
 		return target.DeleteOrganisationDnsRecord(a0, a1)
 	}
 	return baseMock{}.DeleteOrganisationDnsRecord(a0, a1)
+}
+func (m mockClientAdapter) DeleteOrganisationSSO(a0 context.Context, a1 string) (*client.OrganisationSSODeletion, error) {
+	if target, ok := m.target.(interface {
+		DeleteOrganisationSSO(a0 context.Context, a1 string) (*client.OrganisationSSODeletion, error)
+	}); ok {
+		return target.DeleteOrganisationSSO(a0, a1)
+	}
+	return baseMock{}.DeleteOrganisationSSO(a0, a1)
 }
 func (m mockClientAdapter) DeleteOrganisationVariable(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -4483,6 +4507,14 @@ func (m mockClientAdapter) GetOrganisationProvenancePolicy(a0 context.Context) (
 		return target.GetOrganisationProvenancePolicy(a0)
 	}
 	return baseMock{}.GetOrganisationProvenancePolicy(a0)
+}
+func (m mockClientAdapter) GetOrganisationSSO(a0 context.Context, a1 string) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		GetOrganisationSSO(a0 context.Context, a1 string) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.GetOrganisationSSO(a0, a1)
+	}
+	return baseMock{}.GetOrganisationSSO(a0, a1)
 }
 func (m mockClientAdapter) GetOrganisationSecurityHistory(a0 client.SecurityDashboardOptions) (*client.OrganisationSecurityHistory, error) {
 	if target, ok := m.target.(interface {
@@ -8758,6 +8790,14 @@ func (m mockClientAdapter) RemoveOrganisationCustomDNSZone(a0 string) (string, e
 	}
 	return baseMock{}.RemoveOrganisationCustomDNSZone(a0)
 }
+func (m mockClientAdapter) RemoveOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		RemoveOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.RemoveOrganisationSSODomain(a0, a1, a2)
+	}
+	return baseMock{}.RemoveOrganisationSSODomain(a0, a1, a2)
+}
 func (m mockClientAdapter) RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error {
 	if target, ok := m.target.(interface {
 		RemovePagesCustomDomain(a0 context.Context, a1 string, a2 string) error
@@ -9977,6 +10017,14 @@ func (m mockClientAdapter) SetOrganisationProvenancePolicy(a0 context.Context, a
 		return target.SetOrganisationProvenancePolicy(a0, a1)
 	}
 	return baseMock{}.SetOrganisationProvenancePolicy(a0, a1)
+}
+func (m mockClientAdapter) SetOrganisationSSOGroupMappings(a0 context.Context, a1 string, a2 []client.OrganisationSSOGroupMapping) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		SetOrganisationSSOGroupMappings(a0 context.Context, a1 string, a2 []client.OrganisationSSOGroupMapping) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.SetOrganisationSSOGroupMappings(a0, a1, a2)
+	}
+	return baseMock{}.SetOrganisationSSOGroupMappings(a0, a1, a2)
 }
 func (m mockClientAdapter) SetOvhGatewayModel(a0 context.Context, a1 string, a2 string) (*client.OvhGatewayModelChange, error) {
 	if target, ok := m.target.(interface {
@@ -11360,6 +11408,14 @@ func (m mockClientAdapter) UpdateOrganisationPreviewSettings(a0 context.Context,
 	}
 	return baseMock{}.UpdateOrganisationPreviewSettings(a0, a1)
 }
+func (m mockClientAdapter) UpdateOrganisationSSOPolicy(a0 context.Context, a1 string, a2 client.OrganisationSSOPolicyChange) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		UpdateOrganisationSSOPolicy(a0 context.Context, a1 string, a2 client.OrganisationSSOPolicyChange) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.UpdateOrganisationSSOPolicy(a0, a1, a2)
+	}
+	return baseMock{}.UpdateOrganisationSSOPolicy(a0, a1, a2)
+}
 func (m mockClientAdapter) UpdateOrganisationVariable(a0 context.Context, a1 string, a2 *string, a3 string, a4 *bool) (*client.OrganisationVariableResult, error) {
 	if target, ok := m.target.(interface {
 		UpdateOrganisationVariable(a0 context.Context, a1 string, a2 *string, a3 string, a4 *bool) (*client.OrganisationVariableResult, error)
@@ -11951,6 +12007,14 @@ func (m mockClientAdapter) VerifyOrganisationCustomDNSZones(a0 context.Context) 
 		return target.VerifyOrganisationCustomDNSZones(a0)
 	}
 	return baseMock{}.VerifyOrganisationCustomDNSZones(a0)
+}
+func (m mockClientAdapter) VerifyOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error) {
+	if target, ok := m.target.(interface {
+		VerifyOrganisationSSODomain(a0 context.Context, a1 string, a2 string) (*client.OrganisationSSO, error)
+	}); ok {
+		return target.VerifyOrganisationSSODomain(a0, a1, a2)
+	}
+	return baseMock{}.VerifyOrganisationSSODomain(a0, a1, a2)
 }
 func (m mockClientAdapter) VerifyPagesCustomDomain(a0 context.Context, a1 string, a2 string) (*client.PagesCustomDomain, error) {
 	if target, ok := m.target.(interface {
