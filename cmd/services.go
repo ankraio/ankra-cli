@@ -874,6 +874,7 @@ type APIClient interface {
 	GetClusterBaseline(ctx context.Context, clusterID string) (*client.ClusterBaseline, error)
 	TakeHeldPlatformUpdate(ctx context.Context, clusterID string, notificationID string, fingerprint string) (*client.HeldPlatformUpdateTake, error)
 	GetClusterMetricsSource(ctx context.Context, clusterID string) (*client.ClusterMetricsSource, error)
+	clusterReadsParityAPIClient
 	GetClusterDNSTokenRotation(ctx context.Context, clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RotateClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RevokePreviousClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
