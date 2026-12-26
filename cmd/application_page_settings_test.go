@@ -458,5 +458,18 @@ func TestApplicationDecisions(t *testing.T) {
 		server.responses["POST "+decline] = `{"detail":"permission_denied","permission":"applications.write"}`
 		_, _, runError = runPageSettings(t, "", "decisions", "decline", testApplicationID, pageSettingsDecision)
 		requireExitCode(t, runError, exitForbidden)
+		for body, wanted := range map[string]string{
+			`{"decisions":[],"inputs_not_read":["pipeline_findings"]}`: "could not be read, so it may still exist: pipeline findings",
+			`{"decisions":[],"is_truncated":true}`:                     "has more than are listed",
+		} {
+			incomplete := newClusterParityServer(t, map[string]string{"GET " + path: body})
+			_, _, lookupError := runPageSettings(t, "", "decisions", "accept", testApplicationID, pageSettingsDecision, "--yes")
+			if lookupError == nil || !strings.Contains(lookupError.Error(), wanted) || exitCodeFor(lookupError) == exitNotFound {
+				t.Fatalf("%s answered %v", body, lookupError)
+			}
+			if len(incomplete.seen()) != 1 {
+				t.Fatalf("an incomplete lookup went on: %+v", incomplete.seen())
+			}
+		}
 	})
 }

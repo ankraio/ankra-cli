@@ -280,8 +280,12 @@ func findApplicationDecision(command *cobra.Command, applicationID string, decis
 			return decision, nil
 		}
 	}
-	if list.IsTruncated || len(list.InputsNotRead) > 0 {
-		return applicationDecision{}, fmt.Errorf("decision %s was not found, but not every decision could be read; try again", decisionID)
+	if len(list.InputsNotRead) > 0 {
+		return applicationDecision{}, fmt.Errorf("decision %s was not found, but these could not be read, so it may still exist: %s; try again",
+			decisionID, strings.ReplaceAll(strings.Join(list.InputsNotRead, ", "), "_", " "))
+	}
+	if list.IsTruncated {
+		return applicationDecision{}, fmt.Errorf("decision %s is not among the decisions listed, and the application has more than are listed", decisionID)
 	}
 	return applicationDecision{}, withExitCode(exitNotFound, fmt.Errorf(
 		"the application has no decision %s; 'ankra application decisions list' shows them", decisionID))
