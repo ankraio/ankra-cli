@@ -404,6 +404,14 @@ func (m mockClientAdapter) CancelSecurityRemediation(a0 context.Context, a1 stri
 	}
 	return baseMock{}.CancelSecurityRemediation(a0, a1)
 }
+func (m mockClientAdapter) CancelUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error) {
+	if target, ok := m.target.(interface {
+		CancelUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error)
+	}); ok {
+		return target.CancelUpgradePlan(a0, a1, a2, a3)
+	}
+	return baseMock{}.CancelUpgradePlan(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) CancelUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error) {
 	if target, ok := m.target.(interface {
 		CancelUpgradeRehearsal(a0 string, a1 string) (*client.UpgradeRehearsalResponse, error)
@@ -1186,6 +1194,14 @@ func (m mockClientAdapter) CreateMorpheusSSHKeyCredential(a0 client.CreateSSHKey
 	}
 	return baseMock{}.CreateMorpheusSSHKeyCredential(a0)
 }
+func (m mockClientAdapter) CreateNamespaceStackProfiles(a0 context.Context, a1 string, a2 client.NamespaceStackProfilesRequest) (*client.NamespaceStackProfiles, error) {
+	if target, ok := m.target.(interface {
+		CreateNamespaceStackProfiles(a0 context.Context, a1 string, a2 client.NamespaceStackProfilesRequest) (*client.NamespaceStackProfiles, error)
+	}); ok {
+		return target.CreateNamespaceStackProfiles(a0, a1, a2)
+	}
+	return baseMock{}.CreateNamespaceStackProfiles(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateNotificationRoute(a0 client.CreateNotificationRouteRequest) (*client.NotificationRoute, error) {
 	if target, ok := m.target.(interface {
 		CreateNotificationRoute(a0 client.CreateNotificationRouteRequest) (*client.NotificationRoute, error)
@@ -1577,6 +1593,14 @@ func (m mockClientAdapter) CreateUpcloudSSHKeyCredential(a0 client.CreateSSHKeyC
 		return target.CreateUpcloudSSHKeyCredential(a0)
 	}
 	return baseMock{}.CreateUpcloudSSHKeyCredential(a0)
+}
+func (m mockClientAdapter) CreateUpgradePlan(a0 context.Context, a1 string, a2 string, a3 client.CreateUpgradePlanRequest) (*client.UpgradePlan, error) {
+	if target, ok := m.target.(interface {
+		CreateUpgradePlan(a0 context.Context, a1 string, a2 string, a3 client.CreateUpgradePlanRequest) (*client.UpgradePlan, error)
+	}); ok {
+		return target.CreateUpgradePlan(a0, a1, a2, a3)
+	}
+	return baseMock{}.CreateUpgradePlan(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) CreateWorkspaceBundle(a0 context.Context, a1 string, a2 string, a3 int64) (*client.WorkspaceBundleUpload, error) {
 	if target, ok := m.target.(interface {
@@ -4228,6 +4252,14 @@ func (m mockClientAdapter) GetK3sDisabledComponents(a0 context.Context, a1 strin
 	}
 	return baseMock{}.GetK3sDisabledComponents(a0, a1, a2)
 }
+func (m mockClientAdapter) GetKubernetesUpgradePolicy(a0 context.Context, a1 string, a2 string) (*client.KubernetesUpgradePolicy, error) {
+	if target, ok := m.target.(interface {
+		GetKubernetesUpgradePolicy(a0 context.Context, a1 string, a2 string) (*client.KubernetesUpgradePolicy, error)
+	}); ok {
+		return target.GetKubernetesUpgradePolicy(a0, a1, a2)
+	}
+	return baseMock{}.GetKubernetesUpgradePolicy(a0, a1, a2)
+}
 func (m mockClientAdapter) GetLatestStateSnapshot(a0 string, a1 string) (*client.LatestStateSnapshotResponse, error) {
 	if target, ok := m.target.(interface {
 		GetLatestStateSnapshot(a0 string, a1 string) (*client.LatestStateSnapshotResponse, error)
@@ -4363,6 +4395,14 @@ func (m mockClientAdapter) GetNamespaceInventory(a0 string, a1 client.NamespaceI
 		return target.GetNamespaceInventory(a0, a1)
 	}
 	return baseMock{}.GetNamespaceInventory(a0, a1)
+}
+func (m mockClientAdapter) GetNamespaceStackMap(a0 context.Context, a1 string, a2 client.NamespaceStackMapQuery) (*client.NamespaceStackMap, error) {
+	if target, ok := m.target.(interface {
+		GetNamespaceStackMap(a0 context.Context, a1 string, a2 client.NamespaceStackMapQuery) (*client.NamespaceStackMap, error)
+	}); ok {
+		return target.GetNamespaceStackMap(a0, a1, a2)
+	}
+	return baseMock{}.GetNamespaceStackMap(a0, a1, a2)
 }
 func (m mockClientAdapter) GetNamespaceStackPlan(a0 context.Context, a1 string, a2 client.NamespaceStackPlanRequest) (*client.NamespaceStackPlan, error) {
 	if target, ok := m.target.(interface {
@@ -5452,6 +5492,22 @@ func (m mockClientAdapter) GetStackSecurity(a0 string, a1 string) (*client.Secur
 	}
 	return baseMock{}.GetStackSecurity(a0, a1)
 }
+func (m mockClientAdapter) GetStateRestore(a0 context.Context, a1 string, a2 string, a3 string) (*client.StateRestore, error) {
+	if target, ok := m.target.(interface {
+		GetStateRestore(a0 context.Context, a1 string, a2 string, a3 string) (*client.StateRestore, error)
+	}); ok {
+		return target.GetStateRestore(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetStateRestore(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) GetStateRestorePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.StateRestorePlan, error) {
+	if target, ok := m.target.(interface {
+		GetStateRestorePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.StateRestorePlan, error)
+	}); ok {
+		return target.GetStateRestorePlan(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetStateRestorePlan(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) GetStateSnapshotRetention(a0 context.Context, a1 string) (*client.StateSnapshotRetention, error) {
 	if target, ok := m.target.(interface {
 		GetStateSnapshotRetention(a0 context.Context, a1 string) (*client.StateSnapshotRetention, error)
@@ -5596,6 +5652,14 @@ func (m mockClientAdapter) GetUpcloudWorkerCount(a0 string) (*client.WorkerCount
 	}
 	return baseMock{}.GetUpcloudWorkerCount(a0)
 }
+func (m mockClientAdapter) GetUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error) {
+	if target, ok := m.target.(interface {
+		GetUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error)
+	}); ok {
+		return target.GetUpgradePlan(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetUpgradePlan(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) GetUpgradePreflight(a0 string, a1 string, a2 string) (*client.UpgradePreflightReport, error) {
 	if target, ok := m.target.(interface {
 		GetUpgradePreflight(a0 string, a1 string, a2 string) (*client.UpgradePreflightReport, error)
@@ -5707,6 +5771,14 @@ func (m mockClientAdapter) GrantMCPTool(a0 context.Context, a1 string, a2 string
 		return target.GrantMCPTool(a0, a1, a2, a3)
 	}
 	return baseMock{}.GrantMCPTool(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) HardenBastion(a0 context.Context, a1 string, a2 string, a3 client.BastionHardenRequest) (*client.BastionHardenResult, error) {
+	if target, ok := m.target.(interface {
+		HardenBastion(a0 context.Context, a1 string, a2 string, a3 client.BastionHardenRequest) (*client.BastionHardenResult, error)
+	}); ok {
+		return target.HardenBastion(a0, a1, a2, a3)
+	}
+	return baseMock{}.HardenBastion(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) HetznerNodeCloudInitLog(a0 string, a1 string) (*client.NodeCloudInitLogResult, error) {
 	if target, ok := m.target.(interface {
@@ -8036,6 +8108,14 @@ func (m mockClientAdapter) ListUpcloudZones(a0 context.Context, a1 string) ([]cl
 	}
 	return baseMock{}.ListUpcloudZones(a0, a1)
 }
+func (m mockClientAdapter) ListUpgradePlans(a0 context.Context, a1 string, a2 string, a3 int) (*client.UpgradePlanList, error) {
+	if target, ok := m.target.(interface {
+		ListUpgradePlans(a0 context.Context, a1 string, a2 string, a3 int) (*client.UpgradePlanList, error)
+	}); ok {
+		return target.ListUpgradePlans(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListUpgradePlans(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ListUpgradeRehearsals(a0 string) (*client.UpgradeRehearsalListResponse, error) {
 	if target, ok := m.target.(interface {
 		ListUpgradeRehearsals(a0 string) (*client.UpgradeRehearsalListResponse, error)
@@ -8193,6 +8273,14 @@ func (m mockClientAdapter) PauseApplicationAutonomy(a0 context.Context, a1 strin
 		return target.PauseApplicationAutonomy(a0, a1, a2)
 	}
 	return baseMock{}.PauseApplicationAutonomy(a0, a1, a2)
+}
+func (m mockClientAdapter) PauseUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error) {
+	if target, ok := m.target.(interface {
+		PauseUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error)
+	}); ok {
+		return target.PauseUpgradePlan(a0, a1, a2, a3)
+	}
+	return baseMock{}.PauseUpgradePlan(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) PlanOSPatches(a0 context.Context, a1 string, a2 string) (map[string]any, error) {
 	if target, ok := m.target.(interface {
@@ -8385,6 +8473,14 @@ func (m mockClientAdapter) PreviewSecurityDisposition(a0 client.SecurityDisposit
 		return target.PreviewSecurityDisposition(a0)
 	}
 	return baseMock{}.PreviewSecurityDisposition(a0)
+}
+func (m mockClientAdapter) PreviewUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string, a4 client.UpgradePlanStart) (*client.UpgradePlanPreview, error) {
+	if target, ok := m.target.(interface {
+		PreviewUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string, a4 client.UpgradePlanStart) (*client.UpgradePlanPreview, error)
+	}); ok {
+		return target.PreviewUpgradePlan(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.PreviewUpgradePlan(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) ProbeStackProfileDemoConnection(a0 context.Context, a1 string, a2 string, a3 client.ServicePackageConnection) (*client.StackProfileDemoConnectionProbe, error) {
 	if target, ok := m.target.(interface {
@@ -9099,6 +9195,14 @@ func (m mockClientAdapter) ResumeApplicationAutonomy(a0 context.Context, a1 stri
 		return target.ResumeApplicationAutonomy(a0, a1)
 	}
 	return baseMock{}.ResumeApplicationAutonomy(a0, a1)
+}
+func (m mockClientAdapter) ResumeUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string, a4 client.ResumeUpgradePlanRequest) (*client.UpgradePlan, error) {
+	if target, ok := m.target.(interface {
+		ResumeUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string, a4 client.ResumeUpgradePlanRequest) (*client.UpgradePlan, error)
+	}); ok {
+		return target.ResumeUpgradePlan(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.ResumeUpgradePlan(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) ResyncAnkraCloudClusterSSHKeys(a0 string) (*client.ResyncSSHKeysResult, error) {
 	if target, ok := m.target.(interface {
@@ -11247,6 +11351,14 @@ func (m mockClientAdapter) UpdateHostedLogsBilling(a0 context.Context, a1 client
 		return target.UpdateHostedLogsBilling(a0, a1)
 	}
 	return baseMock{}.UpdateHostedLogsBilling(a0, a1)
+}
+func (m mockClientAdapter) UpdateKubernetesUpgradePolicy(a0 context.Context, a1 string, a2 string, a3 client.KubernetesUpgradePolicyChange) (*client.KubernetesUpgradePolicy, error) {
+	if target, ok := m.target.(interface {
+		UpdateKubernetesUpgradePolicy(a0 context.Context, a1 string, a2 string, a3 client.KubernetesUpgradePolicyChange) (*client.KubernetesUpgradePolicy, error)
+	}); ok {
+		return target.UpdateKubernetesUpgradePolicy(a0, a1, a2, a3)
+	}
+	return baseMock{}.UpdateKubernetesUpgradePolicy(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) UpdateMCPServer(a0 context.Context, a1 string, a2 client.MCPServerUpdate) (*client.MCPServer, error) {
 	if target, ok := m.target.(interface {

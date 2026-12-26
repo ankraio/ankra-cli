@@ -855,6 +855,7 @@ type APIClient interface {
 	GenerateAgentToken(ctx context.Context, clusterID string) (*client.AgentToken, error)
 	UpgradeClusterAgent(ctx context.Context, clusterID string, request client.AgentUpgradeRequest) (*client.UpgradeAgentResult, error)
 	SetClusterAgentAutoUpgrade(ctx context.Context, clusterID string, enabled bool, reason string) (*client.AgentSettingsResult, error)
+	clusterUpgradesParityAPIClient
 	GetAgentCISettings(ctx context.Context, clusterID string) (*client.AgentCISettings, error)
 	UpdateAgentCISettings(ctx context.Context, clusterID string, update client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 	ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error)

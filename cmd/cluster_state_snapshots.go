@@ -46,6 +46,7 @@ backup.`,
 	command.AddCommand(newClusterStateSnapshotsRetentionCommand())
 	command.AddCommand(newClusterStateSnapshotsLatestCommand())
 	command.AddCommand(newClusterStateSnapshotsListCommand())
+	command.AddCommand(newClusterStateRestorePlanCommand(), newClusterStateRestoreStatusCommand())
 	return command
 }
 
