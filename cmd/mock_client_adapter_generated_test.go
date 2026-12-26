@@ -730,6 +730,14 @@ func (m mockClientAdapter) ConnectCloudflareCredential(a0 context.Context, a1 st
 	}
 	return baseMock{}.ConnectCloudflareCredential(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ConnectDetectedClusterLogSource(a0 context.Context, a1 string, a2 string) (*client.ConnectedLogSource, error) {
+	if target, ok := m.target.(interface {
+		ConnectDetectedClusterLogSource(a0 context.Context, a1 string, a2 string) (*client.ConnectedLogSource, error)
+	}); ok {
+		return target.ConnectDetectedClusterLogSource(a0, a1, a2)
+	}
+	return baseMock{}.ConnectDetectedClusterLogSource(a0, a1, a2)
+}
 func (m mockClientAdapter) ConnectPagesGitSource(a0 context.Context, a1 string, a2 client.PagesGitSourceRequest) (*client.PagesGitSource, error) {
 	if target, ok := m.target.(interface {
 		ConnectPagesGitSource(a0 context.Context, a1 string, a2 client.PagesGitSourceRequest) (*client.PagesGitSource, error)
@@ -1782,11 +1790,27 @@ func (m mockClientAdapter) DeleteClusterAccessGrant(a0 context.Context, a1 strin
 	}
 	return baseMock{}.DeleteClusterAccessGrant(a0, a1, a2)
 }
+func (m mockClientAdapter) DeleteClusterLogCredential(a0 context.Context, a1 string, a2 string) (*client.ObservabilityRemoval, error) {
+	if target, ok := m.target.(interface {
+		DeleteClusterLogCredential(a0 context.Context, a1 string, a2 string) (*client.ObservabilityRemoval, error)
+	}); ok {
+		return target.DeleteClusterLogCredential(a0, a1, a2)
+	}
+	return baseMock{}.DeleteClusterLogCredential(a0, a1, a2)
+}
 func (m mockClientAdapter) DeleteClusterMesh(a0 string) error {
 	if target, ok := m.target.(interface{ DeleteClusterMesh(a0 string) error }); ok {
 		return target.DeleteClusterMesh(a0)
 	}
 	return baseMock{}.DeleteClusterMesh(a0)
+}
+func (m mockClientAdapter) DeleteClusterMetricsCredential(a0 context.Context, a1 string, a2 string) (*client.ObservabilityRemoval, error) {
+	if target, ok := m.target.(interface {
+		DeleteClusterMetricsCredential(a0 context.Context, a1 string, a2 string) (*client.ObservabilityRemoval, error)
+	}); ok {
+		return target.DeleteClusterMetricsCredential(a0, a1, a2)
+	}
+	return baseMock{}.DeleteClusterMetricsCredential(a0, a1, a2)
 }
 func (m mockClientAdapter) DeleteClusterVariable(a0 context.Context, a1 string, a2 string) error {
 	if target, ok := m.target.(interface {
@@ -1839,6 +1863,14 @@ func (m mockClientAdapter) DeleteDisasterRecoveryPair(a0 string) error {
 		return target.DeleteDisasterRecoveryPair(a0)
 	}
 	return baseMock{}.DeleteDisasterRecoveryPair(a0)
+}
+func (m mockClientAdapter) DeleteGithubCredential(a0 context.Context, a1 string, a2 string) (*client.GithubCredentialDeletion, error) {
+	if target, ok := m.target.(interface {
+		DeleteGithubCredential(a0 context.Context, a1 string, a2 string) (*client.GithubCredentialDeletion, error)
+	}); ok {
+		return target.DeleteGithubCredential(a0, a1, a2)
+	}
+	return baseMock{}.DeleteGithubCredential(a0, a1, a2)
 }
 func (m mockClientAdapter) DeleteHelmAddonDefinition(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -3644,6 +3676,14 @@ func (m mockClientAdapter) GetClusterAgent(a0 string) (*client.AgentInfo, error)
 	}
 	return baseMock{}.GetClusterAgent(a0)
 }
+func (m mockClientAdapter) GetClusterArchitecture(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterArchitecture, error) {
+	if target, ok := m.target.(interface {
+		GetClusterArchitecture(a0 context.Context, a1 string, a2 string, a3 string) (*client.ClusterArchitecture, error)
+	}); ok {
+		return target.GetClusterArchitecture(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetClusterArchitecture(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) GetClusterBackups(a0 string, a1 client.ClusterBackupsOptions) (*client.ClusterBackupsPage, error) {
 	if target, ok := m.target.(interface {
 		GetClusterBackups(a0 string, a1 client.ClusterBackupsOptions) (*client.ClusterBackupsPage, error)
@@ -3748,6 +3788,14 @@ func (m mockClientAdapter) GetClusterKubeToken(a0 context.Context, a1 string) (*
 	}
 	return baseMock{}.GetClusterKubeToken(a0, a1)
 }
+func (m mockClientAdapter) GetClusterLogSource(a0 context.Context, a1 string) (*client.ClusterLogSource, error) {
+	if target, ok := m.target.(interface {
+		GetClusterLogSource(a0 context.Context, a1 string) (*client.ClusterLogSource, error)
+	}); ok {
+		return target.GetClusterLogSource(a0, a1)
+	}
+	return baseMock{}.GetClusterLogSource(a0, a1)
+}
 func (m mockClientAdapter) GetClusterManifestConfiguration(a0 context.Context, a1 string, a2 string) (string, error) {
 	if target, ok := m.target.(interface {
 		GetClusterManifestConfiguration(a0 context.Context, a1 string, a2 string) (string, error)
@@ -3771,6 +3819,14 @@ func (m mockClientAdapter) GetClusterMetricsSource(a0 context.Context, a1 string
 		return target.GetClusterMetricsSource(a0, a1)
 	}
 	return baseMock{}.GetClusterMetricsSource(a0, a1)
+}
+func (m mockClientAdapter) GetClusterOverview(a0 context.Context, a1 string) (*client.ClusterOverview, error) {
+	if target, ok := m.target.(interface {
+		GetClusterOverview(a0 context.Context, a1 string) (*client.ClusterOverview, error)
+	}); ok {
+		return target.GetClusterOverview(a0, a1)
+	}
+	return baseMock{}.GetClusterOverview(a0, a1)
 }
 func (m mockClientAdapter) GetClusterProviderIncidents(a0 string) (*client.ProviderIncidentsResponse, error) {
 	if target, ok := m.target.(interface {
@@ -3932,6 +3988,14 @@ func (m mockClientAdapter) GetDeprovisionVolumes(a0 string, a1 string) (*client.
 	}
 	return baseMock{}.GetDeprovisionVolumes(a0, a1)
 }
+func (m mockClientAdapter) GetDetectedClusterLogSource(a0 context.Context, a1 string) (*client.DetectedLogSource, error) {
+	if target, ok := m.target.(interface {
+		GetDetectedClusterLogSource(a0 context.Context, a1 string) (*client.DetectedLogSource, error)
+	}); ok {
+		return target.GetDetectedClusterLogSource(a0, a1)
+	}
+	return baseMock{}.GetDetectedClusterLogSource(a0, a1)
+}
 func (m mockClientAdapter) GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
 	if target, ok := m.target.(interface {
 		GetDigitaloceanBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
@@ -4036,6 +4100,14 @@ func (m mockClientAdapter) GetExecutionResult(a0 string) (client.ExecutionResult
 	}
 	return baseMock{}.GetExecutionResult(a0)
 }
+func (m mockClientAdapter) GetExternalLogViewer(a0 context.Context, a1 string) (*client.ExternalLogViewer, error) {
+	if target, ok := m.target.(interface {
+		GetExternalLogViewer(a0 context.Context, a1 string) (*client.ExternalLogViewer, error)
+	}); ok {
+		return target.GetExternalLogViewer(a0, a1)
+	}
+	return baseMock{}.GetExternalLogViewer(a0, a1)
+}
 func (m mockClientAdapter) GetFleetCloudCost() (*client.FleetCloudCost, error) {
 	if target, ok := m.target.(interface {
 		GetFleetCloudCost() (*client.FleetCloudCost, error)
@@ -4059,6 +4131,14 @@ func (m mockClientAdapter) GetGitHubActionCompatibility(a0 context.Context) (*cl
 		return target.GetGitHubActionCompatibility(a0)
 	}
 	return baseMock{}.GetGitHubActionCompatibility(a0)
+}
+func (m mockClientAdapter) GetGithubCredentialUsages(a0 context.Context, a1 string) (*client.GithubCredentialUsages, error) {
+	if target, ok := m.target.(interface {
+		GetGithubCredentialUsages(a0 context.Context, a1 string) (*client.GithubCredentialUsages, error)
+	}); ok {
+		return target.GetGithubCredentialUsages(a0, a1)
+	}
+	return baseMock{}.GetGithubCredentialUsages(a0, a1)
 }
 func (m mockClientAdapter) GetHelmAddonCatalogEntry(a0 context.Context, a1 string) (*client.HelmAddonCatalogDetail, error) {
 	if target, ok := m.target.(interface {
@@ -6668,6 +6748,14 @@ func (m mockClientAdapter) ListExecutions(a0 client.ListExecutionsOptions) (clie
 	}
 	return baseMock{}.ListExecutions(a0)
 }
+func (m mockClientAdapter) ListGithubCredentialActivity(a0 context.Context, a1 string, a2 client.GithubCredentialActivityQuery) (*client.GithubCredentialActivity, error) {
+	if target, ok := m.target.(interface {
+		ListGithubCredentialActivity(a0 context.Context, a1 string, a2 client.GithubCredentialActivityQuery) (*client.GithubCredentialActivity, error)
+	}); ok {
+		return target.ListGithubCredentialActivity(a0, a1, a2)
+	}
+	return baseMock{}.ListGithubCredentialActivity(a0, a1, a2)
+}
 func (m mockClientAdapter) ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error) {
 	if target, ok := m.target.(interface {
 		ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error)
@@ -8106,6 +8194,14 @@ func (m mockClientAdapter) PauseApplicationAutonomy(a0 context.Context, a1 strin
 	}
 	return baseMock{}.PauseApplicationAutonomy(a0, a1, a2)
 }
+func (m mockClientAdapter) PlanGithubCredentialReplacement(a0 context.Context, a1 string, a2 string) (*client.GithubCredentialReplacementPlan, error) {
+	if target, ok := m.target.(interface {
+		PlanGithubCredentialReplacement(a0 context.Context, a1 string, a2 string) (*client.GithubCredentialReplacementPlan, error)
+	}); ok {
+		return target.PlanGithubCredentialReplacement(a0, a1, a2)
+	}
+	return baseMock{}.PlanGithubCredentialReplacement(a0, a1, a2)
+}
 func (m mockClientAdapter) PlanOSPatches(a0 context.Context, a1 string, a2 string) (map[string]any, error) {
 	if target, ok := m.target.(interface {
 		PlanOSPatches(a0 context.Context, a1 string, a2 string) (map[string]any, error)
@@ -8622,6 +8718,22 @@ func (m mockClientAdapter) RemoveClusterCustomDNSZone(a0 string, a1 string) (str
 	}
 	return baseMock{}.RemoveClusterCustomDNSZone(a0, a1)
 }
+func (m mockClientAdapter) RemoveClusterLogSource(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error) {
+	if target, ok := m.target.(interface {
+		RemoveClusterLogSource(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error)
+	}); ok {
+		return target.RemoveClusterLogSource(a0, a1)
+	}
+	return baseMock{}.RemoveClusterLogSource(a0, a1)
+}
+func (m mockClientAdapter) RemoveClusterMetricsSource(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error) {
+	if target, ok := m.target.(interface {
+		RemoveClusterMetricsSource(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error)
+	}); ok {
+		return target.RemoveClusterMetricsSource(a0, a1)
+	}
+	return baseMock{}.RemoveClusterMetricsSource(a0, a1)
+}
 func (m mockClientAdapter) RemoveEtcdMember(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.NodeMaintenanceResult, error) {
 	if target, ok := m.target.(interface {
 		RemoveEtcdMember(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (*client.NodeMaintenanceResult, error)
@@ -8629,6 +8741,14 @@ func (m mockClientAdapter) RemoveEtcdMember(a0 context.Context, a1 string, a2 st
 		return target.RemoveEtcdMember(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.RemoveEtcdMember(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) RemoveExternalLogViewer(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error) {
+	if target, ok := m.target.(interface {
+		RemoveExternalLogViewer(a0 context.Context, a1 string) (*client.ObservabilityRemoval, error)
+	}); ok {
+		return target.RemoveExternalLogViewer(a0, a1)
+	}
+	return baseMock{}.RemoveExternalLogViewer(a0, a1)
 }
 func (m mockClientAdapter) RemoveHostnameWAF(a0 context.Context, a1 string, a2 string) (*client.WAFSettings, error) {
 	if target, ok := m.target.(interface {
@@ -9771,6 +9891,14 @@ func (m mockClientAdapter) SetCostRateCard(a0 context.Context, a1 client.CostRat
 	}
 	return baseMock{}.SetCostRateCard(a0, a1)
 }
+func (m mockClientAdapter) SetExternalLogViewer(a0 context.Context, a1 string, a2 client.ExternalLogViewer) (*client.ExternalLogViewer, error) {
+	if target, ok := m.target.(interface {
+		SetExternalLogViewer(a0 context.Context, a1 string, a2 client.ExternalLogViewer) (*client.ExternalLogViewer, error)
+	}); ok {
+		return target.SetExternalLogViewer(a0, a1, a2)
+	}
+	return baseMock{}.SetExternalLogViewer(a0, a1, a2)
+}
 func (m mockClientAdapter) SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error) {
 	if target, ok := m.target.(interface {
 		SetHostnameWAF(a0 context.Context, a1 string, a2 string, a3 client.WAFPolicy) (*client.WAFSettings, error)
@@ -10448,6 +10576,14 @@ func (m mockClientAdapter) SyncDisasterRecoveryStandby(a0 string) (*client.Disas
 	}
 	return baseMock{}.SyncDisasterRecoveryStandby(a0)
 }
+func (m mockClientAdapter) SyncGithubCredential(a0 context.Context, a1 string) (*client.GithubCredentialSync, error) {
+	if target, ok := m.target.(interface {
+		SyncGithubCredential(a0 context.Context, a1 string) (*client.GithubCredentialSync, error)
+	}); ok {
+		return target.SyncGithubCredential(a0, a1)
+	}
+	return baseMock{}.SyncGithubCredential(a0, a1)
+}
 func (m mockClientAdapter) SyncHelmRegistry(a0 string) (*client.SyncHelmRegistryResponse, error) {
 	if target, ok := m.target.(interface {
 		SyncHelmRegistry(a0 string) (*client.SyncHelmRegistryResponse, error)
@@ -10511,6 +10647,22 @@ func (m mockClientAdapter) TestAlertRule(a0 context.Context, a1 string) (*client
 		return target.TestAlertRule(a0, a1)
 	}
 	return baseMock{}.TestAlertRule(a0, a1)
+}
+func (m mockClientAdapter) TestClusterLogSource(a0 context.Context, a1 string, a2 client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error) {
+	if target, ok := m.target.(interface {
+		TestClusterLogSource(a0 context.Context, a1 string, a2 client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error)
+	}); ok {
+		return target.TestClusterLogSource(a0, a1, a2)
+	}
+	return baseMock{}.TestClusterLogSource(a0, a1, a2)
+}
+func (m mockClientAdapter) TestClusterMetricsSource(a0 context.Context, a1 string, a2 client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error) {
+	if target, ok := m.target.(interface {
+		TestClusterMetricsSource(a0 context.Context, a1 string, a2 client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error)
+	}); ok {
+		return target.TestClusterMetricsSource(a0, a1, a2)
+	}
+	return baseMock{}.TestClusterMetricsSource(a0, a1, a2)
 }
 func (m mockClientAdapter) TestNotificationRoute(a0 string) (*client.NotificationRouteTestResult, error) {
 	if target, ok := m.target.(interface {
@@ -11799,6 +11951,14 @@ func (m mockClientAdapter) VerifyCloudflareToken(a0 context.Context, a1 string, 
 		return target.VerifyCloudflareToken(a0, a1, a2)
 	}
 	return baseMock{}.VerifyCloudflareToken(a0, a1, a2)
+}
+func (m mockClientAdapter) VerifyGithubCredential(a0 context.Context, a1 string) (*client.GithubCredentialVerification, error) {
+	if target, ok := m.target.(interface {
+		VerifyGithubCredential(a0 context.Context, a1 string) (*client.GithubCredentialVerification, error)
+	}); ok {
+		return target.VerifyGithubCredential(a0, a1)
+	}
+	return baseMock{}.VerifyGithubCredential(a0, a1)
 }
 func (m mockClientAdapter) VerifyOrganisationCustomDNSZones(a0 context.Context) (*client.CustomDNSZoneVerificationResult, error) {
 	if target, ok := m.target.(interface {
