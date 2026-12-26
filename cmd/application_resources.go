@@ -136,6 +136,8 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationPublishAddonCommand())
 	applicationCommand.AddCommand(newApplicationPublishedAddonCommand())
 	applicationCommand.AddCommand(newApplicationEnvSecretsCommand())
+	applicationCommand.AddCommand(newApplicationEnvValuesCommand(), newApplicationMetricsTabsCommand(),
+		newApplicationLogPatternMarksCommand(), newApplicationDecisionsCommand())
 	applicationCommand.AddCommand(newApplicationAutoDeployCommand())
 	applicationCommand.AddCommand(newApplicationEnvironmentsCommand())
 	applicationCommand.AddCommand(newApplicationDomainsCommand())
