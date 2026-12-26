@@ -14,7 +14,11 @@ import (
 )
 
 const (
-	organisationDomainsPath   = "/api/v1/org/domains"
+	domainSearchPath          = "/api/v1/org/domains/search"
+	domainAvailabilityPath    = "/api/v1/org/domains/availability"
+	domainPurchasePath        = "/api/v1/org/domains/purchase"
+	domainPurchasesPath       = "/api/v1/org/domains/purchases"
+	organisationDomainsPrefix = "/api/v1/org/domains/"
 	domainPurchasesPrefix     = "/api/v1/org/domains/purchases/"
 	domainLandingPagePath     = "/api/v1/org/domains/landing-page"
 	domainLandingPageLogoPath = "/api/v1/org/domains/landing-page/logo"
@@ -59,19 +63,19 @@ func (unknown *DomainPurchaseOutcomeUnknownError) Unwrap() error { return unknow
 // SearchDomainNames answers the names a query can be bought as.
 // GET /api/v1/org/domains/search
 func (c *Client) SearchDomainNames(ctx context.Context, query string) (json.RawMessage, error) {
-	return c.requestDocument(ctx, http.MethodGet, pathWithQuery(organisationDomainsPath+"/search", neturl.Values{"query": {query}}), nil)
+	return c.requestDocument(ctx, http.MethodGet, pathWithQuery(domainSearchPath, neturl.Values{"query": {query}}), nil)
 }
 
 // CheckDomainName answers whether one name can be bought, and its price.
 // GET /api/v1/org/domains/availability
 func (c *Client) CheckDomainName(ctx context.Context, name string) (json.RawMessage, error) {
-	return c.requestDocument(ctx, http.MethodGet, pathWithQuery(organisationDomainsPath+"/availability", neturl.Values{"name": {name}}), nil)
+	return c.requestDocument(ctx, http.MethodGet, pathWithQuery(domainAvailabilityPath, neturl.Values{"name": {name}}), nil)
 }
 
 // ListPurchasedDomains answers the domains the organisation bought.
 // GET /api/v1/org/domains/purchases
 func (c *Client) ListPurchasedDomains(ctx context.Context) (json.RawMessage, error) {
-	return c.requestDocument(ctx, http.MethodGet, organisationDomainsPath+"/purchases", nil)
+	return c.requestDocument(ctx, http.MethodGet, domainPurchasesPath, nil)
 }
 
 // PurchaseDomain buys a domain. It sends the request once: the platform gives
@@ -80,7 +84,7 @@ func (c *Client) ListPurchasedDomains(ctx context.Context) (json.RawMessage, err
 // POST /api/v1/org/domains/purchase
 func (c *Client) PurchaseDomain(ctx context.Context, request DomainPurchaseRequest) (json.RawMessage, error) {
 	var document json.RawMessage
-	sendError := c.sendJSONSlow(ctx, http.MethodPost, c.BaseURL+organisationDomainsPath+"/purchase", request, &document)
+	sendError := c.sendJSONSlow(ctx, http.MethodPost, c.BaseURL+domainPurchasePath, request, &document)
 	if sendError == nil || isDomainPurchaseRefusal(sendError) {
 		return document, sendError
 	}
@@ -115,7 +119,7 @@ func (c *Client) UpdatePurchasedDomain(ctx context.Context, purchaseID string, c
 // again. domainID is the purchase's cloud_domain_id.
 // POST /api/v1/org/domains/{domain_id}/verification-email
 func (c *Client) ResendDomainVerificationEmail(ctx context.Context, domainID string) (json.RawMessage, error) {
-	return c.requestDocument(ctx, http.MethodPost, organisationDomainsPath+"/"+neturl.PathEscape(domainID)+"/verification-email", nil)
+	return c.requestDocument(ctx, http.MethodPost, organisationDomainsPrefix+neturl.PathEscape(domainID)+"/verification-email", nil)
 }
 
 // GetDomainLandingPage answers what the organisation's domains show.
