@@ -22,6 +22,14 @@ func (m mockClientAdapter) AbandonNodeGroupResize(a0 context.Context, a1 string,
 	}
 	return baseMock{}.AbandonNodeGroupResize(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) AcceptApplicationDecision(a0 context.Context, a1 string, a2 string, a3 client.ApplicationDecisionAnswer) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		AcceptApplicationDecision(a0 context.Context, a1 string, a2 string, a3 client.ApplicationDecisionAnswer) (json.RawMessage, error)
+	}); ok {
+		return target.AcceptApplicationDecision(a0, a1, a2, a3)
+	}
+	return baseMock{}.AcceptApplicationDecision(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		AcknowledgeAIEngineeringHandoff(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
@@ -1602,6 +1610,14 @@ func (m mockClientAdapter) DecideTicket(a0 string, a1 client.TicketDecision) (*c
 	}
 	return baseMock{}.DecideTicket(a0, a1)
 }
+func (m mockClientAdapter) DeclineApplicationDecision(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeclineApplicationDecision(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.DeclineApplicationDecision(a0, a1, a2)
+	}
+	return baseMock{}.DeclineApplicationDecision(a0, a1, a2)
+}
 func (m mockClientAdapter) DecryptYAML(a0 string) (string, error) {
 	if target, ok := m.target.(interface {
 		DecryptYAML(a0 string) (string, error)
@@ -1701,6 +1717,14 @@ func (m mockClientAdapter) DeleteApplicationEnvSecret(a0 context.Context, a1 str
 		return target.DeleteApplicationEnvSecret(a0, a1, a2)
 	}
 	return baseMock{}.DeleteApplicationEnvSecret(a0, a1, a2)
+}
+func (m mockClientAdapter) DeleteApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		DeleteApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error)
+	}); ok {
+		return target.DeleteApplicationEnvValue(a0, a1, a2, a3)
+	}
+	return baseMock{}.DeleteApplicationEnvValue(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) DeleteApplicationSavedLogSearch(a0 context.Context, a1 string, a2 string) error {
 	if target, ok := m.target.(interface {
@@ -1871,6 +1895,14 @@ func (m mockClientAdapter) DeleteHetznerNodeGroup(a0 context.Context, a1 string,
 		return target.DeleteHetznerNodeGroup(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.DeleteHetznerNodeGroup(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) DeleteLogPatternMark(a0 context.Context, a1 string, a2 string, a3 string) error {
+	if target, ok := m.target.(interface {
+		DeleteLogPatternMark(a0 context.Context, a1 string, a2 string, a3 string) error
+	}); ok {
+		return target.DeleteLogPatternMark(a0, a1, a2, a3)
+	}
+	return baseMock{}.DeleteLogPatternMark(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) DeleteMCPServer(a0 context.Context, a1 string) (*client.MCPServerActionResult, error) {
 	if target, ok := m.target.(interface {
@@ -4260,6 +4292,14 @@ func (m mockClientAdapter) GetManifestAddon(a0 context.Context, a1 string) (json
 	}
 	return baseMock{}.GetManifestAddon(a0, a1)
 }
+func (m mockClientAdapter) GetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetMetricsTabs(a0, a1, a2)
+	}
+	return baseMock{}.GetMetricsTabs(a0, a1, a2)
+}
 func (m mockClientAdapter) GetMorpheusBastionHealth(a0 string) (*client.BastionHealthResult, error) {
 	if target, ok := m.target.(interface {
 		GetMorpheusBastionHealth(a0 string) (*client.BastionHealthResult, error)
@@ -5740,6 +5780,14 @@ func (m mockClientAdapter) ImportStackProfileAsDraft(a0 client.ImportStackProfil
 	}
 	return baseMock{}.ImportStackProfileAsDraft(a0)
 }
+func (m mockClientAdapter) InheritApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		InheritApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string) (json.RawMessage, error)
+	}); ok {
+		return target.InheritApplicationEnvValue(a0, a1, a2, a3)
+	}
+	return baseMock{}.InheritApplicationEnvValue(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) InheritProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error) {
 	if target, ok := m.target.(interface {
 		InheritProjectWAF(a0 context.Context, a1 string) (*client.ProjectWAFSettings, error)
@@ -6100,6 +6148,14 @@ func (m mockClientAdapter) ListApplicationDataMigrationRuns(a0 context.Context, 
 	}
 	return baseMock{}.ListApplicationDataMigrationRuns(a0, a1)
 }
+func (m mockClientAdapter) ListApplicationDecisions(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListApplicationDecisions(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListApplicationDecisions(a0, a1)
+	}
+	return baseMock{}.ListApplicationDecisions(a0, a1)
+}
 func (m mockClientAdapter) ListApplicationEnvSecrets(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ListApplicationEnvSecrets(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -6107,6 +6163,14 @@ func (m mockClientAdapter) ListApplicationEnvSecrets(a0 context.Context, a1 stri
 		return target.ListApplicationEnvSecrets(a0, a1)
 	}
 	return baseMock{}.ListApplicationEnvSecrets(a0, a1)
+}
+func (m mockClientAdapter) ListApplicationEnvValues(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListApplicationEnvValues(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListApplicationEnvValues(a0, a1, a2)
+	}
+	return baseMock{}.ListApplicationEnvValues(a0, a1, a2)
 }
 func (m mockClientAdapter) ListApplicationOverviewLayoutVersions(a0 context.Context, a1 string, a2 string, a3 int) (*client.ApplicationOverviewLayoutVersions, error) {
 	if target, ok := m.target.(interface {
@@ -6412,6 +6476,14 @@ func (m mockClientAdapter) ListClusterAddonListing(a0 string) (client.ClusterAdd
 	}
 	return baseMock{}.ListClusterAddonListing(a0)
 }
+func (m mockClientAdapter) ListClusterApplications(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListClusterApplications(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListClusterApplications(a0, a1)
+	}
+	return baseMock{}.ListClusterApplications(a0, a1)
+}
 func (m mockClientAdapter) ListClusterCustomDNSZones(a0 string) ([]client.CustomDNSZone, error) {
 	if target, ok := m.target.(interface {
 		ListClusterCustomDNSZones(a0 string) ([]client.CustomDNSZone, error)
@@ -6676,6 +6748,14 @@ func (m mockClientAdapter) ListExecutions(a0 client.ListExecutionsOptions) (clie
 	}
 	return baseMock{}.ListExecutions(a0)
 }
+func (m mockClientAdapter) ListFiringApplicationAlerts(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListFiringApplicationAlerts(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListFiringApplicationAlerts(a0, a1)
+	}
+	return baseMock{}.ListFiringApplicationAlerts(a0, a1)
+}
 func (m mockClientAdapter) ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error) {
 	if target, ok := m.target.(interface {
 		ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error)
@@ -6811,6 +6891,14 @@ func (m mockClientAdapter) ListLimitRequests() (*client.LimitRequestList, error)
 		return target.ListLimitRequests()
 	}
 	return baseMock{}.ListLimitRequests()
+}
+func (m mockClientAdapter) ListLogPatternMarks(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListLogPatternMarks(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.ListLogPatternMarks(a0, a1, a2)
+	}
+	return baseMock{}.ListLogPatternMarks(a0, a1, a2)
 }
 func (m mockClientAdapter) ListMCPServerTools(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -8242,6 +8330,14 @@ func (m mockClientAdapter) PrepareServiceReview(a0 context.Context, a1 client.Se
 	}
 	return baseMock{}.PrepareServiceReview(a0, a1)
 }
+func (m mockClientAdapter) PreviewApplicationAlert(a0 context.Context, a1 string, a2 string, a3 client.ApplicationAlertCondition) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		PreviewApplicationAlert(a0 context.Context, a1 string, a2 string, a3 client.ApplicationAlertCondition) (json.RawMessage, error)
+	}); ok {
+		return target.PreviewApplicationAlert(a0, a1, a2, a3)
+	}
+	return baseMock{}.PreviewApplicationAlert(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) PreviewApplicationPromotion(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		PreviewApplicationPromotion(a0 context.Context, a1 string, a2 url.Values) (json.RawMessage, error)
@@ -8827,6 +8923,14 @@ func (m mockClientAdapter) ResetApplicationAIConfig(a0 context.Context, a1 strin
 		return target.ResetApplicationAIConfig(a0, a1)
 	}
 	return baseMock{}.ResetApplicationAIConfig(a0, a1)
+}
+func (m mockClientAdapter) ResetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 int64) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ResetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 int64) (json.RawMessage, error)
+	}); ok {
+		return target.ResetMetricsTabs(a0, a1, a2, a3)
+	}
+	return baseMock{}.ResetMetricsTabs(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ResizePlayground(a0 string, a1 string) (*client.ResizePlaygroundResult, error) {
 	if target, ok := m.target.(interface {
@@ -9676,6 +9780,14 @@ func (m mockClientAdapter) SetApplicationEnvSecret(a0 context.Context, a1 string
 	}
 	return baseMock{}.SetApplicationEnvSecret(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetApplicationEnvValue(a0 context.Context, a1 string, a2 string, a3 string, a4 string, a5 bool) (json.RawMessage, error)
+	}); ok {
+		return target.SetApplicationEnvValue(a0, a1, a2, a3, a4, a5)
+	}
+	return baseMock{}.SetApplicationEnvValue(a0, a1, a2, a3, a4, a5)
+}
 func (m mockClientAdapter) SetApplicationProvenancePolicy(a0 context.Context, a1 string, a2 *string) (*client.ApplicationProvenancePolicy, error) {
 	if target, ok := m.target.(interface {
 		SetApplicationProvenancePolicy(a0 context.Context, a1 string, a2 *string) (*client.ApplicationProvenancePolicy, error)
@@ -9795,6 +9907,22 @@ func (m mockClientAdapter) SetK3sDisabledComponents(a0 context.Context, a1 strin
 	}
 	return baseMock{}.SetK3sDisabledComponents(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) SetLastMetricsTab(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 string, a4 *string) error {
+	if target, ok := m.target.(interface {
+		SetLastMetricsTab(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 string, a4 *string) error
+	}); ok {
+		return target.SetLastMetricsTab(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.SetLastMetricsTab(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) SetLogPatternMark(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetLogPatternMark(a0 context.Context, a1 string, a2 string, a3 string, a4 string) (json.RawMessage, error)
+	}); ok {
+		return target.SetLogPatternMark(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.SetLogPatternMark(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) SetMCPServerEnabled(a0 context.Context, a1 string, a2 bool) (*client.MCPServerActionResult, error) {
 	if target, ok := m.target.(interface {
 		SetMCPServerEnabled(a0 context.Context, a1 string, a2 bool) (*client.MCPServerActionResult, error)
@@ -9810,6 +9938,14 @@ func (m mockClientAdapter) SetManagedAPIFirewall(a0 client.ManagedK8sProvider, a
 		return target.SetManagedAPIFirewall(a0, a1, a2)
 	}
 	return baseMock{}.SetManagedAPIFirewall(a0, a1, a2)
+}
+func (m mockClientAdapter) SetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 []string, a4 *int64) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 []string, a4 *int64) (json.RawMessage, error)
+	}); ok {
+		return target.SetMetricsTabs(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.SetMetricsTabs(a0, a1, a2, a3, a4)
 }
 func (m mockClientAdapter) SetOSPatchPolicy(a0 context.Context, a1 string, a2 string, a3 client.OSPatchPolicyUpdate) (map[string]any, error) {
 	if target, ok := m.target.(interface {
@@ -9857,6 +9993,14 @@ func (m mockClientAdapter) SetOvhGatewayModel(a0 context.Context, a1 string, a2 
 		return target.SetOvhGatewayModel(a0, a1, a2)
 	}
 	return baseMock{}.SetOvhGatewayModel(a0, a1, a2)
+}
+func (m mockClientAdapter) SetOwnMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 []string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		SetOwnMetricsTabs(a0 context.Context, a1 client.MetricsTabsOwner, a2 string, a3 []string) (json.RawMessage, error)
+	}); ok {
+		return target.SetOwnMetricsTabs(a0, a1, a2, a3)
+	}
+	return baseMock{}.SetOwnMetricsTabs(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) SetPagesAlias(a0 context.Context, a1 string, a2 string, a3 string) (*client.PagesDeployment, error) {
 	if target, ok := m.target.(interface {
