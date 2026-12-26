@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -11,6 +12,24 @@ import (
 
 	"ankra/internal/client"
 )
+
+var errSettingAnswerIncomplete = errors.New("the answer does not say what was stored")
+
+// clusterSettingWriteError words a change of a cluster setting that did not
+// work, or whose outcome is not known. check is the command that shows it,
+// empty when none does and setting it again is safe.
+func clusterSettingWriteError(operation string, check string, cluster client.ClusterListItem, writeError error) error {
+	action := operation + " for cluster '" + cluster.Name + "'"
+	if check != "" {
+		if unconfirmed := unconfirmedWrite(action, check+" --cluster "+cluster.Name, writeError); unconfirmed != nil {
+			return unconfirmed
+		}
+	} else if !isWriteOutcomeKnown(writeError) {
+		return withExitCode(exitError, fmt.Errorf(
+			"%s: the outcome is unknown, so it may or may not have been done (%w). Setting it again is safe", action, writeError))
+	}
+	return clusterSettingRouteError(operation, cluster, writeError)
+}
 
 func newClusterLabelCommand() *cobra.Command {
 	command := &cobra.Command{
