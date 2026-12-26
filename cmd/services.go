@@ -318,7 +318,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
-	clusterReadsParityAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
@@ -874,6 +874,7 @@ type APIClient interface {
 	GetClusterBaseline(ctx context.Context, clusterID string) (*client.ClusterBaseline, error)
 	TakeHeldPlatformUpdate(ctx context.Context, clusterID string, notificationID string, fingerprint string) (*client.HeldPlatformUpdateTake, error)
 	GetClusterMetricsSource(ctx context.Context, clusterID string) (*client.ClusterMetricsSource, error)
+	clusterReadsParityAPIClient
 	GetClusterDNSTokenRotation(ctx context.Context, clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RotateClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RevokePreviousClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
