@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"ankra/internal/client"
 )
 
 const (
@@ -110,6 +113,7 @@ func TestPagesOutsideGuests(t *testing.T) {
 func TestPagesOutsideCloseNeedsATargetAndAnswersForIt(t *testing.T) {
 	path := "POST " + pagesOutsideTestAPI + "/close"
 	answer := `{"dry_run":true,"closed":[{"site":"handbook","audit_id":"` + pagesOutsideTestID + `","previous_mode":"public","guests":2,"domains":1,"sessions_ended":4}],"closed_canvases":[],"not_closed":["gone"],"next_cursor":null}`
+	allClosed := strings.Replace(answer, `["gone"]`, `[]`, 1)
 
 	t.Run("neither or both is refused before anything is sent", func(t *testing.T) {
 		server := newClusterParityServer(t, map[string]string{path: answer})
@@ -119,6 +123,47 @@ func TestPagesOutsideCloseNeedsATargetAndAnswersForIt(t *testing.T) {
 		}
 		if len(server.seen()) != 0 {
 			t.Fatalf("sent %+v", server.seen())
+		}
+	})
+	t.Run("a named site that is not closed fails the command", func(t *testing.T) {
+		nothing := `{"dry_run":false,"closed":[],"closed_canvases":[],"not_closed":["handbok"],"next_cursor":null}`
+		for name, testCase := range map[string]struct {
+			answer    string
+			arguments []string
+			prints    string
+		}{
+			"nothing was open":     {nothing, []string{"handbok", "--yes"}, "Nothing to close"},
+			"as a document":        {nothing, []string{"handbok", "--yes", "-o", "json"}, `"handbok"`},
+			"another was closed":   {answer, []string{"handbook", "gone", "--yes"}, pagesOutsideTestID},
+			"a dry run says it so": {answer, []string{"handbook", "gone", "--dry-run"}, "handbook"},
+		} {
+			newClusterParityServer(t, map[string]string{path: testCase.answer})
+			stdout, _, runError := runPagesOutside(t, "", false, append([]string{"outside", "close"}, testCase.arguments...)...)
+			requirePagesExit(t, runError, exitNotFound)
+			if !strings.Contains(stdout, testCase.prints) {
+				t.Fatalf("%s: missing %q in:\n%s", name, testCase.prints, stdout)
+			}
+		}
+	})
+	t.Run("a site closed on another part of the list was closed", func(t *testing.T) {
+		pages := map[string]string{
+			"":     `{"dry_run":true,"closed":[{"site":"handbook"}],"closed_canvases":[],"not_closed":["roadmap","gone"],"next_cursor":"next"}`,
+			"next": `{"dry_run":true,"closed":[{"site":"roadmap"}],"closed_canvases":[],"not_closed":["handbook","gone"],"next_cursor":null}`,
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			var body struct {
+				Cursor string `json:"cursor"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(pages[body.Cursor]))
+		}))
+		t.Cleanup(server.Close)
+		setMockClient(t, client.New("test-token", server.URL))
+		_, _, runError := runPagesOutside(t, "", false, "outside", "close", "handbook", "roadmap", "gone", "--dry-run")
+		requirePagesExit(t, runError, exitNotFound)
+		if message := runError.Error(); !strings.HasSuffix(message, "not closed: gone") {
+			t.Fatal(message)
 		}
 	})
 	t.Run("previews, asks and closes only on yes", func(t *testing.T) {
@@ -133,6 +178,7 @@ func TestPagesOutsideCloseNeedsATargetAndAnswersForIt(t *testing.T) {
 				t.Fatalf("closed without a yes: %+v", request.body)
 			}
 		}
+		server.responses[path] = allClosed
 		stdout, _, runError := runPagesOutside(t, "y\n", true, "outside", "close", "handbook")
 		if runError != nil {
 			t.Fatal(runError)
@@ -145,7 +191,7 @@ func TestPagesOutsideCloseNeedsATargetAndAnswersForIt(t *testing.T) {
 		}
 	})
 	t.Run("dry run stops after the preview", func(t *testing.T) {
-		server := newClusterParityServer(t, map[string]string{path: answer})
+		server := newClusterParityServer(t, map[string]string{path: allClosed})
 		if _, _, runError := runPagesOutside(t, "", false, "outside", "close", "--all", "--dry-run"); runError != nil {
 			t.Fatal(runError)
 		}
@@ -175,13 +221,29 @@ func TestPagesOutsideReopenAndRecord(t *testing.T) {
 	path := "POST " + pagesOutsideTestSite + "/reopen"
 	server := newClusterParityServer(t, map[string]string{path: `{"access":{"mode":"public"},"guests_restored":2,"guests_skipped":1}`,
 		"GET " + pagesOutsideTestAPI + "/record.csv": "site,who\nhandbook,ada@example.com\n"})
+	history := "GET " + pagesOutsideTestSite + "/history"
+	for details, wanted := range map[string]string{
+		`{"previous_mode":"public","subjects":[]}`:                   "becomes PUBLIC again",
+		`{"previous_mode":"password"}`:                               "anyone who has its password",
+		`{"previous_mode":"named","subjects":[{"kind":"guest"},{}]}`: "to its guests only, and to nobody else outside your organisation. The 2 guests",
+		`{"previous_mode":""}`:                                       "is not known",
+	} {
+		server.responses[history] = `{"items":[{"id":"another","details":{}},{"id":"` + pagesOutsideTestID + `","details":` + details + `}],"next_cursor":null}`
+		_, stderr, runError := runPagesOutside(t, "n\n", true, "outside", "reopen", "handbook", pagesOutsideTestID)
+		requirePagesExit(t, runError, exitCancelled)
+		requirePagesText(t, stderr, wanted)
+		_, _, runError = runPagesOutside(t, "", false, "outside", "reopen", "handbook", pagesOutsideTestID)
+		requirePagesExit(t, runError, exitUsage)
+		requirePagesText(t, runError.Error(), wanted)
+	}
+	server.responses[history] = `{"items":[],"next_cursor":null}`
 	_, _, runError := runPagesOutside(t, "", false, "outside", "reopen", "handbook", pagesOutsideTestID)
-	requirePagesExit(t, runError, exitUsage)
-	if len(server.seen()) != 0 {
-		t.Fatal("reopened without a yes")
+	requirePagesExit(t, runError, exitNotFound)
+	if writes := pagesWrites(server); len(writes) != 0 {
+		t.Fatalf("reopened without a yes: %+v", writes)
 	}
 	stdout, _, runError := runPagesOutside(t, "", false, "outside", "reopen", "handbook", pagesOutsideTestID, "--yes")
-	if runError != nil || server.seen()[0].body["audit_id"] != pagesOutsideTestID {
+	if runError != nil || len(pagesWrites(server)) != 1 || pagesWrites(server)[0].body["audit_id"] != pagesOutsideTestID {
 		t.Fatalf("%v %+v", runError, server.seen())
 	}
 	requirePagesText(t, stdout, "Access: public, 2 guests", "1 were not")

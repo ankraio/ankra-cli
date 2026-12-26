@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -280,10 +281,12 @@ type pagesCloseOutsideAnswer struct {
 
 // closePagesOutside sends the closing until the platform has looked at every
 // site, and answers what all its requests did. After a failure it answers what
-// was closed before it.
+// was closed before it. Every request names the sites again and answers for the
+// part of the list it looked at, so a site is not closed only when each of them
+// says so.
 func closePagesOutside(command *cobra.Command, request client.PagesCloseOutsideRequest) (pagesCloseOutsideAnswer, error) {
 	total := pagesCloseOutsideAnswer{DryRun: request.DryRun, Closed: []pagesClosedSite{}, ClosedCanvases: []pagesClosedCanvas{}, NotClosed: []string{}}
-	for {
+	for isFirst := true; ; isFirst = false {
 		document, closeError := apiClient.ClosePagesOutside(command.Context(), request)
 		if closeError != nil {
 			return total, pagesOutsideError("close what is open outside", "", closeError)
@@ -294,7 +297,11 @@ func closePagesOutside(command *cobra.Command, request client.PagesCloseOutsideR
 		}
 		total.Closed = append(total.Closed, answer.Closed...)
 		total.ClosedCanvases = append(total.ClosedCanvases, answer.ClosedCanvases...)
-		total.NotClosed = append(total.NotClosed, answer.NotClosed...)
+		if isFirst {
+			total.NotClosed = append(total.NotClosed, answer.NotClosed...)
+		} else {
+			total.NotClosed = slices.DeleteFunc(total.NotClosed, func(name string) bool { return !slices.Contains(answer.NotClosed, name) })
+		}
 		next := stringValue(answer.NextCursor)
 		if next == "" {
 			return total, nil
@@ -307,6 +314,7 @@ func closePagesOutside(command *cobra.Command, request client.PagesCloseOutsideR
 }
 
 func newPagesOutsideCloseCommand() *cobra.Command {
+	var notClosed []string
 	closeCommand := newOperationCommand(operationCommand{
 		use:   "close (<site>... | --all)",
 		short: "Close sites to everyone outside your organisation",
@@ -319,6 +327,9 @@ The command shows what would be closed and asks before it closes anything;
 --yes skips the question and --dry-run stops after the preview. A closed site
 can be put back with 'ankra pages outside reopen'. A canvas is published again
 from the canvas.
+
+A site you name that is not one of yours, or is not open outside, is not closed.
+The command still closes the others and says what it did, then exits 3.
 
 Closing needs the organisation.manage permission.`,
 		example: `  ankra pages outside close handbook roadmap
@@ -338,6 +349,7 @@ Closing needs the organisation.manage permission.`,
 			if previewError != nil {
 				return nil, previewError
 			}
+			notClosed = preview.NotClosed
 			isDryRun, _ := command.Flags().GetBool("dry-run")
 			if isDryRun || len(preview.Closed)+len(preview.ClosedCanvases) == 0 {
 				return json.Marshal(preview)
@@ -357,6 +369,7 @@ Closing needs the organisation.manage permission.`,
 				}
 				return nil, closeError
 			}
+			notClosed = closed.NotClosed
 			return json.Marshal(closed)
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
@@ -368,6 +381,16 @@ Closing needs the organisation.manage permission.`,
 			return nil
 		},
 	})
+	closeAndPrint := closeCommand.RunE
+	closeCommand.RunE = func(command *cobra.Command, arguments []string) error {
+		if closeError := closeAndPrint(command, arguments); closeError != nil {
+			return closeError
+		}
+		if len(notClosed) > 0 {
+			return withExitCode(exitNotFound, fmt.Errorf("not a site of yours, or not open outside, so not closed: %s", strings.Join(notClosed, ", ")))
+		}
+		return nil
+	}
 	closeCommand.Flags().Bool("all", false, "Close every site that is open outside")
 	closeCommand.Flags().Bool("dry-run", false, "Show what would be closed and close nothing")
 	closeCommand.Flags().Bool("yes", false, "Skip the question before closing")
@@ -408,6 +431,67 @@ func renderPagesCloseOutside(out io.Writer, answer pagesCloseOutsideAnswer) {
 	}
 }
 
+// pagesClosing is what a closing recorded about the site before it.
+type pagesClosing struct {
+	PreviousMode string            `json:"previous_mode"`
+	Subjects     []json.RawMessage `json:"subjects"`
+}
+
+// readPagesClosing finds a closing in the site's history, nil when it is not
+// there.
+func readPagesClosing(command *cobra.Command, siteName string, auditID string) (*pagesClosing, error) {
+	cursor := ""
+	for {
+		document, historyError := apiClient.ListPagesSiteHistory(command.Context(), siteName, 0, cursor)
+		if historyError != nil {
+			return nil, historyError
+		}
+		var page struct {
+			Items []struct {
+				ID      string          `json:"id"`
+				Details json.RawMessage `json:"details"`
+			} `json:"items"`
+			NextCursor *string `json:"next_cursor"`
+		}
+		if decodeError := decodeDocument(document, &page); decodeError != nil {
+			return nil, decodeError
+		}
+		for _, item := range page.Items {
+			if !strings.EqualFold(item.ID, auditID) {
+				continue
+			}
+			var closing pagesClosing
+			if decodeError := decodeDocument(item.Details, &closing); decodeError != nil {
+				return nil, decodeError
+			}
+			return &closing, nil
+		}
+		next := stringValue(page.NextCursor)
+		if next == "" || next == cursor {
+			return nil, nil
+		}
+		cursor = next
+	}
+}
+
+// reopensTo says who can open the site once it is reopened.
+func (closing pagesClosing) reopensTo(siteName string) string {
+	guests := ""
+	if len(closing.Subjects) > 0 {
+		guests = fmt.Sprintf(" The %d guests and email domains it was shared with are let in again.", len(closing.Subjects))
+	}
+	switch closing.PreviousMode {
+	case client.PagesAccessPublic:
+		return fmt.Sprintf("Site %s becomes PUBLIC again: anyone with its address can open it.", siteName)
+	case client.PagesAccessPassword:
+		return fmt.Sprintf("Site %s opens again to anyone who has its password.%s", siteName, guests)
+	case "":
+		return fmt.Sprintf("Who could open site %s before it was closed is not known.%s", siteName, guests)
+	default:
+		return fmt.Sprintf("Site %s opens again to its guests only, and to nobody else outside your organisation.%s", siteName, guests)
+	}
+}
+
 func newPagesOutsideReopenCommand() *cobra.Command {
 	reopenCommand := newOperationCommand(operationCommand{
 		use:   "reopen <site> <closing-id>",
@@ -417,8 +501,9 @@ password and its guests, with the ends they had. A guest whose access ended
 meanwhile stays out. 'close' prints the closing id, and so does 'ankra pages
 history <site> -o json', as the id of the pages.closed_outside line.
 
-It opens the site to people outside your organisation again, so it asks first;
---yes skips the question.`,
+It opens the site to people outside your organisation again, so it says whether
+the site becomes public, opens with its password or opens to its guests only,
+and asks first; --yes skips the question.`,
 		example:   "  ankra pages outside reopen handbook 0b7c4d15-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
 		arguments: cobra.ExactArgs(2),
 		invoke: func(command *cobra.Command, arguments []string) (json.RawMessage, error) {
@@ -426,10 +511,17 @@ It opens the site to people outside your organisation again, so it asks first;
 			if argumentError != nil {
 				return nil, argumentError
 			}
-			if confirmError := confirmOrganisationChange(command, fmt.Sprintf(
-				"Site %s opens again to everyone who could open it before it was closed, people outside your organisation among them.",
-				arguments[0])); confirmError != nil {
-				return nil, confirmError
+			if isConfirmed, _ := command.Flags().GetBool("yes"); !isConfirmed {
+				closing, historyError := readPagesClosing(command, arguments[0], auditID)
+				if historyError != nil {
+					return nil, pagesOutsideError("read how site "+arguments[0]+" was closed", arguments[0], historyError)
+				}
+				if closing == nil {
+					return nil, withExitCode(exitNotFound, fmt.Errorf("site %s has no closing %s in its history", arguments[0], auditID))
+				}
+				if confirmError := confirmOrganisationChange(command, closing.reopensTo(arguments[0])); confirmError != nil {
+					return nil, confirmError
+				}
 			}
 			document, reopenError := apiClient.ReopenPagesSite(command.Context(), arguments[0], auditID)
 			if reopenError != nil {
