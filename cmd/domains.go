@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/spf13/cobra"
+
+	"ankra/internal/client"
 )
 
 func newDomainsCommand() *cobra.Command {
@@ -31,12 +34,52 @@ buy.`,
 	return domainsCommand
 }
 
+// purchasedDomainListLimit is how many purchases the platform lists, newest
+// first.
+const purchasedDomainListLimit = 200
+
+const (
+	domainsListCheck       = "ankra domains list"
+	domainLandingPageCheck = "ankra domains landing-page get"
+)
+
+// domainWriteError words a change to a domain or a landing page that did not
+// work, or whose outcome is not known. check is the command that shows it.
+func domainWriteError(action string, check string, writeError error) error {
+	var answer *client.UnexpectedResponseError
+	if errors.As(writeError, &answer) && answer.StatusCode == http.StatusBadGateway {
+		// The platform answers 502, with a sentence, when it could not read
+		// the registration service's own answer.
+		return withExitCode(exitError, fmt.Errorf(
+			"%s: the outcome is unknown, so it may or may not have been done (%w). Check with '%s' before you try again", action, writeError, check))
+	}
+	if unconfirmed := unconfirmedWrite(action, check, writeError); unconfirmed != nil {
+		return unconfirmed
+	}
+	return fmt.Errorf("%s: %w", action, writeError)
+}
+
+// domainWriteAnswer hands on the answer of a change. An answer that does not
+// say what was stored, by isRead over target, leaves the outcome open.
+func domainWriteAnswer(document json.RawMessage, writeError error, action string, check string, target any, isRead func() bool) (json.RawMessage, error) {
+	if writeError == nil {
+		writeError = decodeDocument(document, target)
+	}
+	if writeError == nil && !isRead() {
+		writeError = errors.New("the answer does not say what was done")
+	}
+	if writeError != nil {
+		return nil, domainWriteError(action, check, writeError)
+	}
+	return document, nil
+}
+
 func domainMoney(cents int64, currency string) string {
 	return fmt.Sprintf("%d.%02d %s", cents/100, cents%100, currency)
 }
 
 func optionalDomainMoney(cents *int64, currency string) string {
-	if cents == nil || currency == "" {
+	if cents == nil || *cents <= 0 || currency == "" {
 		return "-"
 	}
 	return domainMoney(*cents, currency)
@@ -77,7 +120,11 @@ ending, such as northstar, is looked up under every ending Ankra offers.`,
 			}
 			rows := make([]table.Row, 0, len(search.Results))
 			for _, result := range search.Results {
-				rows = append(rows, table.Row{result.Name, result.Availability, yesOrNo(result.IsPurchasable),
+				canBeBought := yesOrNo(result.IsPurchasable)
+				if result.Availability == "unknown" && !result.IsPurchasable {
+					canBeBought = "not known"
+				}
+				rows = append(rows, table.Row{result.Name, result.Availability, canBeBought,
 					optionalDomainMoney(result.PriceCents, result.Currency), optionalDomainMoney(result.RenewalCents, result.Currency)})
 			}
 			renderRoundedTable(out, table.Row{"Domain", "Availability", "Can be bought", "Price a year", "Renewal a year"}, rows)
@@ -139,6 +186,9 @@ func newDomainsCheckCommand() *cobra.Command {
 			if decodeError := decodeDocument(document, &offer); decodeError != nil {
 				return decodeError
 			}
+			if offer.Name == "" {
+				return errors.New("the answer does not say whether the domain can be bought")
+			}
 			if !offer.IsAvailable {
 				offer.printRefusal(out)
 				return nil
@@ -147,6 +197,9 @@ func newDomainsCheckCommand() *cobra.Command {
 				optionalDomainMoney(offer.PriceCents, offer.Currency), optionalDomainMoney(offer.RenewalCents, offer.Currency))
 			if offer.IsPremium {
 				_, _ = fmt.Fprintln(out, "  The registry sells it as a premium name.")
+			}
+			if offer.RequiresIdentificationNumber == nil {
+				_, _ = fmt.Fprintln(out, "  Whether its registry asks for the registrant's identification number is not known.")
 			}
 			if offer.needsIdentificationNumber() {
 				_, _ = fmt.Fprintln(out, "  Its registry asks for the registrant's identification number.")
@@ -218,6 +271,9 @@ func newDomainsListCommand() *cobra.Command {
 			if decodeError := decodeDocument(document, &listing); decodeError != nil {
 				return decodeError
 			}
+			if listing.Purchases == nil {
+				return errDomainListUnread
+			}
 			if len(listing.Purchases) == 0 {
 				_, _ = fmt.Fprintln(out, "Your organisation has bought no domains.")
 				return nil
@@ -232,6 +288,9 @@ func newDomainsListCommand() *cobra.Command {
 					renews, domain.verificationText(), domain.landingText(), strings.ReplaceAll(domain.RootStatus, "_", " ")})
 			}
 			renderRoundedTable(out, table.Row{"Domain", "Status", "Expires", "Renews itself", "Email verified", "Landing page", "Ankra domain"}, rows)
+			if len(listing.Purchases) >= purchasedDomainListLimit {
+				_, _ = fmt.Fprintf(out, "These are the newest %d; there may be older ones.\n", len(listing.Purchases))
+			}
 			if listing.RegistrationsUnavailable {
 				_, _ = fmt.Fprintln(out, "The registrations could not be read just now, so their status is unknown.")
 			}
@@ -240,13 +299,21 @@ func newDomainsListCommand() *cobra.Command {
 	})
 }
 
+var errDomainListUnread = errors.New("the answer does not list your organisation's domains")
+
 func listPurchasedDomains(command *cobra.Command) (purchasedDomainList, error) {
 	var listing purchasedDomainList
 	document, listError := apiClient.ListPurchasedDomains(command.Context())
 	if listError != nil {
 		return listing, fmt.Errorf("reading your organisation's domains: %w", listError)
 	}
-	return listing, decodeDocument(document, &listing)
+	if decodeError := decodeDocument(document, &listing); decodeError != nil {
+		return listing, decodeError
+	}
+	if listing.Purchases == nil {
+		return listing, errDomainListUnread
+	}
+	return listing, nil
 }
 
 // findPurchasedDomain finds a domain by name or purchase id. A name bought
@@ -268,6 +335,9 @@ func findPurchasedDomain(command *cobra.Command, reference string) (purchasedDom
 	}
 	switch len(matches) {
 	case 0:
+		if len(listing.Purchases) >= purchasedDomainListLimit {
+			return purchasedDomain{}, fmt.Errorf("%q is not among the newest %d domains of your organisation, and older ones are not listed, so nothing was done", reference, len(listing.Purchases))
+		}
 		return purchasedDomain{}, withExitCode(exitNotFound, fmt.Errorf("your organisation has bought no domain %q; 'ankra domains list' shows the ones it has", reference))
 	case 1:
 		return matches[0], nil
@@ -322,7 +392,12 @@ you leave out keeps its value.`,
 			if findError != nil {
 				return nil, findError
 			}
-			return apiClient.UpdatePurchasedDomain(command.Context(), domain.ID, change)
+			document, updateError := apiClient.UpdatePurchasedDomain(command.Context(), domain.ID, change)
+			var stored struct {
+				Purchase purchasedDomain `json:"purchase"`
+			}
+			return domainWriteAnswer(document, updateError, "changing the landing page of "+domain.Name, domainsListCheck,
+				&stored, func() bool { return stored.Purchase.Name != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var answer struct {
@@ -392,7 +467,12 @@ whose registrant does not confirm it in time is suspended.`,
 			if domainID == "" {
 				return nil, withExitCode(exitBlocked, fmt.Errorf("the registration of %s is not known yet, so no email was sent; try again when 'ankra domains list' shows its status", domain.Name))
 			}
-			return apiClient.ResendDomainVerificationEmail(command.Context(), domainID)
+			document, resendError := apiClient.ResendDomainVerificationEmail(command.Context(), domainID)
+			var sent struct {
+				Domain purchasedDomain `json:"domain"`
+			}
+			return domainWriteAnswer(document, resendError, "sending the verification email of "+domain.Name, domainsListCheck,
+				&sent, func() bool { return sent.Domain.Name != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var answer struct {

@@ -85,8 +85,19 @@ func (c *Client) ListPurchasedDomains(ctx context.Context) (json.RawMessage, err
 func (c *Client) PurchaseDomain(ctx context.Context, request DomainPurchaseRequest) (json.RawMessage, error) {
 	var document json.RawMessage
 	sendError := c.sendJSONSlow(ctx, http.MethodPost, c.BaseURL+domainPurchasePath, request, &document)
-	if sendError == nil || isDomainPurchaseRefusal(sendError) {
-		return document, sendError
+	if sendError != nil && isDomainPurchaseRefusal(sendError) {
+		return nil, sendError
+	}
+	if sendError == nil {
+		var answer struct {
+			Purchase struct {
+				Name string `json:"name"`
+			} `json:"purchase"`
+		}
+		if json.Unmarshal(document, &answer) == nil && answer.Purchase.Name != "" {
+			return document, nil
+		}
+		sendError = errors.New("the answer does not say what was bought")
 	}
 	return nil, &DomainPurchaseOutcomeUnknownError{Name: request.Name, cause: sendError}
 }

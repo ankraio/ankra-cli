@@ -253,7 +253,7 @@ func readIdentificationNumber(command *cobra.Command, offer domainOffer, registr
 }
 
 func domainRenewalText(offer domainOffer) string {
-	if offer.RenewalCents == nil || offer.Currency == "" {
+	if offer.RenewalCents == nil || *offer.RenewalCents <= 0 || offer.Currency == "" {
 		return "automatic, every year; the platform gave no renewal price"
 	}
 	return fmt.Sprintf("automatic, every year, at %s a year, charged 30 days before it expires", domainMoney(*offer.RenewalCents, offer.Currency))

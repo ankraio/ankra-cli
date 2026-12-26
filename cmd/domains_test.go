@@ -459,3 +459,97 @@ func TestDomainsLandingPageLogo(t *testing.T) {
 		t.Fatalf("%d deletes, %v", deletes, runError)
 	}
 }
+
+func TestDomainWritesWithoutAReadableAnswerAreNotFailures(t *testing.T) {
+	logo := filepath.Join(t.TempDir(), "logo.svg")
+	if writeError := os.WriteFile(logo, []byte("aaaaa"), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	for _, testCase := range []struct {
+		route     string
+		check     string
+		arguments []string
+	}{
+		{"PATCH " + domainsTestPath + "/purchases/" + domainsTestPurchase, "'ankra domains list'", []string{"set", "northstar.dev", "--landing-page", "off"}},
+		{"POST " + domainsTestPath + "/dom-1/verification-email", "'ankra domains list'", []string{"resend-verification", "northstar.dev"}},
+		{"PUT " + domainsTestPath + "/landing-page", "'ankra domains landing-page get'", []string{"landing-page", "set", "--headline", "Hello"}},
+		{"DELETE " + domainsTestPath + "/landing-page/logo", "'ankra domains landing-page get'", []string{"landing-page", "logo", "delete", "--yes"}},
+	} {
+		server := newDomainsTestServer(t)
+		server.responses["GET "+domainsTestPath+"/purchases"] = strings.Replace(domainsTestOwned, "dom/1", "dom-1", 1)
+		for answer, status := range map[string]int{"": http.StatusOK, `{}`: http.StatusOK, `{"detail":"It could not be reached just now."}`: http.StatusBadGateway} {
+			server.responses[testCase.route], server.statuses[testCase.route] = answer, status
+			stdout, _, runError := runDomains(t, "", false, testCase.arguments...)
+			if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "may or may not have been done") || !strings.Contains(runError.Error(), testCase.check) || stdout != "" {
+				t.Fatalf("%v with %d %q: %v %s", testCase.arguments, status, answer, runError, stdout)
+			}
+		}
+		server.responses[testCase.route], server.statuses[testCase.route] = `{"detail":"Try again later."}`, http.StatusServiceUnavailable
+		if _, _, runError := runDomains(t, "", false, testCase.arguments...); runError == nil || strings.Contains(runError.Error(), "may or may not") {
+			t.Fatalf("%v: a refusal is a known outcome: %v", testCase.arguments, runError)
+		}
+	}
+	previous := apiClient
+	unreadable := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { _, _ = writer.Write([]byte("<html>")) }))
+	t.Cleanup(func() { unreadable.Close(); apiClient = previous })
+	apiClient = client.New("token", unreadable.URL)
+	if _, _, runError := runDomains(t, "", false, "landing-page", "logo", "set", logo); runError == nil || !strings.Contains(runError.Error(), "may or may not have been done") {
+		t.Fatalf("an unreadable answer to a logo: %v", runError)
+	}
+}
+
+func TestDomainPurchaseAnsweredWithoutADomainIsUnknown(t *testing.T) {
+	server := newDomainsTestServer(t)
+	server.responses["POST "+domainsTestPath+"/purchase"] = `{}`
+	stdout, _, runError := runDomains(t, "y\nnorthstar.dev\n12.05 EUR\n", true, "buy", "northstar.dev", "--registrant", registrantFile(t, domainsTestPerson))
+	if runError == nil || !strings.Contains(runError.Error(), "Do not run this again yet") || stdout != "" {
+		t.Fatalf("%v %s", runError, stdout)
+	}
+}
+
+func TestDomainReadsInPartAreNotADefiniteNo(t *testing.T) {
+	server := newDomainsTestServer(t)
+	server.responses["GET "+domainsTestPath+"/search"] = `{"results":[{"name":"northstar.example","availability":"unknown","is_purchasable":false}]}`
+	stdout, _, runError := runDomains(t, "", false, "search", "northstar")
+	if runError != nil || !strings.Contains(stdout, "not known") {
+		t.Fatalf("a registry that could not be asked read as no: %v\n%s", runError, stdout)
+	}
+	server.responses["GET "+domainsTestPath+"/availability"] = `{"name":"northstar.dev","is_available":true,"currency":"EUR","price_cents":1205,"renewal_cents":0,"requires_identification_number":null}`
+	stdout, _, runError = runDomains(t, "", false, "check", "northstar.dev")
+	if runError != nil || strings.Contains(stdout, "0.00") || !strings.Contains(stdout, "identification number is not known") {
+		t.Fatalf("%v\n%s", runError, stdout)
+	}
+	server.responses["GET "+domainsTestPath+"/availability"] = `{}`
+	if stdout, _, runError = runDomains(t, "", false, "check", "northstar.dev"); runError == nil {
+		t.Fatalf("an answer that says nothing read as no: %s", stdout)
+	}
+
+	server.responses["GET "+domainsTestPath+"/purchases"] = `{}`
+	for _, arguments := range [][]string{{"list"}, {"set", "northstar.dev", "--landing-page", "off"},
+		{"buy", "northstar.dev", "--registrant", registrantFile(t, domainsTestPerson)}} {
+		if stdout, _, runError = runDomains(t, "y\nnorthstar.dev\n12.05 EUR\n", true, arguments...); exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "does not list") {
+			t.Fatalf("%v: an unread list read as none: %v %s", arguments, runError, stdout)
+		}
+	}
+	if len(domainPurchases(server)) != 0 {
+		t.Fatal("bought without knowing what the organisation has")
+	}
+	full := strings.TrimSuffix(strings.Repeat(`{"id":"x","name":"other.dev"},`, purchasedDomainListLimit), ",")
+	server.responses["GET "+domainsTestPath+"/purchases"] = `{"purchases":[` + full + `]}`
+	if _, _, runError = runDomains(t, "", false, "set", "northstar.dev", "--landing-page", "off"); exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "older ones are not listed") {
+		t.Fatalf("a list that was cut off read as none: %v", runError)
+	}
+	if stdout, _, runError = runDomains(t, "", false, "list"); runError != nil || !strings.Contains(stdout, "newest 200") {
+		t.Fatalf("a list that was cut off read as whole: %v", runError)
+	}
+
+	server.responses["GET "+domainsTestPath+"/landing-page"] = `{}`
+	if _, _, runError = runDomains(t, "", false, "landing-page", "set", "--headline", "Hello"); runError == nil {
+		t.Fatal("settings that were not read were replaced")
+	}
+	for _, request := range server.seen() {
+		if request.method == http.MethodPut {
+			t.Fatalf("wrote over settings that were not read: %+v", request)
+		}
+	}
+}

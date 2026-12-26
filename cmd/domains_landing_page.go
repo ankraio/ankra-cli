@@ -123,6 +123,9 @@ func domainLandingSettingsWithFlags(command *cobra.Command) (json.RawMessage, er
 		return nil, decodeError
 	}
 	settings := answer.Settings
+	if settings.Mode == "" {
+		return nil, errors.New("reading the landing page: the answer does not say what is stored, and a change replaces every setting, so nothing was changed")
+	}
 	for name, target := range map[string]*string{"mode": &settings.Mode, "headline": &settings.Headline, "paragraph": &settings.Paragraph} {
 		if flags.Changed(name) {
 			*target, _ = flags.GetString(name)
@@ -167,6 +170,15 @@ func domainLandingButtons(command *cobra.Command) ([]domainLandingButton, error)
 	return buttons, nil
 }
 
+// domainLandingWriteAnswer is domainWriteAnswer for a change that answers the
+// stored settings.
+func domainLandingWriteAnswer(document json.RawMessage, writeError error, action string) (json.RawMessage, error) {
+	var stored struct {
+		Settings domainLandingSettings `json:"settings"`
+	}
+	return domainWriteAnswer(document, writeError, action, domainLandingPageCheck, &stored, func() bool { return stored.Settings.Mode != "" })
+}
+
 func newDomainLandingSetCommand() *cobra.Command {
 	command := newOperationCommand(operationCommand{
 		use:   "set",
@@ -185,7 +197,8 @@ out keeps its value. Every domain that follows the organisation shows the change
 			if settingsError != nil {
 				return nil, settingsError
 			}
-			return apiClient.SetDomainLandingPage(command.Context(), settings)
+			document, setError := apiClient.SetDomainLandingPage(command.Context(), settings)
+			return domainLandingWriteAnswer(document, setError, "changing the landing page")
 		},
 		human: printDomainLandingSettings,
 	})
@@ -260,7 +273,8 @@ func newDomainLandingLogoCommand() *cobra.Command {
 			if len(image) == 0 || len(image) > domainLandingLogoLimit {
 				return nil, withExitCode(exitUsage, fmt.Errorf("%s is %d bytes; a logo has 1 byte to 256 KiB", arguments[0], len(image)))
 			}
-			return apiClient.SetDomainLandingLogo(command.Context(), contentType, image)
+			document, setError := apiClient.SetDomainLandingLogo(command.Context(), contentType, image)
+			return domainLandingWriteAnswer(document, setError, "storing the logo")
 		},
 		human: printDomainLandingSettings,
 	})
@@ -274,7 +288,8 @@ func newDomainLandingLogoCommand() *cobra.Command {
 			if confirmError := confirmOrganisationChange(command, "The logo comes off the landing page of every domain that shows it."); confirmError != nil {
 				return nil, confirmError
 			}
-			return apiClient.DeleteDomainLandingLogo(command.Context())
+			document, deleteError := apiClient.DeleteDomainLandingLogo(command.Context())
+			return domainLandingWriteAnswer(document, deleteError, "removing the logo")
 		},
 		human: printDomainLandingSettings,
 	})
