@@ -42,6 +42,17 @@ func runReadsCommand(t *testing.T, stdin string, arguments ...string) (string, s
 	return stdout.String(), stderr.String(), runError
 }
 
+// requireUnknownOutcome wants a change whose answer said nothing to be neither
+// a success nor a failure.
+func requireUnknownOutcome(t *testing.T, stdout string, runError error, check string) {
+	t.Helper()
+	requireReadsExit(t, runError, exitError)
+	assertContainsAll(t, runError.Error(), []string{"may or may not have been done", check})
+	if stdout != "" {
+		t.Fatalf("an unknown outcome printed a result: %s", stdout)
+	}
+}
+
 func TestClusterOverviewCommand(t *testing.T) {
 	path := readsImportedPrefix + "/overview/summary"
 	recorder := newClusterParityServer(t, map[string]string{"GET " + path: `{
@@ -70,6 +81,12 @@ func TestClusterOverviewCommand(t *testing.T) {
 	if runError != nil || !strings.Contains(stdout, "kept-in-json") {
 		t.Fatalf("-o json must print the whole answer: %v %s", runError, stdout)
 	}
+	recorder.responses["GET "+path] = `{"cluster_info":{"name":"prod"},"health_score":{"status":"unknown","score":0},"cache_info":{"staleness_seconds":-1}}`
+	stdout, _, runError = runReadsCommand(t, "", "cluster", "overview")
+	if runError != nil || strings.Contains(stdout, "score 0") || strings.Contains(stdout, "0 ready of 0") {
+		t.Fatalf("a cluster never read showed zeros: %v %s", runError, stdout)
+	}
+	assertContainsAll(t, stdout, []string{"not known", "not read yet", "never"})
 	recorder.responses["GET "+path] = `{"detail":"Permission denied"}`
 	recorder.statuses["GET "+path] = http.StatusForbidden
 	_, _, runError = runReadsCommand(t, "", "cluster", "overview")
@@ -198,6 +215,11 @@ func TestObservabilityRemovalsAskFirst(t *testing.T) {
 			if requests := recorder.seen(); len(requests) != 1 || requests[0].method != http.MethodDelete || requests[0].path != path {
 				t.Fatalf("unexpected requests: %+v", requests)
 			}
+			for _, answer := range []string{"", `{}`} {
+				recorder.responses["DELETE "+path] = answer
+				stdout, _, unread := runReadsCommand(t, "", append(scenario.arguments, "--yes")...)
+				requireUnknownOutcome(t, stdout, unread, "Check with 'ankra cluster ")
+			}
 			recorder.responses["DELETE "+path] = `{"detail":"nothing configured for this cluster"}`
 			recorder.statuses["DELETE "+path] = http.StatusNotFound
 			_, _, runError = runReadsCommand(t, "", append(scenario.arguments, "--yes")...)
@@ -243,6 +265,17 @@ func TestClusterLogSourceDetectedAndConnect(t *testing.T) {
 		t.Fatalf("unexpected connect: %+v", last)
 	}
 
+	recorder.responses["POST "+connectPath] = `{}`
+	stdout, _, runError = runReadsCommand(t, "", "cluster", "log-source", "connect-detected")
+	requireUnknownOutcome(t, stdout, runError, "ankra cluster log-source show")
+
+	recorder.responses["GET "+detectedPath] = `{"can_connect":null,` + candidate + `,"connect_blocked_reason":"PERMISSION_CHECK_UNAVAILABLE","existing_source":null}`
+	stdout, _, runError = runReadsCommand(t, "", "cluster", "log-source", "connect-detected")
+	requireReadsExit(t, runError, exitBlocked)
+	assertContainsAll(t, runError.Error(), []string{"could not be checked", "PERMISSION_CHECK_UNAVAILABLE", "Nothing was changed", "ankra cluster log-source detected"})
+	if stdout != "" {
+		t.Fatalf("a refusal printed a result: %s", stdout)
+	}
 	recorder.responses["GET "+detectedPath] = `{"can_connect":false,` + candidate + `,"connect_blocked_reason":"only an admin can connect it","existing_source":null}`
 	_, _, runError = runReadsCommand(t, "", "cluster", "log-source", "connect-detected")
 	requireReadsExit(t, runError, exitBlocked)
@@ -255,7 +288,7 @@ func TestClusterLogSourceDetectedAndConnect(t *testing.T) {
 			connects++
 		}
 	}
-	if connects != 1 {
+	if connects != 2 {
 		t.Fatalf("a blocked or missing log store must not be connected, got %d connects", connects)
 	}
 }
@@ -273,6 +306,11 @@ func TestClusterLogViewer(t *testing.T) {
 	}
 	if _, _, runError = runReadsCommand(t, "", "cluster", "log-viewer", "show"); runError != nil {
 		t.Fatalf("show failed: %v", runError)
+	}
+	for _, unread := range []string{"", `{}`} {
+		recorder.responses["PUT "+path] = unread
+		stdout, _, runError = runReadsCommand(t, "", "cluster", "log-viewer", "set", "--name", "Grafana", "--url", "https://grafana.example.com")
+		requireUnknownOutcome(t, stdout, runError, "ankra cluster log-viewer show")
 	}
 	_, _, runError = runReadsCommand(t, "", "cluster", "log-viewer", "set", "--name", "Grafana")
 	requireReadsExit(t, runError, exitUsage)
@@ -296,6 +334,17 @@ func TestGithubCredentialReads(t *testing.T) {
 		t.Fatalf("usages failed: %v", runError)
 	}
 	assertContainsAll(t, stdout, []string{"More than one", "prod", "acme/gitops (main)", "checkout", "acme/checkout"})
+	recorder.responses["GET "+prefix+"/usages"] = `{"usages":[],"applications":[]}`
+	stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "usages", githubCredentialID)
+	if runError != nil || !strings.Contains(stdout, "Nothing depends on this credential.") {
+		t.Fatalf("no usages: %v %s", runError, stdout)
+	}
+	t.Setenv("ANKRA_PROJECT", githubTargetCredentialID)
+	stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "usages", githubCredentialID)
+	if runError != nil || strings.Contains(stdout, "Nothing depends") || !strings.Contains(stdout, "Other projects are not covered") {
+		t.Fatalf("one project's usages read as all of them: %v %s", runError, stdout)
+	}
+	t.Setenv("ANKRA_PROJECT", "")
 
 	stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "activity", githubCredentialID, "--limit", "5", "--before", "2026-12-27T00:00:00Z", "--before-id", "e9")
 	if runError != nil {
@@ -353,6 +402,13 @@ func TestGithubCredentialSyncAndDelete(t *testing.T) {
 	}
 	if query := recorder.seen()[1].query; query != "replacement_credential_id="+githubTargetCredentialID {
 		t.Fatalf("unexpected query %q", query)
+	}
+	for _, unread := range []string{"", `{}`} {
+		recorder.responses["DELETE "+deletePath], recorder.responses["POST "+syncPath] = unread, unread
+		stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "delete", githubCredentialID, "--yes")
+		requireUnknownOutcome(t, stdout, runError, "ankra credentials list")
+		stdout, _, runError = runReadsCommand(t, "", "credentials", "github", "sync", "acme-github")
+		requireUnknownOutcome(t, stdout, runError, "ankra credentials repositories acme-github")
 	}
 	recorder.responses["DELETE "+deletePath] = `{"detail":"Cluster GitOps repositories still reference the credential"}`
 	recorder.statuses["DELETE "+deletePath] = http.StatusConflict

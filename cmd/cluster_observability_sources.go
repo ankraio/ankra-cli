@@ -100,9 +100,22 @@ func runSourceTest(command *cobra.Command, sourceName string, run func(ctx conte
 	return nil
 }
 
+// observabilityWriteError words a change of a cluster's observability settings
+// that did not work, or whose outcome is not known. check is the command that
+// shows it.
+func observabilityWriteError(operation string, check string, cluster client.ClusterListItem, writeError error) error {
+	if unconfirmed := unconfirmedWrite(operation+" for cluster '"+cluster.Name+"'", check+" --cluster "+cluster.Name, writeError); unconfirmed != nil {
+		return unconfirmed
+	}
+	return clusterSettingRouteError(operation, cluster, writeError)
+}
+
+var errAnswerWithoutOutcome = errors.New("the answer does not say what was done")
+
 // observabilityRemovalCommand builds a command that removes one source or one
-// stored credential after a confirmation.
-func observabilityRemovalCommand(command *cobra.Command, operation string,
+// stored credential after a confirmation. check is the command that shows
+// whether it is gone.
+func observabilityRemovalCommand(command *cobra.Command, operation string, check string,
 	consequence func(cluster client.ClusterListItem, arguments []string) string,
 	done string,
 	remove func(ctx context.Context, clusterID string, arguments []string) (*client.ObservabilityRemoval, error),
@@ -122,8 +135,11 @@ func observabilityRemovalCommand(command *cobra.Command, operation string,
 		ctx, cancel := hostedLogsContext(command)
 		defer cancel()
 		removal, removeError := remove(ctx, cluster.ID, arguments)
+		if removeError == nil && removal.MarkedForDeletionAt == "" {
+			removeError = errAnswerWithoutOutcome
+		}
 		if removeError != nil {
-			return clusterSettingRouteError(operation, cluster, removeError)
+			return observabilityWriteError(operation, check, cluster, removeError)
 		}
 		if format != outputDefault {
 			return encodeStructured(command.OutOrStdout(), format, removal)
@@ -173,7 +189,7 @@ The stored credentials stay; 'ankra cluster metrics source delete-credential'
 deletes one.`,
 		Example: `  ankra cluster metrics source remove --cluster prod`,
 		Args:    cobra.NoArgs,
-	}, "removing the metrics source",
+	}, "removing the metrics source", "ankra cluster metrics source",
 		func(cluster client.ClusterListItem, _ []string) string {
 			return fmt.Sprintf("This removes the metrics source of cluster '%s'. Ankra then has no Prometheus to read for it.", cluster.Name)
 		},
@@ -192,7 +208,7 @@ uses it can no longer sign in. 'ankra cluster metrics source' names the
 credential in use.`,
 		Example: `  ankra cluster metrics source delete-credential prometheus-login --cluster prod`,
 		Args:    cobra.ExactArgs(1),
-	}, "deleting the metrics credential",
+	}, "deleting the metrics credential", "ankra cluster metrics source",
 		func(cluster client.ClusterListItem, arguments []string) string {
 			return fmt.Sprintf("This deletes metrics credential '%s' of cluster '%s'. Its secret cannot be brought back, and a source that uses it can no longer sign in.", arguments[0], cluster.Name)
 		},
@@ -358,7 +374,7 @@ func printDetectedLogSource(out io.Writer, cluster client.ClusterListItem, detec
 	switch {
 	case detected.Candidate == nil:
 	case detected.CanConnect == nil:
-		_, _ = fmt.Fprintln(out, "Whether you can connect it could not be checked.")
+		_, _ = fmt.Fprintf(out, "Whether you can connect it could not be checked: %s\n", optionalText(detected.ConnectBlockedReason))
 	case *detected.CanConnect:
 		_, _ = fmt.Fprintln(out, "Connect it with 'ankra cluster log-source connect-detected'.")
 	default:
@@ -394,12 +410,20 @@ takes no credential.`,
 			if detected.Candidate == nil {
 				return withExitCode(exitNotFound, fmt.Errorf("no log store was found on cluster '%s'", cluster.Name))
 			}
-			if detected.CanConnect != nil && !*detected.CanConnect {
+			if detected.CanConnect == nil {
+				return withExitCode(exitBlocked, fmt.Errorf(
+					"whether you can connect the log store on cluster '%s' could not be checked: %s. Nothing was changed. Check again with 'ankra cluster log-source detected --cluster %s'",
+					cluster.Name, optionalText(detected.ConnectBlockedReason), cluster.Name))
+			}
+			if !*detected.CanConnect {
 				return withExitCode(exitBlocked, fmt.Errorf("the log store on cluster '%s' cannot be connected: %s", cluster.Name, optionalText(detected.ConnectBlockedReason)))
 			}
 			connected, connectError := apiClient.ConnectDetectedClusterLogSource(ctx, cluster.ID, detected.Candidate.Fingerprint)
+			if connectError == nil && connected.Provider == "" {
+				connectError = errAnswerWithoutOutcome
+			}
 			if connectError != nil {
-				return clusterSettingRouteError("connecting the detected log store", cluster, connectError)
+				return observabilityWriteError("connecting the detected log store", "ankra cluster log-source show", cluster, connectError)
 			}
 			if format != outputDefault {
 				return encodeStructured(command.OutOrStdout(), format, connected)
@@ -421,7 +445,7 @@ cluster; the logs themselves are not touched. The stored credentials stay;
 'ankra cluster log-source delete-credential' deletes one.`,
 		Example: `  ankra cluster log-source remove --cluster prod`,
 		Args:    cobra.NoArgs,
-	}, "removing the log source",
+	}, "removing the log source", "ankra cluster log-source show",
 		func(cluster client.ClusterListItem, _ []string) string {
 			return fmt.Sprintf("This removes the log source of cluster '%s'. Ankra then has no log store to search for it.", cluster.Name)
 		},
@@ -440,7 +464,7 @@ uses it can no longer sign in. 'ankra cluster log-source show' names the
 credential in use.`,
 		Example: `  ankra cluster log-source delete-credential loki-login --cluster prod`,
 		Args:    cobra.ExactArgs(1),
-	}, "deleting the log store credential",
+	}, "deleting the log store credential", "ankra cluster log-source show",
 		func(cluster client.ClusterListItem, arguments []string) string {
 			return fmt.Sprintf("This deletes log store credential '%s' of cluster '%s'. Its secret cannot be brought back, and a log source that uses it can no longer sign in.", arguments[0], cluster.Name)
 		},
@@ -476,6 +500,8 @@ project.`,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			return runLogViewerCommand(command, "reading the log viewer link", func(ctx context.Context, clusterID string) (*client.ExternalLogViewer, error) {
 				return apiClient.GetExternalLogViewer(ctx, clusterID)
+			}, func(operation string, _ string, cluster client.ClusterListItem, readError error) error {
+				return clusterSettingRouteError(operation, cluster, readError)
 			})
 		},
 	}
@@ -501,7 +527,7 @@ func newClusterLogViewerSetCommand() *cobra.Command {
 			}
 			return runLogViewerCommand(command, "setting the log viewer link", func(ctx context.Context, clusterID string) (*client.ExternalLogViewer, error) {
 				return apiClient.SetExternalLogViewer(ctx, clusterID, client.ExternalLogViewer{URLTemplate: viewerURL, DisplayName: viewerName})
-			})
+			}, observabilityWriteError)
 		},
 	}
 	command.Flags().String("name", "", "What the link is called, such as Grafana (required)")
@@ -510,7 +536,8 @@ func newClusterLogViewerSetCommand() *cobra.Command {
 	return command
 }
 
-func runLogViewerCommand(command *cobra.Command, operation string, run func(ctx context.Context, clusterID string) (*client.ExternalLogViewer, error)) error {
+func runLogViewerCommand(command *cobra.Command, operation string, run func(ctx context.Context, clusterID string) (*client.ExternalLogViewer, error),
+	describe func(operation string, check string, cluster client.ClusterListItem, viewerError error) error) error {
 	format, formatError := structuredFormatFromFlags(command)
 	if formatError != nil {
 		return formatError
@@ -522,8 +549,11 @@ func runLogViewerCommand(command *cobra.Command, operation string, run func(ctx 
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()
 	viewer, viewerError := run(ctx, cluster.ID)
+	if viewerError == nil && viewer.URLTemplate == "" {
+		viewerError = errors.New("the answer does not name the link")
+	}
 	if viewerError != nil {
-		return clusterSettingRouteError(operation, cluster, viewerError)
+		return describe(operation, "ankra cluster log-viewer show", cluster, viewerError)
 	}
 	if format != outputDefault {
 		return encodeStructured(command.OutOrStdout(), format, viewer)
@@ -538,7 +568,7 @@ func newClusterLogViewerRemoveCommand() *cobra.Command {
 		Short:   "Remove the cluster's log viewer link",
 		Example: `  ankra cluster log-viewer remove --cluster prod`,
 		Args:    cobra.NoArgs,
-	}, "removing the log viewer link",
+	}, "removing the log viewer link", "ankra cluster log-viewer show",
 		func(cluster client.ClusterListItem, _ []string) string {
 			return fmt.Sprintf("This removes the log viewer link of cluster '%s' for everyone who can see the cluster.", cluster.Name)
 		},

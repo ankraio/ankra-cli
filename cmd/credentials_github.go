@@ -83,7 +83,12 @@ func printGithubCredentialUsages(out io.Writer, usages *client.GithubCredentialU
 	if usages.AmbiguousCredentialName {
 		_, _ = fmt.Fprintln(out, "More than one GitHub credential has this name; the list covers all of them.")
 	}
+	isOneProject := selectedProjectIDForLinks() != ""
 	if len(usages.Usages)+len(usages.Applications) == 0 {
+		if isOneProject {
+			_, _ = fmt.Fprintln(out, "Nothing in the selected project depends on this credential. Other projects are not covered.")
+			return
+		}
 		_, _ = fmt.Fprintln(out, "Nothing depends on this credential.")
 		return
 	}
@@ -99,6 +104,9 @@ func printGithubCredentialUsages(out io.Writer, usages *client.GithubCredentialU
 		rows = append(rows, table.Row{"Application", application.Name, repository})
 	}
 	renderRoundedTable(out, table.Row{"Used by", "Name", "Repository"}, rows)
+	if isOneProject {
+		_, _ = fmt.Fprintln(out, "This covers the selected project only.")
+	}
 }
 
 func newCredentialsGithubActivityCommand() *cobra.Command {
@@ -289,6 +297,12 @@ the GitHub App access to a new one. It runs in the background;
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			started, syncError := apiClient.SyncGithubCredential(ctx, credentialName)
+			if syncError == nil && !started.Syncing {
+				syncError = errAnswerWithoutOutcome
+			}
+			if unconfirmed := unconfirmedWrite("syncing GitHub credential '"+credentialName+"'", "ankra credentials repositories "+credentialName, syncError); unconfirmed != nil {
+				return unconfirmed
+			}
 			if syncError != nil {
 				return fmt.Errorf("syncing GitHub credential '%s': %w", credentialName, syncError)
 			}
@@ -357,6 +371,12 @@ included.`,
 			ctx, cancel := hostedLogsContext(command)
 			defer cancel()
 			deletion, deleteError := apiClient.DeleteGithubCredential(ctx, credentialID, replacementID)
+			if deleteError == nil && deletion.MarkedForDeletionAt == "" {
+				deleteError = errAnswerWithoutOutcome
+			}
+			if unconfirmed := unconfirmedWrite("deleting GitHub credential '"+arguments[0]+"'", "ankra credentials list", deleteError); unconfirmed != nil {
+				return unconfirmed
+			}
 			if deleteError != nil {
 				return fmt.Errorf("deleting GitHub credential '%s': %w", arguments[0], deleteError)
 			}

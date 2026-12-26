@@ -55,20 +55,34 @@ func printClusterOverview(out io.Writer, overview *client.ClusterOverview) {
 		_, _ = fmt.Fprintf(out, "Environment: %s\n", *overview.ClusterInfo.Environment)
 	}
 	_, _ = fmt.Fprintf(out, "Kubernetes:  %s\n", overview.ClusterInfo.KubernetesVersion)
-	_, _ = fmt.Fprintf(out, "Health:      %s (score %d)\n", overview.HealthScore.Status, overview.HealthScore.Score)
+	if overview.HealthScore.Status == "unknown" {
+		_, _ = fmt.Fprintln(out, "Health:      not known")
+	} else {
+		_, _ = fmt.Fprintf(out, "Health:      %s (score %d)\n", overview.HealthScore.Status, overview.HealthScore.Score)
+	}
 	_, _ = fmt.Fprintf(out, "Agent:       %s\n", overviewAgentText(overview))
 	_, _ = fmt.Fprintf(out, "GitOps:      %s\n", overviewGitText(overview))
-	_, _ = fmt.Fprintf(out, "Nodes:       %d ready of %d\n", overview.NodeStats.Ready, overview.NodeStats.Total)
-	_, _ = fmt.Fprintf(out, "Pods:        %d running of %d, %d pending, %d failed\n",
-		overview.PodStats.Running, overview.PodStats.Total, overview.PodStats.Pending, overview.PodStats.Failed)
+	// Without a single read of the cluster, a count of zero is not a finding.
+	isNeverRead := overview.CacheInfo.StalenessSeconds < 0 && overview.NodeStats.Total == 0 && overview.PodStats.Total == 0
+	if isNeverRead {
+		_, _ = fmt.Fprintln(out, "Nodes, pods, ingresses and namespaces: not read yet")
+	} else {
+		_, _ = fmt.Fprintf(out, "Nodes:       %d ready of %d\n", overview.NodeStats.Ready, overview.NodeStats.Total)
+		_, _ = fmt.Fprintf(out, "Pods:        %d running of %d, %d pending, %d failed\n",
+			overview.PodStats.Running, overview.PodStats.Total, overview.PodStats.Pending, overview.PodStats.Failed)
+	}
 	_, _ = fmt.Fprintf(out, "Add-ons:     %d healthy of %d, %d degraded\n",
 		overview.AddonStats.Healthy, overview.AddonStats.Total, overview.AddonStats.Degraded)
-	_, _ = fmt.Fprintf(out, "Ingresses:   %d, %d with TLS\n", overview.IngressStats.Total, overview.IngressStats.WithTLS)
-	_, _ = fmt.Fprintf(out, "Namespaces:  %d\n", overview.NamespaceCount)
+	if !isNeverRead {
+		_, _ = fmt.Fprintf(out, "Ingresses:   %d, %d with TLS\n", overview.IngressStats.Total, overview.IngressStats.WithTLS)
+		_, _ = fmt.Fprintf(out, "Namespaces:  %d\n", overview.NamespaceCount)
+	}
 	if operation := overview.RecentOperation; operation != nil {
 		_, _ = fmt.Fprintf(out, "Operation:   %s, %s (%s)\n", operation.Name, operation.Status, operation.ID)
 	}
-	if overview.CacheInfo.StalenessSeconds < 0 {
+	if isNeverRead {
+		_, _ = fmt.Fprintln(out, "Read:        never")
+	} else if overview.CacheInfo.StalenessSeconds < 0 {
 		_, _ = fmt.Fprintln(out, "Read:        how old these numbers are is not known")
 	} else {
 		_, _ = fmt.Fprintf(out, "Read:        %d seconds ago\n", overview.CacheInfo.StalenessSeconds)
