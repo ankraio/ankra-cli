@@ -53,6 +53,10 @@ If no cluster name is provided, uses the currently selected cluster.`,
 // repository: repo_owner/repo_name for GitHub, workspace/repo_slug for
 // Bitbucket Cloud, project_key/repo_slug for Bitbucket Data Center.
 func gitopsRepositoryLabel(repo *client.ClusterGitopsRepo) string {
+	if repo.Provider == gitopsProviderGitLab && repo.InstanceURL != nil && *repo.InstanceURL != "" {
+		// Self-managed instances can have a path prefix before the namespace.
+		return strings.TrimPrefix(repo.WebURL, strings.TrimRight(*repo.InstanceURL, "/")+"/")
+	}
 	pair := func(left, right *string) string {
 		if left == nil || right == nil {
 			return ""

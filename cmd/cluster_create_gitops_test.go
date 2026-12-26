@@ -19,6 +19,20 @@ func TestCreateSendsTheGitopsSource(t *testing.T) {
 				}
 				return
 			}
+			gitlab := &createParityMock{}
+			if runError := runCreateParity(subtest, gitlab, testCase,
+				"--gitops-provider", "gitlab", "--gitops-credential-name", "gl-prod",
+				"--gitops-repository", "team/sub/platform", "--gitops-branch", "dev/infra"); runError != nil {
+				subtest.Fatalf("GitLab create: %v", runError)
+			}
+			for member, want := range map[string]string{
+				"gitops_provider": "gitlab", "gitops_credential_name": "gl-prod",
+				"gitops_repository": "team/sub/platform", "gitops_branch": "dev/infra",
+			} {
+				if gitlab.body[member] != want {
+					subtest.Errorf("%s = %v, want %v", member, gitlab.body[member], want)
+				}
+			}
 			bitbucket := &createParityMock{}
 			if runError := runCreateParity(subtest, bitbucket, testCase,
 				"--gitops-provider", "bitbucket_cloud", "--gitops-credential-name", "bb-prod",
@@ -71,7 +85,11 @@ func TestCreateRefusesABadGitopsSource(t *testing.T) {
 		arguments []string
 		want      string
 	}{
-		"an unknown provider": {[]string{"--gitops-provider", "gitlab"}, `invalid --gitops-provider "gitlab"`},
+		"an unknown provider":       {[]string{"--gitops-provider", "other"}, `invalid --gitops-provider "other"`},
+		"GitLab URL":                {[]string{"--gitops-provider", "gitlab", "--gitops-repository", "https://example.org/a/p"}, "GitLab project path"},
+		"GitLab traversal":          {[]string{"--gitops-provider", "gitlab", "--gitops-repository", "a/../p"}, "GitLab project path"},
+		"GitLab without credential": {[]string{"--gitops-provider", "gitlab", "--gitops-repository", "a/p"}, "go together"},
+		"GitLab with workspace":     {[]string{"--gitops-provider", "gitlab", "--gitops-workspace", "a"}, "Bitbucket Cloud only"},
 		"Bitbucket coordinates on GitHub": {[]string{"--gitops-credential-name", "c", "--gitops-workspace", "acme", "--gitops-repo-slug", "p"},
 			"pass --gitops-provider bitbucket_cloud"},
 		"a workspace without a slug": {[]string{"--gitops-provider", "bitbucket_cloud", "--gitops-credential-name", "c", "--gitops-workspace", "acme"},
@@ -108,9 +126,9 @@ func TestCreateGitopsHelpNamesBitbucketCloud(t *testing.T) {
 			continue
 		}
 		for name, want := range map[string]string{
-			"gitops-provider":        "github or bitbucket_cloud",
-			"gitops-credential-name": "a GitHub or Bitbucket Cloud credential",
-			"gitops-repository":      "workspace/repo_slug on Bitbucket Cloud",
+			"gitops-provider":        "github (default), bitbucket_cloud or gitlab",
+			"gitops-credential-name": "a GitHub, Bitbucket Cloud or GitLab credential",
+			"gitops-repository":      "workspace/repo_slug on Bitbucket Cloud, group[/subgroup]/project on GitLab",
 			"gitops-workspace":       "Bitbucket Cloud workspace",
 			"gitops-repo-slug":       "Bitbucket Cloud repository slug",
 			"gitops-branch":          "server default: master",

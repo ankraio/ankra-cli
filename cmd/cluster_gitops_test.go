@@ -46,6 +46,23 @@ func syncedGitopsStatus() *client.ClusterGitopsStatus {
 	}
 }
 
+func TestClusterGitopsStatusGitLab(t *testing.T) {
+	status := syncedGitopsStatus()
+	status.GitRepo = &client.ClusterGitopsRepo{
+		Provider: "gitlab", InstanceURL: strPtrCmd("https://example.org/lab/"),
+		WebURL: "https://example.org/lab/team/sub/platform", Branch: "dev/infra",
+	}
+	setMockClient(t, &gitopsStatusMock{status: status})
+	output := captureStdout(t, func() {
+		_, _ = executeCommand("cluster", "gitops", "status", "my-cluster")
+	})
+	for _, want := range []string{"Repository: team/sub/platform (https://example.org/lab/team/sub/platform)", "Provider: gitlab", "Branch: dev/infra"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in %s", want, output)
+		}
+	}
+}
+
 func TestClusterGitopsStatusCommand(t *testing.T) {
 	mock := &gitopsStatusMock{status: syncedGitopsStatus()}
 	setMockClient(t, mock)
