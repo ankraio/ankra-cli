@@ -12,8 +12,8 @@ import (
 // The GitOps source of a self-managed create, registered and read once for
 // the nine creates whose request takes one (Hetzner, OVHcloud, UpCloud,
 // DigitalOcean, Scaleway, AWS, Ankra Cloud, Proxmox VE and HPE Morpheus). The source is a GitHub
-// repository (the default) or a Bitbucket Cloud one, named by its workspace
-// and repository slug. The platform refuses a source whose members disagree;
+// repository (the default), a GitLab project or a Bitbucket Cloud repository.
+// The platform refuses a source whose members disagree;
 // each refusal is made here first (exit 2), so a mistyped combination is
 // refused before anything is created.
 
@@ -21,7 +21,11 @@ import (
 const (
 	gitopsProviderGithub         = "github"
 	gitopsProviderBitbucketCloud = "bitbucket_cloud"
+	gitopsProviderGitLab         = "gitlab"
 )
+
+// Match clusterengine.gitLabProjectPath. The credential determines the host.
+var gitopsGitLabProjectPath = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$`)
 
 // createGitopsSource is the GitOps members of a create request: nil for each
 // one the user left out, so the platform's default applies.
@@ -39,11 +43,11 @@ type createGitopsSource struct {
 func registerCreateGitopsFlags(commands ...*cobra.Command) {
 	for _, command := range commands {
 		flags := command.Flags()
-		flags.String("gitops-provider", "", "Host of the GitOps repository: github or bitbucket_cloud (server default: github)")
-		flags.String("gitops-credential-name", "", "GitOps credential name, a GitHub or Bitbucket Cloud credential; "+
+		flags.String("gitops-provider", "", "Host of the GitOps repository: github (default), bitbucket_cloud or gitlab (requires GitLab GitOps enabled on the server)")
+		flags.String("gitops-credential-name", "", "GitOps credential name, a GitHub, Bitbucket Cloud or GitLab credential; "+
 			"with a repository, the generated stack is committed to Git (optional)")
 		flags.String("gitops-repository", "", "GitOps repository the generated stack is committed to: owner/name "+
-			"(or a github.com URL) on GitHub, workspace/repo_slug on Bitbucket Cloud (optional)")
+			"(or a github.com URL) on GitHub, workspace/repo_slug on Bitbucket Cloud, group[/subgroup]/project on GitLab (optional)")
 		flags.String("gitops-workspace", "", "Bitbucket Cloud workspace of the GitOps repository, with --gitops-repo-slug "+
 			"(--gitops-provider bitbucket_cloud only; instead of --gitops-repository)")
 		flags.String("gitops-repo-slug", "", "Bitbucket Cloud repository slug of the GitOps repository, with --gitops-workspace "+
@@ -94,8 +98,15 @@ func createGitopsSourceFromFlags(cmd *cobra.Command) (createGitopsSource, error)
 		} else if hasRepository && !isBitbucketRepository(repository) {
 			return refuse(fmt.Sprintf("--gitops-repository %q must be workspace/repo_slug on Bitbucket Cloud", repository))
 		}
+	case gitopsProviderGitLab:
+		if workspace != "" || repoSlug != "" {
+			return refuse("--gitops-workspace and --gitops-repo-slug are for Bitbucket Cloud only; use --gitops-repository for GitLab")
+		}
+		if !gitopsGitLabProjectPath.MatchString(repository) {
+			return refuse("--gitops-repository must be a GitLab project path such as group/subgroup/project, not a URL")
+		}
 	default:
-		return refuse(fmt.Sprintf("invalid --gitops-provider %q: must be %s or %s", provider, gitopsProviderGithub, gitopsProviderBitbucketCloud))
+		return refuse(fmt.Sprintf("invalid --gitops-provider %q: must be github, bitbucket_cloud or gitlab", provider))
 	}
 	if (credentialName != "") != hasRepository {
 		return refuse("--gitops-credential-name and the GitOps repository go together: pass both " +
