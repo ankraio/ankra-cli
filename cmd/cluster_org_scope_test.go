@@ -144,6 +144,8 @@ func withOrgScopeMock(t *testing.T, mock *orgScopeMock) *orgScopeMock {
 	originalClient := apiClient
 	originalBaseURL := baseURL
 	originalTokenSource := organisationScopeTokenSource
+	originalScopedByLocalSelection := organisationScopedByLocalSelection
+	organisationScopedByLocalSelection = false
 	apiClient = adaptMockClient(mock)
 	baseURL = "https://test.ankra.app"
 	organisationScopeTokenSource = sourceConfigFile
@@ -151,6 +153,7 @@ func withOrgScopeMock(t *testing.T, mock *orgScopeMock) *orgScopeMock {
 		apiClient = adaptMockClient(originalClient)
 		baseURL = originalBaseURL
 		organisationScopeTokenSource = originalTokenSource
+		organisationScopedByLocalSelection = originalScopedByLocalSelection
 	})
 	return mock
 }
