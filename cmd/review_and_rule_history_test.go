@@ -116,6 +116,21 @@ func TestSecurityFindingRemediationPlan(t *testing.T) {
 		"Declared in: unknown. The search failed.", "no fixed version is published yet", "1 more images are not listed", "4 more places were not read")
 	_, stdout, runError = runHistoryCommand(t, build, route, 0, `{"cve_id":"CVE-2026-1","package_name":"openssl","totals":{},"images":[]}`, historyTestID)
 	assertPrinted(t, stdout, runError, "not live in any image now")
+	for _, totals := range []string{`{"images_not_listed":2}`, `{"occurrences_not_read":4}`} {
+		_, stdout, runError = runHistoryCommand(t, build, route, 0, `{"cve_id":"CVE-2026-1","package_name":"openssl","totals":`+totals+`,"images":[]}`, historyTestID)
+		assertPrinted(t, stdout, runError, "this answer is incomplete")
+		if strings.Contains(stdout, "not live in any image") {
+			t.Errorf("a partial answer %s reads as a no:\n%s", totals, stdout)
+		}
+	}
+	_, stdout, runError = runHistoryCommand(t, build, route, 0, `{"cve_id":"CVE-2026-1","package_name":"openssl","totals":{},"images":[
+		{"image":"app:3","route":"application_rebuild","rebuild":{"state":"failed","application_name":"shop","reason":"The plan timed out."},"declarations":{"state":"","items":[]}},
+		{"image":"app:4","route":"image_update","declarations":{"state":"postponed","items":[],"detail":"Try later."}}]}`, historyTestID)
+	assertPrinted(t, stdout, runError, "rebuild application shop; whether Ankra can do it is unknown. The plan timed out.",
+		"Declared in: unknown. The platform answered a state this CLI does not know (-).", "does not know (postponed). Try later.")
+	if strings.Contains(stdout, "cannot do") {
+		t.Errorf("a rebuild plan that failed reads as a no:\n%s", stdout)
+	}
 	_, _, runError = runHistoryCommand(t, build, route, http.StatusConflict, `{"detail":"this finding is not in an image."}`, historyTestID)
 	if runError == nil || !strings.Contains(runError.Error(), "not in an image") {
 		t.Errorf("a finding outside an image: %v", runError)
@@ -129,7 +144,16 @@ func TestHelmAddonCertifications(t *testing.T) {
 	_, stdout, runError := runHistoryCommand(t, build, route, 0, `{`+criteria+`,"result":[
 		{"name":"postgresql","is_certified":true,"criteria":[{"key":"backup","is_met":true},{"key":"upgrade","is_met":true}],"verified_at":"2026-12-01T10:00:00Z"},
 		{"name":"redis","is_certified":false,"criteria":[{"key":"backup","is_met":false}],"verified_at":null}]}`)
-	assertPrinted(t, stdout, runError, "postgresql", "2026-12-01 10:00 UTC", "Backed up and restored, Upgraded")
+	assertPrinted(t, stdout, runError, "postgresql", "2026-12-01 10:00 UTC")
+	for _, line := range strings.Split(stdout, "\n") {
+		if !strings.Contains(line, "redis") {
+			continue
+		}
+		columns := strings.Split(line, "│")
+		if len(columns) != 7 || strings.TrimSpace(columns[3]) != "Backed up and restored" || strings.TrimSpace(columns[4]) != "Upgraded" {
+			t.Errorf("a criterion nobody recorded reads as lacking: %q", line)
+		}
+	}
 	_, stdout, runError = runHistoryCommand(t, build, route, 0, `{`+criteria+`,"result":[]}`)
 	assertPrinted(t, stdout, runError, "No add-on has a certification record yet.")
 	_, _, runError = runHistoryCommand(t, build, route, http.StatusNotFound, `{"detail":"Not Found"}`)

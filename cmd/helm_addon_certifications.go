@@ -19,8 +19,9 @@ func newHelmAddonCertificationsCommand() *cobra.Command {
 		use:   "certifications",
 		short: "Show which add-ons Ankra has certified, and what each one still lacks",
 		long: `Show which of the add-ons Ankra curates are certified, and the criteria each
-one still lacks. -o json carries every criterion with its evidence and the
-chart versions it was checked on.`,
+one still lacks. A criterion nobody has recorded a check of is listed as not
+checked yet. -o json carries every criterion with its evidence and the chart
+versions it was checked on.`,
 		example:   "  ankra helm addon-catalog certifications\n  ankra helm addon-catalog certifications -o json",
 		arguments: cobra.NoArgs,
 		invoke: func(command *cobra.Command, _ []string) (json.RawMessage, error) {
@@ -63,9 +64,13 @@ chart versions it was checked on.`,
 				for _, criterion := range addon.Criteria {
 					met[criterion.Key] = criterion.IsMet
 				}
-				missing := []string{}
+				missing, notChecked := []string{}, []string{}
 				for _, criterion := range certifications.RequiredCriteria {
-					if !met[criterion.Key] {
+					isMet, isRecorded := met[criterion.Key]
+					switch {
+					case !isRecorded:
+						notChecked = append(notChecked, criterion.Title)
+					case !isMet:
 						missing = append(missing, criterion.Title)
 					}
 				}
@@ -73,9 +78,10 @@ chart versions it was checked on.`,
 				if addon.IsCertified {
 					certified = "yes"
 				}
-				rows = append(rows, table.Row{addon.Name, certified, orDash(strings.Join(missing, ", ")), applicationAlertMoment(orDash(stringValue(addon.VerifiedAt)))})
+				rows = append(rows, table.Row{addon.Name, certified, orDash(strings.Join(missing, ", ")),
+					orDash(strings.Join(notChecked, ", ")), applicationAlertMoment(orDash(stringValue(addon.VerifiedAt)))})
 			}
-			renderRoundedTable(out, table.Row{"Add-on", "Certified", "Still lacks", "Checked"}, rows)
+			renderRoundedTable(out, table.Row{"Add-on", "Certified", "Still lacks", "Not checked yet", "Checked"}, rows)
 			return nil
 		},
 	})

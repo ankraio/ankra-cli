@@ -118,7 +118,11 @@ func printRemediationPlan(out io.Writer, document json.RawMessage) error {
 	_, _ = fmt.Fprintf(out, "%s in %s: %d images, %d workloads, %d clusters\n", plan.CVEID, plan.PackageName,
 		plan.Totals.Images, plan.Totals.Workloads, plan.Totals.Clusters)
 	if len(plan.Images) == 0 {
-		_, _ = fmt.Fprintln(out, "It is not live in any image now.")
+		if plan.Totals.ImagesNotListed > 0 || plan.Totals.OccurrencesNotRead > 0 {
+			_, _ = fmt.Fprintln(out, "No image is listed, but this answer is incomplete, so it may still be live somewhere.")
+		} else {
+			_, _ = fmt.Fprintln(out, "It is not live in any image now.")
+		}
 	}
 	for _, image := range plan.Images {
 		printRemediationPlanImage(out, image)
@@ -174,14 +178,7 @@ func remediationPlanRoute(image remediationPlanImage) string {
 		return "upgrade what Ankra installed: " + orDash(strings.Join(upgrades, "; "))
 	case image.Route == "application_rebuild" && image.Rebuild != nil:
 		name := orDash(stringValue(image.Rebuild.ApplicationName))
-		if image.Rebuild.State != "planned" {
-			return fmt.Sprintf("rebuild application %s, which Ankra cannot do: %s", name, image.Rebuild.Reason)
-		}
-		if link := stringValue(image.Rebuild.ExistingPullRequestURL); link != "" {
-			return fmt.Sprintf("rebuild application %s: merge %s", name, link)
-		}
-		return fmt.Sprintf("rebuild application %s from %s: 'ankra security finding rebuild' opens the pull request", name,
-			orDash(stringValue(image.Rebuild.Repository)))
+		return remediationPlanRebuildRoute(name, image)
 	case image.Route == "image_update":
 		return "move to a newer image where it is declared"
 	case image.Route == "image_owner_unknown":
@@ -190,6 +187,24 @@ func remediationPlanRoute(image remediationPlanImage) string {
 		return "no fixed version is published yet"
 	default:
 		return orDash(strings.ReplaceAll(image.Route, "_", " "))
+	}
+}
+
+// remediationPlanRebuildRoute says whether Ankra can rebuild the application.
+// Only the platform's own "blocked" is a no; any state but that and "planned"
+// is one this CLI cannot read, so it is unknown.
+func remediationPlanRebuildRoute(name string, image remediationPlanImage) string {
+	switch image.Rebuild.State {
+	case "planned":
+		if link := stringValue(image.Rebuild.ExistingPullRequestURL); link != "" {
+			return fmt.Sprintf("rebuild application %s: merge %s", name, link)
+		}
+		return fmt.Sprintf("rebuild application %s from %s: 'ankra security finding rebuild' opens the pull request", name,
+			orDash(stringValue(image.Rebuild.Repository)))
+	case "blocked":
+		return fmt.Sprintf("rebuild application %s, which Ankra cannot do: %s", name, image.Rebuild.Reason)
+	default:
+		return strings.TrimSpace(fmt.Sprintf("rebuild application %s; whether Ankra can do it is unknown. %s", name, image.Rebuild.Reason))
 	}
 }
 
@@ -213,6 +228,10 @@ func printRemediationPlanDeclarations(out io.Writer, declarations remediationPla
 		_, _ = fmt.Fprintln(out, "  Declared in: no stack names it.")
 	case "by_application":
 		_, _ = fmt.Fprintln(out, "  Declared in: an application deploys it.")
+	case "declared":
+	default:
+		_, _ = fmt.Fprintf(out, "  Declared in: unknown. The platform answered a state this CLI does not know (%s). %s\n",
+			orDash(declarations.State), declarations.Detail)
 	}
 	for _, item := range declarations.Items {
 		_, _ = fmt.Fprintf(out, "  Declared in: %s, stack %s, %s %s", item.ClusterName, item.StackName, item.MemberKind, item.MemberName)
