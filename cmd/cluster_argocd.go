@@ -230,6 +230,10 @@ func runArgocdDecommission(command *cobra.Command) error {
 			"cluster '%s' cannot move off ArgoCD yet: %d %s to settle first; nothing was changed",
 			cluster.Name, len(preflight.Blockers), pluralise(len(preflight.Blockers), "blocker", "blockers")))
 	}
+	if preflight.ForeignApplicationCount == nil {
+		return withExitCode(exitBlocked, fmt.Errorf(
+			"the platform did not say which ArgoCD applications on cluster '%s' are not Ankra's, so nothing was changed", cluster.Name))
+	}
 	if len(preflight.Warnings) > 0 && !allowWarnings {
 		return withExitCode(exitBlocked, errors.New(
 			"the preflight has warnings; read them and pass --allow-warnings to go ahead. Nothing was changed"))
@@ -342,10 +346,10 @@ func startArgocdScan(command *cobra.Command, cluster client.ClusterListItem) (*c
 
 // argocdScanSettled reports whether the preflight carries the result of the
 // scan with this execution id. An empty id is a sandbox cluster, whose scan is
-// recorded in the start request itself.
+// recorded in the start request itself and shows as a count.
 func argocdScanSettled(preflight *client.ArgocdPreflight, scanExecutionID string) (bool, error) {
 	if scanExecutionID == "" {
-		return true, nil
+		return preflight.ForeignApplicationCount != nil, nil
 	}
 	execution := preflight.LastScanExecution
 	if execution == nil || execution.ExecutionID != scanExecutionID || !isTerminalExecutionStatus(execution.Status) {

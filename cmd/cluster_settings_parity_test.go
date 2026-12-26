@@ -148,6 +148,7 @@ func TestArgocdDecommissionHoldsBeforeTheMove(t *testing.T) {
 		"warnings":      {argocdPreflightAnswer(`[]`, `["grafana has local changes"]`, "success"), []string{"--yes"}, exitBlocked, "--allow-warnings"},
 		"failed scan":   {argocdPreflightAnswer(`[]`, `[]`, "failed"), []string{"--yes"}, exitError, "ended as failed"},
 		"running scan":  {argocdPreflightAnswer(`[]`, `[]`, "running"), []string{"--yes", "--scan-timeout", "5ms"}, exitWaitTimeout, "--scan-timeout"},
+		"count unknown": {strings.Replace(argocdPreflightAnswer(`[]`, `[]`, "success"), `"foreign_application_count":0`, `"foreign_application_count":null`, 1), []string{"--yes"}, exitBlocked, "nothing was changed"},
 		"unconfirmed":   {argocdPreflightAnswer(`[]`, `[]`, "success"), nil, exitUsage, "--yes"},
 		"wrong timeout": {argocdPreflightAnswer(`[]`, `[]`, "success"), []string{"--scan-timeout", "0s"}, exitUsage, "--scan-timeout"},
 	} {
