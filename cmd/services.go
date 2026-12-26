@@ -1393,6 +1393,7 @@ type APIClient interface {
 	DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult, error)
 	TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error)
 	GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error)
+	alertSettingsAPIClient
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
