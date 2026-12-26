@@ -555,13 +555,13 @@ func newBastionCmd(opsFn func() bastionOps, provider string, supportsResize, sup
 }
 
 func init() {
-	hetznerCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(hetznerBastionOps, "Hetzner", true, true), hetznerBastionOps))
+	hetznerCmd.AddCommand(withBastionHarden(withBastionAllowedIPs(newBastionCmd(hetznerBastionOps, "Hetzner", true, true), hetznerBastionOps), "hetzner"))
 	ovhCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ovhBastionOps, "OVH", true, true), ovhBastionOps))
-	upcloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(upcloudBastionOps, "UpCloud", true, true), upcloudBastionOps))
-	digitaloceanCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(digitaloceanBastionOps, "DigitalOcean", true, true), digitaloceanBastionOps))
-	ankraCloudCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true), ankraCloudBastionOps))
+	upcloudCmd.AddCommand(withBastionHarden(withBastionAllowedIPs(newBastionCmd(upcloudBastionOps, "UpCloud", true, true), upcloudBastionOps), "upcloud"))
+	digitaloceanCmd.AddCommand(withBastionHarden(withBastionAllowedIPs(newBastionCmd(digitaloceanBastionOps, "DigitalOcean", true, true), digitaloceanBastionOps), "digitalocean"))
+	ankraCloudCmd.AddCommand(withBastionHarden(withBastionAllowedIPs(newBastionCmd(ankraCloudBastionOps, "Ankra Cloud", true, true), ankraCloudBastionOps), "ankracloud"))
 	scalewayCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(scalewayBastionOps, "Scaleway", true, true), scalewayBastionOps))
 	proxmoxCmd.AddCommand(newBastionCmd(proxmoxBastionOps, "Proxmox VE", true, true))
 	morpheusCmd.AddCommand(newBastionCmd(morpheusBastionOps, "HPE Morpheus", true, true))
-	awsCmd.AddCommand(withBastionAllowedIPs(newBastionCmd(awsBastionOps, "AWS", true, true), awsBastionOps))
+	awsCmd.AddCommand(withBastionHarden(withBastionAllowedIPs(newBastionCmd(awsBastionOps, "AWS", true, true), awsBastionOps), "aws"))
 }
