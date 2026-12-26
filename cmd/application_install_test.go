@@ -274,6 +274,34 @@ func TestApplicationInstallSaysWhatHappenedWhenAStepFails(t *testing.T) {
 			t.Fatalf("%v %v", runError, writes)
 		}
 	})
+	for name, unanswered := range map[string]struct {
+		route string
+		says  []string
+	}{
+		"a secret":  {"POST /api/v1/org/secret-slots", []string{"may or may not have been done", "ankra secrets list", "Nothing was deployed"}},
+		"the draft": {installTestStage, []string{"may or may not have been done", "show-draft orbit", "Nothing was deployed"}},
+		"the stack": {"POST " + installTestImported + "/stacks", []string{"may or may not have been done", "ankra cluster stacks list", "ankra secrets list"}},
+	} {
+		t.Run(name+" without a readable answer is not a failure", func(t *testing.T) {
+			for _, status := range []int{http.StatusOK, http.StatusBadGateway} {
+				_, _, writes, runError := run(t, func(server *clusterParityServer) {
+					server.responses[unanswered.route], server.statuses[unanswered.route] = "", status
+				})
+				if exitCodeFor(runError) != exitError || len(writes[installTestImport]) != 0 {
+					t.Fatalf("exit %d: %v", exitCodeFor(runError), runError)
+				}
+				requirePagesText(t, runError.Error(), unanswered.says...)
+			}
+		})
+	}
+	t.Run("an import without a readable answer may have been made", func(t *testing.T) {
+		stdout, stderr, _, runError := run(t, func(server *clusterParityServer) { server.responses[installTestImport] = "" })
+		if runError != nil || strings.Contains(stderr, "was not added") {
+			t.Fatalf("%v %s", runError, stderr)
+		}
+		requirePagesText(t, stdout, "may or may not have been done")
+		requirePagesText(t, stderr, "The stack is deployed.", "ankra application list")
+	})
 	t.Run("a refused secret deploys nothing", func(t *testing.T) {
 		_, _, writes, runError := run(t, func(server *clusterParityServer) {
 			server.statuses["POST /api/v1/org/secret-slots"] = http.StatusForbidden
@@ -281,6 +309,13 @@ func TestApplicationInstallSaysWhatHappenedWhenAStepFails(t *testing.T) {
 		})
 		if runError == nil || !strings.Contains(runError.Error(), "Nothing was deployed") || len(writes[installTestStage]) != 0 {
 			t.Fatalf("%v %v", runError, writes)
+		}
+		_, _, _, runError = run(t, func(server *clusterParityServer) {
+			server.statuses["POST /api/v1/org/secret-slots"] = http.StatusConflict
+			server.responses["POST /api/v1/org/secret-slots"] = `{"detail":"The label is taken."}`
+		})
+		if runError == nil || !strings.Contains(runError.Error(), "The label is taken.") || strings.Contains(runError.Error(), "may or may not") {
+			t.Fatalf("a refusal is a known outcome: %v", runError)
 		}
 	})
 }
@@ -320,6 +355,12 @@ func TestApplicationInstallDeploysAProfile(t *testing.T) {
 		!strings.Contains(stdout, "the push to Git failed") || !strings.Contains(stderr, "Warning: The stack was saved, but the push to Git failed.") {
 		t.Fatalf("%v\n%s\n%s", warnedError, stdout, stderr)
 	}
+	deployed = ""
+	unansweredServer, unanswered := run(t, profile)
+	if exitCodeFor(unanswered) != exitError || len(installWrites(unansweredServer)[installTestImport]) != 0 {
+		t.Fatalf("exit %d: %v", exitCodeFor(unanswered), unanswered)
+	}
+	requirePagesText(t, unanswered.Error(), "may or may not have been done", "ankra cluster stacks list")
 	for name, document := range map[string]string{
 		"another publisher": strings.Replace(profile, `"northstar"`, `"impostor"`, 1),
 		"not public":        strings.Replace(profile, `"public"`, `"private"`, 1),

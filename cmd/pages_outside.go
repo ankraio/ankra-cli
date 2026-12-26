@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -50,6 +51,36 @@ func pagesOutsideError(action string, siteName string, requestError error) error
 	default:
 		return pagesError(action, siteName, requestError)
 	}
+}
+
+// pagesWriteError is pagesOutsideError for a request that changes something,
+// whose outcome can be unknown. check is the command that shows it.
+func pagesWriteError(action string, check string, siteName string, requestError error) error {
+	refusal, isRefusal := client.AsPagesError(requestError)
+	if !isRefusal || refusal.StatusCode == http.StatusInternalServerError {
+		if unconfirmed := unconfirmedWrite(action, check, requestError); unconfirmed != nil {
+			return unconfirmed
+		}
+	}
+	return pagesOutsideError(action, siteName, requestError)
+}
+
+// pagesWriteAnswer hands on the answer of a write that was accepted. An answer
+// that does not say what was done, by isRead over target, leaves the outcome
+// open.
+func pagesWriteAnswer(document json.RawMessage, action string, check string, target any, isRead func() bool) (json.RawMessage, error) {
+	decodeError := decodeDocument(document, target)
+	if decodeError == nil && !isRead() {
+		decodeError = errors.New("the answer does not say what was done")
+	}
+	if decodeError != nil {
+		return nil, unconfirmedWrite(action, check, decodeError)
+	}
+	return document, nil
+}
+
+func pagesHistoryCommandOf(siteName string) string {
+	return "ankra pages history " + siteName
 }
 
 func registerPagesPageFlags(command *cobra.Command) {
@@ -220,6 +251,11 @@ func newPagesOutsideGuestsCommand() *cobra.Command {
 			if decodeError := decodeDocument(document, &page); decodeError != nil {
 				return decodeError
 			}
+			if len(page.Guests) == 0 && stringValue(page.NextCursor) != "" {
+				_, _ = fmt.Fprintln(out, "No guest is on this part of the list.")
+				printPagesNextCursor(out, page.NextCursor)
+				return nil
+			}
 			if len(page.Guests) == 0 {
 				_, _ = fmt.Fprintln(out, "No site is shared with anyone outside your organisation.")
 				return nil
@@ -285,15 +321,26 @@ type pagesCloseOutsideAnswer struct {
 // part of the list it looked at, so a site is not closed only when each of them
 // says so.
 func closePagesOutside(command *cobra.Command, request client.PagesCloseOutsideRequest) (pagesCloseOutsideAnswer, error) {
+	const action, check = "close what is open outside", "ankra pages outside list"
 	total := pagesCloseOutsideAnswer{DryRun: request.DryRun, Closed: []pagesClosedSite{}, ClosedCanvases: []pagesClosedCanvas{}, NotClosed: []string{}}
 	for isFirst := true; ; isFirst = false {
 		document, closeError := apiClient.ClosePagesOutside(command.Context(), request)
+		if closeError != nil && request.DryRun {
+			return total, pagesOutsideError(action, "", closeError)
+		}
 		if closeError != nil {
-			return total, pagesOutsideError("close what is open outside", "", closeError)
+			return total, pagesWriteError(action, check, "", closeError)
 		}
 		var answer pagesCloseOutsideAnswer
-		if decodeError := decodeDocument(document, &answer); decodeError != nil {
-			return total, decodeError
+		decodeError := decodeDocument(document, &answer)
+		if decodeError == nil && answer.Closed == nil {
+			decodeError = errors.New("the answer does not list the sites")
+		}
+		if decodeError != nil && request.DryRun {
+			return total, fmt.Errorf("%s: reading what would be closed: %w", action, decodeError)
+		}
+		if decodeError != nil {
+			return total, unconfirmedWrite(action, check, decodeError)
 		}
 		total.Closed = append(total.Closed, answer.Closed...)
 		total.ClosedCanvases = append(total.ClosedCanvases, answer.ClosedCanvases...)
@@ -467,8 +514,11 @@ func readPagesClosing(command *cobra.Command, siteName string, auditID string) (
 			return &closing, nil
 		}
 		next := stringValue(page.NextCursor)
-		if next == "" || next == cursor {
+		if next == "" {
 			return nil, nil
+		}
+		if next == cursor {
+			return nil, errors.New("the platform answered the same place in the History twice, so the rest was not looked at")
 		}
 		cursor = next
 	}
@@ -523,11 +573,17 @@ and asks first; --yes skips the question.`,
 					return nil, confirmError
 				}
 			}
+			action, check := "reopen site "+arguments[0], pagesHistoryCommandOf(arguments[0])
 			document, reopenError := apiClient.ReopenPagesSite(command.Context(), arguments[0], auditID)
 			if reopenError != nil {
-				return nil, pagesOutsideError("reopen site "+arguments[0], arguments[0], reopenError)
+				return nil, pagesWriteError(action, check, arguments[0], reopenError)
 			}
-			return document, nil
+			var reopened struct {
+				Access struct {
+					Mode string `json:"mode"`
+				} `json:"access"`
+			}
+			return pagesWriteAnswer(document, action, check, &reopened, func() bool { return reopened.Access.Mode != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var result struct {

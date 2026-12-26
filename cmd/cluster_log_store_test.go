@@ -36,6 +36,15 @@ func TestLogStoreQuery(t *testing.T) {
 	if runError != nil || !strings.Contains(stdout, "No line matches.") || !strings.Contains(stdout, "No line from this cluster.") {
 		t.Fatalf("%v %s", runError, stdout)
 	}
+	server.responses[path] = `{"entries":[],"total_hits":7,"total_hits_relation":"gte","truncated":true}`
+	patternsPath := strings.TrimSuffix(path, "query") + "patterns"
+	server.responses[patternsPath] = `{"patterns":[],"total_hits":7,"counts_are_exact":false}`
+	for _, read := range []string{"query", "patterns"} {
+		stdout, _, runError = runClusterParityCommand(t, "cluster", "log-store", read)
+		if runError != nil || strings.Contains(stdout, "No line matches.") || !strings.Contains(stdout, "although lines match") {
+			t.Fatalf("%s: %v %s", read, runError, stdout)
+		}
+	}
 }
 
 func TestLogStoreRefusals(t *testing.T) {

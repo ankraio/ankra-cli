@@ -33,7 +33,7 @@ func newPagesHistoryCommand() *cobra.Command {
 			if decodeError := decodeDocument(document, &history); decodeError != nil {
 				return decodeError
 			}
-			if len(history.Items) == 0 {
+			if len(history.Items) == 0 && stringValue(history.NextCursor) == "" {
 				_, _ = fmt.Fprintln(out, "Nothing recorded yet.")
 				return nil
 			}
@@ -41,7 +41,9 @@ func newPagesHistoryCommand() *cobra.Command {
 			for _, item := range history.Items {
 				rows = append(rows, table.Row{pagesTimestamp(item.At), pagesPublisherName(item.Actor), pagesHistoryWhat(item)})
 			}
-			renderRoundedTable(out, table.Row{"When", "Who", "What"}, rows)
+			if len(rows) > 0 {
+				renderRoundedTable(out, table.Row{"When", "Who", "What"}, rows)
+			}
 			printPagesNextCursor(out, history.NextCursor)
 			return nil
 		},
@@ -171,11 +173,15 @@ address and asks first; --yes skips the question.`,
 				"%s will be able to open site %s until %s, and is told so by email.", ask.who(), arguments[0], until)); confirmError != nil {
 				return nil, confirmError
 			}
+			action, check := "let someone in to site "+arguments[0], pagesHistoryCommandOf(arguments[0])
 			document, letInError := apiClient.LetInPagesAsk(command.Context(), arguments[0], ask.ID, endsAt)
 			if letInError != nil {
-				return nil, pagesOutsideError("let someone in to site "+arguments[0], arguments[0], letInError)
+				return nil, pagesWriteError(action, check, arguments[0], letInError)
 			}
-			return document, nil
+			var letIn struct {
+				Grant client.PagesGrant `json:"grant"`
+			}
+			return pagesWriteAnswer(document, action, check, &letIn, func() bool { return letIn.Grant.ID != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var result struct {
@@ -258,11 +264,15 @@ command names who is turned down and asks first; --yes skips the question.`,
 				siteName, strings.Join(names, ", "), told)); confirmError != nil {
 				return nil, confirmError
 			}
+			action, check := "turn down asks for site "+siteName, pagesHistoryCommandOf(siteName)
 			document, turnDownError := apiClient.TurnDownPagesAsks(command.Context(), siteName, identifiers, !withoutEmail)
 			if turnDownError != nil {
-				return nil, pagesOutsideError("turn down asks for site "+siteName, siteName, turnDownError)
+				return nil, pagesWriteError(action, check, siteName, turnDownError)
 			}
-			return document, nil
+			var turnedDown struct {
+				Items []json.RawMessage `json:"items"`
+			}
+			return pagesWriteAnswer(document, action, check, &turnedDown, func() bool { return len(turnedDown.Items) > 0 })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var result struct {
@@ -378,11 +388,13 @@ The command says who it is about and asks first; --yes skips the question.`,
 				arguments[0], pagesGrantLabel(grant), pagesOutsideMoment(endsAt, "never"), pagesGrantEnds(grant))); confirmError != nil {
 				return nil, confirmError
 			}
+			action, check := "change the end of a grant of site "+arguments[0], pagesHistoryCommandOf(arguments[0])
 			document, changeError := apiClient.ChangePagesGrantEnd(command.Context(), arguments[0], grant.ID, endsAt)
 			if changeError != nil {
-				return nil, pagesOutsideError("change the end of a grant of site "+arguments[0], arguments[0], changeError)
+				return nil, pagesWriteError(action, check, arguments[0], changeError)
 			}
-			return document, nil
+			var changed client.PagesGrant
+			return pagesWriteAnswer(document, action, check, &changed, func() bool { return changed.ID != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var grant client.PagesGrant
@@ -411,11 +423,13 @@ func newPagesGrantsResendCommand() *cobra.Command {
 			if findError != nil {
 				return nil, findError
 			}
+			action, check := "send the share email of site "+arguments[0]+" again", pagesHistoryCommandOf(arguments[0])
 			document, resendError := apiClient.ResendPagesShareEmail(command.Context(), arguments[0], grant.ID)
 			if resendError != nil {
-				return nil, pagesOutsideError("send the share email of site "+arguments[0]+" again", arguments[0], resendError)
+				return nil, pagesWriteError(action, check, arguments[0], resendError)
 			}
-			return document, nil
+			var email client.PagesShareEmail
+			return pagesWriteAnswer(document, action, check, &email, func() bool { return email.Outcome != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var email client.PagesShareEmail
@@ -443,11 +457,13 @@ the site as before; you answer for it from now on.
 			if findError != nil {
 				return nil, findError
 			}
+			action, check := "take over a grant of site "+arguments[0], pagesHistoryCommandOf(arguments[0])
 			document, takeOverError := apiClient.TakeOverPagesGrant(command.Context(), arguments[0], grant.ID)
 			if takeOverError != nil {
-				return nil, pagesOutsideError("take over a grant of site "+arguments[0], arguments[0], takeOverError)
+				return nil, pagesWriteError(action, check, arguments[0], takeOverError)
 			}
-			return document, nil
+			var takenOver client.PagesGrant
+			return pagesWriteAnswer(document, action, check, &takenOver, func() bool { return takenOver.ID != "" })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var grant client.PagesGrant
@@ -492,11 +508,15 @@ The command asks first; --yes skips the question.`,
 				"%s will be signed out of site %s and needs a new code to open it again.", who, arguments[0])); confirmError != nil {
 				return nil, confirmError
 			}
+			action, check := "sign guests out of site "+arguments[0], pagesHistoryCommandOf(arguments[0])
 			document, endError := apiClient.EndPagesGuestSessions(command.Context(), arguments[0], grantID)
 			if endError != nil {
-				return nil, pagesOutsideError("sign guests out of site "+arguments[0], arguments[0], endError)
+				return nil, pagesWriteError(action, check, arguments[0], endError)
 			}
-			return document, nil
+			var signedOut struct {
+				Ended *int64 `json:"ended"`
+			}
+			return pagesWriteAnswer(document, action, check, &signedOut, func() bool { return signedOut.Ended != nil })
 		},
 		human: func(out io.Writer, document json.RawMessage) error {
 			var result struct {

@@ -203,6 +203,11 @@ func (plan deployFilePlan) stackVariables() map[string]string {
 	return variables
 }
 
+// stacksCheckCommand shows whether the stack was deployed.
+func (plan deployFilePlan) stacksCheckCommand() string {
+	return "ankra cluster stacks list --cluster " + plan.cluster.Name
+}
+
 func (plan deployFilePlan) isAwaited(name string) bool {
 	return slices.ContainsFunc(plan.awaitedSecrets, func(input deployFileInput) bool { return input.name == name })
 }
@@ -566,7 +571,13 @@ func storeDeployFileSecrets(command *cobra.Command, plan deployFilePlan) (map[st
 			if len(stored) > 0 {
 				already = " These were stored before that, see 'ankra secrets list': " + strings.Join(stored, ", ") + "."
 			}
-			return nil, stored, fmt.Errorf("storing the secret %s: %w. Nothing was deployed.%s", input.name, createError, already)
+			failure := fmt.Errorf("storing the secret %s: %w", input.name, createError)
+			if !client.IsSecretSlotRefused(createError) {
+				if unconfirmed := unconfirmedWrite("storing the secret "+input.name, "ankra secrets list", createError); unconfirmed != nil {
+					failure = unconfirmed
+				}
+			}
+			return nil, stored, fmt.Errorf("%w. Nothing was deployed.%s", failure, already)
 		}
 		stored = append(stored, request.Label)
 		references[input.name] = secretSlotSentinel(slot)
@@ -589,6 +600,9 @@ func deployFileStack(command *cobra.Command, plan deployFilePlan, references map
 			ManifestBase64: base64.StdEncoding.EncodeToString([]byte(text))})
 	}
 	staged, stageError := apiClient.CreateStackDrafts(command.Context(), plan.cluster.ID, []client.Stack{stack}, false)
+	if unconfirmed := unconfirmedWrite("preparing the stack", "ankra cluster stacks show-draft "+plan.stackName+" --cluster "+plan.cluster.Name, stageError); unconfirmed != nil {
+		return fmt.Errorf("%w. Nothing was deployed", unconfirmed)
+	}
 	if stageError != nil {
 		return fmt.Errorf("preparing the stack: %w", stageError)
 	}
@@ -614,6 +628,9 @@ func deployFileStack(command *cobra.Command, plan deployFilePlan, references map
 			install.OperationID = &unpushed.OperationID
 		}
 		return nil
+	}
+	if unconfirmed := unconfirmedWrite("deploying the stack", plan.stacksCheckCommand(), deployError); unconfirmed != nil {
+		return unconfirmed
 	}
 	if deployError != nil {
 		return deployFileDraftKept(plan.stackName, deployError)
@@ -662,6 +679,9 @@ func deployFileProfile(command *cobra.Command, plan deployFilePlan, references m
 	}
 	result, deployError := apiClient.InstantiateStackProfile(command.Context(), plan.cluster.ID, client.InstantiateStackProfileRequest{
 		ProfileID: reference.ID, Version: &reference.Version, NewStackName: plan.stackName, Parameters: bindings, Deploy: true})
+	if unconfirmed := unconfirmedWrite("deploying the stack profile", plan.stacksCheckCommand(), deployError); unconfirmed != nil {
+		return unconfirmed
+	}
 	if deployError != nil {
 		return fmt.Errorf("deploying the stack profile: %w", deployError)
 	}
@@ -690,6 +710,11 @@ func recordDeployFileInstall(command *cobra.Command, fetched *deployfile.Fetched
 		ClusterID: install.ClusterID, StackName: install.StackName, CommitSHA: install.CommitSHA,
 		Repository: client.DeployFileImportRepository{Host: "github.com", Owner: fetched.Repository.Owner, Name: fetched.Repository.Name},
 		DeployFile: client.DeployFileImportFile{Name: fetched.File.Metadata.Name, Description: optional(fetched.File.Metadata.Description), URLTemplate: optional(fetched.File.Spec.URL)}})
+	if unconfirmed := unconfirmedWrite("adding it to Applications", "ankra application list", importError); unconfirmed != nil {
+		install.ApplicationError = unconfirmed.Error()
+		_, _ = fmt.Fprintf(command.ErrOrStderr(), "The stack is deployed. %s\n", unconfirmed)
+		return
+	}
 	if importError != nil {
 		install.ApplicationError = importError.Error()
 		_, _ = fmt.Fprintf(command.ErrOrStderr(), "The stack is deployed, but it was not added to Applications: %s\n", importError)

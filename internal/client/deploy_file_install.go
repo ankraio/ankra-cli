@@ -43,6 +43,14 @@ func (c *Client) GetStackProfileDocument(ctx context.Context, profileID string) 
 	return c.requestDocument(ctx, http.MethodGet, "/api/v1/org/stack-profiles/"+neturl.PathEscape(profileID), nil)
 }
 
+// IsSecretSlotRefused reports that the platform refused to store a secret, so
+// nothing was stored. A server error or an answer that never came is not one.
+func IsSecretSlotRefused(requestError error) bool {
+	var refusal *orgRouteRefusal
+	return errors.Is(requestError, ErrSecretSlotNotFound) ||
+		(errors.As(requestError, &refusal) && refusal.StatusCode != http.StatusInternalServerError)
+}
+
 // UnpushedWrite is a stack write the platform saved and started deploying
 // while its commit to the GitOps repository did not go through. IsDeferred
 // says the platform commits it by itself later.

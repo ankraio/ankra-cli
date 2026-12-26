@@ -217,7 +217,11 @@ the --exclude flags.`,
 			for _, entry := range answer.Entries {
 				_, _ = fmt.Fprintf(out, "%s %s %s\n", entry.Timestamp.UTC().Format(time.RFC3339), logStoreWriter(entry.Labels), entry.Line)
 			}
-			if len(answer.Entries) == 0 {
+			switch {
+			case len(answer.Entries) > 0:
+			case answer.TotalHits > 0 || answer.Truncated || stringValue(answer.NextCursor) != "":
+				_, _ = fmt.Fprintln(out, "This read answered no line, although lines match.")
+			default:
 				_, _ = fmt.Fprintln(out, "No line matches.")
 			}
 			atLeast := ""
@@ -394,9 +398,12 @@ counts are then of the newest lines only.
 			if decodeError := decodeDocument(document, &answer); decodeError != nil {
 				return decodeError
 			}
-			if len(answer.Patterns) == 0 {
+			switch {
+			case len(answer.Patterns) == 0 && answer.TotalHits > 0:
+				_, _ = fmt.Fprintln(out, "This read grouped no line, although lines match.")
+			case len(answer.Patterns) == 0:
 				_, _ = fmt.Fprintln(out, "No line matches.")
-			} else {
+			default:
 				rows := make([]table.Row, 0, len(answer.Patterns))
 				for _, pattern := range answer.Patterns {
 					rows = append(rows, table.Row{pattern.Count, pattern.Level, orDash(strings.Trim(pattern.Namespace+"/"+pattern.Container, "/")),

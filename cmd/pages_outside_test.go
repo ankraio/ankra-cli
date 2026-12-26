@@ -108,6 +108,11 @@ func TestPagesOutsideGuests(t *testing.T) {
 	server.responses["GET "+pagesOutsideTestAPI+"/guests"] = `{"guests":[],"next_cursor":null}`
 	stdout, _, _ = runPagesOutside(t, "", false, "outside", "guests")
 	requirePagesText(t, stdout, "No site is shared")
+	server.responses["GET "+pagesOutsideTestAPI+"/guests"] = `{"guests":[],"next_cursor":"more"}`
+	stdout, _, _ = runPagesOutside(t, "", false, "outside", "guests")
+	if strings.Contains(stdout, "No site is shared") || !strings.Contains(stdout, "--cursor more") {
+		t.Fatalf("an empty page with a next one read as the end: %s", stdout)
+	}
 }
 
 func TestPagesOutsideCloseNeedsATargetAndAnswersForIt(t *testing.T) {
@@ -275,6 +280,15 @@ func TestPagesHistory(t *testing.T) {
 	server.responses[path] = `{"items":[],"next_cursor":null}`
 	stdout, _, _ = runPagesOutside(t, "", false, "history", "handbook")
 	requirePagesText(t, stdout, "Nothing recorded yet")
+	server.responses[path] = `{"items":[],"next_cursor":"older"}`
+	stdout, _, _ = runPagesOutside(t, "", false, "history", "handbook")
+	if strings.Contains(stdout, "Nothing") || !strings.Contains(stdout, "--cursor older") {
+		t.Fatalf("an empty page with a next one read as the end: %s", stdout)
+	}
+	_, _, runError = runPagesOutside(t, "", false, "outside", "reopen", "handbook", pagesOutsideTestID)
+	if runError == nil || exitCodeFor(runError) == exitNotFound || !strings.Contains(runError.Error(), "was not looked at") {
+		t.Fatalf("a History read in part said there is no such closing: %v", runError)
+	}
 }
 
 const pagesOutsideTestSharing = `{"grants":[{"id":"` + pagesOutsideTestID + `","kind":"guest","email":"ada@example.com"},{"id":"1b7c4d15-5f6a-4b8c-9d0e-1f2a3b4c5d6e","kind":"role","role":"viewer"}],
@@ -334,6 +348,65 @@ func TestPagesAsks(t *testing.T) {
 	stdout, _, runError = runPagesOutside(t, "", false, "asks", "turn-down", "handbook", "--all")
 	if runError != nil || !strings.Contains(stdout, "Nobody waits") {
 		t.Fatalf("%v %s", runError, stdout)
+	}
+}
+
+func TestPagesWritesWithoutAReadableAnswerAreNotFailures(t *testing.T) {
+	grant, closePath := pagesOutsideTestSite+"/grants/"+pagesOutsideTestID, "POST "+pagesOutsideTestAPI+"/close"
+	for _, testCase := range []struct {
+		route     string
+		arguments []string
+		check     string
+	}{
+		{"POST " + pagesOutsideTestSite + "/reopen", []string{"outside", "reopen", "handbook", pagesOutsideTestID, "--yes"}, "ankra pages history handbook"},
+		{"POST " + pagesOutsideTestSite + "/asks/ask-1/let-in", []string{"asks", "let-in", "handbook", "ask-1", "--yes"}, "ankra pages history handbook"},
+		{"POST " + pagesOutsideTestSite + "/asks/turn-down", []string{"asks", "turn-down", "handbook", "ask-1", "--yes"}, "ankra pages history handbook"},
+		{"PATCH " + grant, []string{"grants", "set-end", "handbook", pagesOutsideTestID, "--never", "--yes"}, "ankra pages history handbook"},
+		{"POST " + grant + "/resend", []string{"grants", "resend", "handbook", pagesOutsideTestID}, "ankra pages history handbook"},
+		{"POST " + grant + "/take-over", []string{"grants", "take-over", "handbook", pagesOutsideTestID}, "ankra pages history handbook"},
+		{"POST " + pagesOutsideTestSite + "/sessions/end", []string{"end-sessions", "handbook", "--all", "--yes"}, "ankra pages history handbook"},
+	} {
+		server := newClusterParityServer(t, map[string]string{"GET " + pagesOutsideTestSite + "/sharing": pagesOutsideTestSharing,
+			"GET /api/v1/org/pages/share-candidates": `{"members":[],"roles":[],"projects":[]}`})
+		for _, answer := range []string{"", `{}`, `[]`, `{"detail":{"code":"pages_internal","message":"It broke."}}`} {
+			server.responses[testCase.route] = answer
+			if strings.Contains(answer, "detail") {
+				server.statuses[testCase.route] = http.StatusInternalServerError
+			}
+			stdout, _, runError := runPagesOutside(t, "", false, testCase.arguments...)
+			requirePagesExit(t, runError, exitError)
+			requirePagesText(t, runError.Error(), "may or may not have been done", testCase.check)
+			if stdout != "" {
+				t.Fatalf("%v printed a result: %s", testCase.arguments, stdout)
+			}
+		}
+	}
+
+	for _, answer := range []string{"", `{}`} {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			var body struct {
+				DryRun bool `json:"dry_run"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			if body.DryRun {
+				_, _ = writer.Write([]byte(`{"dry_run":true,"closed":[{"site":"handbook"}],"closed_canvases":[],"not_closed":[],"next_cursor":null}`))
+				return
+			}
+			_, _ = writer.Write([]byte(answer))
+		}))
+		t.Cleanup(server.Close)
+		setMockClient(t, client.New("test-token", server.URL))
+		stdout, _, runError := runPagesOutside(t, "", false, "outside", "close", "handbook", "--yes")
+		requirePagesExit(t, runError, exitError)
+		requirePagesText(t, runError.Error(), "may or may not have been done", "ankra pages outside list")
+		if stdout != "" {
+			t.Fatalf("close printed a result: %s", stdout)
+		}
+	}
+	newClusterParityServer(t, map[string]string{closePath: `{}`})
+	stdout, _, runError := runPagesOutside(t, "", false, "outside", "close", "--all", "--dry-run")
+	if runError == nil || strings.Contains(stdout, "Nothing to close") || strings.Contains(runError.Error(), "may or may not") {
+		t.Fatalf("a preview that could not be read: %v %s", runError, stdout)
 	}
 }
 
