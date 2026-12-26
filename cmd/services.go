@@ -319,6 +319,8 @@ type APIClient interface {
 
 	operationParityAPIClient
 	pagesOutsideAPIClient
+	logStoreAPIClient
+	deployFileInstallAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error

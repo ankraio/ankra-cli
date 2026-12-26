@@ -803,6 +803,22 @@ func (m mockClientAdapter) ConvertCIConfiguration(a0 context.Context, a1 client.
 	}
 	return baseMock{}.ConvertCIConfiguration(a0, a1)
 }
+func (m mockClientAdapter) CountClusterLogStoreFields(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CountClusterLogStoreFields(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.CountClusterLogStoreFields(a0, a1, a2)
+	}
+	return baseMock{}.CountClusterLogStoreFields(a0, a1, a2)
+}
+func (m mockClientAdapter) CountClusterLogStoreVolume(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		CountClusterLogStoreVolume(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.CountClusterLogStoreVolume(a0, a1, a2)
+	}
+	return baseMock{}.CountClusterLogStoreVolume(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error) {
 	if target, ok := m.target.(interface {
 		CreateAIEndpoint(a0 string, a1 string, a2 string) (*client.AIEndpoint, error)
@@ -5389,6 +5405,14 @@ func (m mockClientAdapter) GetStackProfileDemoLogs(a0 context.Context, a1 string
 	}
 	return baseMock{}.GetStackProfileDemoLogs(a0, a1, a2)
 }
+func (m mockClientAdapter) GetStackProfileDocument(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetStackProfileDocument(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetStackProfileDocument(a0, a1)
+	}
+	return baseMock{}.GetStackProfileDocument(a0, a1)
+}
 func (m mockClientAdapter) GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error) {
 	if target, ok := m.target.(interface {
 		GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
@@ -5732,6 +5756,14 @@ func (m mockClientAdapter) ImportClaudeDesignApplication(a0 context.Context, a1 
 		return target.ImportClaudeDesignApplication(a0, a1)
 	}
 	return baseMock{}.ImportClaudeDesignApplication(a0, a1)
+}
+func (m mockClientAdapter) ImportDeployFileInstall(a0 context.Context, a1 client.DeployFileImportRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ImportDeployFileInstall(a0 context.Context, a1 client.DeployFileImportRequest) (json.RawMessage, error)
+	}); ok {
+		return target.ImportDeployFileInstall(a0, a1)
+	}
+	return baseMock{}.ImportDeployFileInstall(a0, a1)
 }
 func (m mockClientAdapter) ImportGithubApplications(a0 context.Context, a1 client.ImportGithubRequest) (*client.GithubImportResponse, error) {
 	if target, ok := m.target.(interface {
@@ -8505,6 +8537,14 @@ func (m mockClientAdapter) QuarantinePipelineTest(a0 context.Context, a1 client.
 	}
 	return baseMock{}.QuarantinePipelineTest(a0, a1, a2)
 }
+func (m mockClientAdapter) QueryClusterLogStore(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		QueryClusterLogStore(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.QueryClusterLogStore(a0, a1, a2)
+	}
+	return baseMock{}.QueryClusterLogStore(a0, a1, a2)
+}
 func (m mockClientAdapter) QueryPrometheusInstant(a0 string, a1 string, a2 int) (*client.PrometheusQueryResult, error) {
 	if target, ok := m.target.(interface {
 		QueryPrometheusInstant(a0 string, a1 string, a2 int) (*client.PrometheusQueryResult, error)
@@ -8520,6 +8560,14 @@ func (m mockClientAdapter) QueryPrometheusRange(a0 string, a1 client.PrometheusR
 		return target.QueryPrometheusRange(a0, a1)
 	}
 	return baseMock{}.QueryPrometheusRange(a0, a1)
+}
+func (m mockClientAdapter) ReadClusterLogStorePatterns(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ReadClusterLogStorePatterns(a0 context.Context, a1 string, a2 client.LogStoreRequest) (json.RawMessage, error)
+	}); ok {
+		return target.ReadClusterLogStorePatterns(a0, a1, a2)
+	}
+	return baseMock{}.ReadClusterLogStorePatterns(a0, a1, a2)
 }
 func (m mockClientAdapter) ReadClusterNode(a0 context.Context, a1 string, a2 string) (*client.ClusterNodeResult, error) {
 	if target, ok := m.target.(interface {
