@@ -8,9 +8,14 @@ import (
 	"ankra/internal/client"
 )
 
-func (mock *applicationAddMock) ListGitLabCredentials() ([]client.Credential, error) {
-	mock.listedProviders = append(mock.listedProviders, "gitlab-instance")
-	return mock.credentials, nil
+func TestApplicationGitLabListingWithoutInstance(t *testing.T) {
+	mock := newApplicationAddMock()
+	mock.credentials = []client.Credential{{Provider: "gitlab", Name: "legacy"}}
+	withApplicationAPIClient(t, mock)
+	_, err := applicationCredentials(&localApplicationRepository{Provider: repositoryProviderGitLab, GitLabInstance: "gitlab.com"})
+	if err == nil || !strings.Contains(err.Error(), "no GitLab credential") || strings.Join(mock.listedProviders, ",") != "gitlab" {
+		t.Fatalf("providers=%v err=%v", mock.listedProviders, err)
+	}
 }
 
 func TestApplicationAddGitLab(t *testing.T) {

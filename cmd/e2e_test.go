@@ -1880,10 +1880,6 @@ func (m baseMock) ListOrganisationUsers(orgID string) ([]client.OrganisationUser
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) ListGitLabCredentials() ([]client.Credential, error) {
-	return nil, errors.New("not implemented")
-}
-
 func (m baseMock) ListCredentials(provider *string) ([]client.Credential, error) {
 	return nil, errors.New("not implemented")
 }

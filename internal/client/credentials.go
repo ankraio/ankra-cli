@@ -151,24 +151,6 @@ type CredentialRepositoryCoverage struct {
 	UnverifiedRepositories         []string                    `json:"unverified_repositories"`
 }
 
-// ListGitLabCredentials uses the instance-aware listing. The generic list
-// does not identify which GitLab hosts a project with a given path.
-func (c *Client) ListGitLabCredentials() ([]Credential, error) {
-	var rows []struct {
-		Credential
-		InstanceURL *string `json:"instance_url"`
-	}
-	if err := c.getJSON(c.BaseURL+"/api/v1/org/gitlab/gitops/credentials", &rows); err != nil {
-		return nil, err
-	}
-	credentials := make([]Credential, 0, len(rows))
-	for _, row := range rows {
-		row.GitLabURL = row.InstanceURL
-		credentials = append(credentials, row.Credential)
-	}
-	return credentials, nil
-}
-
 func (c *Client) ListCredentials(provider *string) ([]Credential, error) {
 	url := c.BaseURL + "/api/v1/org/credentials"
 	if provider != nil && *provider != "" {

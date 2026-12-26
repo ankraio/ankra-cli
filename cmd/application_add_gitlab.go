@@ -35,14 +35,13 @@ func parseGitLabApplicationRemote(raw string) (repositoryRemote, error) {
 }
 
 func applicationCredentials(repo *localApplicationRepository) ([]client.Credential, error) {
-	if repo.Provider != repositoryProviderGitLab {
-		provider := applicationRepositoryHostFor(repo.Provider).provider
-		return apiClient.ListCredentials(&provider)
+	provider := applicationRepositoryHostFor(repo.Provider).provider
+	credentials, err := apiClient.ListCredentials(&provider)
+	if err != nil || repo.Provider != repositoryProviderGitLab {
+		return credentials, err
 	}
-	credentials, err := apiClient.ListGitLabCredentials()
-	if err != nil {
-		return nil, err
-	}
+	// Older servers omit gitlab_url. Fail closed rather than requesting
+	// credential details (which require permission to reveal secrets).
 	var matches []client.Credential
 	var namespace string
 	for _, credential := range credentials {
