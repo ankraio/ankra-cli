@@ -45,10 +45,10 @@ const shipBlockingFindingLimit = 5
 // appear before stopping without one. A var so the tests can shorten it.
 var shipSetupRunAppearGrace = time.Minute
 
-// shipSetupPullRequestPath matches the path of a GitHub pull request URL. A
-// GitLab or Bitbucket URL does not match, and ship then stops without
-// following a run rather than following the wrong one.
+// GitLab project paths can include subgroups. Only extract the project-local
+// number: run lookups go to Ankra scoped to the application, never to this URL.
 var shipSetupPullRequestPath = regexp.MustCompile(`^/[^/]+/[^/]+/pull/(\d+)/?$`)
+var shipSetupMergeRequestPath = regexp.MustCompile(`^/(?:[^/]+/){2,}-/merge_requests/(\d+)/?$`)
 
 // shipSetupPullRequestRun is the pull request run a stop reports.
 type shipSetupPullRequestRun struct {
@@ -84,13 +84,16 @@ type shipSetupPullRequestStop struct {
 
 func (stop *shipSetupPullRequestStop) Error() string { return stop.message }
 
-// shipSetupPullRequestNumber answers the pull request number in a GitHub URL.
+// shipSetupPullRequestNumber reads a GitHub PR number or GitLab MR IID.
 func shipSetupPullRequestNumber(pullRequestURL string) (int64, bool) {
 	parsed, parseError := url.Parse(strings.TrimSpace(pullRequestURL))
 	if parseError != nil {
 		return 0, false
 	}
 	match := shipSetupPullRequestPath.FindStringSubmatch(parsed.Path)
+	if match == nil && parsed.Hostname() != "" && (parsed.Scheme == "https" || parsed.Scheme == "http") {
+		match = shipSetupMergeRequestPath.FindStringSubmatch(parsed.EscapedPath())
+	}
 	if match == nil {
 		return 0, false
 	}
@@ -133,7 +136,7 @@ func findShipSetupPullRequestRun(waitContext context.Context, selector client.Pi
 // branch's own run built nothing.
 func followSetupPullRequest(waitContext context.Context, progress io.Writer, application shipApplicationView,
 	pullRequestURL string, notRun string) error {
-	pullRequestNumber, isGitHub := shipSetupPullRequestNumber(pullRequestURL)
+	pullRequestNumber, recognized := shipSetupPullRequestNumber(pullRequestURL)
 	_, _ = fmt.Fprintf(progress, "Waiting for the setup pull request: %s\n", pullRequestURL)
 	selector := client.PipelineSelector{ApplicationID: application.ID}
 	waiting := func(run *shipSetupPullRequestRun, sentence string) error {
@@ -145,7 +148,7 @@ func followSetupPullRequest(waitContext context.Context, progress io.Writer, app
 			run:            run,
 		})
 	}
-	if !isGitHub {
+	if !recognized {
 		return waiting(nil, "Ship cannot follow this pull request's run")
 	}
 
