@@ -272,72 +272,83 @@ func readArgocdPreflight(command *cobra.Command, cluster client.ClusterListItem)
 	return preflight, nil
 }
 
-// scanAndReadArgocdPreflight starts a scan and answers the preflight once
-// that scan has settled. A scan someone else started is waited for instead of
-// starting a second one, which the platform refuses with 409.
+// scanAndReadArgocdPreflight runs a scan of its own and answers the preflight
+// once that scan has settled. While someone else's scan runs the platform
+// refuses a second one with 409, so the start is tried again until it is
+// taken: an answer about another scan could be older than this command.
 func scanAndReadArgocdPreflight(command *cobra.Command, cluster client.ClusterListItem, scanTimeout time.Duration) (*client.ArgocdPreflight, error) {
-	scanExecutionID, startError := startArgocdScanOrJoin(command, cluster)
-	if startError != nil {
-		return nil, startError
-	}
 	parent := command.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
 	waitContext, cancelWait := context.WithTimeout(parent, scanTimeout)
 	defer cancelWait()
+	waitForNextRead := func() error {
+		select {
+		case <-waitContext.Done():
+			if parent.Err() != nil {
+				return parent.Err()
+			}
+			return withExitCode(exitWaitTimeout, fmt.Errorf(
+				"the scan of cluster '%s' did not finish within %s; nothing was changed. Try again, or raise --scan-timeout", cluster.Name, scanTimeout))
+		case <-time.After(argocdScanPollInterval):
+			return nil
+		}
+	}
+
+	scan, startError := startArgocdScanWhenFree(command, cluster, waitForNextRead)
+	if startError != nil {
+		return nil, startError
+	}
 	for {
 		preflight, readError := readArgocdPreflight(command, cluster)
 		if readError != nil {
 			return nil, readError
 		}
-		isSettled, settleError := argocdScanSettled(preflight, scanExecutionID)
+		isSettled, settleError := argocdScanSettled(preflight, scan.ExecutionID)
 		if settleError != nil {
 			return nil, settleError
 		}
 		if isSettled {
 			return preflight, nil
 		}
-		select {
-		case <-waitContext.Done():
-			if parent.Err() != nil {
-				return nil, parent.Err()
-			}
-			return nil, withExitCode(exitWaitTimeout, fmt.Errorf(
-				"the scan of cluster '%s' did not finish within %s; nothing was changed. Try again, or raise --scan-timeout", cluster.Name, scanTimeout))
-		case <-time.After(argocdScanPollInterval):
+		if waitError := waitForNextRead(); waitError != nil {
+			return nil, waitError
 		}
 	}
 }
 
-const (
-	argocdScanNotNeeded = ""
-	argocdScanJoined    = "running"
-)
-
-func startArgocdScanOrJoin(command *cobra.Command, cluster client.ClusterListItem) (string, error) {
-	ctx, cancel := hostedLogsContext(command)
-	defer cancel()
-	scan, scanError := apiClient.StartArgocdScan(ctx, cluster.ID)
-	if scanError == nil {
-		return scan.ExecutionID, nil
+func startArgocdScanWhenFree(command *cobra.Command, cluster client.ClusterListItem, waitForNextTry func() error) (*client.ArgocdScan, error) {
+	for {
+		scan, scanError := startArgocdScan(command, cluster)
+		if scanError == nil {
+			return scan, nil
+		}
+		var unexpected *client.UnexpectedResponseError
+		if !errors.As(scanError, &unexpected) || unexpected.StatusCode != http.StatusConflict {
+			return nil, clusterSettingRouteError("scanning for ArgoCD applications", cluster, scanError)
+		}
+		if waitError := waitForNextTry(); waitError != nil {
+			return nil, waitError
+		}
 	}
-	var unexpected *client.UnexpectedResponseError
-	if errors.As(scanError, &unexpected) && unexpected.StatusCode == http.StatusConflict {
-		return argocdScanJoined, nil
-	}
-	return argocdScanNotNeeded, clusterSettingRouteError("scanning for ArgoCD applications", cluster, scanError)
 }
 
+func startArgocdScan(command *cobra.Command, cluster client.ClusterListItem) (*client.ArgocdScan, error) {
+	ctx, cancel := hostedLogsContext(command)
+	defer cancel()
+	return apiClient.StartArgocdScan(ctx, cluster.ID)
+}
+
+// argocdScanSettled reports whether the preflight carries the result of the
+// scan with this execution id. An empty id is a sandbox cluster, whose scan is
+// recorded in the start request itself.
 func argocdScanSettled(preflight *client.ArgocdPreflight, scanExecutionID string) (bool, error) {
-	if scanExecutionID == argocdScanNotNeeded {
+	if scanExecutionID == "" {
 		return true, nil
 	}
 	execution := preflight.LastScanExecution
-	if execution == nil || (scanExecutionID != argocdScanJoined && execution.ExecutionID != scanExecutionID) {
-		return false, nil
-	}
-	if !isTerminalExecutionStatus(execution.Status) {
+	if execution == nil || execution.ExecutionID != scanExecutionID || !isTerminalExecutionStatus(execution.Status) {
 		return false, nil
 	}
 	if execution.Status == "success" {

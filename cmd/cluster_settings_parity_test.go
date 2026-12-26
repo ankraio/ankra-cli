@@ -187,14 +187,49 @@ func TestArgocdDecommissionDeclinedSendsNothing(t *testing.T) {
 	}
 }
 
-func TestArgocdDecommissionJoinsARunningScanAndReportsTheRefusal(t *testing.T) {
+func TestArgocdDecommissionNeverTrustsAnotherScan(t *testing.T) {
 	fastArgocdScanPolling(t)
 	recorder := newClusterParityServer(t, map[string]string{
-		"POST " + argocdScanPath:         `{"detail":"A scan is already running"}`,
+		"POST " + argocdScanPath:     `{"detail":"A scan is already running"}`,
+		"GET " + argocdPreflightPath: argocdPreflightAnswer(`[]`, `[]`, "success"),
+	})
+	recorder.statuses["POST "+argocdScanPath] = http.StatusConflict
+	_, _, runError := runClusterParityCommand(t, "cluster", "argocd", "decommission", "--yes", "--scan-timeout", "20ms")
+	requireExitCode(t, runError, exitWaitTimeout)
+	starts := 0
+	for _, request := range recorder.seen() {
+		if request.path != argocdScanPath {
+			t.Fatalf("an earlier scan's result must not be read as this one's: %+v", request)
+		}
+		starts++
+	}
+	if starts < 2 {
+		t.Fatalf("a busy scan must be tried again, got %d tries", starts)
+	}
+}
+
+func TestArgocdDecommissionWaitsForItsOwnScan(t *testing.T) {
+	fastArgocdScanPolling(t)
+	recorder := newClusterParityServer(t, map[string]string{
+		"POST " + argocdScanPath:     `{"execution_id":"scan-2","step_id":"s1"}`,
+		"GET " + argocdPreflightPath: argocdPreflightAnswer(`[]`, `[]`, "success"),
+	})
+	_, _, runError := runClusterParityCommand(t, "cluster", "argocd", "decommission", "--yes", "--scan-timeout", "20ms")
+	requireExitCode(t, runError, exitWaitTimeout)
+	for _, request := range recorder.seen() {
+		if request.path == argocdDecommissionPath {
+			t.Fatal("the move must not start on the result of scan-1 while scan-2 has none")
+		}
+	}
+}
+
+func TestArgocdDecommissionReportsThePlatformsRefusal(t *testing.T) {
+	fastArgocdScanPolling(t)
+	recorder := newClusterParityServer(t, map[string]string{
+		"POST " + argocdScanPath:         `{"execution_id":"scan-1","step_id":"s1"}`,
 		"GET " + argocdPreflightPath:     argocdPreflightAnswer(`[]`, `["w"]`, "success"),
 		"POST " + argocdDecommissionPath: `{"detail":{"message":"Preflight blocked","blockers":[{"kind":"addon","message":"grafana is being deployed","addon_resource_id":null}]}}`,
 	})
-	recorder.statuses["POST "+argocdScanPath] = http.StatusConflict
 	recorder.statuses["POST "+argocdDecommissionPath] = http.StatusBadRequest
 	_, _, runError := runClusterParityCommand(t, "cluster", "argocd", "decommission", "--yes", "--allow-warnings")
 	requireExitCode(t, runError, exitBlocked)
