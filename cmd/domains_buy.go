@@ -19,7 +19,8 @@ func newDomainsBuyCommand() *cobra.Command {
 		use:   "buy <domain>",
 		short: "Buy a domain with your organisation's money",
 		long: `Buy a domain for your organisation. It is charged now, for all the years, and a
-registration cannot be undone.
+registration cannot be undone. The domain renews automatically: a year at a time,
+at the renewal price the command shows, charged 30 days before it expires.
 
 The command shows the price first and asks you to type the domain and then the
 price. Without a terminal, pass both: --confirm-domain and --confirm-price, as
@@ -55,9 +56,7 @@ asked for it with the input hidden, or pipe it with
 			if decodeError := decodeDocument(document, &answer); decodeError != nil {
 				return decodeError
 			}
-			_, _ = fmt.Fprintf(out, "Bought %s.\n", answer.Purchase.Name)
-			printPurchasedDomain(out, answer.Purchase)
-			_, _ = fmt.Fprintln(out, "'ankra domains list' shows how the registration goes.")
+			printDomainPurchaseOutcome(out, answer.Purchase)
 			return nil
 		},
 	})
@@ -70,6 +69,21 @@ asked for it with the input hidden, or pipe it with
 	flags.String("confirm-domain", "", "The domain you are buying, instead of typing it when asked")
 	flags.String("confirm-price", "", "The whole price you agree to, such as \"12.00 EUR\", instead of typing it when asked")
 	return command
+}
+
+// printDomainPurchaseOutcome says "Bought" only for a domain the platform
+// reports as registered. Any other answer is a request the platform took.
+func printDomainPurchaseOutcome(out io.Writer, purchase purchasedDomain) {
+	switch stringValue(purchase.Status) {
+	case "active":
+		_, _ = fmt.Fprintf(out, "Bought %s.\n", purchase.Name)
+	case "failed":
+		_, _ = fmt.Fprintf(out, "%s was not registered.\n", purchase.Name)
+	default:
+		_, _ = fmt.Fprintf(out, "The purchase of %s was accepted. It is not registered yet.\n", purchase.Name)
+	}
+	printPurchasedDomain(out, purchase)
+	_, _ = fmt.Fprintln(out, "'ankra domains list' shows how the registration goes.")
 }
 
 func buyDomain(command *cobra.Command, arguments []string) (json.RawMessage, error) {
@@ -233,9 +247,16 @@ func readIdentificationNumber(command *cobra.Command, offer domainOffer, registr
 	return nil
 }
 
+func domainRenewalText(offer domainOffer) string {
+	if offer.RenewalCents == nil || offer.Currency == "" {
+		return "automatic, every year; the platform gave no renewal price"
+	}
+	return fmt.Sprintf("automatic, every year, at %s a year, charged 30 days before it expires", domainMoney(*offer.RenewalCents, offer.Currency))
+}
+
 func printDomainPurchase(out io.Writer, offer domainOffer, years int, totalCents int64, registrant client.DomainRegistrant, useAsAnkraDomain bool) {
-	_, _ = fmt.Fprintf(out, "Domain:      %s\nYears:       %d\nPrice:       %s, charged to your organisation now\nRenewal:     %s a year\nRegistrant:  %s <%s>\n",
-		offer.Name, years, domainMoney(totalCents, offer.Currency), optionalDomainMoney(offer.RenewalCents, offer.Currency), registrant.Name, registrant.Email)
+	_, _ = fmt.Fprintf(out, "Domain:      %s\nYears:       %d\nPrice:       %s, charged to your organisation now\nRenewal:     %s\nRegistrant:  %s <%s>\n",
+		offer.Name, years, domainMoney(totalCents, offer.Currency), domainRenewalText(offer), registrant.Name, registrant.Email)
 	if offer.IsPremium {
 		_, _ = fmt.Fprintln(out, "The registry sells it as a premium name.")
 	}

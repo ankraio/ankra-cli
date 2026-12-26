@@ -108,18 +108,44 @@ func TestDomainsBuyShowsThePriceAndBuysOnce(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("%v\n%s", runError, stderr)
 	}
-	for _, wanted := range []string{"24.10 EUR, charged to your organisation now", "15.00 EUR a year", "https://agreement.example", "Ada Example"} {
+	for _, wanted := range []string{"24.10 EUR, charged to your organisation now", "automatic, every year, at 15.00 EUR a year, charged 30 days before it expires", "https://agreement.example", "Ada Example"} {
 		if !strings.Contains(stderr, wanted) {
 			t.Fatalf("missing %q in:\n%s", wanted, stderr)
 		}
 	}
-	if !strings.Contains(stdout, "Bought northstar.dev.") {
+	if !strings.Contains(stdout, "The purchase of northstar.dev was accepted. It is not registered yet.") || strings.Contains(stdout, "Bought") {
 		t.Fatal(stdout)
 	}
 	purchases := domainPurchases(server)
 	sent, _ := json.Marshal(purchases)
 	if string(sent) != `[{"accept_registration_agreement":true,"name":"northstar.dev","registrant":{"city":"Stockholm","country_code":"SE","email":"ada@northstar.example","name":"Ada Example","phone":"+46.700000000","postal_code":"01122","street":"Example Street 1"},"use_as_ankra_domain":false,"years":2}]` {
 		t.Fatalf("sent %s", sent)
+	}
+}
+
+func TestDomainsBuySaysBoughtOnlyOnceRegistered(t *testing.T) {
+	for status, wanted := range map[string]string{
+		`"active"`:  "Bought northstar.dev.",
+		`"pending"`: "The purchase of northstar.dev was accepted. It is not registered yet.",
+		`"failed"`:  "northstar.dev was not registered.",
+		`null`:      "The purchase of northstar.dev was accepted. It is not registered yet.",
+	} {
+		server := newDomainsTestServer(t)
+		server.responses["POST "+domainsTestPath+"/purchase"] = `{"purchase":{"name":"northstar.dev","status":` + status + `}}`
+		stdout, stderr, runError := runDomains(t, "", false, "buy", "northstar.dev", "--registrant", registrantFile(t, domainsTestPerson),
+			"--accept-registration-agreement", "--confirm-domain", "northstar.dev", "--confirm-price", "12.05 EUR")
+		if runError != nil || !strings.HasPrefix(stdout, wanted) {
+			t.Fatalf("status %s: %v\n%s\n%s", status, runError, stdout, stderr)
+		}
+	}
+}
+
+func TestDomainsBuySaysItRenewsWithoutARenewalPrice(t *testing.T) {
+	server := newDomainsTestServer(t)
+	server.responses["GET "+domainsTestPath+"/availability"] = strings.Replace(domainsTestOffer, `"renewal_cents":1500`, `"renewal_cents":null`, 1)
+	_, stderr, _ := runDomains(t, "n\n", true, "buy", "northstar.dev", "--registrant", registrantFile(t, domainsTestPerson))
+	if !strings.Contains(stderr, "automatic, every year; the platform gave no renewal price") {
+		t.Fatal(stderr)
 	}
 }
 
