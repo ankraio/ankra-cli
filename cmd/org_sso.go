@@ -219,9 +219,8 @@ The client secret is asked for with the input hidden, or read from stdin with
 				return readError
 			}
 			if settings.Connection != nil {
-				if confirmError := confirmOrganisationChange(command, fmt.Sprintf(
-					"This replaces the single sign-on client secret of organisation %s. With a wrong secret, nobody can sign in through the provider.",
-					organisationLabel(organisation))); confirmError != nil {
+				if confirmError := confirmOrganisationChange(command,
+					ssoReconfigureConsequence(organisation, settings.Connection, issuer, clientID)); confirmError != nil {
 					return confirmError
 				}
 			}
@@ -242,6 +241,20 @@ The client secret is asked for with the input hidden, or read from stdin with
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(command)
 	return command
+}
+
+// ssoReconfigureConsequence says what saving over an existing connection
+// does: replace its client secret, or point sign-in at another provider.
+func ssoReconfigureConsequence(organisation client.OrganisationSummary, connection *client.OrganisationSSOConnection,
+	issuer string, clientID string) string {
+	if strings.TrimRight(issuer, "/") != strings.TrimRight(connection.Issuer, "/") || clientID != connection.ClientID {
+		return fmt.Sprintf(
+			"Organisation %s signs in through %s with client id %s. This changes that to %s with client id %s, which the platform accepts only from an owner in the browser and refuses from an API token.",
+			organisationLabel(organisation), connection.Issuer, connection.ClientID, issuer, clientID)
+	}
+	return fmt.Sprintf(
+		"This replaces the single sign-on client secret of organisation %s. With a wrong secret, nobody can sign in through the provider.",
+		organisationLabel(organisation))
 }
 
 func newOrgSSODomainAddCommand() *cobra.Command {

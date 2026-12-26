@@ -118,6 +118,10 @@ func TestOrgSSOConfigureKeepsTheSecretOutOfEverythingButTheRequest(t *testing.T)
 	if len(ssoWrites(recorder)) != 1 {
 		t.Fatal("replacing the secret must be confirmed first")
 	}
+	assertContainsAll(t, runError.Error(), []string{"replaces the single sign-on client secret"})
+	_, _, runError = runOrganisationParityCommand(t, ssoSecret, "org", "sso", "configure", "--issuer", "https://other.example.com", "--client-id", "ankra", "--client-secret-stdin")
+	requireSSOExit(t, runError, exitUsage)
+	assertContainsAll(t, runError.Error(), []string{"https://idp.example.com", "https://other.example.com", "only from an owner in the browser"})
 	recorder.responses["PUT "+ssoPath] = `{"detail":"An API token cannot change which identity provider signs in to this organisation"}`
 	recorder.statuses["PUT "+ssoPath] = http.StatusForbidden
 	stdout, stderr, runError = runOrganisationParityCommand(t, ssoSecret, append(configure, "--client-secret-stdin", "--yes")...)
