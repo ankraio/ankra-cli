@@ -126,6 +126,7 @@ var hetznerCreateCmd = &cobra.Command{
 				return apiClient.PreflightHetznerCluster(req)
 			})
 		}
+		printCreationEstimate(cmd, req)
 		result, err := apiClient.CreateHetznerCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating Hetzner cluster: %w", err)

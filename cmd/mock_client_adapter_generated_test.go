@@ -1018,6 +1018,14 @@ func (m mockClientAdapter) CreateClusterAccessGrant(a0 context.Context, a1 strin
 	}
 	return baseMock{}.CreateClusterAccessGrant(a0, a1, a2)
 }
+func (m mockClientAdapter) CreateClusterGroup(a0 context.Context, a1 client.CreateClusterGroupRequest) (*client.ClusterGroup, error) {
+	if target, ok := m.target.(interface {
+		CreateClusterGroup(a0 context.Context, a1 client.CreateClusterGroupRequest) (*client.ClusterGroup, error)
+	}); ok {
+		return target.CreateClusterGroup(a0, a1)
+	}
+	return baseMock{}.CreateClusterGroup(a0, a1)
+}
 func (m mockClientAdapter) CreateClusterMesh(a0 string) (*client.ClusterMesh, error) {
 	if target, ok := m.target.(interface {
 		CreateClusterMesh(a0 string) (*client.ClusterMesh, error)
@@ -1805,6 +1813,14 @@ func (m mockClientAdapter) DeleteClusterAccessGrant(a0 context.Context, a1 strin
 		return target.DeleteClusterAccessGrant(a0, a1, a2)
 	}
 	return baseMock{}.DeleteClusterAccessGrant(a0, a1, a2)
+}
+func (m mockClientAdapter) DeleteClusterGroup(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		DeleteClusterGroup(a0 context.Context, a1 string) error
+	}); ok {
+		return target.DeleteClusterGroup(a0, a1)
+	}
+	return baseMock{}.DeleteClusterGroup(a0, a1)
 }
 func (m mockClientAdapter) DeleteClusterMesh(a0 string) error {
 	if target, ok := m.target.(interface{ DeleteClusterMesh(a0 string) error }); ok {
@@ -3716,6 +3732,14 @@ func (m mockClientAdapter) GetClusterCostEstimate(a0 context.Context, a1 string)
 	}
 	return baseMock{}.GetClusterCostEstimate(a0, a1)
 }
+func (m mockClientAdapter) GetClusterCreationEstimate(a0 context.Context, a1 client.ClusterCreationShape) (*client.ClusterCreationEstimate, error) {
+	if target, ok := m.target.(interface {
+		GetClusterCreationEstimate(a0 context.Context, a1 client.ClusterCreationShape) (*client.ClusterCreationEstimate, error)
+	}); ok {
+		return target.GetClusterCreationEstimate(a0, a1)
+	}
+	return baseMock{}.GetClusterCreationEstimate(a0, a1)
+}
 func (m mockClientAdapter) GetClusterDNSTokenRotation(a0 context.Context, a1 string) (*client.ClusterDNSTokenRotation, error) {
 	if target, ok := m.target.(interface {
 		GetClusterDNSTokenRotation(a0 context.Context, a1 string) (*client.ClusterDNSTokenRotation, error)
@@ -3747,6 +3771,14 @@ func (m mockClientAdapter) GetClusterGitopsStatus(a0 string) (*client.ClusterGit
 		return target.GetClusterGitopsStatus(a0)
 	}
 	return baseMock{}.GetClusterGitopsStatus(a0)
+}
+func (m mockClientAdapter) GetClusterGroupMembership(a0 context.Context, a1 string) (*client.ClusterGroupMembership, error) {
+	if target, ok := m.target.(interface {
+		GetClusterGroupMembership(a0 context.Context, a1 string) (*client.ClusterGroupMembership, error)
+	}); ok {
+		return target.GetClusterGroupMembership(a0, a1)
+	}
+	return baseMock{}.GetClusterGroupMembership(a0, a1)
 }
 func (m mockClientAdapter) GetClusterHealth(a0 string, a1 bool) (*client.ClusterHealth, error) {
 	if target, ok := m.target.(interface {
@@ -6508,6 +6540,14 @@ func (m mockClientAdapter) ListClusterGitopsPreservedPaths(a0 context.Context, a
 	}
 	return baseMock{}.ListClusterGitopsPreservedPaths(a0, a1)
 }
+func (m mockClientAdapter) ListClusterGroups(a0 context.Context) (*client.ClusterGroupList, error) {
+	if target, ok := m.target.(interface {
+		ListClusterGroups(a0 context.Context) (*client.ClusterGroupList, error)
+	}); ok {
+		return target.ListClusterGroups(a0)
+	}
+	return baseMock{}.ListClusterGroups(a0)
+}
 func (m mockClientAdapter) ListClusterManifests(a0 string) ([]client.ClusterManifestListItem, error) {
 	if target, ok := m.target.(interface {
 		ListClusterManifests(a0 string) ([]client.ClusterManifestListItem, error)
@@ -6747,6 +6787,14 @@ func (m mockClientAdapter) ListFiringApplicationAlerts(a0 context.Context, a1 st
 		return target.ListFiringApplicationAlerts(a0, a1)
 	}
 	return baseMock{}.ListFiringApplicationAlerts(a0, a1)
+}
+func (m mockClientAdapter) ListHeldPlatformUpdates(a0 context.Context, a1 string, a2 int, a3 int) (*client.HeldPlatformUpdateList, error) {
+	if target, ok := m.target.(interface {
+		ListHeldPlatformUpdates(a0 context.Context, a1 string, a2 int, a3 int) (*client.HeldPlatformUpdateList, error)
+	}); ok {
+		return target.ListHeldPlatformUpdates(a0, a1, a2, a3)
+	}
+	return baseMock{}.ListHeldPlatformUpdates(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ListHelmAddonCatalog(a0 context.Context, a1 client.HelmAddonCatalogOptions) (*client.HelmAddonCatalogPage, error) {
 	if target, ok := m.target.(interface {
@@ -9252,6 +9300,14 @@ func (m mockClientAdapter) RevokeAPIToken(a0 string) (*client.RevokeAPITokenResp
 	}
 	return baseMock{}.RevokeAPIToken(a0)
 }
+func (m mockClientAdapter) RevokeAllClusterAccess(a0 context.Context, a1 string) (*client.ClusterAccessRevocation, error) {
+	if target, ok := m.target.(interface {
+		RevokeAllClusterAccess(a0 context.Context, a1 string) (*client.ClusterAccessRevocation, error)
+	}); ok {
+		return target.RevokeAllClusterAccess(a0, a1)
+	}
+	return baseMock{}.RevokeAllClusterAccess(a0, a1)
+}
 func (m mockClientAdapter) RevokeApplicationRegistryRobot(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		RevokeApplicationRegistryRobot(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -9843,6 +9899,22 @@ func (m mockClientAdapter) SetClusterEnvironment(a0 context.Context, a1 string, 
 		return target.SetClusterEnvironment(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.SetClusterEnvironment(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) SetClusterGroupMembers(a0 context.Context, a1 string, a2 []string) error {
+	if target, ok := m.target.(interface {
+		SetClusterGroupMembers(a0 context.Context, a1 string, a2 []string) error
+	}); ok {
+		return target.SetClusterGroupMembers(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterGroupMembers(a0, a1, a2)
+}
+func (m mockClientAdapter) SetClusterGroupSelector(a0 context.Context, a1 string, a2 map[string]string) error {
+	if target, ok := m.target.(interface {
+		SetClusterGroupSelector(a0 context.Context, a1 string, a2 map[string]string) error
+	}); ok {
+		return target.SetClusterGroupSelector(a0, a1, a2)
+	}
+	return baseMock{}.SetClusterGroupSelector(a0, a1, a2)
 }
 func (m mockClientAdapter) SetClusterHostedLogShipping(a0 context.Context, a1 string, a2 bool) (*client.ClusterHostedLogs, error) {
 	if target, ok := m.target.(interface {

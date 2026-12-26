@@ -4,8 +4,8 @@ package cmd
 // POST /api/v1/org/clusters/{cluster_id}/held-platform-updates/{notification_id}/take.
 // Ankra does not move a platform add-on of a running cluster to a newer
 // version or image on its own (ankra-eupti8.1): it holds the update and
-// raises a card instead; taking the card applies exactly the updates it names
-// on the next publish of their stack.
+// raises a notification instead; taking it applies the updates that wait for
+// the owner's decision on the next publish of their stack.
 //
 // `ankra cluster metrics source` beside it reads the cluster's registered
 // metrics source (GET /api/v1/org/clusters/imported/{cluster_id}/metrics-source).
@@ -25,31 +25,35 @@ import (
 func newClusterHeldUpdatesCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "held-updates",
-		Short: "Take the platform add-on updates Ankra is holding for the cluster",
+		Short: "List and take the platform add-on updates that wait on the cluster",
 		Long: `Ankra does not move a platform add-on of a running cluster to a newer version
-or image on its own. It holds each update and raises a "held platform update"
-card on the cluster instead of applying it. Taking the card is how you accept
-one set of those updates without editing YAML. A new cluster starts on the
-versions Ankra pins at the time.`,
+or image on its own. When it has one, the cluster gets the notification "A
+platform add-on update is waiting for you". 'list' shows those notifications and
+'take' accepts one without editing YAML.
+
+The parts a cluster is built on, such as its networking, its certificates and
+its storage drivers, stay at the version they were installed with and raise no
+notification.`,
+		Example: `  ankra cluster held-updates list
+  ankra cluster held-updates take <notification-id> --fingerprint <fingerprint>`,
 	}
-	command.AddCommand(newClusterHeldUpdatesTakeCommand())
+	command.AddCommand(newClusterHeldUpdatesListCommand(), newClusterHeldUpdatesTakeCommand())
 	return command
 }
 
 func newClusterHeldUpdatesTakeCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "take <notification-id> --fingerprint <fingerprint>",
-		Short: "Take Ankra's update on one held platform update card",
-		Long: `Take the updates one held platform update card names: Ankra applies exactly the
-platform add-on updates the card lists as waiting for your call, at the versions
-it shows, on the next publish of their stack.
+		Short: "Take the updates one notification says are waiting for you",
+		Long: `Take the updates of one notification: Ankra applies the ones that wait for your
+decision, at the versions shown, on the next publish of their stack and once the
+cluster can take them. An update that waits for the cluster, or a version
+someone on your team chose, is not applied; both are listed under "Kept".
 
-<notification-id> is the card's id and --fingerprint is the card's
-data.fingerprint as you read it. A card that changed since is refused (the
-platform answers 409), so you never take updates you have not seen. A version
-someone on your team chose is kept and listed under "Kept", and an update still
-waits while the cluster's agent or control plane cannot take it. A later, newer
-version is held again and raises a new card.
+'ankra cluster held-updates list' shows the <notification-id> and the
+--fingerprint. A notification that changed since you read it is refused (the
+platform answers 409), so you never take updates you have not seen. A later,
+newer version waits again under a new notification.
 
 Every take is recorded in the cluster's audit log. It needs permission to
 change cluster settings (clusters.write). The cluster is --cluster or the one
@@ -61,7 +65,7 @@ change cluster settings (clusters.write). The cluster is --cluster or the one
 			return runClusterHeldUpdatesTake(command, arguments[0])
 		},
 	}
-	command.Flags().String("fingerprint", "", "The card's data.fingerprint as you read it (required)")
+	command.Flags().String("fingerprint", "", "The notification's fingerprint as you read it (required)")
 	registerStructuredOutputFlags(command)
 	return command
 }
@@ -75,7 +79,7 @@ func runClusterHeldUpdatesTake(command *cobra.Command, notificationID string) er
 	fingerprint = strings.TrimSpace(fingerprint)
 	if fingerprint == "" {
 		return withExitCode(exitUsage, errors.New(
-			"--fingerprint is required: pass the card's data.fingerprint as you read it, so a card that changed since is refused"))
+			"--fingerprint is required: pass the fingerprint 'ankra cluster held-updates list' shows, so a notification that changed since is refused"))
 	}
 	cluster, resolveError := resolveActiveCluster(command)
 	if resolveError != nil {
@@ -88,7 +92,11 @@ func runClusterHeldUpdatesTake(command *cobra.Command, notificationID string) er
 		var unexpected *client.UnexpectedResponseError
 		if errors.As(takeError, &unexpected) && unexpected.StatusCode == http.StatusConflict {
 			return fmt.Errorf(
-				"nothing was taken for cluster '%s': %w. Read the card again and pass its current fingerprint", cluster.Name, takeError)
+				"nothing was taken for cluster '%s': %w. Read it again with 'ankra cluster held-updates list' and pass its current fingerprint", cluster.Name, takeError)
+		}
+		if unconfirmed := unconfirmedWrite(fmt.Sprintf("taking the held platform update for cluster '%s'", cluster.Name),
+			"ankra cluster held-updates list --cluster "+cluster.Name, takeError); unconfirmed != nil {
+			return unconfirmed
 		}
 		return clusterSettingRouteError("taking the held platform update", cluster, takeError)
 	}

@@ -149,6 +149,7 @@ var proxmoxCreateCmd = &cobra.Command{
 				return apiClient.PreflightProxmoxCluster(request)
 			})
 		}
+		printCreationEstimate(cmd, request)
 		result, createError := apiClient.CreateProxmoxCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating Proxmox VE cluster: %w", createError)

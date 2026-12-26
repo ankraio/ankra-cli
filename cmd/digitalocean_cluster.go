@@ -121,6 +121,7 @@ var digitaloceanCreateCmd = &cobra.Command{
 				return apiClient.PreflightDigitaloceanCluster(req)
 			})
 		}
+		printCreationEstimate(cmd, req)
 		result, err := apiClient.CreateDigitaloceanCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating DigitalOcean cluster: %w", err)
