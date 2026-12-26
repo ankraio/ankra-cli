@@ -18,7 +18,7 @@ const (
 	accessRevokeAllPath        = "/api/v1/clusters/" + testClusterID + "/access/revoke-all"
 	heldUpdatesPath            = "/api/v1/org/clusters/" + testClusterID + "/held-platform-updates"
 	revokeAllOrganisationsPath = "/api/v1/org/organisation"
-	revokeAllOrganisations     = `[{"organisation_id":"org-acme","name":"Acme"},{"organisation_id":"org-other","name":"Other"}]`
+	revokeAllOrganisations     = `[{"organisation_id":"org-acme","name":"Acme"},{"organisation_id":"org-other","name":"Other","user_current":true}]`
 	revokeAllClusterListing    = `{"result":[{"id":"` + testClusterID + `","name":"demo","kind":"hetzner","organisation_id":"org-acme"}],"pagination":{"total_pages":1,"page":1,"page_size":1}}`
 	creationEstimatePath       = "/api/v1/clusters/creation-estimate"
 )
@@ -222,9 +222,7 @@ func TestAccessRevokeAllNeverFollowsTheClusterToAnotherOrganisation(t *testing.T
 	}))
 	t.Cleanup(server.Close)
 	writeSelectedClusterJSON(t)
-	platform := client.New("test-token", server.URL)
-	platform.SetOrganisationOverride("org-other")
-	setMockClient(t, platform)
+	setMockClient(t, client.New("test-token", server.URL))
 
 	for _, arguments := range [][]string{{}, {"--cluster", testClusterID}} {
 		_, _, runError := runClusterParityCommand(t, append([]string{"cluster", "access", "revoke-all", "--yes"}, arguments...)...)
