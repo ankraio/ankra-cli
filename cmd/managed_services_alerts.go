@@ -62,10 +62,35 @@ on.`,
 // platform answers a bare "Not Found" for the whole surface while service
 // alerts are not open to the organisation; the service itself was found.
 func serviceAlertError(action string, requestError error) error {
-	var unexpected *client.UnexpectedResponseError
-	if errors.As(requestError, &unexpected) && isServiceNotFound(requestError) &&
-		(unexpected.Detail == "" || unexpected.Detail == "Not Found") {
+	if isBareServiceAlertNotFound(requestError) {
 		return withExitCode(exitNotFound, fmt.Errorf("%s: alerts on managed services are not open to this organisation yet", action))
+	}
+	return fmt.Errorf("%s: %w", action, requestError)
+}
+
+// isBareServiceAlertNotFound reports the platform's bare "Not Found". A
+// service or an alert it does not find is named in its answer, and a 404
+// with no reason at all did not come from the route.
+func isBareServiceAlertNotFound(requestError error) bool {
+	var unexpected *client.UnexpectedResponseError
+	return errors.As(requestError, &unexpected) && isServiceNotFound(requestError) && unexpected.Detail == client.RouterNotFoundDetail
+}
+
+func serviceAlertsCheckCommand(serviceName string) string {
+	return "ankra services alerts list " + serviceName
+}
+
+// serviceAlertChangeError says what a failed change or delete of one alert
+// means. The service's alerts were read just before, so a bare 404 is not the
+// whole surface being closed.
+func serviceAlertChangeError(action string, serviceName string, requestError error) error {
+	if unconfirmed := unconfirmedWrite(action, serviceAlertsCheckCommand(serviceName), requestError); unconfirmed != nil {
+		return unconfirmed
+	}
+	if isBareServiceAlertNotFound(requestError) {
+		return withExitCode(exitNotFound, fmt.Errorf(
+			"%s: the platform answered not found without saying what is missing. The alert may be deleted already; '%s' shows the alerts there are",
+			action, serviceAlertsCheckCommand(serviceName)))
 	}
 	return fmt.Errorf("%s: %w", action, requestError)
 }
@@ -129,11 +154,13 @@ func printServiceAlerts(out io.Writer, alerts []serviceAlert) {
 	renderRoundedTable(out, table.Row{"Name", "Condition", "Severity", "State", "Sends to", "Made for", "Alert ID"}, rows)
 }
 
-func printOneServiceAlert(verb string) func(out io.Writer, document json.RawMessage) error {
+// printOneServiceAlert prints the alert a write answered with. The write was
+// accepted by then, so an answer that cannot be read leaves its outcome open.
+func printOneServiceAlert(action string, verb string) func(out io.Writer, document json.RawMessage) error {
 	return func(out io.Writer, document json.RawMessage) error {
 		var alert serviceAlert
 		if decodeError := decodeDocument(document, &alert); decodeError != nil {
-			return decodeError
+			return unconfirmedWrite(action, serviceAlertsCheckCommand("<service>"), decodeError)
 		}
 		_, _ = fmt.Fprintf(out, "Alert %q %s.\n", alert.Name, verb)
 		printServiceAlerts(out, []serviceAlert{alert})
@@ -210,11 +237,14 @@ func newServicesAlertsCreateCommand() *cobra.Command {
 			}
 			document, createError := apiClient.CreateServiceAlert(command.Context(), service.ID, request)
 			if createError != nil {
+				if unconfirmed := unconfirmedWrite("creating the alert", serviceAlertsCheckCommand(service.Name), createError); unconfirmed != nil {
+					return nil, unconfirmed
+				}
 				return nil, serviceAlertError("creating the alert", createError)
 			}
 			return document, nil
 		},
-		human: printOneServiceAlert("created"),
+		human: printOneServiceAlert("creating the alert", "created"),
 	})
 	registerServiceAlertFlags(createCommand)
 	for _, required := range []string{"signal", "send-to"} {
@@ -231,10 +261,11 @@ func findOwnServiceAlert(command *cobra.Command, service *client.ServiceInstance
 		return serviceAlert{}, serviceAlertError("reading the alerts of "+service.Name, listError)
 	}
 	var list struct {
-		Alerts []serviceAlert `json:"alerts"`
+		Alerts    []serviceAlert `json:"alerts"`
+		Truncated bool           `json:"truncated"`
 	}
 	if decodeError := decodeDocument(document, &list); decodeError != nil {
-		return serviceAlert{}, decodeError
+		return serviceAlert{}, fmt.Errorf("reading the alerts of %s: %w", service.Name, decodeError)
 	}
 	for _, alert := range list.Alerts {
 		if !strings.EqualFold(alert.AlertID, alertID) {
@@ -245,6 +276,11 @@ func findOwnServiceAlert(command *cobra.Command, service *client.ServiceInstance
 				"alert %q was not made for this service: change it with 'ankra alerts rules' instead", alert.Name))
 		}
 		return alert, nil
+	}
+	if list.Truncated {
+		return serviceAlert{}, withExitCode(exitError, fmt.Errorf(
+			"service %s has more alerts than one answer lists, and alert %s is not among those listed, so whose it is could not be checked; nothing was changed. "+
+				"'ankra alerts rules get %s' shows the alert", service.Name, alertID, alertID))
 	}
 	return serviceAlert{}, withExitCode(exitNotFound, fmt.Errorf(
 		"service %s has no alert %s; 'ankra services alerts list %s' lists them", service.Name, alertID, service.Name))
@@ -294,11 +330,11 @@ another percentage without a --name is named after its new condition.
 			}
 			document, updateError := apiClient.UpdateServiceAlert(command.Context(), service.ID, alertID, request)
 			if updateError != nil {
-				return nil, serviceAlertError("changing the alert", updateError)
+				return nil, serviceAlertChangeError("changing the alert", service.Name, updateError)
 			}
 			return document, nil
 		},
-		human: printOneServiceAlert("changed"),
+		human: printOneServiceAlert("changing the alert", "changed"),
 	})
 	registerServiceAlertFlags(updateCommand)
 	return updateCommand
@@ -309,8 +345,8 @@ func newServicesAlertsDeleteCommand() *cobra.Command {
 		use:   "delete <service> <alert-id>",
 		short: "Delete one of a service's own alerts",
 		long: `Delete one of a service's own alerts, with its rule. It stops telling anyone,
-and it cannot be undone. The command names the alert and asks first; --yes
-skips the question. To stop it for a while, turn it off with 'ankra alerts
+and it cannot be undone. The command checks that the alert was made for this
+service, names it and asks first; --yes skips only the question. To stop it for a while, turn it off with 'ankra alerts
 rules disable <alert-id>' instead.`,
 		example:   `  ankra services alerts delete orders-db 0b7c4d02-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		arguments: cobra.ExactArgs(2),
@@ -323,27 +359,32 @@ rules disable <alert-id>' instead.`,
 			if resolveError != nil {
 				return nil, resolveError
 			}
+			current, findError := findOwnServiceAlert(command, service, alertID)
+			if findError != nil {
+				return nil, findError
+			}
 			yes, _ := command.Flags().GetBool("yes")
-			if !yes {
-				current, findError := findOwnServiceAlert(command, service, alertID)
-				if findError != nil {
-					return nil, findError
-				}
-				if confirmError := confirmPrompt(command.InOrStdin(), command.ErrOrStderr(), fmt.Sprintf(
-					"Delete alert %q (%s) from service %q? It stops telling anyone and cannot be undone. [y/N]: ",
-					current.Name, current.Says, service.Name), yes); confirmError != nil {
-					return nil, confirmError
-				}
+			if confirmError := confirmPrompt(command.InOrStdin(), command.ErrOrStderr(), fmt.Sprintf(
+				"Delete alert %q (%s) from service %q? It stops telling anyone and cannot be undone. [y/N]: ",
+				current.Name, current.Says, service.Name), yes); confirmError != nil {
+				return nil, confirmError
 			}
 			document, deleteError := apiClient.DeleteServiceAlert(command.Context(), service.ID, alertID)
 			if deleteError != nil {
-				return nil, serviceAlertError("deleting the alert", deleteError)
+				return nil, serviceAlertChangeError("deleting the alert", service.Name, deleteError)
 			}
-			var result client.ApplicationAlertDeleteResult
-			if decodeError := decodeDocument(document, &result); decodeError != nil {
-				return nil, decodeError
+			var result struct {
+				Success *bool  `json:"success"`
+				Message string `json:"message"`
 			}
-			if !result.Success {
+			decodeError := decodeDocument(document, &result)
+			if decodeError == nil && result.Success == nil {
+				decodeError = errors.New("the answer does not say whether it was deleted")
+			}
+			if decodeError != nil {
+				return nil, serviceAlertChangeError("deleting the alert", service.Name, decodeError)
+			}
+			if !*result.Success {
 				return nil, fmt.Errorf("deleting the alert: the platform did not delete it: %s", orDash(result.Message))
 			}
 			return document, nil

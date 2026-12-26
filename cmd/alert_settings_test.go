@@ -136,6 +136,67 @@ func TestServicesAlerts(t *testing.T) {
 			t.Errorf("an alert the platform kept reads as deleted: %v", runError)
 		}
 	})
+	t.Run("--yes skips the question and nothing else", func(t *testing.T) {
+		alertPath := serviceAlertsTestPath + "/" + serviceAlertsTestAlertID
+		server := newClusterParityServer(t, map[string]string{"GET " + serviceAlertsTestService: serviceAlertsTestInstance,
+			"DELETE " + alertPath: `{"success":true,"message":""}`})
+		for _, scenario := range []struct {
+			list     string
+			exitCode int
+			says     string
+		}{
+			{`{"alerts":[` + strings.Replace(serviceAlertsTestAlert, `"own":true`, `"own":false`, 1) + `]}`, exitUsage, "was not made for this service"},
+			{`{"alerts":[]}`, exitNotFound, "has no alert"},
+			{`{"alerts":[],"truncated":true,"limit":100}`, exitError, "could not be checked"},
+		} {
+			server.responses["GET "+serviceAlertsTestPath] = scenario.list
+			_, _, runError := run(t, "", "delete", serviceAlertsTestServiceID, serviceAlertsTestAlertID, "--yes")
+			if exitCodeFor(runError) != scenario.exitCode || !strings.Contains(runError.Error(), scenario.says) {
+				t.Errorf("%s: %v (exit %d)", scenario.list, runError, exitCodeFor(runError))
+			}
+			if last := lastClusterParityRequest(t, server); last.method != http.MethodGet {
+				t.Errorf("%s: sent %s %s", scenario.list, last.method, last.path)
+			}
+		}
+	})
+	t.Run("a write with an unreadable answer is not a failure", func(t *testing.T) {
+		alertPath := serviceAlertsTestPath + "/" + serviceAlertsTestAlertID
+		create := []string{"create", serviceAlertsTestServiceID, "--signal", "not_answering", "--send-to", serviceAlertsTestSlackID}
+		update := []string{"update", serviceAlertsTestServiceID, serviceAlertsTestAlertID, "--hold-minutes", "5"}
+		remove := []string{"delete", serviceAlertsTestServiceID, serviceAlertsTestAlertID, "--yes"}
+		for _, scenario := range []struct {
+			arguments []string
+			route     string
+			answers   []string
+		}{
+			{create, "POST " + serviceAlertsTestPath, []string{"", `"made"`}},
+			{update, "PUT " + alertPath, []string{"", `[]`}},
+			{remove, "DELETE " + alertPath, []string{"", `[]`, `{}`}},
+		} {
+			for _, answer := range scenario.answers {
+				newClusterParityServer(t, map[string]string{"GET " + serviceAlertsTestService: serviceAlertsTestInstance,
+					"GET " + serviceAlertsTestPath: `{"alerts":[` + serviceAlertsTestAlert + `]}`, scenario.route: answer})
+				_, _, runError := run(t, "", scenario.arguments...)
+				if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "may or may not have been done") ||
+					!strings.Contains(runError.Error(), "ankra services alerts list") {
+					t.Errorf("%s answered %q: %v (exit %d)", scenario.route, answer, runError, exitCodeFor(runError))
+				}
+			}
+		}
+	})
+	t.Run("a bare 404 on one alert does not close the surface", func(t *testing.T) {
+		newClusterParityServer(t, map[string]string{"GET " + serviceAlertsTestService: serviceAlertsTestInstance,
+			"GET " + serviceAlertsTestPath: `{"alerts":[` + serviceAlertsTestAlert + `]}`})
+		for _, arguments := range [][]string{
+			{"update", serviceAlertsTestServiceID, serviceAlertsTestAlertID, "--hold-minutes", "5"},
+			{"delete", serviceAlertsTestServiceID, serviceAlertsTestAlertID, "--yes"},
+		} {
+			_, _, runError := run(t, "", arguments...)
+			if exitCodeFor(runError) != exitNotFound || strings.Contains(runError.Error(), "not open") || !strings.Contains(runError.Error(), "may be deleted already") {
+				t.Errorf("%v: %v (exit %d)", arguments, runError, exitCodeFor(runError))
+			}
+		}
+	})
 }
 
 func TestAlertsStopSetting(t *testing.T) {
@@ -201,6 +262,19 @@ func TestAlertsStopSetting(t *testing.T) {
 			}
 			if step.body != "" {
 				requireSentBody(t, last, step.body)
+			}
+		}
+	})
+	t.Run("a change with an unreadable answer is not a failure", func(t *testing.T) {
+		server := newServer(t)
+		for _, answer := range []string{"", `[]`} {
+			server.responses["PUT "+policyPath], server.responses["DELETE "+clusterPath] = answer, answer
+			for _, arguments := range [][]string{{"set", "--on-stop", "keep-open"}, {"unset", "--cluster", testClusterID}} {
+				_, runError := run(t, arguments...)
+				if exitCodeFor(runError) != exitError || !strings.Contains(runError.Error(), "may or may not have been done") ||
+					!strings.Contains(runError.Error(), "ankra alerts stop-setting get") {
+					t.Errorf("%v answered %q: %v (exit %d)", arguments, answer, runError, exitCodeFor(runError))
+				}
 			}
 		}
 	})

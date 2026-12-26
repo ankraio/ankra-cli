@@ -24,6 +24,7 @@ const (
 	alertStopKeepOpenFlag        = "keep-open"
 	alertStopQuietMinutesMinimum = 5
 	alertStopQuietMinutesMaximum = 1440
+	alertStopSettingCheckCommand = "ankra alerts stop-setting get"
 )
 
 func newAlertsStopSettingCommand() *cobra.Command {
@@ -185,6 +186,16 @@ func printAlertStopSetting(out io.Writer, document json.RawMessage) error {
 	return nil
 }
 
+// printChangedAlertStopSetting prints the setting a change answered with. The
+// change was accepted by then, so an answer that cannot be read leaves its
+// outcome open.
+func printChangedAlertStopSetting(out io.Writer, document json.RawMessage) error {
+	if printError := printAlertStopSetting(out, document); printError != nil {
+		return unconfirmedWrite("changing the stop setting", alertStopSettingCheckCommand, printError)
+	}
+	return nil
+}
+
 // alertStopSettingFromFlags reads and checks --on-stop and --quiet-minutes.
 func alertStopSettingFromFlags(command *cobra.Command) (client.AlertStopSetting, error) {
 	onStop, _ := command.Flags().GetString("on-stop")
@@ -237,12 +248,15 @@ every cluster that has nothing closer. It needs the alerts.manage permission.`,
 			default:
 				document, setError = apiClient.SetOrganisationAlertStopSetting(command.Context(), setting)
 			}
+			if unconfirmed := unconfirmedWrite("changing the stop setting", alertStopSettingCheckCommand, setError); unconfirmed != nil {
+				return nil, unconfirmed
+			}
 			if setError != nil {
 				return nil, fmt.Errorf("changing the stop setting: %w", setError)
 			}
 			return document, nil
 		},
-		human: printAlertStopSetting,
+		human: printChangedAlertStopSetting,
 	})
 	setCommand.Flags().String("on-stop", "", "close, or keep-open (required)")
 	setCommand.Flags().Int("quiet-minutes", 0, "With close: how long the alert must stay quiet before its ticket closes (5 to 1440)")
@@ -280,12 +294,15 @@ what you want instead.`,
 			default:
 				return nil, withExitCode(exitUsage, errors.New("pass --environment or --cluster: whose own setting to take away"))
 			}
+			if unconfirmed := unconfirmedWrite("taking the stop setting away", alertStopSettingCheckCommand, unsetError); unconfirmed != nil {
+				return nil, unconfirmed
+			}
 			if unsetError != nil {
 				return nil, fmt.Errorf("taking the stop setting away: %w", unsetError)
 			}
 			return document, nil
 		},
-		human: printAlertStopSetting,
+		human: printChangedAlertStopSetting,
 	})
 	registerAlertStopScopeFlags(unsetCommand)
 	return unsetCommand
