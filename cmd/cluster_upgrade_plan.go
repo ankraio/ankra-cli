@@ -378,7 +378,7 @@ func newClusterUpgradePlanGetCommand() *cobra.Command {
 // given, is confirmed first; an empty one asks nothing.
 func upgradePlanRunner(operation string,
 	run func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error),
-	consequence func(command *cobra.Command, cluster client.ClusterListItem) string,
+	consequence func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (string, error),
 ) func(command *cobra.Command, arguments []string) error {
 	return func(command *cobra.Command, arguments []string) error {
 		format, formatError := structuredFormatFromFlags(command)
@@ -392,8 +392,14 @@ func upgradePlanRunner(operation string,
 		if resolveError != nil {
 			return resolveError
 		}
-		if consequence != nil {
-			if question := consequence(command, cluster); question != "" {
+		if isConfirmed, _ := command.Flags().GetBool("yes"); consequence != nil && !isConfirmed {
+			readContext, cancelRead := hostedLogsContext(command)
+			question, readError := consequence(readContext, command, cluster, arguments[1])
+			cancelRead()
+			if readError != nil {
+				return upgradePlanError(command.ErrOrStderr(), operation, cluster, readError)
+			}
+			if question != "" {
 				if confirmError := confirmOrganisationChange(command, question); confirmError != nil {
 					return confirmError
 				}
@@ -432,6 +438,40 @@ func resumeUpgradePlanRequest(command *cobra.Command) client.ResumeUpgradePlanRe
 	return request
 }
 
+// resumeUpgradePlanConsequence says what a resume goes on in spite of. It is
+// empty for a plan that is only waiting, such as one a person paused.
+func resumeUpgradePlanConsequence(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (string, error) {
+	request := resumeUpgradePlanRequest(command)
+	plan, planError := apiClient.GetUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
+	if planError != nil {
+		return "", planError
+	}
+	risks := []string{}
+	switch reason := trimmedOptional(plan.StatusReason); {
+	case request.AcceptFailedCheck:
+		risks = append(risks, "counts the step whose check failed as done and goes on to the next one")
+	case reason == "hop_failed":
+		risks = append(risks, "runs the step that failed again")
+	case reason == "verify_failed":
+		risks = append(risks, "runs the step whose check failed again")
+	case reason == "hop_rolled_back":
+		risks = append(risks, "starts the step that was rolled back again")
+	case reason == "rollback_failed":
+		risks = append(risks, "starts the step whose rollback failed again")
+	}
+	if request.ForceDrain {
+		risks = append(risks, "drains nodes past PodDisruptionBudgets")
+	}
+	if len(risks) == 0 {
+		return "", nil
+	}
+	question := fmt.Sprintf("This goes on with the Kubernetes upgrade of cluster '%s'. It %s.", cluster.Name, strings.Join(risks, " and it "))
+	if detail := trimmedOptional(plan.StatusDetail); detail != "" {
+		question += " Why it paused: " + detail
+	}
+	return question, nil
+}
+
 func newClusterUpgradePlanResumeCommand() *cobra.Command {
 	command := withClusterArgument(clusterMustBeNamed, &cobra.Command{
 		Use:   "resume <cluster_id|name> <plan_id>",
@@ -441,26 +481,17 @@ that never started is checked again first.
 
 --accept-failed-check goes on after a check that failed when a step was done.
 --force-drain tries a failed step again and drains nodes past
-PodDisruptionBudgets. Both ask first.`,
+PodDisruptionBudgets.
+
+It asks first with either flag, and when the plan paused on a step that failed or
+was rolled back. A plan that is only waiting, such as one you paused, goes on
+without a question.`,
 		Example: `  ankra cluster upgrade plan resume prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e
   ankra cluster upgrade plan resume prod 0b7c4d31-5f6a-4b8c-9d0e-1f2a3b4c5d6e --accept-failed-check`,
 		Args: cobra.ExactArgs(2),
 		RunE: upgradePlanRunner("resuming the upgrade plan", func(ctx context.Context, command *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.ResumeUpgradePlan(ctx, cluster.Kind, cluster.ID, planID, resumeUpgradePlanRequest(command))
-		}, func(command *cobra.Command, cluster client.ClusterListItem) string {
-			request := resumeUpgradePlanRequest(command)
-			risks := []string{}
-			if request.AcceptFailedCheck {
-				risks = append(risks, "although a check after the last step failed")
-			}
-			if request.ForceDrain {
-				risks = append(risks, "draining nodes past PodDisruptionBudgets")
-			}
-			if len(risks) == 0 {
-				return ""
-			}
-			return fmt.Sprintf("This goes on with the Kubernetes upgrade of cluster '%s' %s.", cluster.Name, strings.Join(risks, " and "))
-		}),
+		}, resumeUpgradePlanConsequence),
 	})
 	command.Flags().Bool("accept-failed-check", false, "Go on although the check after the last step failed")
 	command.Flags().Bool("force-drain", false, "Drain nodes past PodDisruptionBudgets when the failed step is tried again")
@@ -479,8 +510,8 @@ nothing is rolled back: the cluster stays on the version it has reached.`,
 		Args:    cobra.ExactArgs(2),
 		RunE: upgradePlanRunner("cancelling the upgrade plan", func(ctx context.Context, _ *cobra.Command, cluster client.ClusterListItem, planID string) (*client.UpgradePlan, error) {
 			return apiClient.CancelUpgradePlan(ctx, cluster.Kind, cluster.ID, planID)
-		}, func(_ *cobra.Command, cluster client.ClusterListItem) string {
-			return fmt.Sprintf("This ends the upgrade plan of cluster '%s'. A running step finishes, nothing is rolled back, and the plan cannot be resumed.", cluster.Name)
+		}, func(_ context.Context, _ *cobra.Command, cluster client.ClusterListItem, _ string) (string, error) {
+			return fmt.Sprintf("This ends the upgrade plan of cluster '%s'. A running step finishes, nothing is rolled back, and the plan cannot be resumed.", cluster.Name), nil
 		}),
 	})
 	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")

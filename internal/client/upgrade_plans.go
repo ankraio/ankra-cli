@@ -73,6 +73,7 @@ type UpgradePlan struct {
 
 	ID            string           `json:"id"`
 	Status        string           `json:"status"`
+	StatusReason  *string          `json:"status_reason"`
 	StatusDetail  *string          `json:"status_detail"`
 	Message       string           `json:"message"`
 	FromVersion   string           `json:"from_version"`

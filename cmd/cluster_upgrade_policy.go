@@ -69,7 +69,7 @@ Thursday, 02:00 to 06:00 UTC.
 
 With --automatic-patches on, Ankra installs new patch releases of the Kubernetes
 minor the cluster runs, in the window, without asking. Each one drains the nodes
-one at a time.`,
+one at a time. Turning it on therefore asks first; --yes skips the question.`,
 		Example: `  ankra cluster upgrade policy set prod --window-days sat,sun --window-start 1 --window-hours 4
   ankra cluster upgrade policy set prod --automatic-patches on
   ankra cluster upgrade policy set prod --default-window`,
@@ -81,6 +81,7 @@ one at a time.`,
 	command.Flags().Int("window-hours", 0, "Hours the window stays open")
 	command.Flags().Bool("default-window", false, "Go back to the default window")
 	command.Flags().String("automatic-patches", "", "Install patch releases in the window: on, off or default")
+	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(command)
 	return command
 }
@@ -115,6 +116,13 @@ func runClusterUpgradePolicySet(command *cobra.Command, arguments []string) erro
 	cluster, resolveError := resolveUpgradableCluster(arguments[0], "a Kubernetes upgrade policy")
 	if resolveError != nil {
 		return resolveError
+	}
+	if automaticPatches == "on" {
+		if confirmError := confirmOrganisationChange(command, fmt.Sprintf(
+			"From now on Ankra installs new Kubernetes patch releases on cluster '%s' by itself in the upgrade window, and drains its nodes one at a time each time.",
+			cluster.Name)); confirmError != nil {
+			return confirmError
+		}
 	}
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()

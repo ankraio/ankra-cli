@@ -198,7 +198,16 @@ func TestUpgradePlanListGetPauseResumeCancel(t *testing.T) {
 	if len(resumes) != 2 || len(resumes[0].body) != 0 || resumes[1].body["accept_failed_check"] != true {
 		t.Fatalf("unexpected resumes: %+v", resumes)
 	}
-	sent := len(recorder.seen())
+	writes := func() int {
+		count := 0
+		for _, request := range recorder.seen() {
+			if request.method != http.MethodGet {
+				count++
+			}
+		}
+		return count
+	}
+	sent := writes()
 	for _, arguments := range [][]string{{"cancel"}, {"resume", "--accept-failed-check"}, {"resume", "--force-drain"}} {
 		full := append([]string{"cluster", "upgrade", "plan", arguments[0], testClusterID, upgradeParityPlanID}, arguments[1:]...)
 		_, _, runError = runUpgradesCommand(t, full...)
@@ -206,8 +215,73 @@ func TestUpgradePlanListGetPauseResumeCancel(t *testing.T) {
 	}
 	_, _, runError = runUpgradesCommand(t, "cluster", "upgrade", "plan", "get", testClusterID, "latest")
 	requireUpgradesExit(t, runError, exitUsage)
-	if len(recorder.seen()) != sent {
-		t.Fatal("an unconfirmed change or a usage error must send nothing")
+	if writes() != sent {
+		t.Fatal("an unconfirmed change or a usage error must change nothing")
+	}
+}
+
+func TestUpgradePlanResumePastAFailureAsks(t *testing.T) {
+	promptsNotInteractive(t)
+	planPath := upgradeParityPrefix + "/upgrade-plans/" + upgradeParityPlanID
+	pausedPlan := func(reason string) string {
+		return `{"id":"` + upgradeParityPlanID + `","status":"paused","status_reason":"` + reason + `","status_detail":"worker-2 was not ready","hops":[]}`
+	}
+	resume := []string{"cluster", "upgrade", "plan", "resume", testClusterID, upgradeParityPlanID}
+	for reason, consequence := range map[string]string{
+		"hop_failed":      "runs the step that failed again",
+		"verify_failed":   "runs the step whose check failed again",
+		"hop_rolled_back": "starts the step that was rolled back again",
+		"rollback_failed": "starts the step whose rollback failed again",
+	} {
+		recorder := newUpgradesPlatform(t, map[string]string{
+			"GET " + planPath:              pausedPlan(reason),
+			"POST " + planPath + "/resume": upgradeParityPlan,
+		})
+		_, _, runError := runUpgradesCommand(t, resume...)
+		requireUpgradesExit(t, runError, exitUsage)
+		assertContainsAll(t, runError.Error(), []string{consequence, "worker-2 was not ready"})
+		if len(requestsTo(recorder, "POST", planPath+"/resume")) != 0 {
+			t.Fatalf("%s: an unconfirmed resume was sent", reason)
+		}
+		if _, _, runError = runUpgradesCommand(t, append(resume, "--yes")...); runError != nil {
+			t.Fatalf("%s: resume --yes failed: %v", reason, runError)
+		}
+	}
+	recorder := newUpgradesPlatform(t, map[string]string{
+		"GET " + planPath:              pausedPlan("requested"),
+		"POST " + planPath + "/resume": upgradeParityPlan,
+	})
+	if _, _, runError := runUpgradesCommand(t, resume...); runError != nil {
+		t.Fatalf("a plan a person paused goes on without a question: %v", runError)
+	}
+	recorder.responses["GET "+planPath] = `{"detail":"Upgrade plan not found"}`
+	recorder.statuses["GET "+planPath] = http.StatusNotFound
+	_, _, runError := runUpgradesCommand(t, resume...)
+	requireUpgradesExit(t, runError, exitNotFound)
+	if len(requestsTo(recorder, "POST", planPath+"/resume")) != 1 {
+		t.Fatal("a plan that could not be read must not be resumed")
+	}
+}
+
+func TestUpgradePolicyAsksBeforeAutomaticPatches(t *testing.T) {
+	path := upgradeParityPrefix + "/k8s-upgrade-policy"
+	recorder := newUpgradesPlatform(t, map[string]string{"PUT " + path: `{"automatic_patch_upgrades":true}`})
+	turnOn := []string{"cluster", "upgrade", "policy", "set", testClusterID, "--automatic-patches", "on"}
+	promptsNotInteractive(t)
+	_, _, runError := runUpgradesCommand(t, turnOn...)
+	requireUpgradesExit(t, runError, exitUsage)
+	assertContainsAll(t, runError.Error(), []string{"by itself in the upgrade window", "drains its nodes"})
+	answerPrompts(t, "n\n")
+	_, _, runError = runUpgradesCommand(t, turnOn...)
+	requireUpgradesExit(t, runError, exitCancelled)
+	if len(requestsTo(recorder, "PUT", path)) != 0 {
+		t.Fatal("an unconfirmed switch was sent")
+	}
+	if _, _, runError = runUpgradesCommand(t, append(turnOn, "--yes")...); runError != nil {
+		t.Fatalf("set --yes failed: %v", runError)
+	}
+	if changes := requestsTo(recorder, "PUT", path); len(changes) != 1 || changes[0].body["automatic_patch_upgrades"] != true {
+		t.Fatalf("unexpected changes: %+v", changes)
 	}
 }
 
