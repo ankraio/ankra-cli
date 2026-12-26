@@ -22,6 +22,10 @@ const (
 	bastionActionDisablePasswordLogin = "disable_password_auth"
 	bastionActionRevert               = "revert_hardening"
 	bastionActionRepairPrivateRoute   = "repair_private_default_route"
+
+	bastionPrivateRouteHealthy       = "healthy"
+	bastionPrivateRouteConverged     = "converged"
+	bastionPrivateRouteAppliesAtBoot = "applies_at_boot"
 )
 
 var bastionHardenActions = []string{
@@ -142,15 +146,15 @@ func runBastionHarden(command *cobra.Command, kind string, clusterArgument strin
 		if encodeError := encodeStructured(command.OutOrStdout(), format, result); encodeError != nil {
 			return encodeError
 		}
-		return bastionHardenOutcome(io.Discard, clusterArgument, result)
+		return bastionHardenOutcome(io.Discard, clusterArgument, request, result)
 	}
-	return bastionHardenOutcome(command.OutOrStdout(), clusterArgument, result)
+	return bastionHardenOutcome(command.OutOrStdout(), clusterArgument, request, result)
 }
 
 // bastionHardenOutcome prints what the run did and turns everything but a
 // change that is live and proven into an error, so a script never reads a
 // refused or unfinished run as a hardened bastion.
-func bastionHardenOutcome(out io.Writer, clusterArgument string, result *client.BastionHardenResult) error {
+func bastionHardenOutcome(out io.Writer, clusterArgument string, request client.BastionHardenRequest, result *client.BastionHardenResult) error {
 	if !result.Completed {
 		return withExitCode(exitWaitTimeout, fmt.Errorf(
 			"the change is still running as operation %s; follow it with 'ankra cluster operations list %s --cluster %s'",
@@ -165,6 +169,8 @@ func bastionHardenOutcome(out io.Writer, clusterArgument string, result *client.
 		return withExitCode(exitError, fmt.Errorf("the run ended without a report, so whether anything changed is not known; see operation %s", result.OperationID))
 	case report.Refused:
 		return withExitCode(exitBlocked, fmt.Errorf("the platform refused and nothing changed: %s", report.RefusalReason))
+	case slices.Contains(request.Actions, bastionActionRepairPrivateRoute):
+		return bastionPrivateRouteOutcome(out, clusterArgument, report)
 	case !report.Applied:
 		reason := report.Detail
 		if reason == "" && report.Validation != nil && !report.Validation.Passed {
@@ -179,11 +185,36 @@ func bastionHardenOutcome(out io.Writer, clusterArgument string, result *client.
 	if report.Detail != "" {
 		_, _ = fmt.Fprintln(out, report.Detail)
 	}
-	if report.FreshConnectionCheck != nil && !report.FreshConnectionCheck.Passed {
+	switch {
+	case report.FreshConnectionCheck == nil:
+		return withExitCode(exitError, errors.New("the change is live, but the platform did not say whether a new SSH connection works; check that you can still sign in"))
+	case !report.FreshConnectionCheck.Passed:
 		return withExitCode(exitError, fmt.Errorf("the change is live, but a new SSH connection failed: %s", report.FreshConnectionCheck.Detail))
-	}
-	if report.FullyEffective != nil && !*report.FullyEffective {
+	case report.FullyEffective == nil:
+		return withExitCode(exitError, errors.New("the change is live, but the platform did not say whether all of it is in effect"))
+	case !*report.FullyEffective:
 		return withExitCode(exitError, errors.New("the change is only partly in effect; the bastion's own SSH configuration overrides some of it"))
 	}
 	return nil
+}
+
+// bastionPrivateRouteOutcome reads the repair of the private default route,
+// which has a verdict of its own: written is not the same as in effect.
+func bastionPrivateRouteOutcome(out io.Writer, clusterArgument string, report *client.BastionHardenReport) error {
+	outcome := ""
+	if report.PrivateRoute != nil {
+		outcome = report.PrivateRoute.Outcome
+	}
+	switch outcome {
+	case bastionPrivateRouteHealthy:
+		_, _ = fmt.Fprintf(out, "The private default route of the bastion of cluster '%s' needs no repair.\n", clusterArgument)
+		return nil
+	case bastionPrivateRouteConverged:
+		_, _ = fmt.Fprintf(out, "Repaired the private default route of the bastion of cluster '%s'.\n", clusterArgument)
+		return nil
+	case bastionPrivateRouteAppliesAtBoot:
+		return withExitCode(exitError, fmt.Errorf("the repair is in place but not in effect until the bastion restarts: %s", report.Detail))
+	default:
+		return withExitCode(exitError, fmt.Errorf("the private default route is not repaired: %s", report.Detail))
+	}
 }

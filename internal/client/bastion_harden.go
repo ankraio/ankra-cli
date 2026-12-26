@@ -27,6 +27,9 @@ type BastionHardenReport struct {
 		Passed bool   `json:"passed"`
 		Detail string `json:"detail"`
 	} `json:"validation"`
+	PrivateRoute *struct {
+		Outcome string `json:"outcome"`
+	} `json:"private_route"`
 }
 
 // BastionHardenResult is a dispatched hardening run. Report is set once the

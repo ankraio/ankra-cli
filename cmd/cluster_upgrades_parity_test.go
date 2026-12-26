@@ -363,7 +363,9 @@ func TestBastionHarden(t *testing.T) {
 		"no report":          {`{"operation_id":"op-2","completed":true}`, exitError, "op-2"},
 		"still running":      {`{"operation_id":"op-3","completed":false}`, exitWaitTimeout, "op-3"},
 		"connection failed":  {`{"completed":true,"report":{"applied":true,"fresh_connection_check":{"passed":false,"detail":"timed out"}}}`, exitError, "timed out"},
-		"partly in effect":   {`{"completed":true,"report":{"applied":true,"fully_effective":false}}`, exitError, "partly"},
+		"partly in effect":   {`{"completed":true,"report":{"applied":true,"fully_effective":false,"fresh_connection_check":{"passed":true}}}`, exitError, "partly"},
+		"check not reported": {`{"completed":true,"report":{"applied":true,"fully_effective":true}}`, exitError, "did not say whether a new SSH connection works"},
+		"effect not known":   {`{"completed":true,"report":{"applied":true,"fresh_connection_check":{"passed":true}}}`, exitError, "did not say whether all of it"},
 		"refused, with json": {`{"completed":true,"report":{"refused":true,"refusal_reason":"held"}}`, exitBlocked, "held"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -373,6 +375,36 @@ func TestBastionHarden(t *testing.T) {
 				arguments = append(arguments, "-o", "json")
 			}
 			_, _, runError := runUpgradesCommand(t, arguments...)
+			requireUpgradesExit(t, runError, scenario.exitCode)
+			assertContainsAll(t, runError.Error(), []string{scenario.says})
+		})
+	}
+}
+
+func TestBastionRepairPrivateRoute(t *testing.T) {
+	path := upgradeParityPrefix + "/bastion/harden"
+	recorder := newUpgradesPlatform(t, map[string]string{"POST " + path: ""})
+	for outcome, scenario := range map[string]struct {
+		isApplied string
+		exitCode  int
+		says      string
+	}{
+		"healthy":         {"false", 0, "needs no repair"},
+		"converged":       {"true", 0, "Repaired the private default route"},
+		"applies_at_boot": {"true", exitError, "until the bastion restarts"},
+		"not_converged":   {"true", exitError, "is not repaired"},
+		"unknown":         {"false", exitError, "is not repaired"},
+	} {
+		t.Run(outcome, func(t *testing.T) {
+			recorder.responses["POST "+path] = `{"completed":true,"report":{"applied":` + scenario.isApplied + `,"private_route":{"outcome":"` + outcome + `"}}}`
+			stdout, _, runError := runUpgradesCommand(t, "cluster", "hetzner", "bastion", "harden", testClusterID, "--action", "repair_private_default_route", "--yes")
+			if scenario.exitCode == 0 {
+				if runError != nil {
+					t.Fatalf("expected success, got %v", runError)
+				}
+				assertContainsAll(t, stdout, []string{scenario.says})
+				return
+			}
 			requireUpgradesExit(t, runError, scenario.exitCode)
 			assertContainsAll(t, runError.Error(), []string{scenario.says})
 		})
@@ -453,6 +485,12 @@ func TestStacksCreateProfiles(t *testing.T) {
 	}
 	if writes := requestsTo(recorder, "POST", profilesPath); len(writes) != 1 {
 		t.Fatalf("a refused run must write nothing: %+v", writes)
+	}
+
+	recorder.responses["POST "+profilesPath] = `{"detail":"Written.","profiles":[{"stack":"shop","name":"web-shop","outcome":"created","draft_id":"d1"}]}`
+	stdout, _, runError = runUpgradesCommand(t, append(create, "--yes", "--plan-digest", "sha256:one")...)
+	if runError != nil || !strings.Contains(stdout, "Written.") {
+		t.Fatalf("a detail beside drafts that were all written is a note, got %v", runError)
 	}
 
 	recorder.statuses["POST "+profilesPath] = http.StatusInternalServerError

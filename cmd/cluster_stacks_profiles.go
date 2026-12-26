@@ -298,6 +298,9 @@ func printNamespaceStackProfiles(out io.Writer, written *client.NamespaceStackPr
 			_, _ = fmt.Fprintf(out, "  Warning: %s\n", warning)
 		}
 	}
+	if written.Detail != "" {
+		_, _ = fmt.Fprintln(out, written.Detail)
+	}
 }
 
 func namespaceStackProfilesOutcome(written *client.NamespaceStackProfiles) error {
@@ -314,9 +317,9 @@ func namespaceStackProfilesOutcome(written *client.NamespaceStackProfiles) error
 	switch {
 	case total == 0:
 		return withExitCode(exitError, errors.New("the platform did not say what became of the drafts"))
-	case written.Detail == "" && createdCount == total:
+	case createdCount == total:
 		return nil
-	case written.Detail == "" && refusedCount == total:
+	case refusedCount == total:
 		return withExitCode(exitBlocked, errors.New("no stack profile draft was written"))
 	default:
 		return withExitCode(exitError, fmt.Errorf("wrote %d of %s. Run the command again for the rest; a draft already written is then refused",
