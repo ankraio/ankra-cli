@@ -318,9 +318,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
-	pagesOutsideAPIClient
-	logStoreAPIClient
-	deployFileInstallAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
@@ -360,6 +358,7 @@ type APIClient interface {
 	GetPagesSharing(ctx context.Context, siteName string) (*client.PagesSharing, error)
 	AddPagesGrants(ctx context.Context, siteName string, request client.PagesAddGrantsRequest) (*client.PagesAddGrantsResult, error)
 	RemovePagesGrant(ctx context.Context, siteName string, grantID string) error
+	pagesOutsideAPIClient
 	GetPagesSiteHistory(ctx context.Context, siteName string, limit int) (*client.PagesSiteHistory, error)
 	ListPagesShareCandidates(ctx context.Context, query string) (*client.PagesShareCandidates, error)
 	GetPagesRules(ctx context.Context) (*client.PagesRulesAnswer, error)
@@ -512,6 +511,7 @@ type APIClient interface {
 	ImportClaudeDesignApplication(requestContext context.Context, importRequest client.ImportClaudeDesignRequest) (*client.ImportClaudeDesignResponse, error)
 	PreviewGithubImport(requestContext context.Context, credentialName string, sourceURL string) (*client.GithubImportResponse, error)
 	ImportGithubApplications(requestContext context.Context, importRequest client.ImportGithubRequest) (*client.GithubImportResponse, error)
+	deployFileInstallAPIClient
 	ListApplicationsRaw(requestContext context.Context, page int, pageSize int, search string) (json.RawMessage, error)
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
@@ -867,6 +867,7 @@ type APIClient interface {
 	ReplaceAgentTolerations(ctx context.Context, clusterID string, tolerations []client.AgentToleration) (*client.AgentTolerations, error)
 	GetClusterHostedLogs(ctx context.Context, clusterID string) (*client.ClusterHostedLogs, error)
 	SetClusterHostedLogShipping(ctx context.Context, clusterID string, enabled bool) (*client.ClusterHostedLogs, error)
+	logStoreAPIClient
 	GetClusterGatewayAPI(ctx context.Context, provider string, clusterID string) (*client.GatewayAPIStatus, error)
 	EnableClusterGatewayAPI(ctx context.Context, provider string, clusterID string) (*client.GatewayAPIEnableResult, error)
 	GetControlPlaneHeal(ctx context.Context, clusterID string) (*client.ControlPlaneHeal, error)
