@@ -318,7 +318,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
-	alertSettingsAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
@@ -1393,6 +1393,7 @@ type APIClient interface {
 	DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult, error)
 	TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error)
 	GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error)
+	alertSettingsAPIClient
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
