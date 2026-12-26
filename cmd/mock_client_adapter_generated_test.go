@@ -2836,6 +2836,22 @@ func (m mockClientAdapter) GetAIAutonomyState() (*client.AIAutonomyState, error)
 	}
 	return baseMock{}.GetAIAutonomyState()
 }
+func (m mockClientAdapter) GetAICodeReview(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetAICodeReview(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetAICodeReview(a0, a1)
+	}
+	return baseMock{}.GetAICodeReview(a0, a1)
+}
+func (m mockClientAdapter) GetAICodeReviewSummary(a0 context.Context, a1 string, a2 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetAICodeReviewSummary(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetAICodeReviewSummary(a0, a1, a2)
+	}
+	return baseMock{}.GetAICodeReviewSummary(a0, a1, a2)
+}
 func (m mockClientAdapter) GetAICondition(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		GetAICondition(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -5196,6 +5212,14 @@ func (m mockClientAdapter) GetSecurityFindingRebuildPlan(a0 context.Context, a1 
 	}
 	return baseMock{}.GetSecurityFindingRebuildPlan(a0, a1)
 }
+func (m mockClientAdapter) GetSecurityFindingRemediationPlan(a0 context.Context, a1 string) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		GetSecurityFindingRemediationPlan(a0 context.Context, a1 string) (json.RawMessage, error)
+	}); ok {
+		return target.GetSecurityFindingRemediationPlan(a0, a1)
+	}
+	return baseMock{}.GetSecurityFindingRemediationPlan(a0, a1)
+}
 func (m mockClientAdapter) GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error) {
 	if target, ok := m.target.(interface {
 		GetSecurityFixPerformance(a0 client.SecurityDashboardOptions) (*client.SecurityFixPerformance, error)
@@ -5900,6 +5924,14 @@ func (m mockClientAdapter) LinkHelmAddonChart(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.LinkHelmAddonChart(a0, a1, a2)
 }
+func (m mockClientAdapter) ListAICodeReviews(a0 context.Context, a1 client.AICodeReviewsOptions) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListAICodeReviews(a0 context.Context, a1 client.AICodeReviewsOptions) (json.RawMessage, error)
+	}); ok {
+		return target.ListAICodeReviews(a0, a1)
+	}
+	return baseMock{}.ListAICodeReviews(a0, a1)
+}
 func (m mockClientAdapter) ListAIConditions(a0 context.Context, a1 bool, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		ListAIConditions(a0 context.Context, a1 bool, a2 int) (json.RawMessage, error)
@@ -5955,6 +5987,14 @@ func (m mockClientAdapter) ListAIPlaybooks(a0 context.Context) (json.RawMessage,
 		return target.ListAIPlaybooks(a0)
 	}
 	return baseMock{}.ListAIPlaybooks(a0)
+}
+func (m mockClientAdapter) ListAIRulesHistory(a0 context.Context, a1 client.AIRulesHistoryOptions) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListAIRulesHistory(a0 context.Context, a1 client.AIRulesHistoryOptions) (json.RawMessage, error)
+	}); ok {
+		return target.ListAIRulesHistory(a0, a1)
+	}
+	return baseMock{}.ListAIRulesHistory(a0, a1)
 }
 func (m mockClientAdapter) ListAITaskRuns(a0 context.Context, a1 string, a2 int) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -6787,6 +6827,14 @@ func (m mockClientAdapter) ListHelmAddonCatalog(a0 context.Context, a1 client.He
 		return target.ListHelmAddonCatalog(a0, a1)
 	}
 	return baseMock{}.ListHelmAddonCatalog(a0, a1)
+}
+func (m mockClientAdapter) ListHelmAddonCertifications(a0 context.Context) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		ListHelmAddonCertifications(a0 context.Context) (json.RawMessage, error)
+	}); ok {
+		return target.ListHelmAddonCertifications(a0)
+	}
+	return baseMock{}.ListHelmAddonCertifications(a0)
 }
 func (m mockClientAdapter) ListHelmAddonDefinitions(a0 context.Context) ([]client.HelmAddonDefinition, error) {
 	if target, ok := m.target.(interface {

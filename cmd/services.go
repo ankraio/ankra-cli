@@ -696,6 +696,7 @@ type APIClient interface {
 	GetSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
 	StartSecurityRemediations(ctx context.Context, findingID string) (json.RawMessage, error)
 	CancelSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
+	reviewAndRuleHistoryAPIClient
 	GetSecurityFindingRebuildPlan(ctx context.Context, findingID string) (json.RawMessage, error)
 	RebuildSecurityFinding(ctx context.Context, findingID string) (json.RawMessage, error)
 	ListSecurityCodeDispositions(ctx context.Context, options client.SecurityCodeDispositionsOptions) (json.RawMessage, error)
