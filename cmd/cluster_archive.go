@@ -11,25 +11,39 @@ func newClusterArchiveCommand() *cobra.Command {
 		Use:   "archive",
 		Short: "Archive a cluster you no longer follow",
 		Long: `Archive the cluster: it leaves the default cluster lists and is no longer
-counted as offline. Nothing on the cluster is changed or deleted, and
-'ankra cluster unarchive' brings it back. A cluster that is being created or
-deprovisioned is refused.
+counted as offline. Nothing running on the cluster is changed or deleted, but
+Ankra stops looking after it until it is brought back:
 
-Needs permission to change the cluster (clusters.write).`,
-		Example: `  ankra cluster archive --cluster old-staging`,
-		Args:    cobra.NoArgs,
+  - scheduled backups stop, and so do the notices about missed backups
+  - restore points past their retention are no longer cleaned up
+  - alerts on the state of the cluster stop, such as the one when it is offline
+  - service storage no longer grows by itself
+
+'ankra cluster unarchive' brings the cluster back, and all of this with it. A
+cluster that is being created or deprovisioned is refused.
+
+It asks first and exits 4 when you decline. The cluster has to be in the
+organisation the command is scoped to; pass --org for another one. Needs
+permission to change the cluster (clusters.write).`,
+		Example: `  ankra cluster archive --cluster old-staging
+  ankra cluster archive --cluster old-staging --yes`,
+		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			return runClusterArchive(command, true)
 		},
 	}
+	command.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
 	registerStructuredOutputFlags(command)
 	return command
 }
 
 func newClusterUnarchiveCommand() *cobra.Command {
 	command := &cobra.Command{
-		Use:     "unarchive",
-		Short:   "Bring an archived cluster back into the cluster lists",
+		Use:   "unarchive",
+		Short: "Bring an archived cluster back into the cluster lists",
+		Long: `Bring an archived cluster back: it is listed again, and its scheduled backups,
+the alerts on its state and its automatic storage growth go on. Needs permission
+to change the cluster (clusters.write).`,
 		Example: `  ankra cluster unarchive --cluster old-staging`,
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -45,13 +59,18 @@ func runClusterArchive(command *cobra.Command, archived bool) error {
 	if formatError != nil {
 		return formatError
 	}
-	cluster, resolveError := resolveActiveCluster(command)
+	cluster, resolveError := resolveClusterInScopedOrganisation(command)
 	if resolveError != nil {
 		return resolveError
 	}
 	operation := "restoring the cluster from the archive"
 	if archived {
 		operation = "archiving the cluster"
+		if confirmError := confirmOrganisationChange(command, fmt.Sprintf(
+			"This archives cluster '%s' in %s. Until you unarchive it, its scheduled backups and the notices about missed backups stop, old restore points are not cleaned up, alerts on the state of the cluster stop, and service storage no longer grows by itself.",
+			cluster.Name, clusterOrganisationPhrase(cluster))); confirmError != nil {
+			return confirmError
+		}
 	}
 	ctx, cancel := hostedLogsContext(command)
 	defer cancel()

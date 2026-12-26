@@ -333,7 +333,11 @@ func startArgocdScanWhenFree(command *cobra.Command, cluster client.ClusterListI
 			return nil, clusterSettingRouteError("scanning for ArgoCD applications", cluster, scanError)
 		}
 		if waitError := waitForNextTry(); waitError != nil {
-			return nil, waitError
+			if exitCodeFor(waitError) != exitWaitTimeout {
+				return nil, waitError
+			}
+			return nil, withExitCode(exitWaitTimeout, fmt.Errorf(
+				"the platform took no scan of cluster '%s' before --scan-timeout ran out; nothing was changed. Its last answer: %w", cluster.Name, scanError))
 		}
 	}
 }

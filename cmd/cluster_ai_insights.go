@@ -88,6 +88,12 @@ func runClusterAIInsightsList(command *cobra.Command) error {
 		return encodeStructured(command.OutOrStdout(), format, insights)
 	}
 	out := command.OutOrStdout()
+	if len(insights.Items) == 0 && insights.Total > 0 {
+		_, _ = fmt.Fprintf(out, "Page %d is past the end: cluster '%s' has %d AI %s that match, on %d %s.\n",
+			insights.Page, cluster.Name, insights.Total, pluralise(insights.Total, "insight", "insights"),
+			insights.TotalPages, pluralise(insights.TotalPages, "page", "pages"))
+		return nil
+	}
 	if len(insights.Items) == 0 {
 		_, _ = fmt.Fprintf(out, "No AI insights to show for cluster '%s'.\n", cluster.Name)
 		return nil

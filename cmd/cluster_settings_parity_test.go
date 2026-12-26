@@ -82,10 +82,16 @@ func TestClusterLabelRefusals(t *testing.T) {
 	}
 }
 
+const archiveClusterListing = `{"result":[{"id":"` + testClusterID + `","name":"demo","kind":"hetzner","organisation_id":"org-acme"}],"pagination":{"total_pages":1,"page":1,"page_size":1}}`
+
 func TestClusterArchiveAndUnarchive(t *testing.T) {
 	path := importedClusterPrefix + "/archive"
-	recorder := newClusterParityServer(t, map[string]string{"PATCH " + path: `{"archived_at":"2026-12-26T10:00:00Z"}`})
-	stdout, _, runError := runClusterParityCommand(t, "cluster", "archive")
+	recorder := newClusterParityServer(t, map[string]string{
+		"GET /api/v1/clusters":         archiveClusterListing,
+		"GET /api/v1/org/organisation": `[{"organisation_id":"org-acme","name":"Acme"}]`,
+		"PATCH " + path:                `{"archived_at":"2026-12-26T10:00:00Z"}`,
+	})
+	stdout, _, runError := runClusterParityCommand(t, "cluster", "archive", "--yes")
 	if runError != nil {
 		t.Fatalf("archive failed: %v", runError)
 	}
@@ -96,17 +102,49 @@ func TestClusterArchiveAndUnarchive(t *testing.T) {
 	if runError != nil || !strings.Contains(stdout, "is not archived") {
 		t.Fatalf("unarchive failed: %v %q", runError, stdout)
 	}
-	requests := recorder.seen()
+	requests := requestsWithMethod(recorder, http.MethodPatch)
 	if len(requests) != 2 || requests[0].body["archived"] != true || requests[1].body["archived"] != false {
 		t.Fatalf("unexpected requests: %+v", requests)
 	}
 
 	recorder.responses["PATCH "+path] = `{"detail":"The cluster is being created"}`
 	recorder.statuses["PATCH "+path] = http.StatusConflict
-	_, _, runError = runClusterParityCommand(t, "cluster", "archive")
+	_, _, runError = runClusterParityCommand(t, "cluster", "archive", "--yes")
 	if runError == nil || !strings.Contains(runError.Error(), "being created") {
 		t.Fatalf("a refusal must be an error, got %v", runError)
 	}
+}
+
+func TestClusterArchiveAsksAndSaysWhatStops(t *testing.T) {
+	path := importedClusterPrefix + "/archive"
+	recorder := newClusterParityServer(t, map[string]string{
+		"GET /api/v1/clusters":         archiveClusterListing,
+		"GET /api/v1/org/organisation": `[{"organisation_id":"org-acme","name":"Acme"}]`,
+		"PATCH " + path:                `{"archived_at":"2026-12-26T10:00:00Z"}`,
+	})
+	effects := []string{"cluster 'demo'", `organisation "Acme" (org-acme)`, "scheduled backups", "missed backups", "alerts on the state of the cluster", "service storage no longer grows"}
+	promptsNotInteractive(t)
+	_, _, runError := runClusterParityCommand(t, "cluster", "archive")
+	requireExitCode(t, runError, exitUsage)
+	assertContainsAll(t, runError.Error(), effects)
+
+	promptIsInteractive = func(io.Reader) bool { return true }
+	_, stderr, runError := runClusterParityCommand(t, "cluster", "archive")
+	requireExitCode(t, runError, exitCancelled)
+	assertContainsAll(t, stderr, effects)
+	if sent := requestsWithMethod(recorder, http.MethodPatch); len(sent) != 0 {
+		t.Fatalf("an archive nobody confirmed was sent: %+v", sent)
+	}
+}
+
+func requestsWithMethod(recorder *clusterParityServer, method string) []clusterParityRequest {
+	matching := []clusterParityRequest{}
+	for _, request := range recorder.seen() {
+		if request.method == method {
+			matching = append(matching, request)
+		}
+	}
+	return matching
 }
 
 func argocdPreflightAnswer(blockers string, warnings string, scanStatus string) string {
@@ -197,6 +235,7 @@ func TestArgocdDecommissionNeverTrustsAnotherScan(t *testing.T) {
 	recorder.statuses["POST "+argocdScanPath] = http.StatusConflict
 	_, _, runError := runClusterParityCommand(t, "cluster", "argocd", "decommission", "--yes", "--scan-timeout", "20ms")
 	requireExitCode(t, runError, exitWaitTimeout)
+	assertContainsAll(t, runError.Error(), []string{"A scan is already running", "nothing was changed"})
 	starts := 0
 	for _, request := range recorder.seen() {
 		if request.path != argocdScanPath {
@@ -298,6 +337,11 @@ func TestClusterAIInsightsList(t *testing.T) {
 	stdout, _, runError = runClusterParityCommand(t, "cluster", "ai-insights", "list")
 	if runError != nil || !strings.Contains(stdout, "No AI insights to show") {
 		t.Fatalf("an empty list must say so: %v %q", runError, stdout)
+	}
+	recorder.responses["GET "+path] = `{"items":[],"total":7,"page":9,"page_size":25,"total_pages":1}`
+	stdout, _, runError = runClusterParityCommand(t, "cluster", "ai-insights", "list", "--page", "9")
+	if runError != nil || !strings.Contains(stdout, "Page 9 is past the end") || !strings.Contains(stdout, "7 AI insights") {
+		t.Fatalf("a page past the end must not say there are none: %v %q", runError, stdout)
 	}
 	_, _, runError = runClusterParityCommand(t, "cluster", "ai-insights", "list", "--page", "0")
 	requireExitCode(t, runError, exitUsage)
