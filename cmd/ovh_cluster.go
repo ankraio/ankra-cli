@@ -140,6 +140,7 @@ their monthly price, with '` + ovhFlavorsCatalogCommand + `'.`,
 				return apiClient.PreflightOvhCluster(req)
 			})
 		}
+		printCreationEstimate(cmd, req)
 		result, err := apiClient.CreateOvhCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating OVH cluster: %w", err)

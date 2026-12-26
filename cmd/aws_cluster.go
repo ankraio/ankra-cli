@@ -443,6 +443,7 @@ Examples:
 		if requestError != nil {
 			return requestError
 		}
+		printCreationEstimate(cmd, request)
 		result, createError := apiClient.CreateAwsCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating AWS cluster: %w", createError)
