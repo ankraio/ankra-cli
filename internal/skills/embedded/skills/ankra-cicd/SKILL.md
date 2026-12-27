@@ -321,9 +321,12 @@ How it plays out on a brand-new repository, and what the agent must say **up fro
    `network: services` is enough) lands unapproved. It is **not refused**: the run is planned under
    the last approved authority — which for a new repository is *none*. The protected sections are
    replaced with the trusted (empty) ones.
-2. A stage that names `services: [postgres]` while the trusted `services` catalog is empty is now
-   a **fatal validation violation**, so the run concludes **`skipped`** with
-   *"This pipeline definition has at least one fatal violation, so no run can be planned from it."*
+2. A stage that names `services: [postgres]` cannot run without that service, so the whole run
+   concludes **`skipped`** and its reason says what waits and for whom: *"Service "postgres" is
+   waiting for an administrator to approve the protected section services, and stage "test" uses it,
+   so no run can start until then. An organisation admin approves it with: ankra pipeline definitions
+   approve <definition-id>"*. The file is valid; do not edit it. On GitHub a push's check stays open
+   with an **Approve authority** button until someone decides.
    A pipeline with only secrets declared fails differently: the step runs and dies with
    `step_refused` ("declares a secret binding the platform sent no value for") — for an
    application's build that reads `(registry_auth)`. Same cause, same fix.
@@ -349,9 +352,10 @@ ankra pipeline workspace-profiles get --application <name>   # what `ankra dev` 
 Facts: only the repository's **current default-branch** definition can be approved, and only once —
 a definition the default branch has moved past, or one already approved, answers 409 (the CLI prints
 it verbatim). The run's `authority_definition_id` is the one it *executed under* (normally already
-approved) — inspect it, do not try to approve it. An approval applies to runs planned after it; a
-run keeps the authority it was planned under, so **push a commit or `ankra pipeline run` after the
-approval** — nothing re-plans the skipped run. A pull request that widens authority shows
+approved) — inspect it, do not try to approve it. A run keeps the authority it was planned under, so
+the approval **starts the newest waiting run again**, one per branch and open pull request, and
+`approve` prints which (`reran_runs` with `-o json`). Follow that run; do not push or `ankra pipeline
+run` as well, unless it says a run did not start. A pull request that widens authority shows
 `changed_on_head`: it runs under the default branch's authority and the change is reported, not
 honoured, until it merges and is approved. A definition that declares **no** protected section
 (plain `run` stages, `egress-https`, no `secrets`, no `permissions` block, no `fork_policy` — the
@@ -374,12 +378,11 @@ ankra pipeline validate .ankra/pipeline.yaml --repository <repository-id>       
 ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml   # the definition the PR's run plans against
 # 2. open the PR: adds .ankra/pipeline.yaml, removes/disables the old workflow, repoints branch protection at "Ankra pipeline"
 #    the PR gets a run (pull_request trigger) from the branch's file, under the approved authority - none yet - so a
-#    stage that names a service makes the WHOLE run skip (a fatal violation, §5), not only that stage, until approved
+#    stage that names a service makes the WHOLE run skip (it waits for the approval, §5), not only that stage
 # 3. merge; the default-branch push plans a run from the committed file, which becomes the definition of record
 ankra pipeline get --repository <repository-id> --branch main --latest                # Authority: unapproved → approve_definition_id
-ankra pipeline definitions approve <definition-id>                                    # the HUMAN runs this
-ankra pipeline run --repository <repository-id> --ref main --wait                     # first run under the approved authority
-ankra pipeline get <run-id> --repository <repository-id> --wait --exit-code           # 0 success, 1 otherwise, 5 timeout
+ankra pipeline definitions approve <definition-id>                                    # the HUMAN runs this; starts the waiting run again and names it
+ankra pipeline get --repository <repository-id> --branch main --latest --wait --exit-code   # that run: 0 success, 1 otherwise, 5 timeout
 ankra pipeline logs <run-id> --repository <repository-id> --step test --follow
 ankra pipeline list --repository <repository-id> --latest-per-branch                  # where every branch stands
 ```
@@ -528,7 +531,7 @@ environments".
 
 | Symptom | Cause | Do |
 |---|---|---|
-| Run concluded **`skipped`**: "This pipeline definition has at least one fatal violation, so no run can be planned from it" — the file validates fine locally | **Authority.** The default-branch definition is unapproved, so protected sections (the `services` catalog, `network: services`…) were replaced with the trusted empty ones and a stage now names an undeclared service | §5: `ankra pipeline get <run-id> --repository <repository-id>` → `approve_definition_id`; a **human admin** runs `ankra pipeline definitions approve <definition-id>`; then push or `ankra pipeline run` |
+| Run concluded **`skipped`**: "… is waiting for an administrator to approve …, so no run can start until then" (on an older run: "This pipeline definition has at least one fatal violation", with a file that validates fine) | **Authority.** The default-branch definition is unapproved, so protected sections (the `services` catalog, `network: services`…) were replaced with the trusted empty ones and a stage now names an undeclared service | §5: `ankra pipeline get <run-id> --repository <repository-id>` → `approve_definition_id`; a **human admin** runs `ankra pipeline definitions approve <definition-id>`, which starts the run again |
 | Step `step_refused … declares a secret binding the platform sent no value for (registry_auth)` | same — unapproved definition, secrets stripped | same |
 | `ankra pipeline definitions approve` → 403 "requires a human actor" | you are on a service or agent token | stop; hand the command to a human organisation admin |
 | `approve` → 409 | not the current default-branch definition, or already approved | `ankra pipeline get --repository <repository-id> --branch main --latest` for the current id |

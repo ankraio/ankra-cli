@@ -1574,6 +1574,33 @@ func TestPipelineDefinitionsApproveHappyPath(t *testing.T) {
 	}
 }
 
+// TestPipelineDefinitionsApproveSaysWhatItStartedAgain pins that the platform's
+// account of the runs that waited reaches the person who approved, and that a
+// platform that sends none leaves no empty line behind.
+func TestPipelineDefinitionsApproveSaysWhatItStartedAgain(t *testing.T) {
+	const approvedLine = "Approved pipeline definition def-1 at protected hash abc.\n"
+	for name, testCase := range map[string]struct{ summary, expected string }{
+		"a run was started again": {
+			summary:  "Re-ran 1 run with the approved settings: #17.",
+			expected: approvedLine + "Re-ran 1 run with the approved settings: #17.\n",
+		},
+		"an older platform": {expected: approvedLine},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &pipelineLaneMock{approveResult: &client.PipelineDefinitionApproval{
+				DefinitionID: "def-1", ProtectedHash: "abc", RerunSummary: testCase.summary,
+			}}
+			output, executeError := runPipelineCommand(t, mockClient, "definitions", "approve", "def-1", "--yes")
+			if executeError != nil {
+				t.Fatalf("definitions approve error = %v", executeError)
+			}
+			if !strings.HasSuffix(output, testCase.expected) {
+				t.Errorf("output = %q, want it to end with %q", output, testCase.expected)
+			}
+		})
+	}
+}
+
 func TestPipelineDefinitionsApproveJSON(t *testing.T) {
 	mockClient := &pipelineLaneMock{approveResult: &client.PipelineDefinitionApproval{DefinitionID: "def-1"}}
 	output, executeError := runPipelineCommand(t, mockClient, "definitions", "approve", "def-1", "-o", "json", "--yes")
