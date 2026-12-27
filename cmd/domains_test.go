@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ankra/internal/client"
@@ -270,9 +271,9 @@ func TestDomainsBuyIsSentOnceWhateverTheAnswer(t *testing.T) {
 }
 
 func TestDomainPurchaseThatLosesItsAnswerIsUnknown(t *testing.T) {
-	requests := 0
+	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		requests++
+		requests.Add(1)
 		connection, _, hijackError := writer.(http.Hijacker).Hijack()
 		if hijackError == nil {
 			_ = connection.Close()
@@ -281,8 +282,8 @@ func TestDomainPurchaseThatLosesItsAnswerIsUnknown(t *testing.T) {
 	defer server.Close()
 	_, purchaseError := client.New("token", server.URL).PurchaseDomain(context.Background(), client.DomainPurchaseRequest{Name: "northstar.dev"})
 	var unknown *client.DomainPurchaseOutcomeUnknownError
-	if !errors.As(purchaseError, &unknown) || requests != 1 {
-		t.Fatalf("%d requests answered %v", requests, purchaseError)
+	if !errors.As(purchaseError, &unknown) || requests.Load() != 1 {
+		t.Fatalf("%d requests answered %v", requests.Load(), purchaseError)
 	}
 }
 
