@@ -147,3 +147,68 @@ func TestClusterMachinesRetireSaysWhatWasNotRetired(t *testing.T) {
 		t.Fatalf("a refusal is a known outcome: %v", runError)
 	}
 }
+
+func TestClusterMachinesInventoryDoesNotGuessFromAnUnreadableNodeList(t *testing.T) {
+	rows := `"rows":[{"name":"worker-1","resource_id":"` + presentID + `","role":"worker","classification":"consistent"},
+		{"name":"worker-4","resource_id":"r-4","role":"worker","node":"unknown","classification":"consistent","reason":"the node list cannot say"},
+		{"name":"worker-2","resource_id":"r-2","role":"worker","classification":"no_node"},
+		{"name":"bastion-1","resource_id":"r-3","role":"bastion","node":"not_applicable","classification":"consistent"},
+		{"name":"worker-3","resource_id":"` + goneMachineID + `","role":"worker","classification":"phantom"}],"retirable_resource_ids":["` + goneMachineID + `"]}}`
+	recorder := newUpgradesPlatform(t, map[string]string{"POST " + machinesPath: `{"completed":true,"report":{"node_list":"unknown",` + rows})
+	found := func() map[string]string {
+		stdout, _, runError := runUpgradesCommand(t, "cluster", "machines", "inventory", testClusterID)
+		if runError != nil {
+			t.Fatalf("inventory failed: %v", runError)
+		}
+		assertContainsAll(t, stdout, []string{"1 can be retired"})
+		lines := map[string]string{}
+		for _, line := range strings.Split(stdout, "\n") {
+			for _, name := range []string{"worker-1", "worker-2", "worker-3", "worker-4", "bastion-1"} {
+				if strings.Contains(line, name) {
+					lines[name] = line
+				}
+			}
+		}
+		return lines
+	}
+	unread := found()
+	recorder.responses["POST "+machinesPath] = `{"completed":true,"report":{"node_list":"fresh",` + rows
+	fresh := found()
+	for name, want := range map[string][2]string{
+		"worker-1":  {"not known", "as expected"},
+		"worker-2":  {"not known", "runs, but is not a node"},
+		"worker-3":  {"gone at the provider", "gone at the provider"},
+		"worker-4":  {"not known", "not known"},
+		"bastion-1": {"as expected", "as expected"},
+	} {
+		if !strings.Contains(unread[name], want[0]) || !strings.Contains(fresh[name], want[1]) {
+			t.Errorf("%s: unreadable list %q, fresh list %q, want %v", name, unread[name], fresh[name], want)
+		}
+	}
+}
+
+func TestClusterMachinesRetireThatFailsPartWaySaysWhatBecameOfEachRecord(t *testing.T) {
+	report := `"report":{"rows":[{"resource_id":"` + goneMachineID + `","retired":true},{"resource_id":"` + twinMachineID + `","retired":false,"reason":"the provider still has the machine"}]}`
+	recorder := newUpgradesPlatform(t, map[string]string{
+		"POST " + machinesPath:             machinesReport,
+		"POST " + machinesPath + "/retire": `{"operation_id":"op-2","status":"failed","completed":true,"error_excerpt":"the run stopped",` + report + `}`,
+	})
+	retire := []string{"cluster", "machines", "retire", testClusterID, "worker-3", twinMachineID, unlistedID, "--yes"}
+	stdout, _, runError := runUpgradesCommand(t, retire...)
+	requireUpgradesExit(t, runError, exitError)
+	assertContainsAll(t, runError.Error(), []string{"the retirement failed: the run stopped"})
+	assertContainsAll(t, stdout, []string{"Retired the record of worker-3.", "twin: not retired, the provider still has the machine", unlistedID + ": not known"})
+
+	stdout, _, runError = runUpgradesCommand(t, append(retire, "-o", "json")...)
+	requireUpgradesExit(t, runError, exitError)
+	if strings.Contains(stdout, "Retired the record") {
+		t.Fatalf("-o json carries prose:\n%s", stdout)
+	}
+
+	recorder.responses["POST "+machinesPath+"/retire"] = `{"operation_id":"op-2","status":"failed","completed":true,"error_excerpt":"no credential"}`
+	stdout, _, runError = runUpgradesCommand(t, retire...)
+	requireUpgradesExit(t, runError, exitError)
+	if stdout != "" {
+		t.Fatalf("a run without a report printed %q", stdout)
+	}
+}

@@ -22,6 +22,11 @@ const (
 	// maximumRetiredMachines is how many records the platform retires at once.
 	maximumRetiredMachines = 20
 	freshNodeList          = "fresh"
+	// nodeUnknown is the node answer of a machine the node list cannot speak
+	// for, and nodeNotApplicable of one that has no node to have, such as a
+	// bastion.
+	nodeUnknown       = "unknown"
+	nodeNotApplicable = "not_applicable"
 )
 
 // machineClassifications says in words what the platform found about a
@@ -164,11 +169,18 @@ func runClusterMachinesInventory(command *cobra.Command, clusterArgument string)
 	return nil
 }
 
-func machineClassificationText(classification string) string {
-	if text, isKnown := machineClassifications[classification]; isKnown {
+// machineClassificationText is what the inventory found about a machine, in
+// words. Whether a machine that runs is a node is only known from a fresh node
+// list; one that is gone at the provider is known without it.
+func machineClassificationText(report *client.MachineReport, record client.MachineRecord) string {
+	restsOnNodeList := (record.Classification == "consistent" || record.Classification == "no_node") && record.Node != nodeNotApplicable
+	if restsOnNodeList && (report.NodeList != freshNodeList || record.Node == nodeUnknown) {
+		return machineClassifications["unknown"]
+	}
+	if text, isKnown := machineClassifications[record.Classification]; isKnown {
 		return text
 	}
-	return orDash(classification)
+	return orDash(record.Classification)
 }
 
 func printMachineInventory(out io.Writer, clusterArgument string, report *client.MachineReport) {
@@ -178,7 +190,7 @@ func printMachineInventory(out io.Writer, clusterArgument string, report *client
 		rows := make([]table.Row, 0, len(report.Rows))
 		for _, record := range report.Rows {
 			rows = append(rows, table.Row{record.Name, orDash(record.Role), orDash(record.NodeGroup),
-				orDash(record.MachineID), machineClassificationText(record.Classification), orDash(record.Reason), record.ResourceID})
+				orDash(record.MachineID), machineClassificationText(report, record), orDash(record.Reason), record.ResourceID})
 		}
 		renderRoundedTable(out, table.Row{"Machine", "Role", "Node group", "Provider ID", "Found", "Why", "Record ID"}, rows)
 	}
@@ -231,7 +243,7 @@ func retirableMachines(clusterArgument string, report *client.MachineReport, nam
 		if !slices.Contains(report.RetirableResourceIDs, record.ResourceID) {
 			return nil, withExitCode(exitBlocked, fmt.Errorf(
 				"machine '%s' cannot be retired, so nothing was changed. The inventory says: %s (%s)",
-				record.Name, machineClassificationText(record.Classification), orDash(record.Reason)))
+				record.Name, machineClassificationText(report, record), orDash(record.Reason)))
 		}
 		if !chosen[record.ResourceID] {
 			chosen[record.ResourceID] = true
@@ -302,10 +314,14 @@ func runClusterMachinesRetire(command *cobra.Command, clusterArgument string, na
 
 // machineRetirementOutcome prints what became of every record and turns all
 // but a full retirement into an error. A record the report does not mention
-// is not reported as retired.
+// is not reported as retired. A run that failed part way may have retired
+// some records already, so what its report says is told before the failure.
 func machineRetirementOutcome(out io.Writer, clusterArgument string, asked []client.MachineRecord, result *client.MachineRunResult) error {
 	report, reportError := machineRunReport(clusterArgument, "the retirement", result)
-	if reportError != nil {
+	hasPartialReport := reportError != nil && result.Completed && result.Report != nil
+	if hasPartialReport {
+		report = result.Report
+	} else if reportError != nil {
 		return reportError
 	}
 	left := []string{}
@@ -317,11 +333,20 @@ func machineRetirementOutcome(out io.Writer, clusterArgument string, asked []cli
 			_, _ = fmt.Fprintf(out, "Retired the record of %s.\n", record.Name)
 			continue
 		}
-		reason := "the platform did not say what became of it"
+		reason := "not known, the platform did not say what became of it"
 		if index >= 0 && report.Rows[index].Retired != nil {
 			reason = orDash(report.Rows[index].Reason)
+			if hasPartialReport {
+				reason = "not retired, " + reason
+			}
 		}
 		left = append(left, fmt.Sprintf("%s: %s", record.Name, reason))
+	}
+	if hasPartialReport {
+		for _, line := range left {
+			_, _ = fmt.Fprintln(out, line)
+		}
+		return reportError
 	}
 	if len(left) > 0 {
 		return withExitCode(exitBlocked, fmt.Errorf("%d of %d machines not retired. %s", len(left), len(asked), strings.Join(left, "; ")))
