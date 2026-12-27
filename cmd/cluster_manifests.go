@@ -57,15 +57,18 @@ a file or edit and re-apply with --from-file:
 	},
 }
 
+const manifestDisconnectNotice = `Kubernetes objects stay in place. Public endpoints can remain reachable and charges can continue.
+After disconnecting, verify ownership before using ankra cluster delete <kind> <name> on individual objects.
+For stack cleanup, skip the disconnect. Omit the manifest from the current stack YAML and run
+ankra cluster apply -f <file> --confirm-removal manifest/<name>.`
+
 var clusterManifestsDeleteCmd = &cobra.Command{
 	Use:   "delete <manifest_name>",
-	Short: "Remove a manifest from its stack (disconnect)",
-	Long: `Disconnect a manifest from its stack. The manifest's resources are
-removed from the cluster and dependent resources are reconnected to the
-manifest's own parents.
+	Short: "Disconnect a manifest from its stack and keep its Kubernetes objects",
+	Long: `Disconnect a manifest from its stack. Ankra reconnects dependent resources
+to the manifest's own parents. Use --dry-run to check the owning stack.
 
-The owning stack is discovered automatically (manifest names are unique per
-cluster). Use --dry-run to preview the target without making changes.`,
+` + manifestDisconnectNotice,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		manifestName := args[0]
@@ -98,11 +101,11 @@ cluster). Use --dry-run to preview the target without making changes.`,
 		}
 
 		if dryRun {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Would disconnect manifest %q from stack %q (no changes made).\n", manifestName, stack.Name)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Would disconnect manifest %q from stack %q (no changes made).\n%s\n", manifestName, stack.Name, manifestDisconnectNotice)
 			return nil
 		}
 
-		msg := fmt.Sprintf("This removes manifest %q (stack %q) and its resources from the cluster.\nContinue? [y/N]: ", manifestName, stack.Name)
+		msg := fmt.Sprintf("Disconnect manifest %q from stack %q.\n%s\nContinue? [y/N]: ", manifestName, stack.Name, manifestDisconnectNotice)
 		if err := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(), msg, yes); err != nil {
 			return err
 		}
@@ -111,7 +114,7 @@ cluster). Use --dry-run to preview the target without making changes.`,
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Manifest %q disconnected from stack %q.\n", manifestName, stack.Name)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Manifest %q disconnected from stack %q.\n%s\n", manifestName, stack.Name, manifestDisconnectNotice)
 		printGitPushDeferral(cmd.OutOrStdout(), result.GitPushDeferred, result.GitPushMessage)
 		return nil
 	},

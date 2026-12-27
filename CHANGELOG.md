@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **`ankra cluster manifests delete` now warns that Kubernetes objects stay in place.** Disconnecting a manifest can leave a public endpoint reachable or a load balancer incurring charges. The help, dry run, confirmation and result explain how to remove the objects separately or request removal through the stack before disconnecting.
 - **The `ankra-cicd` skill says where a pipeline step can write.** A step's `/tmp` holds 256 MiB, and Yarn 2 and later unpack every package there, so an install failed with `ENOSPC: no space left on device`. The skill now has the line that prevents it, and its Node.js and Rust examples keep their caches in the workspace and no longer run `corepack enable`, which fails in a step.
 
 ## v0.125.0 - 2026-12-27
