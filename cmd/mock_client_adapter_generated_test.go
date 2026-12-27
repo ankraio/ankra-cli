@@ -14270,6 +14270,9 @@ var _ interface {
 	GetOrganisationPreviewSettings(a0 context.Context) (*client.OrganisationPreviewSettings, error)
 } = (*deprovisionRolesMock)(nil)
 var _ interface {
+	DeprovisionAnkraCloudCluster(a0 string, a1 client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
+} = (*deprovisionVolumesMock)(nil)
+var _ interface {
 	DeprovisionAwsCluster(a0 string, a1 client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error)
 } = (*deprovisionVolumesMock)(nil)
 var _ interface {
