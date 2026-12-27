@@ -12752,6 +12752,15 @@ var _ interface {
 	GetApplicationDemos(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationDemoMock)(nil)
 var _ interface {
+	GetApplicationDemoConfig(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
+	ListSecretSlots(a0 context.Context) (*client.SecretSlotListResult, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
+	UpdateApplicationDemoConfig(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
 	GetApplicationEnvironments(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationDomainsMock)(nil)
 var _ interface {

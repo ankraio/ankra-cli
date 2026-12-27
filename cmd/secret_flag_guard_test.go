@@ -100,6 +100,7 @@ var secretFlagNamesThatHoldNoSecret = map[string]string{
 	"registry-pull-secret":     "the name of an image pull secret",
 	"registry-username-secret": "the name of the repository secret that holds the user name",
 	"request-key":              "a UUID that identifies a request for retries",
+	"secret-env":               "NAME=<organisation secret name or id>; the entry stores a reference and the value stays in the secret",
 	"secret-reference":         "name=<credential grant id>; the command refuses a value",
 	"set-secret":               "name=<organisation secret name or id>; the value never leaves Ankra",
 	"ssh-key-credential-id":    "the id of a stored SSH key credential",

@@ -364,6 +364,7 @@ ankra application previews enable <application>      # this repository's rule; `
 ankra application demo deploy <application-id> --pr-number 42 --ttl-hours 8
 ankra application demo deploy <application-id> --branch feature/x
 ankra application demo config set <application-id> --database --migrate-command "npm run migrate"
+ankra application demo config set <application-id> --secret-env API_TOKEN=<secret>   # a credential: a secret from `ankra secrets create`, by name or id
 ankra application demo list <application-id> ; ankra application demo detail <application-id> <workspace-id>
 ankra application demo logs <application-id> <workspace-id> ; ankra application demo stop <application-id> <workspace-id>
 ankra org ai-environment get                          # preview domain, TLS issuer, publication verdict

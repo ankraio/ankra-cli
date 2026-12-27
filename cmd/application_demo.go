@@ -280,19 +280,64 @@ type demoConfigDocument struct {
 }
 
 // setEnvironmentEntry stores one env entry, replacing the value of an entry
-// that already has the name.
-func (document *demoConfigDocument) setEnvironmentEntry(name string, value string) {
+// that already has the name. A secret entry's value is the reference to an
+// organisation secret, never the secret's value.
+func (document *demoConfigDocument) setEnvironmentEntry(name string, value string, isSecret bool) {
 	isReplaced := false
 	for _, existing := range document.Env {
 		if existingName, _ := existing["name"].(string); existingName == name {
 			existing["value"] = value
-			existing["secret"] = false
+			existing["secret"] = isSecret
 			isReplaced = true
 		}
 	}
 	if !isReplaced {
-		document.Env = append(document.Env, map[string]any{"name": name, "value": value, "secret": false})
+		document.Env = append(document.Env, map[string]any{"name": name, "value": value, "secret": isSecret})
 	}
+}
+
+// demoSecretEnvironmentEntries turns --secret-env entries (NAME=<secret>, the
+// secret given by its name, id or sentinel as 'ankra secrets list' shows it)
+// into env entries that carry the organisation secret's ${SECRET_SLOT:<id>}
+// sentinel. The secret's value never passes through this command: the
+// platform reads it when a demo is deployed. plainNames are the names --env
+// and --env-file set in the same run; a name given both ways is refused. No
+// error repeats an entry or a reference, since a value typed where the
+// secret's name belongs would otherwise be echoed.
+func demoSecretEnvironmentEntries(command *cobra.Command, plainNames map[string]bool) ([]demoEnvironmentEntry, error) {
+	secretFlags, _ := command.Flags().GetStringArray("secret-env")
+	type secretReference struct {
+		name      string
+		reference string
+	}
+	references := make([]secretReference, 0, len(secretFlags))
+	seenNames := map[string]bool{}
+	for position, entry := range secretFlags {
+		name, reference, isAssignment := strings.Cut(entry, "=")
+		name, reference = strings.TrimSpace(name), strings.TrimSpace(reference)
+		if !isAssignment || name == "" || reference == "" {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"--secret-env entry %d must be NAME=<secret name or id>; 'ankra secrets list' shows the secrets", position+1))
+		}
+		if seenNames[name] {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--secret-env sets %s more than once: give it once", name))
+		}
+		if plainNames[name] {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"%s is set both by --secret-env and by --env or --env-file: an entry is a reference to a secret or a plain value, so give it once", name))
+		}
+		seenNames[name] = true
+		references = append(references, secretReference{name: name, reference: reference})
+	}
+	entries := make([]demoEnvironmentEntry, 0, len(references))
+	for _, wanted := range references {
+		slot, resolveError := resolveSecretSlotWithinBudget(command.Context(), wanted.reference)
+		if resolveError != nil {
+			return nil, fmt.Errorf("--secret-env %s: %w", wanted.name, resolveError)
+		}
+		entries = append(entries, demoEnvironmentEntry{name: wanted.name, value: secretSlotSentinel(slot)})
+	}
+	return entries, nil
 }
 
 // demoEnvironmentFileLimit bounds what --env-file reads.
@@ -306,9 +351,9 @@ type demoEnvironmentEntry struct {
 
 // demoEnvironmentFileEntries reads the entries --env-file names, from the
 // file or from stdin for '-', and none when the flag is not set. It is the
-// way to give an entry whose value is a credential without the value being an
-// argument. A terminal on stdin is refused, since the values typed there
-// would show on screen, and no error quotes a line: it names the line number.
+// way to set many plain entries at once. A terminal on stdin is refused, since
+// the values typed there would show on screen, and no error quotes a line: it
+// names the line number.
 func demoEnvironmentFileEntries(command *cobra.Command) ([]demoEnvironmentEntry, error) {
 	if !command.Flags().Changed("env-file") {
 		return nil, nil
@@ -444,12 +489,17 @@ current configuration first and applies only the flags you set: --env
 entries override by name, everything else is carried forward.
 
 --env-file reads the entries from a file of NAME=VALUE lines, or from stdin
-with '-', so a value never has to be an argument, where it stays in the shell
-history and shows in the process list. Blank lines and lines starting with #
-are skipped, a leading 'export ' is dropped and one pair of quotes around a
-value is removed. An --env entry of the same name wins over the file.
-Entries are saved as plain values: 'demo config get' and the answer this
-command prints show them.
+with '-'. Blank lines and lines starting with # are skipped, a leading
+'export ' is dropped and one pair of quotes around a value is removed. An
+--env entry of the same name wins over the file.
+
+Values given with --env and --env-file are stored readable: 'demo config get'
+and the answer this command prints show them. For a credential, use
+--secret-env NAME=<secret>: store the value once with 'ankra secrets create',
+which reads it from stdin or a hidden prompt, and name that secret here by
+its name or id. The entry then holds a reference to the secret, and the value
+is read only when a demo is deployed. A name is given by --secret-env or by
+--env/--env-file, not both.
 
 --access organisation puts every preview behind the organisation sign-in:
 visitors sign in with Ankra and must belong to the organisation, and to the
@@ -457,7 +507,8 @@ project when the application has one. It needs https on the staging cluster.
 It cannot be combined with the password protection (--protected): choose one.`,
 		Example: `  ankra application demo config set <app-id> --database=true --env DATABASE_URL='${{ ankra.demo_database.url }}'
   ankra application demo config set <app-id> --env-file demo.env
-  printf 'API_TOKEN=%s\n' "$API_TOKEN" | ankra application demo config set <app-id> --env-file -
+  ankra secrets create demo-api-token < token.txt   # store the credential once
+  ankra application demo config set <app-id> --secret-env API_TOKEN=demo-api-token
   ankra application demo config set <app-id> --migrate-command 'pnpm run db:migrate' --database-extension vector
   ankra application demo config set <app-id> --protected=true   # prints the minted password once
   ankra application demo config set <app-id> --access organisation`,
@@ -498,8 +549,10 @@ It cannot be combined with the password protection (--protected): choose one.`,
 			if fileError != nil {
 				return fileError
 			}
+			plainNames := map[string]bool{}
 			for _, entry := range fileEntries {
-				document.setEnvironmentEntry(entry.name, entry.value)
+				document.setEnvironmentEntry(entry.name, entry.value, false)
+				plainNames[entry.name] = true
 			}
 			environmentFlags, _ := command.Flags().GetStringArray("env")
 			for _, entry := range environmentFlags {
@@ -508,7 +561,15 @@ It cannot be combined with the password protection (--protected): choose one.`,
 				if !found || name == "" {
 					return withExitCode(exitUsage, errors.New("--env entries must be NAME=VALUE"))
 				}
-				document.setEnvironmentEntry(name, value)
+				document.setEnvironmentEntry(name, value, false)
+				plainNames[name] = true
+			}
+			secretEntries, secretError := demoSecretEnvironmentEntries(command, plainNames)
+			if secretError != nil {
+				return secretError
+			}
+			for _, entry := range secretEntries {
+				document.setEnvironmentEntry(entry.name, entry.value, true)
 			}
 			removeFlags, _ := command.Flags().GetStringArray("remove-env")
 			for _, name := range removeFlags {
@@ -579,8 +640,9 @@ It cannot be combined with the password protection (--protected): choose one.`,
 	}
 	setCommand.Flags().Bool("protected", false, "Put every demo behind Ankra's edge password guard (--protected=false turns it off); turning it on prints the minted password once")
 	setCommand.Flags().String("access", demoAccessOpen, "Who may open a preview: open (anyone with the link) or organisation (members sign in with Ankra; needs https on the staging cluster)")
-	setCommand.Flags().StringArray("env", nil, "Set an env entry as NAME=VALUE (repeatable; overrides by name). Less safe for a credential: the value stays in the shell history; prefer --env-file")
-	setCommand.Flags().String("env-file", "", "Read env entries from a file of NAME=VALUE lines, or '-' for stdin")
+	setCommand.Flags().StringArray("env", nil, "Set an env entry as NAME=VALUE (repeatable; overrides by name). The value is stored readable; for a credential use --secret-env")
+	setCommand.Flags().String("env-file", "", "Read env entries from a file of NAME=VALUE lines, or '-' for stdin. The values are stored readable, as with --env; for a credential use --secret-env")
+	setCommand.Flags().StringArray("secret-env", nil, "Set an env entry that refers to an organisation secret, as NAME=<secret name or id> (repeatable). The value stays in the secret and is never shown by 'demo config get'")
 	setCommand.Flags().StringArray("remove-env", nil, "Remove an env entry by name (repeatable)")
 	setCommand.Flags().Bool("database", false, "Provision the throwaway per-demo Postgres")
 	setCommand.Flags().String("migrate-command", "", "Command that provisions a fresh demo database's schema (empty clears)")
