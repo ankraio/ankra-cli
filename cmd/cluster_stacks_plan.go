@@ -37,6 +37,9 @@ the plan back until one of these flags answers it, and the plan says which:
   --leave-out shop/cache              leave a release out of the plan
   --leave-out-type <question id>      go on without a type that could not be read
 
+--parameter turns a value the plan suggests, such as a hostname, into a parameter.
+'ankra cluster stacks create-profiles' makes it an input of the profile.
+
 For each release, 'ankra cluster helm upgrade-preview' shows what its next upgrade
 would change. 'ankra cluster stacks take-over' with the same flags makes the
 releases add-ons Ankra manages, as they run.
@@ -94,7 +97,11 @@ func namespaceStackPlanRequest(cmd *cobra.Command) (client.NamespaceStackPlanReq
 	}
 	stacks, _ := cmd.Flags().GetStringSlice("stack")
 	typesLeftOut, _ := cmd.Flags().GetStringSlice("leave-out-type")
+	parameters, _ := cmd.Flags().GetStringSlice("parameter")
 	answers := client.NamespaceStackAnswers{TypesLeftOut: nonEmptyNamespaces(typesLeftOut)}
+	if accepted := nonEmptyNamespaces(parameters); len(accepted) > 0 {
+		answers.Parameters = accepted
+	}
 	for _, answered := range []struct{ flag, answer string }{
 		{"carry", client.NamespaceStackCarryRelease}, {"leave-out", client.NamespaceStackLeaveReleaseOut}} {
 		releases, _ := cmd.Flags().GetStringSlice(answered.flag)
@@ -129,7 +136,7 @@ func namespaceStackPlanRequest(cmd *cobra.Command) (client.NamespaceStackPlanReq
 			RegistryName: registry.Name, RegistryURL: registry.URL, ChartVersion: source.chartVersion}
 	}
 	request := client.NamespaceStackPlanRequest{Namespaces: namespaces, Stacks: nonEmptyNamespaces(stacks)}
-	if len(answers.ChartSources)+len(answers.Releases)+len(answers.TypesLeftOut) > 0 {
+	if len(answers.ChartSources)+len(answers.Releases)+len(answers.TypesLeftOut)+len(answers.Parameters) > 0 {
 		request.Answers = &answers
 	}
 	return request, nil
@@ -216,6 +223,7 @@ func printNamespaceStackPlan(output io.Writer, clusterName string, plan *client.
 		printPlannedStack(output, plan, stack)
 	}
 	printNamespaceStackQuestions(output, plan)
+	printSuggestedParameters(output, plan)
 	printTypesNotRead(output, plan.NotRead)
 
 	switch {
@@ -381,5 +389,6 @@ func printFirstUpgradePreviews(output io.Writer, plan *client.NamespaceStackPlan
 func init() {
 	clusterStacksCmd.AddCommand(clusterStacksPlanCmd)
 	registerNamespaceStackPlanFlags(clusterStacksPlanCmd)
+	registerNamespaceStackParameterFlag(clusterStacksPlanCmd)
 	registerStructuredOutputFlags(clusterStacksPlanCmd)
 }
