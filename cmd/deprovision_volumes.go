@@ -27,6 +27,13 @@ var volumeDeletingKinds = map[cloudClusterKind]bool{
 	cloudClusterKindProxmox:      true,
 }
 
+// deletesVolumeSnapshots reports whether a deprovision of this kind deletes the
+// snapshots of the volumes too. Ankra Cloud keeps a snapshot next to its
+// volume and does not delete the volume before it.
+func deletesVolumeSnapshots(kind cloudClusterKind) bool {
+	return kind == cloudClusterKindAnkraCloud
+}
+
 // deprovisionVolumeNameLimit is how many volumes the warning spells out.
 const deprovisionVolumeNameLimit = 10
 
@@ -39,7 +46,8 @@ const acceptVolumeDataLossFlag = "accept-volume-data-loss"
 func registerAcceptVolumeDataLossFlag(cmd *cobra.Command) {
 	cmd.Flags().Bool(acceptVolumeDataLossFlag, false,
 		"Accept that deprovisioning deletes the cluster's persistent volumes (the cloud volumes its CSI driver "+
-			"provisioned) and the data on them, forced or not. Required when the cluster has such volumes, or Ankra "+
+			"provisioned) and the data on them, and on Ankra Cloud every snapshot of them, forced or not. Required "+
+			"when the cluster has such volumes, or Ankra "+
 			"cannot list them, and you are not answering the prompt on a terminal; --yes does not imply it. A cluster "+
 			"whose retention_policy is retain (AWS, Scaleway, Ankra Cloud) keeps its volumes and needs no acknowledgement")
 }
@@ -76,7 +84,11 @@ func acknowledgeVolumeDataLoss(cmd *cobra.Command, kind cloudClusterKind, cluste
 	isAccepted, _ := cmd.Flags().GetBool(acceptVolumeDataLossFlag)
 	errOut := cmd.ErrOrStderr()
 	volumes, readError := apiClient.GetDeprovisionVolumes(string(kind), clusterID)
-	named := ""
+	named, lost, snapshotsNote := "", " and their data", ""
+	if deletesVolumeSnapshots(kind) {
+		lost = ", their data and their snapshots"
+		snapshotsNote = "Every snapshot of a deleted volume is deleted too.\n"
+	}
 	switch {
 	case readError == nil && volumes != nil && volumes.State == "none" && len(volumes.Volumes) == 0 &&
 		!volumes.ConsentRequired:
@@ -87,30 +99,30 @@ func acknowledgeVolumeDataLoss(cmd *cobra.Command, kind cloudClusterKind, cluste
 		return false, nil
 	case readError == nil && volumes != nil && volumes.State == "present" && len(volumes.Volumes) > 0:
 		named = deprovisionVolumeList(volumes.Volumes)
-		_, _ = fmt.Fprintf(errOut, "Warning: deprovisioning cluster %s deletes its persistent volumes and the data on them: %s\n",
-			clusterLabel, named)
+		_, _ = fmt.Fprintf(errOut, "Warning: deprovisioning cluster %s deletes its persistent volumes and the data on them: %s\n%s",
+			clusterLabel, named, snapshotsNote)
 	default:
 		reason := ""
 		if readError != nil {
 			reason = " (" + readError.Error() + ")"
 		}
 		_, _ = fmt.Fprintf(errOut, "Warning: Ankra could not list the persistent volumes of cluster %s%s. "+
-			"Any volume its CSI driver provisioned is deleted with it, together with its data.\n", clusterLabel, reason)
+			"Any volume its CSI driver provisioned is deleted with it, together with its data.\n%s", clusterLabel, reason, snapshotsNote)
 	}
 	if isAccepted {
 		return true, nil
 	}
 	if !promptIsInteractive(cmd.InOrStdin()) {
-		what := "its persistent volumes, which Ankra could not list,"
+		what := "its persistent volumes (Ankra could not list them)"
 		if named != "" {
 			what = "its persistent volumes (" + named + ")"
 		}
 		return false, withExitCode(exitUsage, fmt.Errorf(
-			"deprovisioning cluster %s deletes %s and the data on them; "+
-				"re-run with --%s to delete them with the cluster", clusterLabel, what, acceptVolumeDataLossFlag))
+			"deprovisioning cluster %s deletes %s%s; "+
+				"re-run with --%s to delete them with the cluster", clusterLabel, what, lost, acceptVolumeDataLossFlag))
 	}
 	if promptError := confirmPrompt(cmd.InOrStdin(), errOut,
-		"Delete these volumes and their data with the cluster? [y/N]: ", false); promptError != nil {
+		"Delete these volumes"+lost+" with the cluster? [y/N]: ", false); promptError != nil {
 		if errors.Is(promptError, errCancelled) {
 			return false, promptError
 		}
