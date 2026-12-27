@@ -4396,6 +4396,14 @@ func (m mockClientAdapter) GetMCPServerHealth(a0 context.Context, a1 string) (js
 	}
 	return baseMock{}.GetMCPServerHealth(a0, a1)
 }
+func (m mockClientAdapter) GetMachineInventory(a0 context.Context, a1 string, a2 string) (*client.MachineRunResult, error) {
+	if target, ok := m.target.(interface {
+		GetMachineInventory(a0 context.Context, a1 string, a2 string) (*client.MachineRunResult, error)
+	}); ok {
+		return target.GetMachineInventory(a0, a1, a2)
+	}
+	return baseMock{}.GetMachineInventory(a0, a1, a2)
+}
 func (m mockClientAdapter) GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error) {
 	if target, ok := m.target.(interface {
 		GetManagedClusterNodeConsole(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedClusterNodeConsoleResponse, error)
@@ -9491,6 +9499,14 @@ func (m mockClientAdapter) RetireAIPlaybook(a0 context.Context, a1 string, a2 st
 		return target.RetireAIPlaybook(a0, a1, a2)
 	}
 	return baseMock{}.RetireAIPlaybook(a0, a1, a2)
+}
+func (m mockClientAdapter) RetireGoneMachines(a0 context.Context, a1 string, a2 string, a3 []string) (*client.MachineRunResult, error) {
+	if target, ok := m.target.(interface {
+		RetireGoneMachines(a0 context.Context, a1 string, a2 string, a3 []string) (*client.MachineRunResult, error)
+	}); ok {
+		return target.RetireGoneMachines(a0, a1, a2, a3)
+	}
+	return baseMock{}.RetireGoneMachines(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
