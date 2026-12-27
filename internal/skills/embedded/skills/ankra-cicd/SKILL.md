@@ -186,6 +186,14 @@ Facts that decide whether the first run works:
   protected section. `services` is the tier a stage needs to reach a sidecar, and it **is**
   protected (§5). `egress-https` reaches public addresses only; a private host needs
   `ankra org ci-settings set --egress-allowed-cidr 10.0.0.0/8` first.
+- **Where a step can write.** It runs as a non-root user on a read-only root filesystem, so `apt-get
+  install` and `corepack enable` fail; call `corepack pnpm` and `corepack yarn` instead. Two places
+  take files: `/workspace`, on disk and shared by the run's stages, and `/tmp`, which is 256 MiB in
+  memory and is also `HOME`. Point every cache at `/workspace` (`GOCACHE`, `CARGO_HOME`,
+  `npm_config_cache`, `--store-dir`). **Yarn 2 and later unpack every package in the temporary
+  directory**, so an ordinary web project's install fails with `ENOSPC: no space left on device`
+  unless its script starts with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`. `HOME` and
+  `TMPDIR` are refused in a stage's `env`; export them in the script.
 - **Images.** Name the toolchain image per stage (`rust:1.85`, `golang:1.26`, `node:22`); Ankra
   runs whatever the organisation's image allow-list permits. Do not pin `build.platforms` — builds
   run natively and a fabricated `linux/amd64` fails on an arm64 cluster.
@@ -549,6 +557,7 @@ environments".
 | Step "running" for minutes with no output | pod Pending: CPU quota, no StorageClass, disk | `ankra pipeline get <run-id>` Queueing says where the wait went ("Pending 5m in the cluster (scheduling 4m30s, volumes 8s, image pull 19s)"); then `ankra cluster events -n ankra-ci --type Warning --cluster <cluster>` |
 | Test cannot reach a private host | `egress-https` is public-only | `ankra org ci-settings set --egress-allowed-cidr <cidr>` |
 | `npm ci`/`pip install`/`cargo`/`go mod`/`pnpm install` cannot resolve or fetch the registry | `run` stages default to `network: none` | `defaults: { network: egress-https }` (not protected) |
+| `No space left on device` / `ENOSPC` within seconds of an install, a link or a test run | the step filled `/tmp` (256 MiB in memory), not the workspace; raising `workspace.size` changes nothing | start the script with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`; raise `workspace.size` only when the log names a file under `/workspace` |
 | Stages run in parallel and a checkout fails: `untracked working tree files would be overwritten by checkout` | several checkout stages or matrix legs share the default shared workspace | one checkout stage, and `workspace: { mode: per_step }` so each step has a workspace of its own (as the platform's own pipeline does) |
 | Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; when containerd AppArmor confines it, `ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster <cluster>` lets the agent ship and load Ankra's profile on the nodes and keep builds where it is loaded (needs `Managed AppArmor: advertised` on `ankra cluster agent ci get`, which also shows `Profile loaded on: M of N nodes` and why a node lacks it; `''` turns it off; any other name is a profile you installed on every node yourself); otherwise `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
 | Step log: `UNAUTHORIZED: project <name> not found`, or a 401 on a manifest lookup, from a Harbor registry whose credential is known good | **the project does not exist.** Harbor answers a missing project as unauthorized to a robot that cannot see it; this is not a credential or scope fault, so rotating the robot changes nothing | a hand-written copy or push stage is aiming at a project nobody created: delete the stage and deploy the `image_ref` that `publish` wrote (§3), or declare the registry with `ankra application registry set … --admin-credential …`, which creates the project or refuses |
