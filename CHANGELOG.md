@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.125.0 - 2026-12-27
+
 ### Added
 
 - **`ankra application env-values` manages the plain environment values an application's workloads read.** `list` shows them, shared or for one environment, `set` stores one from `--value` or stdin, `delete` removes a shared value or turns a key off in one environment, and `inherit` makes an environment use the shared value again. A value that looks like a secret is refused unless you pass `--confirm-plain`. A change reaches what is running when you apply it with `ankra application env-secrets apply`.
