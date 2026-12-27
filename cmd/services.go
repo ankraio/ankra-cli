@@ -59,6 +59,7 @@ type APIClient interface {
 	ListClusterAccessGrants(ctx context.Context, clusterID string) (*client.ListClusterAccessGrantsResponse, error)
 	CreateClusterAccessGrant(ctx context.Context, clusterID string, request client.CreateClusterAccessGrantRequest) (*client.CreateClusterAccessGrantResponse, error)
 	DeleteClusterAccessGrant(ctx context.Context, clusterID string, grantID string) (*client.DeleteClusterAccessGrantResponse, error)
+	clusterAccessParityAPIClient
 	ElevateClusterAccess(ctx context.Context, clusterID string, request client.ElevateClusterAccessRequest) (*client.CreateClusterAccessGrantResponse, error)
 	GetClusterAccessPolicy(ctx context.Context) (*client.ClusterAccessPolicyRead, error)
 	ProposeClusterAccessPolicy(ctx context.Context, request client.ProposeClusterAccessPolicyRequest) (*client.ClusterAccessPolicyProposal, error)
@@ -697,6 +698,7 @@ type APIClient interface {
 	GetSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
 	StartSecurityRemediations(ctx context.Context, findingID string) (json.RawMessage, error)
 	CancelSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
+	reviewAndRuleHistoryAPIClient
 	GetSecurityFindingRebuildPlan(ctx context.Context, findingID string) (json.RawMessage, error)
 	RebuildSecurityFinding(ctx context.Context, findingID string) (json.RawMessage, error)
 	ListSecurityCodeDispositions(ctx context.Context, options client.SecurityCodeDispositionsOptions) (json.RawMessage, error)
@@ -856,6 +858,7 @@ type APIClient interface {
 	GenerateAgentToken(ctx context.Context, clusterID string) (*client.AgentToken, error)
 	UpgradeClusterAgent(ctx context.Context, clusterID string, request client.AgentUpgradeRequest) (*client.UpgradeAgentResult, error)
 	SetClusterAgentAutoUpgrade(ctx context.Context, clusterID string, enabled bool, reason string) (*client.AgentSettingsResult, error)
+	clusterUpgradesParityAPIClient
 	GetAgentCISettings(ctx context.Context, clusterID string) (*client.AgentCISettings, error)
 	UpdateAgentCISettings(ctx context.Context, clusterID string, update client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 	ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error)
@@ -1394,6 +1397,7 @@ type APIClient interface {
 	DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult, error)
 	TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error)
 	GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error)
+	alertSettingsAPIClient
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
