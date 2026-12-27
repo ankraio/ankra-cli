@@ -102,8 +102,8 @@ When the domain lives in your provider account and cannot be delegated to Ankra,
 own credential instead:
 
 ```bash
-ankra org dns credentials create --name example-dns \
-  --webhook-provider-url "$WEBHOOK_URL"                     # the external-dns webhook endpoint, token included
+printf '%s' "$WEBHOOK_URL" | \
+  ankra org dns credentials create --name example-dns       # the external-dns webhook endpoint, token included, on stdin
 ankra org dns credentials list
 
 ankra org custom-dns-zones add --zone example.com --credential <name>

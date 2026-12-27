@@ -47,12 +47,12 @@ ankra ai provider openai_compatible
 Set the credential **before** switching — switching is blocked without a valid one:
 
 ```bash
-ankra ai anthropic set                # your own Anthropic key (sk-ant-...); `anthropic delete` removes it
+ankra ai anthropic set                # your own Anthropic key (sk-ant-...), piped on stdin or typed at a hidden prompt; `anthropic delete` removes it
 ankra ai openrouter set               # `openrouter remove` removes it
-ankra ai endpoints create --name litellm --base-url https://llm.example.com/v1 --api-key <key>
+ankra ai endpoints create --name litellm --base-url https://llm.example.com/v1 < key.txt   # the key on stdin, never as an argument
 ankra ai endpoints list               # prints each endpoint's id
 ankra ai endpoints discover <endpoint-id>   # the model ids the endpoint advertises
-ankra ai endpoints update <endpoint-id> --base-url ...   # --api-key rotates the key
+ankra ai endpoints update <endpoint-id> --base-url ...   # --api-key-stdin rotates the key, read from stdin
 ankra ai endpoints delete <endpoint-id>     # also removes its catalogue models
 ```
 

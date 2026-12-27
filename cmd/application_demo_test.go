@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -482,5 +484,95 @@ func TestApplicationDemoConfigGetStructuredOutputStaysJSON(t *testing.T) {
 	}
 	if document["access"] != "open" {
 		t.Errorf("access = %v, want open", document["access"])
+	}
+}
+
+// demoEnvironmentValues reads the written document's env entries by name.
+func demoEnvironmentValues(t *testing.T, document map[string]any) map[string]string {
+	t.Helper()
+	values := map[string]string{}
+	entries, _ := document["env"].([]any)
+	for _, entry := range entries {
+		fields, _ := entry.(map[string]any)
+		name, _ := fields["name"].(string)
+		value, _ := fields["value"].(string)
+		values[name] = value
+	}
+	return values
+}
+
+const demoEnvironmentFileText = `# what the demo needs
+API_TOKEN=token-from-the-file
+export GREETING="hello there"
+
+MODE='review'
+EMPTY=
+`
+
+func TestApplicationDemoConfigSetReadsEnvEntriesFromStdin(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+	if _, executeError := runApplicationCommandWithInput(t, mockClient, demoEnvironmentFileText,
+		"demo", "config", "set", testApplicationID, "--env-file", "-"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	values := demoEnvironmentValues(t, mockClient.writtenDocument(t))
+	want := map[string]string{"API_TOKEN": "token-from-the-file", "GREETING": "hello there", "MODE": "review", "EMPTY": ""}
+	if len(values) != len(want) {
+		t.Fatalf("env = %v, want %v", values, want)
+	}
+	for name, value := range want {
+		if stored, isStored := values[name]; !isStored || stored != value {
+			t.Errorf("env %s = %q (stored %v), want %q", name, stored, isStored, value)
+		}
+	}
+}
+
+func TestApplicationDemoConfigSetReadsEnvEntriesFromAFileAndAFlagWins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "demo.env")
+	if writeError := os.WriteFile(path, []byte(demoEnvironmentFileText), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--env-file", path, "--env", "MODE=flag"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	values := demoEnvironmentValues(t, mockClient.writtenDocument(t))
+	if values["API_TOKEN"] != "token-from-the-file" || values["MODE"] != "flag" {
+		t.Errorf("env = %v, want the file's token and the flag's MODE", values)
+	}
+}
+
+func TestApplicationDemoConfigSetRefusesAnUnusableEnvFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.env")
+	for name, testCase := range map[string]struct {
+		input     string
+		arguments []string
+		want      string
+	}{
+		"nothing piped":          {"", []string{"--env-file", "-"}, "no NAME=VALUE entry was read from stdin"},
+		"only comments":          {"# nothing here\n\n", []string{"--env-file", "-"}, "no NAME=VALUE entry was read from stdin"},
+		"a line with no equals":  {"A=1\ntoken-with-no-name\n", []string{"--env-file", "-"}, "line 2 of stdin is not NAME=VALUE"},
+		"a line with no name":    {"=token-value\n", []string{"--env-file", "-"}, "line 1 of stdin is not NAME=VALUE"},
+		"a file that is missing": {"", []string{"--env-file", missing}, "--env-file:"},
+		"an empty flag":          {"", []string{"--env-file", ""}, "--env-file is empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+			_, executeError := runApplicationCommandWithInput(t, mockClient, testCase.input,
+				append([]string{"demo", "config", "set", testApplicationID}, testCase.arguments...)...)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("error = %v, want a usage error", executeError)
+			}
+			if !strings.Contains(executeError.Error(), testCase.want) {
+				t.Errorf("error = %v, want it to say %q", executeError, testCase.want)
+			}
+			if strings.Contains(executeError.Error(), "token-") {
+				t.Errorf("the error quotes a line of the file: %v", executeError)
+			}
+			if len(mockClient.written) != 0 {
+				t.Errorf("wrote %d configurations, want none", len(mockClient.written))
+			}
+		})
 	}
 }

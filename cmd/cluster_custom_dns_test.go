@@ -165,27 +165,70 @@ func TestClusterCustomDNSRemoveEscapesTheZoneAndReportsTheWithdrawal(t *testing.
 	}
 }
 
-func TestOrgDnsCredentialCreateNeverEchoesTheWebhookURL(t *testing.T) {
-	recorder := newCustomDNSServer(t)
-	recorder.zonesByPath["POST /api/v1/credentials/dns"] =
-		`{"success":true,"id":"cred-1","name":"example-dns"}`
-
-	orgDnsCredentialName = "example-dns"
-	orgDnsCredentialWebhookURL = "https://dns.example.com/api/external-dns/secret-token-value"
-	output := captureStdout(t, func() {
-		if runError := orgDnsCredentialsCreateCmd.RunE(orgDnsCredentialsCreateCmd, nil); runError != nil {
-			t.Fatalf("create returned an error: %v", runError)
-		}
+// useOrgDnsCredentialCreate pipes stdin into the create and puts its flags
+// back when the test ends.
+func useOrgDnsCredentialCreate(t *testing.T, stdin string) {
+	t.Helper()
+	resetCommandFlags(t, orgDnsCredentialsCreateCmd)
+	orgDnsCredentialsCreateCmd.SetIn(strings.NewReader(stdin))
+	t.Cleanup(func() {
+		resetCommandFlags(t, orgDnsCredentialsCreateCmd)
+		orgDnsCredentialsCreateCmd.SetIn(nil)
 	})
+	if setError := orgDnsCredentialsCreateCmd.Flags().Set("name", "example-dns"); setError != nil {
+		t.Fatal(setError)
+	}
+}
 
-	if recorder.lastBody["webhook_provider_url"] != orgDnsCredentialWebhookURL {
-		t.Fatalf("request body = %v, want the webhook url sent", recorder.lastBody)
+func TestOrgDnsCredentialCreateNeverEchoesTheWebhookURL(t *testing.T) {
+	const webhookURL = "https://dns.example.com/api/external-dns/secret-token-value"
+	for name, testCase := range map[string]struct {
+		stdin string
+		flag  string
+	}{
+		"piped on stdin":    {stdin: webhookURL + "\n"},
+		"given as the flag": {stdin: "https://dns.example.com/not-this-one\n", flag: webhookURL},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := newCustomDNSServer(t)
+			recorder.zonesByPath["POST /api/v1/credentials/dns"] =
+				`{"success":true,"id":"cred-1","name":"example-dns"}`
+			useOrgDnsCredentialCreate(t, testCase.stdin)
+			if testCase.flag != "" {
+				if setError := orgDnsCredentialsCreateCmd.Flags().Set("webhook-provider-url", testCase.flag); setError != nil {
+					t.Fatal(setError)
+				}
+			}
+
+			output := captureStdout(t, func() {
+				if runError := orgDnsCredentialsCreateCmd.RunE(orgDnsCredentialsCreateCmd, nil); runError != nil {
+					t.Fatalf("create returned an error: %v", runError)
+				}
+			})
+
+			if recorder.lastBody["webhook_provider_url"] != webhookURL {
+				t.Fatalf("request body = %v, want the webhook url sent", recorder.lastBody)
+			}
+			if strings.Contains(output, "secret-token-value") {
+				t.Fatalf("output = %q, the webhook url embeds the token and must never be printed", output)
+			}
+			if !strings.Contains(output, "will not be shown again") {
+				t.Fatalf("output = %q, want the secrecy stated so the operator saves it", output)
+			}
+		})
 	}
-	if strings.Contains(output, "secret-token-value") {
-		t.Fatalf("output = %q, the webhook url embeds the token and must never be printed", output)
+}
+
+func TestOrgDnsCredentialCreateWithoutAWebhookURLSendsNothing(t *testing.T) {
+	recorder := newCustomDNSServer(t)
+	useOrgDnsCredentialCreate(t, "\n")
+
+	runError := orgDnsCredentialsCreateCmd.RunE(orgDnsCredentialsCreateCmd, nil)
+	if runError == nil || exitCodeFor(runError) != exitUsage {
+		t.Fatalf("error = %v, want a usage error", runError)
 	}
-	if !strings.Contains(output, "will not be shown again") {
-		t.Fatalf("output = %q, want the secrecy stated so the operator saves it", output)
+	if recorder.lastMethod != "" {
+		t.Fatalf("request = %s %s, want nothing sent without a webhook url", recorder.lastMethod, recorder.lastPath)
 	}
 }
 

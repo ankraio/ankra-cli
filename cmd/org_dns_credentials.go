@@ -53,10 +53,7 @@ var orgDnsCredentialsListCmd = &cobra.Command{
 	},
 }
 
-var (
-	orgDnsCredentialName       string
-	orgDnsCredentialWebhookURL string
-)
+var orgDnsCredentialName string
 
 var orgDnsCredentialsCreateCmd = &cobra.Command{
 	Use:   "create",
@@ -65,11 +62,20 @@ var orgDnsCredentialsCreateCmd = &cobra.Command{
 webhook endpoint including its token; it goes to the platform's secret store
 and is never echoed back.
 
+Pipe the URL on stdin, or run the command in a terminal to be asked for it
+with the input hidden. --webhook-provider-url still takes it as an argument,
+where it stays in the shell history and shows in the process list.
+
 Creating a credential under a name that already exists replaces its stored
 URL, which re-points every cluster binding that names it - the rotation path.`,
+	Example: `  printf '%s' "$WEBHOOK_URL" | ankra org dns credentials create --name example-dns
+  ankra org dns credentials create --name example-dns`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		response, createError := apiClient.CreateDNSCredential(
-			orgDnsCredentialName, orgDnsCredentialWebhookURL)
+		webhookProviderURL, secretError := resolveSecretInput(cmd, "webhook-provider-url", "webhook provider URL")
+		if secretError != nil {
+			return secretError
+		}
+		response, createError := apiClient.CreateDNSCredential(orgDnsCredentialName, webhookProviderURL)
 		if createError != nil {
 			return fmt.Errorf("creating the dns credential: %w", createError)
 		}
@@ -91,9 +97,8 @@ URL, which re-points every cluster binding that names it - the rotation path.`,
 
 func init() {
 	orgDnsCredentialsCreateCmd.Flags().StringVar(&orgDnsCredentialName, "name", "", "Credential name, referenced by 'org custom-dns-zones add --credential' and 'cluster custom-dns-zones add --credential' (required)")
-	orgDnsCredentialsCreateCmd.Flags().StringVar(&orgDnsCredentialWebhookURL, "webhook-provider-url", "", "external-dns webhook endpoint including its token (required)")
+	orgDnsCredentialsCreateCmd.Flags().String("webhook-provider-url", "", "external-dns webhook endpoint including its token (less safe: it stays in the shell history; omit to read stdin or be prompted)")
 	_ = orgDnsCredentialsCreateCmd.MarkFlagRequired("name")
-	_ = orgDnsCredentialsCreateCmd.MarkFlagRequired("webhook-provider-url")
 
 	registerStructuredOutputFlags(orgDnsCredentialsListCmd, orgDnsCredentialsCreateCmd)
 

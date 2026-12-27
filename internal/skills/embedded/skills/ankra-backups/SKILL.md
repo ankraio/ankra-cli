@@ -55,7 +55,8 @@ ankra backup vaults create offsite --endpoint https://s3.example.com --bucket cl
 ```
 
 Leave `--access-key-id` and `--secret-access-key` off and let the command prompt - the keys
-then never touch your shell history. `--region` only when the endpoint does not imply it;
+then never touch your shell history. In a script, pass `--access-key-id` and pipe the secret
+key on stdin with `--secret-access-key-stdin`. `--region` only when the endpoint does not imply it;
 `--path-style` is the default addressing and fits MinIO, pass `--path-style=false` for stores
 that want virtual-hosted-style.
 

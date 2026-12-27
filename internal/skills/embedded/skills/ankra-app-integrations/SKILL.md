@@ -129,7 +129,7 @@ ankra cluster logs -l app=litellm -n ai --follow=false --tail 50
 
 ```bash
 ankra ai status
-ankra ai endpoints create --name litellm --base-url https://llm.example.com/v1 --api-key "$GATEWAY_KEY"
+printf '%s' "$GATEWAY_KEY" | ankra ai endpoints create --name litellm --base-url https://llm.example.com/v1   # the key on stdin
 ankra ai endpoints discover <endpoint-id>                # the model ids it advertises
 ankra ai models create --name <model-id> ...       # what the chat picker offers
 ankra ai provider openai_compatible

@@ -46,6 +46,10 @@ func init() {
 		"Remove the members (add-ons, manifests, applications) of the file's stacks that the file no longer lists. Use it when the file is the complete, current definition of those stacks; without it, or --confirm-removal, such an apply is refused and changes nothing")
 	clusterApplyCmd.Flags().StringArray("confirm-removal", nil,
 		"Allow the apply to remove this member, which the file no longer lists, as kind/name (kind addon, manifest or application; repeatable)")
+	clusterApplyCmd.Flags().String("install-command", installCommandAuto,
+		"When to print a new cluster's agent install command, which carries the cluster's agent token: "+
+			"auto prints it on a terminal and in -o json|yaml, and leaves it out of text output that is piped or redirected, such as a build log; "+
+			"show always prints it; hide never prints it, in any format. 'ankra cluster agent token' prints it again")
 	registerAsyncWriteFlags(clusterApplyCmd)
 	// The shared wording ("wait for the operation to finish") is true of the
 	// node-group and bastion writes, but on apply it promises more than it
@@ -88,6 +92,10 @@ func runApply(cmd *cobra.Command, _ []string) error {
 	}
 	if allowRepointDestroyingData && !allowRepoint {
 		return errors.New("--allow-repoint-destroying-data requires --allow-repoint")
+	}
+	installCommandMode, err := installCommandModeFromFlag(cmd)
+	if err != nil {
+		return err
 	}
 	importRequest, err := loadImportCluster(filePath, allowRepoint, allowRepointDestroyingData)
 	if err != nil {
@@ -156,7 +164,7 @@ func runApply(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if reportError := reportApplyResult(cmd, importResponse, submitted); reportError != nil {
+	if reportError := reportApplyResult(cmd, importResponse, submitted, installCommandMode); reportError != nil {
 		return reportError
 	}
 	return applyDeclaredEnvironment(cmd, environmentChange)
@@ -166,7 +174,7 @@ func runApply(cmd *cobra.Command, _ []string) error {
 // error only when the platform refused the configuration (or rendering
 // failed), so the environment change runs after every apply the platform took
 // and after none it refused.
-func reportApplyResult(cmd *cobra.Command, importResponse *client.ImportResponse, submitted bool) error {
+func reportApplyResult(cmd *cobra.Command, importResponse *client.ImportResponse, submitted bool, installCommandMode string) error {
 	if submitted {
 		operationID := ""
 		if importResponse != nil {
@@ -214,25 +222,90 @@ func reportApplyResult(cmd *cobra.Command, importResponse *client.ImportResponse
 		return errors.New("import failed")
 	}
 
-	if rendered, err := renderStructured(cmd, importResponse); rendered || err != nil {
+	if rendered, err := renderStructuredApplyResult(cmd, importResponse, installCommandMode); rendered || err != nil {
 		return err
 	}
 
-	if importResponse.ImportCommand == "" {
+	switch {
+	case importResponse.ImportCommand == "":
 		fmt.Printf("Cluster '%s' configuration applied.\n\n", importResponse.Name)
 		fmt.Println("Add-on and manifest deploys run in the background from here.")
 		fmt.Println("Track them with 'ankra cluster operations list' before treating this as deployed.")
-	} else {
+	case installCommandMode == installCommandShow || (installCommandMode == installCommandAuto && stdoutIsTerminal()):
 		fmt.Printf("Cluster '%s' imported!\n\n", importResponse.Name)
 		fmt.Println("To install the Ankra agent, run:")
 		commandParts := strings.Fields(importResponse.ImportCommand)
 		flattenedCommand := strings.Join(commandParts, " ")
 		fmt.Println(flattenedCommand)
+	default:
+		fmt.Printf("Cluster '%s' imported!\n\n", importResponse.Name)
+		fmt.Println("The agent install command carries this cluster's agent token, so it is not printed here.")
+		fmt.Printf("Print it where you install the agent with: %s\n", agentInstallCommandHint(importResponse.Name))
+		if installCommandMode == installCommandAuto {
+			fmt.Println("To print it in this output as well, add --install-command show.")
+		}
 	}
 
 	fmt.Printf("\nView it in the UI:\n  %s\n", portalClusterURLByID(importResponse.ClusterId))
 	printValidationWarnings(cmd.ErrOrStderr(), importResponse.Warnings)
 	return nil
+}
+
+// The values of --install-command on 'ankra cluster apply'.
+const (
+	installCommandAuto = "auto"
+	installCommandShow = "show"
+	installCommandHide = "hide"
+)
+
+// installCommandModeFromFlag validates --install-command before anything is
+// sent, so a typo is a usage error and not a cluster created with the answer
+// thrown away.
+func installCommandModeFromFlag(cmd *cobra.Command) (string, error) {
+	value, _ := cmd.Flags().GetString("install-command")
+	mode := strings.ToLower(strings.TrimSpace(value))
+	switch mode {
+	case installCommandAuto, installCommandShow, installCommandHide:
+		return mode, nil
+	}
+	return "", withExitCode(exitUsage, fmt.Errorf("--install-command must be %s, %s or %s, got %q",
+		installCommandAuto, installCommandShow, installCommandHide, value))
+}
+
+// agentInstallCommandHint is the command that prints a cluster's agent
+// install command again.
+func agentInstallCommandHint(clusterName string) string {
+	return "ankra cluster agent token --cluster " + shellWordOrQuoted(clusterName)
+}
+
+// renderStructuredApplyResult prints the apply's answer for -o json|yaml. A
+// new cluster's answer carries the agent install command, and with it the
+// cluster's agent token, as import_command. Scripts read that field, so it
+// stays unless --install-command hide asks for it to go; either way stderr
+// says that the field is a credential or where to get it instead, and stdout
+// stays the one document.
+func renderStructuredApplyResult(cmd *cobra.Command, importResponse *client.ImportResponse, installCommandMode string) (bool, error) {
+	format, formatError := structuredFormatFromFlags(cmd)
+	if formatError != nil {
+		return false, formatError
+	}
+	if format == outputDefault {
+		return false, nil
+	}
+	if importResponse.ImportCommand == "" {
+		return renderStructured(cmd, importResponse)
+	}
+	if installCommandMode == installCommandHide {
+		withoutCommand := *importResponse
+		withoutCommand.ImportCommand = ""
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "import_command is left empty (--install-command hide). Print the agent install command with: %s\n",
+			agentInstallCommandHint(importResponse.Name))
+		return renderStructured(cmd, &withoutCommand)
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+		"import_command carries this cluster's agent token: keep this output out of build logs. --install-command hide leaves it out, and '%s' prints it where the agent is installed.\n",
+		agentInstallCommandHint(importResponse.Name))
+	return renderStructured(cmd, importResponse)
 }
 
 // confirmApplyRemovalFlags renders --confirm-removal flags for a hint.

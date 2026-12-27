@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -277,6 +279,102 @@ type demoConfigDocument struct {
 	Access *string `json:"access,omitempty"`
 }
 
+// setEnvironmentEntry stores one env entry, replacing the value of an entry
+// that already has the name.
+func (document *demoConfigDocument) setEnvironmentEntry(name string, value string) {
+	isReplaced := false
+	for _, existing := range document.Env {
+		if existingName, _ := existing["name"].(string); existingName == name {
+			existing["value"] = value
+			existing["secret"] = false
+			isReplaced = true
+		}
+	}
+	if !isReplaced {
+		document.Env = append(document.Env, map[string]any{"name": name, "value": value, "secret": false})
+	}
+}
+
+// demoEnvironmentFileLimit bounds what --env-file reads.
+const demoEnvironmentFileLimit = 1 << 20
+
+// demoEnvironmentEntry is one NAME=VALUE line of an --env-file.
+type demoEnvironmentEntry struct {
+	name  string
+	value string
+}
+
+// demoEnvironmentFileEntries reads the entries --env-file names, from the
+// file or from stdin for '-', and none when the flag is not set. It is the
+// way to give an entry whose value is a credential without the value being an
+// argument. A terminal on stdin is refused, since the values typed there
+// would show on screen, and no error quotes a line: it names the line number.
+func demoEnvironmentFileEntries(command *cobra.Command) ([]demoEnvironmentEntry, error) {
+	if !command.Flags().Changed("env-file") {
+		return nil, nil
+	}
+	path, _ := command.Flags().GetString("env-file")
+	if path == "" {
+		return nil, withExitCode(exitUsage, errors.New("--env-file is empty: give the file of NAME=VALUE lines, or '-' for stdin"))
+	}
+	source := "stdin"
+	input := command.InOrStdin()
+	if path == "-" {
+		if promptIsInteractive(input) {
+			return nil, withExitCode(exitUsage, errors.New(
+				"--env-file - reads the entries piped into the command, but stdin is a terminal, where the values would show as you type them; pipe them in, or name a file"))
+		}
+	} else {
+		file, openError := os.Open(path) // #nosec G304 -- the user names the file to read
+		if openError != nil {
+			return nil, withExitCode(exitUsage, fmt.Errorf("--env-file: %w", openError))
+		}
+		defer func() { _ = file.Close() }()
+		source, input = path, file
+	}
+	content, readError := io.ReadAll(io.LimitReader(input, demoEnvironmentFileLimit+1))
+	if readError != nil {
+		return nil, fmt.Errorf("reading the env entries from %s: %w", source, readError)
+	}
+	if len(content) > demoEnvironmentFileLimit {
+		return nil, withExitCode(exitUsage, fmt.Errorf(
+			"the env entries from %s are larger than %d bytes, so nothing was changed", source, demoEnvironmentFileLimit))
+	}
+	entries, parseError := parseDemoEnvironmentLines(string(content), source)
+	if parseError != nil {
+		return nil, parseError
+	}
+	if len(entries) == 0 {
+		return nil, withExitCode(exitUsage, fmt.Errorf("no NAME=VALUE entry was read from %s, so nothing was changed", source))
+	}
+	return entries, nil
+}
+
+// parseDemoEnvironmentLines reads NAME=VALUE lines the way an env file is
+// written: blank lines and # comments are skipped, a leading "export " is
+// dropped, and one pair of quotes around a value is removed.
+func parseDemoEnvironmentLines(content string, source string) ([]demoEnvironmentEntry, error) {
+	var entries []demoEnvironmentEntry
+	for lineIndex, rawLine := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, isAssignment := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		name = strings.TrimSpace(name)
+		if !isAssignment || name == "" {
+			return nil, withExitCode(exitUsage, fmt.Errorf(
+				"line %d of %s is not NAME=VALUE, so nothing was changed", lineIndex+1, source))
+		}
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+			value = value[1 : len(value)-1]
+		}
+		entries = append(entries, demoEnvironmentEntry{name: name, value: value})
+	}
+	return entries, nil
+}
+
 const (
 	demoAccessOpen         = "open"
 	demoAccessOrganisation = "organisation"
@@ -345,11 +443,21 @@ func newApplicationDemoConfigSetCommand() *cobra.Command {
 current configuration first and applies only the flags you set: --env
 entries override by name, everything else is carried forward.
 
+--env-file reads the entries from a file of NAME=VALUE lines, or from stdin
+with '-', so a value never has to be an argument, where it stays in the shell
+history and shows in the process list. Blank lines and lines starting with #
+are skipped, a leading 'export ' is dropped and one pair of quotes around a
+value is removed. An --env entry of the same name wins over the file.
+Entries are saved as plain values: 'demo config get' and the answer this
+command prints show them.
+
 --access organisation puts every preview behind the organisation sign-in:
 visitors sign in with Ankra and must belong to the organisation, and to the
 project when the application has one. It needs https on the staging cluster.
 It cannot be combined with the password protection (--protected): choose one.`,
 		Example: `  ankra application demo config set <app-id> --database=true --env DATABASE_URL='${{ ankra.demo_database.url }}'
+  ankra application demo config set <app-id> --env-file demo.env
+  printf 'API_TOKEN=%s\n' "$API_TOKEN" | ankra application demo config set <app-id> --env-file -
   ankra application demo config set <app-id> --migrate-command 'pnpm run db:migrate' --database-extension vector
   ankra application demo config set <app-id> --protected=true   # prints the minted password once
   ankra application demo config set <app-id> --access organisation`,
@@ -386,6 +494,13 @@ It cannot be combined with the password protection (--protected): choose one.`,
 				document.Env = []map[string]any{}
 			}
 
+			fileEntries, fileError := demoEnvironmentFileEntries(command)
+			if fileError != nil {
+				return fileError
+			}
+			for _, entry := range fileEntries {
+				document.setEnvironmentEntry(entry.name, entry.value)
+			}
 			environmentFlags, _ := command.Flags().GetStringArray("env")
 			for _, entry := range environmentFlags {
 				name, value, found := strings.Cut(entry, "=")
@@ -393,18 +508,7 @@ It cannot be combined with the password protection (--protected): choose one.`,
 				if !found || name == "" {
 					return withExitCode(exitUsage, errors.New("--env entries must be NAME=VALUE"))
 				}
-				replaced := false
-				for _, existing := range document.Env {
-					if existingName, _ := existing["name"].(string); existingName == name {
-						existing["value"] = value
-						existing["secret"] = false
-						replaced = true
-					}
-				}
-				if !replaced {
-					document.Env = append(document.Env,
-						map[string]any{"name": name, "value": value, "secret": false})
-				}
+				document.setEnvironmentEntry(name, value)
 			}
 			removeFlags, _ := command.Flags().GetStringArray("remove-env")
 			for _, name := range removeFlags {
@@ -475,7 +579,8 @@ It cannot be combined with the password protection (--protected): choose one.`,
 	}
 	setCommand.Flags().Bool("protected", false, "Put every demo behind Ankra's edge password guard (--protected=false turns it off); turning it on prints the minted password once")
 	setCommand.Flags().String("access", demoAccessOpen, "Who may open a preview: open (anyone with the link) or organisation (members sign in with Ankra; needs https on the staging cluster)")
-	setCommand.Flags().StringArray("env", nil, "Set an env entry as NAME=VALUE (repeatable; overrides by name)")
+	setCommand.Flags().StringArray("env", nil, "Set an env entry as NAME=VALUE (repeatable; overrides by name). Less safe for a credential: the value stays in the shell history; prefer --env-file")
+	setCommand.Flags().String("env-file", "", "Read env entries from a file of NAME=VALUE lines, or '-' for stdin")
 	setCommand.Flags().StringArray("remove-env", nil, "Remove an env entry by name (repeatable)")
 	setCommand.Flags().Bool("database", false, "Provision the throwaway per-demo Postgres")
 	setCommand.Flags().String("migrate-command", "", "Command that provisions a fresh demo database's schema (empty clears)")

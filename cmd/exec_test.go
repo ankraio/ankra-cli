@@ -418,8 +418,15 @@ func TestExecPassesTheRemoteExitCodeThrough(t *testing.T) {
 	}
 	lines := environment.logLines(t)
 	if len(lines) != 1 || !strings.Contains(lines[0], "\trepo=acme/shop\tpod=ws-1\trc=3\tmode=remote/api\tbundle_bytes=") ||
-		!strings.HasSuffix(lines[0], "\tcmd=go test -run X ./...") {
-		t.Fatalf("log = %q", lines)
+		!strings.HasSuffix(lines[0], "\tcmd=go") {
+		t.Fatalf("log = %q, want the program's name and none of its arguments", lines)
+	}
+	logInformation, statError := os.Stat(environment.logPath)
+	if statError != nil {
+		t.Fatalf("the log file is missing: %v", statError)
+	}
+	if logInformation.Mode().Perm() != privateFileMode {
+		t.Fatalf("log file mode = %v, want %v", logInformation.Mode().Perm(), privateFileMode)
 	}
 
 	// Nothing changed: the second run sends no bundle at all.
@@ -740,13 +747,37 @@ func TestExecWithoutACommandIsAUsageError(t *testing.T) {
 func TestFormatExecLogLine(t *testing.T) {
 	line := formatExecLogLine(time.Date(2026, 10, 9, 8, 7, 6, 0, time.UTC), "acme/shop", "ws-1", 0,
 		"remote/api", 1234, 2500*time.Millisecond, []string{"go", "test", "./..."})
-	want := "2026-10-09T08:07:06Z\trepo=acme/shop\tpod=ws-1\trc=0\tmode=remote/api\tbundle_bytes=1234\twall_ms=2500\tcmd=go test ./... \n"
+	want := "2026-10-09T08:07:06Z\trepo=acme/shop\tpod=ws-1\trc=0\tmode=remote/api\tbundle_bytes=1234\twall_ms=2500\tcmd=go\n"
 	if line != want {
 		t.Fatalf("line = %q\nwant  %q", line, want)
 	}
-	long := formatExecLogLine(time.Unix(0, 0), "a/b", "", 1, "not-run/api", 0, 0, []string{strings.Repeat("x", 300)})
-	if command := long[strings.Index(long, "cmd=")+4 : len(long)-1]; len(command) != 200 {
-		t.Fatalf("cmd field is %d characters, want 200", len(command))
+}
+
+// The log outlives the run, so it carries the program's name and nothing an
+// argument could hold.
+func TestExecLogProgramNameLeavesOutEveryArgument(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		argv []string
+		want string
+	}{
+		"a program and its arguments":      {[]string{"curl", "-H", "Authorization: Bearer token-value", "https://example.com"}, "curl"},
+		"a path to the program":            {[]string{"/usr/local/bin/psql", "postgres://user:password-value@host/db"}, "psql"},
+		"a whole command line as one word": {[]string{"deploy --token token-value"}, "deploy"},
+		"an assignment before the program": {[]string{"API_TOKEN=token-value", "make", "test"}, ""},
+		"an assignment inside one word":    {[]string{"API_TOKEN=token-value make test"}, ""},
+		"a very long name":                 {[]string{strings.Repeat("x", 300)}, strings.Repeat("x", execLogProgramNameLimit)},
+		"no command":                       {nil, ""},
+		"an empty first word":              {[]string{"  "}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := execLogProgramName(testCase.argv); got != testCase.want {
+				t.Fatalf("program name = %q, want %q", got, testCase.want)
+			}
+			line := formatExecLogLine(time.Unix(0, 0), "a/b", "", 0, "remote/api", 0, 0, testCase.argv)
+			if strings.Contains(line, "value") {
+				t.Fatalf("log line carries an argument: %q", line)
+			}
+		})
 	}
 }
 
