@@ -27,11 +27,13 @@ const (
 
 // NamespaceStackAnswers answers a plan's questions. ChartSources and Releases
 // are keyed by release, as "namespace/name"; TypesLeftOut holds the ids of
-// the type_not_read questions answered with leaving the type out.
+// the type_not_read questions answered with leaving the type out, and
+// Parameters the ids of the suggested parameters to accept.
 type NamespaceStackAnswers struct {
 	ChartSources map[string]NamespaceStackChartSource `json:"chart_sources,omitempty"`
 	Releases     map[string]string                    `json:"releases,omitempty"`
 	TypesLeftOut []string                             `json:"types_left_out,omitempty"`
+	Parameters   []string                             `json:"parameters,omitempty"`
 }
 
 // NamespaceStackChartSource is the connected Helm registry a release's chart
@@ -55,13 +57,23 @@ type NamespaceStackPlan struct {
 	ReadAt      time.Time `json:"read_at"`
 	// TakeOverOffered is whether the organisation may take the plan's
 	// releases over; a platform that does not say so does not offer it.
-	TakeOverOffered bool                         `json:"take_over_offered"`
-	PlanDigest      string                       `json:"plan_digest"`
-	Ready           bool                         `json:"ready"`
-	Stacks          []NamespaceStackPlanStack    `json:"stacks"`
-	Secrets         []NamespaceStackPlanSecret   `json:"secrets"`
-	Questions       []NamespaceStackPlanQuestion `json:"questions"`
-	NotRead         []NamespaceInventoryTypeNote `json:"not_read"`
+	TakeOverOffered bool                          `json:"take_over_offered"`
+	PlanDigest      string                        `json:"plan_digest"`
+	Ready           bool                          `json:"ready"`
+	Stacks          []NamespaceStackPlanStack     `json:"stacks"`
+	Secrets         []NamespaceStackPlanSecret    `json:"secrets"`
+	Questions       []NamespaceStackPlanQuestion  `json:"questions"`
+	Parameters      []NamespaceStackPlanParameter `json:"parameters"`
+	NotRead         []NamespaceInventoryTypeNote  `json:"not_read"`
+}
+
+// NamespaceStackPlanParameter is a value of this cluster the plan suggests
+// turning into a parameter, such as a hostname.
+type NamespaceStackPlanParameter struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Accepted bool   `json:"accepted"`
 }
 
 // NamespaceStackPlanStack is one Stack of the plan.
