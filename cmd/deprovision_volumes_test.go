@@ -51,6 +51,12 @@ func (m *deprovisionVolumesMock) DeprovisionAwsCluster(clusterID string, options
 	return &client.ProviderDeprovisionClusterResponse{ClusterID: clusterID}, nil
 }
 
+func (m *deprovisionVolumesMock) DeprovisionAnkraCloudCluster(clusterID string, options client.DeprovisionOptions) (*client.ProviderDeprovisionClusterResponse, error) {
+	m.deprovisioned = true
+	m.gotOptions = options
+	return &client.ProviderDeprovisionClusterResponse{ClusterID: clusterID}, nil
+}
+
 func presentVolumes(claims ...string) *client.DeprovisionVolumes {
 	volumes := &client.DeprovisionVolumes{State: "present", ConsentRequired: true}
 	for index, claim := range claims {
@@ -182,6 +188,45 @@ func TestDeprovisionAsksWhenThePlatformRequiresConsent(t *testing.T) {
 	if executeError == nil || mock.deprovisioned || exitCodeFor(executeError) != exitUsage {
 		t.Fatalf("a deprovision the platform requires consent for must need the flag: %v (deprovisioned %v)",
 			executeError, mock.deprovisioned)
+	}
+}
+
+// TestDeprovisionSaysAnkraCloudSnapshotsGoToo pins that the warning, the
+// refusal and the prompt name the snapshots on Ankra Cloud, which deletes them
+// with their volume, and on no other provider (ankra-18ug3u).
+func TestDeprovisionSaysAnkraCloudSnapshotsGoToo(t *testing.T) {
+	ankraCloudVolumes := func(volumes *client.DeprovisionVolumes, readError error) *deprovisionVolumesMock {
+		mock := hetznerVolumesMock(volumes, readError)
+		mock.cluster.Kind = string(cloudClusterKindAnkraCloud)
+		return mock
+	}
+	const note = "Every snapshot of a deleted volume is deleted too."
+	for name, mock := range map[string]*deprovisionVolumesMock{
+		"listed":   ankraCloudVolumes(presentVolumes("payments/data-postgres-0"), nil),
+		"unlisted": ankraCloudVolumes(nil, errors.New("status 500")),
+	} {
+		output, executeError := runConfirmCommand(t, mock, "", deprovisionResets, "cluster", "deprovision", "demo", "--yes")
+		if executeError == nil || mock.deprovisioned || !strings.Contains(executeError.Error(), ", their data and their snapshots;") {
+			t.Fatalf("%s: the refusal must name the snapshots: %v (deprovisioned %v)", name, executeError, mock.deprovisioned)
+		}
+		if !strings.Contains(output, note) {
+			t.Errorf("%s: the warning must name the snapshots: %s", name, output)
+		}
+	}
+	hetznerOutput, hetznerError := runConfirmCommand(t, hetznerVolumesMock(presentVolumes("payments/data-postgres-0"), nil), "",
+		deprovisionResets, "cluster", "deprovision", "demo", "--yes")
+	if strings.Contains(hetznerOutput, "snapshot") || hetznerError == nil || strings.Contains(hetznerError.Error(), "snapshot") {
+		t.Fatalf("Hetzner keeps a volume's snapshots, so nothing is said of them: %s %v", hetznerOutput, hetznerError)
+	}
+
+	answerPromptInteractively(t)
+	accepting := ankraCloudVolumes(presentVolumes("payments/data-postgres-0"), nil)
+	prompted, executeError := runConfirmCommand(t, accepting, "y\n", deprovisionResets, "cluster", "deprovision", "demo", "--yes")
+	if executeError != nil || !accepting.gotOptions.AcceptVolumeDataLoss {
+		t.Fatalf("a yes at the prompt must send the acknowledgement: %v %+v", executeError, accepting.gotOptions)
+	}
+	if !strings.Contains(prompted, "Delete these volumes, their data and their snapshots with the cluster?") {
+		t.Errorf("the prompt must name the snapshots: %s", prompted)
 	}
 }
 

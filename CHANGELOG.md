@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Deprovisioning an Ankra Cloud cluster says that the snapshots of its volumes are deleted too.** The warning, the prompt and the refusal without `--accept-volume-data-loss` now name them. A cluster whose retention policy is `retain`, the default, keeps its volumes and their snapshots.
 - **The `ankra-cicd` skill says where a pipeline step can write.** A step's `/tmp` holds 256 MiB, and Yarn 2 and later unpack every package there, so an install failed with `ENOSPC: no space left on device`. The skill now has the line that prevents it, and its Node.js and Rust examples keep their caches in the workspace and no longer run `corepack enable`, which fails in a step.
 
 ## v0.125.0 - 2026-12-27
