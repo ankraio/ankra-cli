@@ -876,12 +876,16 @@ func TestApprovePipelineDefinitionSendsNoBody(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"definition_id":"def-1",`+
 			`"protected_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",`+
 			`"approved_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",`+
-			`"approved_at":"2026-09-01T00:00:00Z","approved_by":"user-1"}`)
+			`"approved_at":"2026-09-01T00:00:00Z","approved_by":"user-1","reran_runs":["run-17"],`+
+			`"rerun_summary":"Re-ran 1 run with the approved settings: #17.","reruns_not_started":false}`)
 	})
 
 	approval, err := testClient.ApprovePipelineDefinition(context.Background(), "def-1")
 	if err != nil {
 		t.Fatalf("ApprovePipelineDefinition error = %v", err)
+	}
+	if len(approval.RerunRuns) != 1 || approval.RerunRuns[0] != "run-17" || approval.RerunSummary == "" {
+		t.Errorf("re-runs = %v, %q, want the run the approval started again", approval.RerunRuns, approval.RerunSummary)
 	}
 	if capturedMethod != http.MethodPost {
 		t.Errorf("method = %s, want POST", capturedMethod)
