@@ -96,6 +96,21 @@ that stack. `--wait` waits only for the configuration write, not for the add-on 
 those with `ankra cluster operations list`. `draft` is the safe route on a cluster you are not
 ready to change; `--cluster` targets a cluster other than `metadata.name`.
 
+**The first apply of a new cluster leaves the agent to install.** `ankra cluster apply -f
+cluster.yaml --wait` creates the cluster, and the Helm command that installs the Ankra agent
+carries the cluster's agent token, so apply prints it only on a terminal. Run from a script, a
+pipeline or a coding agent, the output names the next step instead:
+
+```bash
+ankra cluster agent token --cluster <name>     # prints the install command; run this where the agent is installed
+ankra cluster agent status --cluster <name>    # connected within about a minute of running it
+```
+
+`agent token` needs `agents.manage`, which owner and admin hold along with the `clusters.create`
+a first apply needs; with a custom role that lacks it, apply with `--wait --install-command show`,
+which prints the command in the apply output. `-o json` still carries it as `import_command`. Keep the
+command out of logs and commits either way.
+
 Terraform users can declare the same cluster and stacks with `ankra_cluster` (see `ankra-terraform`); keep one source of truth per cluster.
 
 ## Rules

@@ -49,7 +49,7 @@ func init() {
 	clusterApplyCmd.Flags().String("install-command", installCommandAuto,
 		"When to print a new cluster's agent install command, which carries the cluster's agent token: "+
 			"auto prints it on a terminal and in -o json|yaml, and leaves it out of text output that is piped or redirected, such as a build log; "+
-			"show always prints it; hide never prints it, in any format. 'ankra cluster agent token' prints it again")
+			"show always prints it; hide never prints it, in any format. 'ankra cluster agent token --cluster <name>' prints it again (permission agents.manage)")
 	registerAsyncWriteFlags(clusterApplyCmd)
 	// The shared wording ("wait for the operation to finish") is true of the
 	// node-group and bastion writes, but on apply it promises more than it

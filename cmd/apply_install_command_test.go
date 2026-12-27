@@ -175,3 +175,123 @@ func TestClusterApplyOfAnExistingClusterIsUnchanged(t *testing.T) {
 		t.Fatalf("the output is not one JSON document: %v\n%s", decodeError, commandOutput)
 	}
 }
+
+const applyInstallCommandHintLead = "Print it where you install the agent with: "
+
+// agentTokenReadMock answers the cluster lookup and the agent token read for
+// the cluster an apply has just created.
+type agentTokenReadMock struct {
+	tokenReads []string
+}
+
+func (mock *agentTokenReadMock) GetCluster(name string) (client.ClusterListItem, error) {
+	if name != "hello-fleet" {
+		return client.ClusterListItem{}, client.ErrClusterNotFound
+	}
+	return client.ClusterListItem{ID: applyInstallCommandClusterID, Name: name}, nil
+}
+
+func (mock *agentTokenReadMock) GetAgentToken(clusterID string) (*client.AgentToken, error) {
+	mock.tokenReads = append(mock.tokenReads, clusterID)
+	return &client.AgentToken{Token: applyInstallCommandToken, ClusterID: clusterID, Command: applyInstallCommand}, nil
+}
+
+// hintedAgentTokenCommand returns the command a piped apply names for
+// printing the install command, as the words after "ankra".
+func hintedAgentTokenCommand(t *testing.T, stdout string) []string {
+	t.Helper()
+	for _, line := range strings.Split(stdout, "\n") {
+		if hinted, isHint := strings.CutPrefix(line, applyInstallCommandHintLead); isHint {
+			words := strings.Fields(hinted)
+			if len(words) < 2 || words[0] != "ankra" {
+				t.Fatalf("the hint is not an ankra command: %q", line)
+			}
+			return words[1:]
+		}
+	}
+	t.Fatalf("no line starts with %q:\n%s", applyInstallCommandHintLead, stdout)
+	return nil
+}
+
+func TestClusterApplyPipedTextNamesTheAgentTokenCommandOnceOnStdout(t *testing.T) {
+	_, stdout, commandOutput, executeError := runApplyOfANewCluster(t, false)
+	if executeError != nil {
+		t.Fatalf("apply failed: %v", executeError)
+	}
+	const hint = "ankra cluster agent token --cluster hello-fleet"
+	if count := strings.Count(stdout, hint); count != 1 {
+		t.Errorf("stdout names the command %d times, want once:\n%s", count, stdout)
+	}
+	if count := strings.Count(stdout, applyInstallCommandHintLead); count != 1 {
+		t.Errorf("stdout carries the hint line %d times, want once:\n%s", count, stdout)
+	}
+	if strings.Contains(commandOutput, hint) {
+		t.Errorf("text output repeats the hint on stderr:\n%s", commandOutput)
+	}
+}
+
+// The command a piped apply names has to exist, take --cluster, and print the
+// install command the apply left out.
+func TestClusterApplyHintedCommandPrintsTheInstallCommand(t *testing.T) {
+	_, applyStdout, _, applyError := runApplyOfANewCluster(t, false)
+	if applyError != nil {
+		t.Fatalf("apply failed: %v", applyError)
+	}
+	hinted := hintedAgentTokenCommand(t, applyStdout)
+
+	hintedCommand, remaining, findError := rootCmd.Find(hinted)
+	if findError != nil || hintedCommand != clusterAgentTokenCmd {
+		t.Fatalf("%v resolves to %v (%v), want the agent token command", hinted, hintedCommand, findError)
+	}
+	if len(remaining) != 2 || remaining[0] != "--"+activeClusterFlagName || hintedCommand.InheritedFlags().Lookup(activeClusterFlagName) == nil {
+		t.Fatalf("left over %v, want --%s and a value the command accepts", remaining, activeClusterFlagName)
+	}
+
+	resetTreeFlags(t, clusterAgentTokenCmd)
+	t.Cleanup(func() { resetTreeFlags(t, clusterAgentTokenCmd) })
+	mock := &agentTokenReadMock{}
+	setMockClient(t, mock)
+	var executeError error
+	stdout := captureStdout(t, func() {
+		_, executeError = executeCommand(hinted...)
+	})
+	if executeError != nil {
+		t.Fatalf("%v failed: %v", hinted, executeError)
+	}
+	if len(mock.tokenReads) != 1 || mock.tokenReads[0] != applyInstallCommandClusterID {
+		t.Errorf("token reads = %v, want one for the cluster the apply created", mock.tokenReads)
+	}
+	if !strings.Contains(stdout, applyInstallCommand) {
+		t.Errorf("the hinted command did not print the install command:\n%s", stdout)
+	}
+}
+
+// Whether the install command is printed never changes how an apply exits: a
+// first apply and a repeat apply both succeed in every mode.
+func TestClusterApplyInstallCommandModeNeverChangesTheExitCode(t *testing.T) {
+	modes := map[string][]string{
+		"auto":       nil,
+		"show":       {"--install-command", "show"},
+		"hide":       {"--install-command", "hide"},
+		"json":       {"-o", "json"},
+		"json, hide": {"--install-command", "hide", "-o", "json"},
+	}
+	for name, flags := range modes {
+		for _, isTerminal := range []bool{true, false} {
+			_, _, _, firstError := runApplyOfANewCluster(t, isTerminal, flags...)
+			if exitCodeFor(firstError) != exitOK {
+				t.Errorf("%s (terminal %v): first apply exits %d (%v), want 0", name, isTerminal, exitCodeFor(firstError), firstError)
+			}
+
+			resetClusterApplyFlags(t)
+			setMockClient(t, &applyOverrideMock{})
+			var repeatError error
+			captureStdout(t, func() {
+				_, repeatError = executeCommand(append([]string{"cluster", "apply", "-f", writeApplyOverrideDocument(t)}, flags...)...)
+			})
+			if exitCodeFor(repeatError) != exitOK {
+				t.Errorf("%s (terminal %v): repeat apply exits %d (%v), want 0", name, isTerminal, exitCodeFor(repeatError), repeatError)
+			}
+		}
+	}
+}

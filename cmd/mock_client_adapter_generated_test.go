@@ -12422,6 +12422,12 @@ var _ interface {
 	ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error)
 } = (*agentRunsMock)(nil)
 var _ interface {
+	GetAgentToken(a0 string) (*client.AgentToken, error)
+} = (*agentTokenReadMock)(nil)
+var _ interface {
+	GetCluster(a0 string) (client.ClusterListItem, error)
+} = (*agentTokenReadMock)(nil)
+var _ interface {
 	GetAgentTolerations(a0 context.Context, a1 string) (*client.AgentTolerations, error)
 } = (*agentTolerationsMock)(nil)
 var _ interface {

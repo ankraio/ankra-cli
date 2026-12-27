@@ -116,7 +116,12 @@ ankra cluster draft -f cluster.yaml         # stage every stack as a reviewable 
 ankra cluster draft -f cluster.yaml --replace --yes   # discard the stacks' existing drafts first
 ankra cluster reconcile                     # ask Ankra to re-converge
 ankra cluster clone existing.yaml new.yaml --stack monitoring
+ankra cluster agent token --cluster <name>  # a new cluster's agent install command (carries its agent token)
 ```
+
+The first apply of a new cluster prints that install command only with `--wait` on a terminal.
+Anywhere else, run `ankra cluster agent token --cluster <name>` where the agent is installed
+(`agents.manage`), or apply with `--wait --install-command show` to print it in the output.
 
 `ankra cluster draft` is the safe default on an environment you are not ready to change: the local
 checks run first, then the stacks are saved as resource drafts to review, edit and deploy from the
