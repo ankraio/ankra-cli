@@ -110,6 +110,7 @@ set.`,
 	servicesCommand.AddCommand(newServicesReviewsCommand())
 	servicesCommand.AddCommand(newServicesRetirementsCommand())
 	servicesCommand.AddCommand(newServicesCredentialsCommand())
+	servicesCommand.AddCommand(newServicesAlertsCommand())
 	return servicesCommand
 }
 

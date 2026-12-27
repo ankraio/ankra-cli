@@ -669,6 +669,15 @@ type PipelineDefinitionApproval struct {
 	ApprovedHash  string  `json:"approved_hash"`
 	ApprovedAt    *string `json:"approved_at"`
 	ApprovedBy    string  `json:"approved_by"`
+	// RerunRuns are the ids of the runs an approval started again: the newest
+	// run of each open pull request and branch that waited for it. RerunSummary
+	// says so in sentences, with the runs it left alone and why, and
+	// RerunsNotStarted reports that the waiting runs could not be read, so none
+	// was started. All three are empty on a read, and from a platform older
+	// than them.
+	RerunRuns        []string `json:"reran_runs,omitempty"`
+	RerunSummary     string   `json:"rerun_summary,omitempty"`
+	RerunsNotStarted bool     `json:"reruns_not_started,omitempty"`
 }
 
 // PipelinePlannedStep is one node of a dry-run DAG.

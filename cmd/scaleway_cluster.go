@@ -283,6 +283,7 @@ Examples:
 		if requestError != nil {
 			return requestError
 		}
+		printCreationEstimate(cmd, request)
 		result, createError := apiClient.CreateScalewayCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating Scaleway cluster: %w", createError)
