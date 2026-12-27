@@ -222,12 +222,13 @@ defaults to 0, so a freshly imported cluster produces zero runs and no error. Ch
 `ankra cluster agent ci get --cluster <cluster>`, raise it with
 `ankra cluster agent ci set --workers 2 --cluster <cluster>`, and dispatch with
 `ankra pipeline run --application <application>` (add `--sha <full-sha>` to build a specific
-commit). A run that concluded `skipped` with "at least one fatal violation", or a build refused
-over `registry_auth`, is the unapproved default-branch definition: a human admin runs
-`ankra pipeline definitions approve <definition-id>` once (`ankra pipeline get <run-id>
---application <application-id>` prints the id). Do not answer an empty run list by hand-writing a
-GitHub Actions workflow — that forks the deploy contract away from the scans, chart publish and
-managed registry auth this application already has. `ankra-cicd` §8 is the full troubleshooting table.
+commit). A run that concluded `skipped` because something "is waiting for an administrator to
+approve", or a build refused over `registry_auth`, is the unapproved default-branch definition: a
+human admin runs `ankra pipeline definitions approve <definition-id>` once (the run's reason ends
+with that command, and `ankra pipeline get <run-id> --application <application-id>` prints the id),
+and that starts the run again. Do not answer an empty run list by hand-writing a GitHub Actions
+workflow — that forks the deploy contract away from the scans, chart publish and managed registry
+auth this application already has. `ankra-cicd` §8 is the full troubleshooting table.
 
 ## 5b. Building without the repository's CI
 
