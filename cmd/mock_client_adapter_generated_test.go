@@ -12499,6 +12499,18 @@ var _ interface {
 	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
 } = (*aiRemediationMock)(nil)
 var _ interface {
+	ListAIEndpoints() ([]client.AIEndpoint, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	SaveAnthropicKey(a0 string) (*client.AIAnthropicStatus, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	SaveOpenAICompatible(a0 string, a1 string, a2 string) (*client.AIOpenAICompatibleStatus, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	UpdateAIEndpoint(a0 string, a1 string, a2 string, a3 string) (*client.AIEndpoint, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
 	CreateAIModel(a0 client.AIModelRequest) (*client.AICatalogModel, error)
 } = (*aiSettingsMock)(nil)
 var _ interface{ DeleteAIModel(a0 string) error } = (*aiSettingsMock)(nil)
@@ -12943,6 +12955,9 @@ var _ interface {
 var _ interface {
 	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
 } = (*applyGitPushMock)(nil)
+var _ interface {
+	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
+} = (*applyNewClusterMock)(nil)
 var _ interface {
 	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
 } = (*applyOverrideMock)(nil)
