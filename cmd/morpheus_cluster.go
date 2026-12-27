@@ -127,6 +127,7 @@ var morpheusCreateCmd = &cobra.Command{
 				return apiClient.PreflightMorpheusCluster(request)
 			})
 		}
+		printCreationEstimate(cmd, request)
 		result, createError := apiClient.CreateMorpheusCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating HPE Morpheus cluster: %w", createError)

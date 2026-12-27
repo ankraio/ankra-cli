@@ -346,6 +346,7 @@ Examples:
 		if requestError != nil {
 			return requestError
 		}
+		printCreationEstimate(cmd, request)
 		result, createError := apiClient.CreateAnkraCloudCluster(request)
 		if createError != nil {
 			return fmt.Errorf("creating Ankra Cloud cluster: %w", createError)
