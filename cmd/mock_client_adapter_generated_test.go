@@ -3564,6 +3564,14 @@ func (m mockClientAdapter) GetArgocdPreflight(a0 context.Context, a1 string) (*c
 	}
 	return baseMock{}.GetArgocdPreflight(a0, a1)
 }
+func (m mockClientAdapter) GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error) {
+	if target, ok := m.target.(interface {
+		GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error)
+	}); ok {
+		return target.GetAutoscalerScaleDown(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetAutoscalerScaleDown(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error) {
 	if target, ok := m.target.(interface {
 		GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error)

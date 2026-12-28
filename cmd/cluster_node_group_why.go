@@ -1,0 +1,191 @@
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"ankra/internal/client"
+
+	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/spf13/cobra"
+)
+
+// nodeGroupWhyArgs is the Args check of `node-group autoscaling why`: the
+// cluster and the -o value, refused before the cluster is looked up. The
+// group is a flag, not a second argument, so `--cluster prod workers` cannot
+// be read as naming two clusters or as naming a group.
+var nodeGroupWhyArgs = cobra.MatchAll(cobra.ExactArgs(1), func(cmd *cobra.Command, args []string) error {
+	_, formatError := structuredFormatFromFlags(cmd)
+	return formatError
+})
+
+var clusterNodeGroupAutoscalingWhyCmd = withClusterArgument(clusterMustBeNamed, &cobra.Command{
+	Use:   "why <cluster_id|name>",
+	Short: "Show why the Cluster Autoscaler keeps each autoscaled node",
+	Long: `Show, for each node of the cluster's autoscaled node groups (or managed node
+pools), whether a Cluster Autoscaler scale-down rule keeps it and which: the
+pod, PodDisruptionBudget or volume that holds it, the group at its minimum,
+a node busier than the utilization threshold, or a recent scale-up.
+
+The answer comes from Ankra's copy of the cluster, judged with the upstream
+autoscaler's rules and the flags its Deployment runs with, so it needs no
+access to the cluster and no autoscaler log. Each node is:
+
+  kept           a rule keeps it; every rule is listed
+  none found     no rule Ankra can check keeps it. The autoscaler still waits
+                 for the node to stay unneeded for --scale-down-unneeded-time
+                 and checks its pods fit on other nodes, neither of which
+                 Ankra can see, so this is not a promise it goes
+  being removed  the autoscaler has started removing it
+  unknown        Ankra could not judge it, and says why: its copy of the
+                 cluster is out of date, the node's pods are not in it, or
+                 the cluster runs no autoscaler
+
+--group narrows the answer to one group and --node to one node. Exits 3 when
+the group or node is not one of the cluster's autoscaled ones.`,
+	Example: `  ankra cluster node-group autoscaling why prod
+  ankra cluster node-group autoscaling why prod --group workers
+  ankra cluster node-group autoscaling why prod --node prod-workers-3
+  ankra cluster node-group autoscaling why prod -o json`,
+	Args: nodeGroupWhyArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		clusterID, resolveError := resolveClusterArg(args[0])
+		if resolveError != nil {
+			return resolveError
+		}
+		groupName, _ := cmd.Flags().GetString("group")
+		nodeName, _ := cmd.Flags().GetString("node")
+		ctx, cancel := hostedLogsContext(cmd)
+		defer cancel()
+		explanation, getError := apiClient.GetAutoscalerScaleDown(ctx, clusterID, groupName, nodeName)
+		if getError != nil {
+			return clusterSettingRouteError("reading why its autoscaled nodes stay",
+				client.ClusterListItem{ID: clusterID, Name: args[0]}, getError)
+		}
+		if handled, renderError := renderStructured(cmd, explanation); renderError != nil {
+			return renderError
+		} else if handled {
+			return nil
+		}
+		printAutoscalerScaleDown(cmd.OutOrStdout(), args[0], explanation)
+		return nil
+	},
+})
+
+// printAutoscalerScaleDown writes the human answer: the autoscaler and the
+// copy it was judged from, the groups, each node with its reasons and what
+// could not be judged about it, and the cluster-wide limits.
+func printAutoscalerScaleDown(out io.Writer, clusterName string, explanation *client.AutoscalerScaleDown) {
+	_, _ = fmt.Fprintf(out, "Cluster '%s': %s\n", clusterName, describeScaleDownAutoscaler(explanation))
+	_, _ = fmt.Fprintf(out, "Ankra's copy of the cluster: %s\n", describeScaleDownMirror(explanation))
+	if len(explanation.Groups) > 0 {
+		rows := make([]table.Row, 0, len(explanation.Groups))
+		for _, group := range explanation.Groups {
+			rows = append(rows, table.Row{group.Name, group.NodeCount, group.MinCount, group.MaxCount,
+				optionalCount(group.AutoscalerTargetSize), group.RemovableCount})
+		}
+		_, _ = fmt.Fprintln(out)
+		renderRoundedTable(out, table.Row{"Group", "Nodes", "Min", "Max", "Autoscaler target", "Removable"}, rows)
+	}
+	if len(explanation.Nodes) == 0 {
+		_, _ = fmt.Fprintln(out, "\nNo autoscaled node to explain.")
+	}
+	for _, node := range explanation.Nodes {
+		_, _ = fmt.Fprintf(out, "\n%s (%s): %s\n", node.Name, node.Group, strings.ReplaceAll(node.Verdict, "_", " "))
+		_, _ = fmt.Fprintf(out, "  %s\n", node.Summary)
+		for _, reason := range node.Reasons {
+			_, _ = fmt.Fprintf(out, "  - %s\n", reason.Message)
+		}
+		if node.ReasonsNotListed > 0 {
+			_, _ = fmt.Fprintf(out, "  - and %d more reasons (the platform lists the first 25)\n", node.ReasonsNotListed)
+		}
+		for _, unknown := range node.Unknowns {
+			_, _ = fmt.Fprintf(out, "  ? %s\n", unknown.Message)
+		}
+	}
+	if explanation.NodesNotListed > 0 {
+		_, _ = fmt.Fprintf(out, "\n%d more autoscaled nodes are not listed; narrow the answer with --group or --node to see them.\n",
+			explanation.NodesNotListed)
+	}
+	if len(explanation.Limits) > 0 {
+		_, _ = fmt.Fprintln(out, "\nWhat Ankra cannot tell:")
+		for _, limit := range explanation.Limits {
+			_, _ = fmt.Fprintf(out, "  - %s\n", limit.Message)
+		}
+	}
+}
+
+// describeScaleDownAutoscaler says whether the autoscaler runs and whose
+// settings the rules were applied with.
+func describeScaleDownAutoscaler(explanation *client.AutoscalerScaleDown) string {
+	autoscaler := explanation.Autoscaler
+	settings := "its own flags"
+	if autoscaler.SettingsSource != "deployment" {
+		settings = "upstream's default flags"
+	}
+	switch autoscaler.State {
+	case "running":
+		release := ""
+		if autoscaler.Version != "" {
+			release = " release " + autoscaler.Version + ","
+		}
+		return fmt.Sprintf("the Cluster Autoscaler runs (%s/%s,%s judged with %s and release %s rules)",
+			autoscaler.Namespace, autoscaler.Deployment, release, settings, autoscaler.RulesVersion)
+	case "not_running":
+		return fmt.Sprintf("the Cluster Autoscaler %s/%s has no ready replica, so it removes no node",
+			autoscaler.Namespace, autoscaler.Deployment)
+	case "not_found":
+		return "no Cluster Autoscaler runs on it, so nothing removes its nodes"
+	default:
+		return "whether the Cluster Autoscaler runs is not known"
+	}
+}
+
+// describeScaleDownMirror says how current the copy the answer was judged
+// from is.
+func describeScaleDownMirror(explanation *client.AutoscalerScaleDown) string {
+	mirror := explanation.Mirror
+	age := ""
+	if mirror.AgeSeconds != nil {
+		age = fmt.Sprintf(" (%s old)", formatAgeSeconds(*mirror.AgeSeconds))
+	}
+	switch mirror.State {
+	case "fresh":
+		return "current" + age
+	case "reconcile_pending":
+		return "current" + age + ", not yet checked against a full listing since the agent restarted"
+	case "stale":
+		return "out of date" + age
+	default:
+		return "Ankra has not read this cluster yet"
+	}
+}
+
+// formatAgeSeconds writes an age in the largest whole unit: 45s, 12m, 3h.
+func formatAgeSeconds(seconds int64) string {
+	switch {
+	case seconds >= 3600:
+		return strconv.FormatInt(seconds/3600, 10) + "h"
+	case seconds >= 60:
+		return strconv.FormatInt(seconds/60, 10) + "m"
+	default:
+		return strconv.FormatInt(seconds, 10) + "s"
+	}
+}
+
+// optionalCount writes a count the platform may not know as "-".
+func optionalCount(count *int) string {
+	if count == nil {
+		return "-"
+	}
+	return strconv.Itoa(*count)
+}
+
+func init() {
+	clusterNodeGroupAutoscalingWhyCmd.Flags().String("group", "", "Explain only the nodes of this node group or managed node pool")
+	clusterNodeGroupAutoscalingWhyCmd.Flags().String("node", "", "Explain only this node")
+	registerStructuredOutputFlags(clusterNodeGroupAutoscalingWhyCmd)
+	clusterNodeGroupAutoscalingCmd.AddCommand(clusterNodeGroupAutoscalingWhyCmd)
+}

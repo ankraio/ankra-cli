@@ -635,6 +635,7 @@
     "ankra cluster node-group add",
     "ankra cluster node-group autoscaling get",
     "ankra cluster node-group autoscaling set",
+    "ankra cluster node-group autoscaling why",
     "ankra cluster node-group delete",
     "ankra cluster node-group labels",
     "ankra cluster node-group list",
