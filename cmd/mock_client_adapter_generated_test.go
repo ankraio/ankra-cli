@@ -15864,6 +15864,9 @@ var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*scaleBoundsMock)(nil)
 var _ interface {
+	GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error)
+} = (*scaleDownMock)(nil)
+var _ interface {
 	DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
 } = (*scalewayBastionMock)(nil)
 var _ interface {
