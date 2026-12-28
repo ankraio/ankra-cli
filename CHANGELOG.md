@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.125.1 - 2026-12-28
+
 ### Fixed
 
 - **Deprovisioning an Ankra Cloud cluster says that the snapshots of its volumes are deleted too.** The warning, the prompt and the refusal without `--accept-volume-data-loss` now name them. A cluster whose retention policy is `retain`, the default, keeps its volumes and their snapshots.
