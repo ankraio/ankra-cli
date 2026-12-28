@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra pipeline outcomes --repository` names the stage that decides how long a repository's runs take.** A `Holdup:` line says which stage held up most of the runs it ran in, how much sooner they would end without it, and the one change to make: raise its CPU in `.ankra/pipeline.yaml`, give it more memory, split it with a matrix, or nothing in the pipeline file when the wait is for capacity. It is left out when there are too few runs or no stage clearly decides. `-o json` carries it as `holdup`.
+
 ## v0.125.1 - 2026-12-28
 
 ### Fixed

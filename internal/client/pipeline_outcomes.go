@@ -70,8 +70,44 @@ type PipelineOutcomeRepository struct {
 	PipelineOutcomeCounts `yaml:",inline"`
 }
 
+// Holdup standings: a stage named, runs that name no single stage, too few
+// successful runs to call a pattern, and a read of the runs' steps that failed.
+const (
+	PipelineHoldupFound        = "found"
+	PipelineHoldupNoClearStage = "no_clear_stage"
+	PipelineHoldupTooFewRuns   = "too_few_runs"
+	PipelineHoldupUnknown      = "unknown"
+)
+
+// PipelineOutcomeHoldup is the stage that decides how long one repository's
+// successful runs take (ankra-5lg6oi): the stage on the critical path of most
+// of the runs it ran in, how much sooner they would end without it, what
+// holds it back and the one change to make. Only a "found" standing carries
+// a stage, a finding and advice; every other standing names none, and
+// "unknown" says the platform could not read the runs, not that nothing
+// holds them up.
+type PipelineOutcomeHoldup struct {
+	Standing            string  `json:"standing" yaml:"standing"`
+	RunsRead            int     `json:"runs_read" yaml:"runs_read"`
+	Stage               *string `json:"stage" yaml:"stage"`
+	RunsWithStage       *int    `json:"runs_with_stage" yaml:"runs_with_stage"`
+	RunsHeldUp          *int    `json:"runs_held_up" yaml:"runs_held_up"`
+	MedianRunSeconds    *int64  `json:"median_run_seconds" yaml:"median_run_seconds"`
+	MedianSoonerSeconds *int64  `json:"median_sooner_seconds" yaml:"median_sooner_seconds"`
+	MedianWaitSeconds   *int64  `json:"median_wait_seconds" yaml:"median_wait_seconds"`
+	MedianWorkSeconds   *int64  `json:"median_work_seconds" yaml:"median_work_seconds"`
+	Limit               *string `json:"limit" yaml:"limit"`
+	WaitIsAnkras        *bool   `json:"wait_is_ankras" yaml:"wait_is_ankras"`
+	SuggestedCPU        *string `json:"suggested_cpu" yaml:"suggested_cpu"`
+	SuggestedCPURequest *string `json:"suggested_cpu_request" yaml:"suggested_cpu_request"`
+	SuggestedMemory     *string `json:"suggested_memory" yaml:"suggested_memory"`
+	Finding             *string `json:"finding" yaml:"finding"`
+	Advice              *string `json:"advice" yaml:"advice"`
+}
+
 // PipelineOutcomeHistory is the body of every outcome route. Repositories
-// come most unsuccessful runs first.
+// come most unsuccessful runs first. Holdup is present on one repository's or
+// application's outcomes only, and nil from a platform that predates it.
 type PipelineOutcomeHistory struct {
 	RawDocument   `json:"-" yaml:"-"`
 	Window        string                      `json:"window" yaml:"window"`
@@ -81,6 +117,7 @@ type PipelineOutcomeHistory struct {
 	Totals        PipelineOutcomeCounts       `json:"totals" yaml:"totals"`
 	Buckets       []PipelineOutcomeBucket     `json:"buckets" yaml:"buckets"`
 	Repositories  []PipelineOutcomeRepository `json:"repositories" yaml:"repositories"`
+	Holdup        *PipelineOutcomeHoldup      `json:"holdup,omitempty" yaml:"holdup,omitempty"`
 }
 
 // GetPipelineOutcomeHistory reads how pipeline runs concluded over a window
