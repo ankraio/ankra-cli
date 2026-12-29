@@ -6,6 +6,10 @@
 
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
 
+### Fixed
+
+- **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
+
 ## v0.125.1 - 2026-12-28
 
 ### Fixed

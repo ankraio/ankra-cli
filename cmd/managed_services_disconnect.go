@@ -54,13 +54,14 @@ platform's own words:
                     ...) and, when another service of the same kind is
                     connected, who gives the conventional names from now on
   Credential        what happens to the credential the application connects
-                    with, which depends on the connection. A database role
-                    of its own (PostgreSQL): Ankra stops it logging in and
-                    removes it, and no rotation is needed. A credential it
-                    shares with the service's other applications: it is not
-                    revoked, the application keeps the password it has, and
-                    the review says what that cannot guarantee and how to
-                    make sure it can no longer authenticate.
+                    with, which depends on the connection. A login of its
+                    own (a database role on PostgreSQL, a user on NATS):
+                    Ankra switches it off and removes it, and no rotation is
+                    needed. A credential it shares with the service's other
+                    applications: it is not revoked, the application keeps the
+                    password it has, and the review says what that cannot
+                    guarantee and how to make sure it can no longer
+                    authenticate.
                     'ankra services get <service>' shows which credential
                     each application uses
   Secret            the connection Secret in the application's namespace,
