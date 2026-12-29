@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 
 	"github.com/jedib0t/go-pretty/v6/table"
@@ -283,12 +284,17 @@ included. The file must not exist yet.
 		rotated, rotateError := apiClient.RotateAlertIngestCredential(credentialID, overlapHours)
 		if rotateError != nil {
 			removeTokenFile()
+			var lostAnswer *url.Error
+			if errors.As(rotateError, &lostAnswer) {
+				return fmt.Errorf("rotating alert ingest credential: %w; the token may have been replaced before the answer was lost, "+
+					"so rotate again and give the notifier the token that prints", rotateError)
+			}
 			return fmt.Errorf("rotating alert ingest credential: %w", rotateError)
 		}
 		if rotated.Token == "" {
 			removeTokenFile()
-			return fmt.Errorf("the platform answered the rotation without the new token; the old one is accepted until %s, so rotate again before then",
-				formatTokenDate(rotated.OldTokenValidUntil))
+			return fmt.Errorf("the platform answered the rotation without the new token; %s",
+				rotateAgainAdvice(overlapHours, rotated.OldTokenValidUntil))
 		}
 		output := rotatedAlertIngestCredentialOutput{
 			Item:               rotated.Item,
@@ -301,8 +307,8 @@ included. The file must not exist yet.
 			if writeError := writeTokenFile(tokenFile, rotated.Token); writeError != nil {
 				removeTokenFile()
 				return fmt.Errorf("alert ingest credential %s has a new token but it could not be written to %s: %w; "+
-					"it cannot be read back, and the old token is accepted until %s, so rotate again before then",
-					rotated.Item.ID, tokenFilePath, writeError, formatTokenDate(rotated.OldTokenValidUntil))
+					"it cannot be read back, and %s",
+					rotated.Item.ID, tokenFilePath, writeError, rotateAgainAdvice(overlapHours, rotated.OldTokenValidUntil))
 			}
 			output.Token = ""
 			output.TokenFile = tokenFilePath
@@ -313,6 +319,16 @@ included. The file must not exist yet.
 		writeRotatedAlertIngestCredential(cmd.OutOrStdout(), output)
 		return nil
 	},
+}
+
+// rotateAgainAdvice says how long there is to rotate again when a rotation
+// went through but its token did not reach the user. With no overlap there is
+// none: the old token already stopped, so every delivery is refused.
+func rotateAgainAdvice(overlapHours *int, oldTokenValidUntil string) string {
+	if overlapHours != nil && *overlapHours == 0 {
+		return "the old token is already refused, so the notifier's alerts are lost until you rotate again and give it the new token"
+	}
+	return fmt.Sprintf("the old token is accepted until %s, so rotate again before then", formatTokenDate(oldTokenValidUntil))
 }
 
 // rotatedAlertIngestCredentialOutput is what rotate prints with -o: the

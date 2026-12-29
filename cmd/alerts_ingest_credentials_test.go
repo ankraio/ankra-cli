@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -478,6 +480,8 @@ func TestAlertsIngestCredentialsRotateLeavesNoTokenFileWhenThereIsNoToken(t *tes
 		mock *alertIngestCredentialsMock
 		want string
 	}{
+		"the answer is lost": {&alertIngestCredentialsMock{rotateError: fmt.Errorf("request failed: %w",
+			&url.Error{Op: "Post", URL: "https://test.ankra.app", Err: errors.New("connection reset")})}, "may have been replaced"},
 		"the API refuses":         {&alertIngestCredentialsMock{rotateError: errors.New("Ingest credential not found")}, "Ingest credential not found"},
 		"an answer with no token": {&alertIngestCredentialsMock{}, "2026-12-30 19:00 UTC"},
 	} {
@@ -490,5 +494,13 @@ func TestAlertsIngestCredentialsRotateLeavesNoTokenFileWhenThereIsNoToken(t *tes
 		if _, statError := os.Stat(tokenFilePath); !os.IsNotExist(statError) {
 			t.Fatalf("%s: the token file was left behind: %v", name, statError)
 		}
+	}
+}
+
+func TestAlertsIngestCredentialsRotateWithNoOverlapSaysTheOldTokenIsAlreadyRefused(t *testing.T) {
+	_, _, runError := runAlertsCommand(t, &alertIngestCredentialsMock{}, "", "alerts", "ingest-credentials", "rotate",
+		sampleIngestCredentialID, "--overlap-hours", "0")
+	if runError == nil || !strings.Contains(runError.Error(), "already refused") || strings.Contains(runError.Error(), "accepted until") {
+		t.Fatalf("error = %v, want it to say the old token no longer works", runError)
 	}
 }
