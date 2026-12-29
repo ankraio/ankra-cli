@@ -17,7 +17,7 @@ func addBoxWrites() {
 	create.Flags().String("template", "", "Start from node (default), python, go or empty-debian")
 	create.Flags().String("snapshot", "", "Copy files and saved secrets from NAME or BOX/NAME")
 	create.MarkFlagsMutuallyExclusive("template", "snapshot")
-	create.Flags().String("on", "ankra-cloud", "Where to create the box")
+	create.Flags().String("on", "ankra-cloud", "Where to create the box (currently only ankra-cloud)")
 	create.Flags().String("zone", "se-sto1", "Ankra Cloud zone")
 	create.Flags().String("size", "4c-8g", "Box size (2c-4g, 4c-8g or 8c-16g)")
 
