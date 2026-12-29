@@ -114,6 +114,7 @@ const pipelineOutcomeTestHoldupBody = `{"window":"7d","from":"2026-12-21T00:00:0
 	"runs":80,"succeeded":80,"failed":0,"infra_error":0,"timed_out":0,"cancelled":0,"skipped":0}],
 	"holdup":{"standing":"found","runs_read":80,"stage":"pan-checks","runs_with_stage":74,"runs_held_up":63,
 	"median_run_seconds":379,"median_sooner_seconds":118,"median_wait_seconds":43,"median_work_seconds":321,
+	"runs_retried":0,
 	"wait":{"slot_seconds":2,"node_room_seconds":18,"volume_seconds":1,"image_pull_seconds":31},
 	"limit":"cpu","wait_is_ankras":null,"cpu_limit":"4","cpu_throttled_share":0.24,"suggested_cpu":"6",
 	"suggested_cpu_request":"2","suggested_memory":null,

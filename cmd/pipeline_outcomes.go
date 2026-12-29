@@ -64,12 +64,14 @@ runs show a pattern.
 
 One pipeline's view also names the stage that decides how long its
 successful runs take, when one does: the stage on the critical path of at
-least half the runs it ran in, read over the newest 200 successful runs in
-the window and at least 20 of them, with how much sooner those runs would end
-without it, what holds it back (waiting to start, its CPU limit, its memory
-limit, or its own work) and the change to make in .ankra/pipeline.yaml. A wait
-on Ankra's side is said to be Ankra's, with no change asked of you. Nothing is
-printed when no single stage stands out or there are too few runs.
+least half the runs it ran in, read over the newest 200 successful runs of
+the last 7 days whatever --window says, and at least 20 of them, with how
+much sooner those runs would end without it, what holds it back (waiting to
+start, its CPU limit, its memory limit, or its own work) and, where you can
+make one, the change to make in .ankra/pipeline.yaml. A wait on Ankra's side
+is said to be Ankra's, with no change asked of you, and a stage you cannot
+change there, such as a build on Ankra's builders, is named with no change.
+Nothing is printed when no single stage stands out or there are too few runs.
 
 -o json and -o yaml print the platform's answer as it sent it, with a bucket
 per 30 minutes, 3 hours or 12 hours.`,

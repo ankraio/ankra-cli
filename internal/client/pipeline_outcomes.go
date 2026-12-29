@@ -80,12 +80,14 @@ const (
 )
 
 // PipelineOutcomeHoldup is the stage that decides how long one repository's
-// successful runs take (ankra-5lg6oi): the stage on the critical path of most
-// of the runs it ran in, how much sooner they would end without it, what
-// holds it back and the one change to make. Only a "found" standing carries
-// a stage, a finding and advice; every other standing names none, and
-// "unknown" says the platform could not read the runs, not that nothing
-// holds them up.
+// successful runs take (ankra-5lg6oi), read over the last 7 days whatever the
+// window: the stage on the critical path of most of the runs it ran in, how
+// much sooner they would end without it, what holds it back and the one
+// change to make. Only a "found" standing carries a stage and a finding, and
+// Advice stays nil where there is nothing to change in the pipeline file;
+// every other standing names none, and "unknown" says the platform could not
+// read the runs, not that nothing holds them up. RunsRetried counts the runs
+// the stage was retried in, which the wait and work medians leave out.
 type PipelineOutcomeHoldup struct {
 	Standing            string  `json:"standing" yaml:"standing"`
 	RunsRead            int     `json:"runs_read" yaml:"runs_read"`
@@ -96,6 +98,7 @@ type PipelineOutcomeHoldup struct {
 	MedianSoonerSeconds *int64  `json:"median_sooner_seconds" yaml:"median_sooner_seconds"`
 	MedianWaitSeconds   *int64  `json:"median_wait_seconds" yaml:"median_wait_seconds"`
 	MedianWorkSeconds   *int64  `json:"median_work_seconds" yaml:"median_work_seconds"`
+	RunsRetried         *int    `json:"runs_retried" yaml:"runs_retried"`
 	Limit               *string `json:"limit" yaml:"limit"`
 	WaitIsAnkras        *bool   `json:"wait_is_ankras" yaml:"wait_is_ankras"`
 	SuggestedCPU        *string `json:"suggested_cpu" yaml:"suggested_cpu"`
