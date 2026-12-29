@@ -6,6 +6,10 @@
 
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
 
+### Fixed
+
+- **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
+
 ## v0.125.1 - 2026-12-28
 
 ### Fixed

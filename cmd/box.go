@@ -87,8 +87,56 @@ func boxLeaf(parent *cobra.Command, use, short, example string, action boxAction
 	return command
 }
 
-func boxConfirm(cmd *cobra.Command, question string) error {
-	return confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(), question+" [y/N]: ", mustFlagBool(cmd, "yes"))
+type boxConfirmation struct {
+	box           client.Box
+	question      string
+	checkCommand  string
+	snapshotCount *int // Only box deletion warns about deleting all snapshots.
+}
+
+// Keep the original UUID and check it in the same project after a prompt.
+// Neither the prompt nor this check can consume the write's own time budget.
+func (c boxConfirmation) apply(cmd *cobra.Command, write func(context.Context) (any, error)) (any, error) {
+	yes := mustFlagBool(cmd, "yes")
+	if err := confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(), c.question+" [y/N]: ", yes); err != nil {
+		return nil, err
+	}
+	parent := cmd.Context()
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	if !yes {
+		ctx, cancel := context.WithTimeout(parent, time.Minute)
+		current, err := currentBox(ctx, c.box)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		if c.snapshotCount != nil && (current.SnapshotCount == nil || *current.SnapshotCount != *c.snapshotCount) {
+			return nil, withExitCode(exitBlocked, errors.New("the snapshot count changed or could not be verified, nothing deleted"))
+		}
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result, err := write(ctx)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return nil, fmt.Errorf("the change may have been accepted. Check with `ankra box %s %s` before trying again. %w", c.checkCommand, c.box.Name, err)
+	}
+	return result, err
+}
+
+func currentBox(ctx context.Context, selected client.Box) (client.Box, error) {
+	current, err := apiClient.GetBox(ctx, selected.ID)
+	if err != nil {
+		return client.Box{}, err
+	}
+	if current.Box.ID != selected.ID || current.Box.Name != selected.Name {
+		return client.Box{}, withExitCode(exitBlocked, errors.New("the selected box changed, check its name before continuing"))
+	}
+	return current.Box, nil
 }
 
 func boxPageFlags(cmd *cobra.Command) {
@@ -168,26 +216,25 @@ func runBoxDelete(ctx context.Context, cmd *cobra.Command, args []string) (any, 
 	if err != nil {
 		return nil, err
 	}
-	current, err := apiClient.GetBox(ctx, b.ID)
+	current, err := currentBox(ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	if current.Box.ID != b.ID || current.Box.Name != b.Name {
-		return nil, errors.New("the selected box changed, check its name before deleting it")
-	}
-	if current.Box.SnapshotCount == nil || *current.Box.SnapshotCount < 0 {
+	if current.SnapshotCount == nil || *current.SnapshotCount < 0 {
 		return nil, errors.New("could not verify the snapshot count, nothing deleted")
 	}
-	count := *current.Box.SnapshotCount
+	count := *current.SnapshotCount
 	noun := "snapshots"
 	if count == 1 {
 		noun = "snapshot"
 	}
-	question := fmt.Sprintf("Permanently delete box %q, its files and %d %s?", b.Name, count, noun)
-	if err := boxConfirm(cmd, question); err != nil {
-		return nil, err
+	confirmation := boxConfirmation{
+		box: b, checkCommand: "get", snapshotCount: &count,
+		question: fmt.Sprintf("Permanently delete box %q, its files and %d %s?", b.Name, count, noun),
 	}
-	return apiClient.DeleteBox(ctx, b.ID)
+	return confirmation.apply(cmd, func(ctx context.Context) (any, error) {
+		return apiClient.DeleteBox(ctx, b.ID)
+	})
 }
 
 func init() {

@@ -56,11 +56,14 @@ func runBoxUnpublish(ctx context.Context, cmd *cobra.Command, args []string) (an
 	if err != nil {
 		return nil, err
 	}
-	if err = boxConfirm(cmd, fmt.Sprintf("Remove the address for port %d of box %q?", port, box.Name)); err != nil {
-		return nil, err
+	confirmation := boxConfirmation{
+		box: box, checkCommand: "port list",
+		question: fmt.Sprintf("Remove the address for port %d of box %q?", port, box.Name),
 	}
-	if err = apiClient.UnpublishBoxPort(ctx, box.ID, port); err != nil {
-		return nil, err
-	}
-	return unpublishedBoxPort{Box: box.Name, Port: port, Unpublished: true}, nil
+	return confirmation.apply(cmd, func(ctx context.Context) (any, error) {
+		if err := apiClient.UnpublishBoxPort(ctx, box.ID, port); err != nil {
+			return nil, err
+		}
+		return unpublishedBoxPort{Box: box.Name, Port: port, Unpublished: true}, nil
+	})
 }

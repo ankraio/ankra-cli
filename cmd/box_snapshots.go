@@ -49,10 +49,13 @@ func runBoxSnapshotDelete(ctx context.Context, cmd *cobra.Command, args []string
 	if err != nil {
 		return nil, err
 	}
-	if err = boxConfirm(cmd, fmt.Sprintf("Permanently delete snapshot %q of box %q?", snapshot.Name, b.Name)); err != nil {
-		return nil, err
+	confirmation := boxConfirmation{
+		box: b, checkCommand: "snapshot list",
+		question: fmt.Sprintf("Permanently delete snapshot %q of box %q?", snapshot.Name, b.Name),
 	}
-	return apiClient.DeleteBoxSnapshot(ctx, b.ID, snapshot.ID)
+	return confirmation.apply(cmd, func(ctx context.Context) (any, error) {
+		return apiClient.DeleteBoxSnapshot(ctx, b.ID, snapshot.ID)
+	})
 }
 
 func runBoxRestore(ctx context.Context, cmd *cobra.Command, args []string) (any, error) {
@@ -63,10 +66,13 @@ func runBoxRestore(ctx context.Context, cmd *cobra.Command, args []string) (any,
 	if snapshot.State != "available" {
 		return nil, withExitCode(exitBlocked, fmt.Errorf("snapshot %q is %s and cannot be restored", snapshot.Name, snapshot.State))
 	}
-	if err = boxConfirm(cmd, fmt.Sprintf("Replace the files in %q with snapshot %q and restart? Unsaved changes and running programs will be lost.", b.Name, snapshot.Name)); err != nil {
-		return nil, err
+	confirmation := boxConfirmation{
+		box: b, checkCommand: "get",
+		question: fmt.Sprintf("Replace the files in %q with snapshot %q and restart? Unsaved changes and running programs will be lost.", b.Name, snapshot.Name),
 	}
-	return apiClient.RestoreBoxSnapshot(ctx, b.ID, snapshot.ID)
+	return confirmation.apply(cmd, func(ctx context.Context) (any, error) {
+		return apiClient.RestoreBoxSnapshot(ctx, b.ID, snapshot.ID)
+	})
 }
 
 func matchingSnapshot(ctx context.Context, b client.Box, name string) (client.BoxSnapshot, error) {
