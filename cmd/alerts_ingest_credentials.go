@@ -240,8 +240,9 @@ notifier only needs the new token.
 
 The old token keeps being accepted for an overlap, so no alert is lost while
 you update the notifier. --overlap-hours sets how long, from 0 (refused at
-once) to 168; the platform default is 24 hours. Only one old token is ever
-accepted: rotating again during an overlap ends the older one at once.
+once) to 168; the platform default is 24 hours. Rotating again during an
+overlap keeps every old token until the newest overlap ends at the latest, so
+a shorter one is how you end a leaked token sooner.
 
 The new token is shown this once and cannot be read back. --token-file writes
 it to a new file with mode 0600 and leaves it out of the output, -o json
