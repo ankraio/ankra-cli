@@ -37,16 +37,16 @@ of its running pods reads the connection, otherwise at its next deploy.
 'ankra services get <service>' shows its pickup.
 
 Which credential the application connects with is printed when it is
-connected. On a PostgreSQL service that can carry one, Ankra gives the
-application a database role of its own: it acts as the database owner in the
-shared database, so the application reads and writes the same tables, and
-disconnecting the application stops the role logging in and removes it.
-Otherwise the application gets the service's owner credential, shared by
-every application on it, which disconnecting one application cannot revoke.
---credential owner asks for the shared owner credential instead, and
---credential shared_role asks for a role and is refused, with the reason,
-where the service cannot carry one. An application that is already connected
-keeps the credential it has.
+connected. Where the service can carry one, Ankra gives the application a
+login of its own, and disconnecting the application switches it off and
+removes it. On PostgreSQL that is a database role that acts as the database
+owner in the shared database, so the application reads and writes the same
+tables; on NATS it is a user. Otherwise the application gets the credential
+the service's other applications use too, which disconnecting one application
+cannot revoke. On a PostgreSQL service, --credential owner asks for the
+shared owner credential instead, and --credential shared_role asks for a role
+and is refused, with the reason, where the service cannot carry one. An
+application that is already connected keeps the credential it has.
 
 Connecting is refused while the service is still being installed, while it is
 being retired, and when the service changed after this command read it: run
@@ -150,8 +150,9 @@ func serviceConnectedCredentialLine(connected *client.ServiceInstance, consumerI
 }
 
 // serviceCredentialSummary says what a consumer's credential is in one line:
-// the platform's own description, and for a role that is not ready yet, that
-// it is still being created and what it waits for.
+// the platform's own description, and for a login of the application's own
+// that is not ready yet (a database role, or another engine's user), that it
+// is still being created and what it waits for.
 func serviceCredentialSummary(credential client.ServiceConsumerCredential) string {
 	if credential.Mode == client.ServiceCredentialUnknown {
 		return "unknown: Ankra could not read which credential it connects with; 'ankra services get' shows it once it can"
@@ -160,8 +161,8 @@ func serviceCredentialSummary(credential client.ServiceConsumerCredential) strin
 	if summary == "" {
 		summary = credential.Mode
 	}
-	if credential.Mode == client.ServiceCredentialSharedRole && credential.State == "provisioning" {
-		summary += " Ankra is still creating the role; the connection is delivered once it is ready."
+	if credential.State == "provisioning" {
+		summary += " Ankra is still creating this login; the connection is delivered once it is ready."
 		if credential.Waiting != "" {
 			summary += " Waiting for: " + credential.Waiting
 		}
