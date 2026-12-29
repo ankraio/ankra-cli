@@ -162,7 +162,7 @@ func serviceCredentialSummary(credential client.ServiceConsumerCredential) strin
 		summary = credential.Mode
 	}
 	if credential.State == "provisioning" {
-		summary += " Ankra is still creating it; the connection is delivered once it is ready."
+		summary += " Ankra is still creating this login; the connection is delivered once it is ready."
 		if credential.Waiting != "" {
 			summary += " Waiting for: " + credential.Waiting
 		}

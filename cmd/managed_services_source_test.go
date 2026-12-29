@@ -543,7 +543,7 @@ func TestServicesConnectSaysWhichCredentialTheApplicationGot(t *testing.T) {
 		t.Fatalf("a connect without --credential must name none, got %+v", connects)
 	}
 	for _, expected := range []string{"Credential: Logs in as ankra_0b7c4d195f6a_41c2, a role of its own",
-		"Ankra is still creating it; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
+		"Ankra is still creating this login; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
 		if !strings.Contains(stdout, expected) {
 			t.Errorf("connect output lacks %q:\n%s", expected, stdout)
 		}
@@ -556,7 +556,7 @@ func TestServicesConnectSaysWhichCredentialTheApplicationGot(t *testing.T) {
 		platform.consumerCredential = map[string]any{"mode": mode, "state": "provisioning", "role_name": "ankra_0b7c4d195f6a_41c2",
 			"description": "Connects as ankra_0b7c4d195f6a_41c2, a user of its own.", "waiting": "the server loading its users"}
 		stdout, _, runError = runServicesCommand(t, platform, "", "connect", "orders-db", "--consumer", fakeServiceConsumerID)
-		want := "Credential: Connects as ankra_0b7c4d195f6a_41c2, a user of its own. Ankra is still creating it; the connection is delivered " +
+		want := "Credential: Connects as ankra_0b7c4d195f6a_41c2, a user of its own. Ankra is still creating this login; the connection is delivered " +
 			"once it is ready. Waiting for: the server loading its users"
 		if runError != nil || !strings.Contains(stdout, want) {
 			t.Fatalf("connect with a %s still being created: %v\n%s", mode, runError, stdout)
