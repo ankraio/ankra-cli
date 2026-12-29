@@ -110,8 +110,8 @@ var tunnelReasonSentences = map[string]string{
 	"tunnel_limit_reached":        "there is no room for another tunnel: delete one you no longer need first",
 }
 
-// ErrTunnelsNotAvailable reports a platform that does not serve tunnels to the organisation: its routes answer a 404
-// that names no tunnel.
+// ErrTunnelsNotAvailable reports a platform that does not serve tunnels to the organisation: every route of a feature
+// that is off answers a bare "Not Found", while a missing tunnel is named by its reason or its detail.
 var ErrTunnelsNotAvailable = errors.New("tunnels are not available for this organisation yet")
 
 // TunnelRefusalError is a tunnel request the platform refused. Reason is its stable code, empty when it gave none.
@@ -160,7 +160,7 @@ func tunnelErrorFromResponse(statusCode int, body []byte) error {
 	refusal := &TunnelRefusalError{StatusCode: statusCode, Reason: problem.Reason, Detail: problem.Detail}
 	switch statusCode {
 	case http.StatusNotFound:
-		if problem.Reason == "" {
+		if problem.Reason == "" && (problem.Detail == "" || problem.Detail == "Not Found") {
 			return ErrTunnelsNotAvailable
 		}
 		return refusal

@@ -250,7 +250,7 @@ func TestTunnelTokenFile(t *testing.T) {
 				if strings.Contains(output+message, test.token) {
 					t.Fatalf("the token is printed beside its file:\n%s%s", output, message)
 				}
-				if format == "" && !strings.Contains(output, `ANKRA_TUNNEL_TOKEN="$(cat -- '`+path+`')"`) {
+				if format == "" && (!strings.Contains(output, `ANKRA_TUNNEL_TOKEN="$(cat -- '`+path+"')\" \\\ndocker run ") || !strings.Contains(output, "  -e ANKRA_TUNNEL_TOKEN \\\n")) {
 					t.Errorf("the docker command does not read the file:\n%s", output)
 				}
 				if format != "" && (!strings.Contains(output, "token_file") || !strings.Contains(output, "future_field")) {
@@ -415,6 +415,7 @@ func TestTunnelRefusals(t *testing.T) {
 		{404, exitNotFound, `{"detail":"Not Found"}`, "tunnels are not available for this organisation yet"},
 		{404, exitNotFound, `404 page not found`, "tunnels are not available for this organisation yet"},
 		{404, exitNotFound, `{"detail":"organisation_account_not_found","reason":"organisation_account_not_found"}`, "no Ankra Cloud account"},
+		{404, exitNotFound, `{"detail":"Tunnel not found"}`, "Tunnel not found"},
 		{409, exitUsage, `{"detail":"hostname_has_records"}`, "delete the record first (hostname_has_records)"},
 		{409, exitUsage, `{"detail":"Something new.","reason":"something_new"}`, "Something new. (something_new)"},
 		{400, exitUsage, `{"detail":"invalid_tunnel_name","reason":"invalid_tunnel_name"}`, "lowercase letters"},

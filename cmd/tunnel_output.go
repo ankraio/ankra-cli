@@ -110,18 +110,20 @@ func hasLoopbackOrigin(hostnames []client.TunnelHostname) bool {
 	return false
 }
 
+// tunnelDockerCommand runs the connector. With a token file the token reaches docker through the environment, so it is
+// in no command line and no shell history.
 func tunnelDockerCommand(minted *client.MintedTunnel, tokenFilePath string) string {
-	token := shellWordOrQuoted(minted.Token)
+	environment, token := "", "="+shellWordOrQuoted(minted.Token)
 	if tokenFilePath != "" {
-		token = `"$(cat -- ` + shellWordOrQuoted(tokenFilePath) + `)"`
+		environment, token = `ANKRA_TUNNEL_TOKEN="$(cat -- `+shellWordOrQuoted(tokenFilePath)+")\" \\\n", ""
 	}
 	network := ""
 	if hasLoopbackOrigin(minted.Tunnel.Hostnames) {
 		network = "--network host "
 	}
-	return "docker run -d --name " + shellWordOrQuoted("ankra-tunnel-"+minted.Tunnel.Name) + " --restart unless-stopped " + network + "\\\n" +
+	return environment + "docker run -d --name " + shellWordOrQuoted("ankra-tunnel-"+minted.Tunnel.Name) + " --restart unless-stopped " + network + "\\\n" +
 		"  -e ANKRA_TUNNEL_RELAY=" + shellWordOrQuoted(minted.Tunnel.Install.RelayAddress) + " \\\n" +
-		"  -e ANKRA_TUNNEL_TOKEN=" + token + " \\\n" +
+		"  -e ANKRA_TUNNEL_TOKEN" + token + " \\\n" +
 		"  " + shellWordOrQuoted(*minted.Tunnel.Install.Image)
 }
 
@@ -151,6 +153,9 @@ func printMintedTunnel(output io.Writer, minted *client.MintedTunnel, tokenFileP
 	if tokenFilePath != "" {
 		lines = append(lines, "The token is in "+tokenFilePath+" (mode 0600) and cannot be read back from Ankra, so keep that file or store the token as a secret.")
 	} else {
+		if hasDockerCommand {
+			lines = append(lines, "This command contains the tunnel's token, so running it leaves the token in your shell history; --token-file avoids that.")
+		}
 		lines = append(lines, "The token is shown this once and cannot be read back. Store it as a secret; 'ankra tunnel rotate-token' replaces it.")
 	}
 	_, writeError := fmt.Fprintln(output, strings.Join(lines, "\n"))
