@@ -126,6 +126,30 @@ func (m baseMock) GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsa
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) ListTunnels(ctx context.Context) (*client.TunnelList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetTunnel(ctx context.Context, tunnelID string) (*client.TunnelResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateTunnel(ctx context.Context, name string, hostnames []client.TunnelHostnameInput) (*client.MintedTunnel, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateTunnel(ctx context.Context, tunnelID string, change client.TunnelChange) (*client.TunnelResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RotateTunnelToken(ctx context.Context, tunnelID string) (*client.MintedTunnel, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteTunnel(ctx context.Context, tunnelID string) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListProjects() ([]client.ProjectSummary, error) {
 	return nil, errors.New("not implemented")
 }
