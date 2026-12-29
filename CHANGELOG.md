@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
 - **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
 
 ## v0.125.1 - 2026-12-28
