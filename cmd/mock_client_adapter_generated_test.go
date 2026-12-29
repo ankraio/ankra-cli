@@ -1611,6 +1611,14 @@ func (m mockClientAdapter) CreateTransIPCredential(a0 client.CreateTransIPCreden
 	}
 	return baseMock{}.CreateTransIPCredential(a0)
 }
+func (m mockClientAdapter) CreateTunnel(a0 context.Context, a1 string, a2 []client.TunnelHostnameInput) (*client.MintedTunnel, error) {
+	if target, ok := m.target.(interface {
+		CreateTunnel(a0 context.Context, a1 string, a2 []client.TunnelHostnameInput) (*client.MintedTunnel, error)
+	}); ok {
+		return target.CreateTunnel(a0, a1, a2)
+	}
+	return baseMock{}.CreateTunnel(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error) {
 	if target, ok := m.target.(interface {
 		CreateUpcloudCluster(a0 client.CreateUpcloudClusterRequest) (*client.CreateUpcloudClusterResponse, error)
@@ -2308,6 +2316,14 @@ func (m mockClientAdapter) DeleteTicketSyncConnection(a0 context.Context, a1 str
 		return target.DeleteTicketSyncConnection(a0, a1)
 	}
 	return baseMock{}.DeleteTicketSyncConnection(a0, a1)
+}
+func (m mockClientAdapter) DeleteTunnel(a0 context.Context, a1 string) error {
+	if target, ok := m.target.(interface {
+		DeleteTunnel(a0 context.Context, a1 string) error
+	}); ok {
+		return target.DeleteTunnel(a0, a1)
+	}
+	return baseMock{}.DeleteTunnel(a0, a1)
 }
 func (m mockClientAdapter) DeleteUpcloudNodeGroup(a0 context.Context, a1 string, a2 string, a3 client.DrainOptions, a4 bool) (*client.DeleteNodeGroupResult, bool, error) {
 	if target, ok := m.target.(interface {
@@ -5837,6 +5853,14 @@ func (m mockClientAdapter) GetTicketSyncConnection(a0 context.Context, a1 string
 	}
 	return baseMock{}.GetTicketSyncConnection(a0, a1)
 }
+func (m mockClientAdapter) GetTunnel(a0 context.Context, a1 string) (*client.TunnelResponse, error) {
+	if target, ok := m.target.(interface {
+		GetTunnel(a0 context.Context, a1 string) (*client.TunnelResponse, error)
+	}); ok {
+		return target.GetTunnel(a0, a1)
+	}
+	return baseMock{}.GetTunnel(a0, a1)
+}
 func (m mockClientAdapter) GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error) {
 	if target, ok := m.target.(interface {
 		GetUpcloudBastionAllowedIPs(a0 context.Context, a1 string) (*client.BastionAllowedIPsPolicy, error)
@@ -8389,6 +8413,14 @@ func (m mockClientAdapter) ListTransIPCredentials() ([]client.Credential, error)
 	}
 	return baseMock{}.ListTransIPCredentials()
 }
+func (m mockClientAdapter) ListTunnels(a0 context.Context) (*client.TunnelList, error) {
+	if target, ok := m.target.(interface {
+		ListTunnels(a0 context.Context) (*client.TunnelList, error)
+	}); ok {
+		return target.ListTunnels(a0)
+	}
+	return baseMock{}.ListTunnels(a0)
+}
 func (m mockClientAdapter) ListUpcloudClusterNodes(a0 string) (*client.NodeListResult, error) {
 	if target, ok := m.target.(interface {
 		ListUpcloudClusterNodes(a0 string) (*client.NodeListResult, error)
@@ -9988,6 +10020,14 @@ func (m mockClientAdapter) RotateServiceToken(a0 string, a1 *int) (*client.Rotat
 		return target.RotateServiceToken(a0, a1)
 	}
 	return baseMock{}.RotateServiceToken(a0, a1)
+}
+func (m mockClientAdapter) RotateTunnelToken(a0 context.Context, a1 string) (*client.MintedTunnel, error) {
+	if target, ok := m.target.(interface {
+		RotateTunnelToken(a0 context.Context, a1 string) (*client.MintedTunnel, error)
+	}); ok {
+		return target.RotateTunnelToken(a0, a1)
+	}
+	return baseMock{}.RotateTunnelToken(a0, a1)
 }
 func (m mockClientAdapter) RunOSPatches(a0 context.Context, a1 string, a2 string, a3 client.OSPatchRunRequest) (map[string]any, error) {
 	if target, ok := m.target.(interface {
@@ -12392,6 +12432,14 @@ func (m mockClientAdapter) UpdateTicketSyncConnection(a0 context.Context, a1 str
 		return target.UpdateTicketSyncConnection(a0, a1, a2)
 	}
 	return baseMock{}.UpdateTicketSyncConnection(a0, a1, a2)
+}
+func (m mockClientAdapter) UpdateTunnel(a0 context.Context, a1 string, a2 client.TunnelChange) (*client.TunnelResponse, error) {
+	if target, ok := m.target.(interface {
+		UpdateTunnel(a0 context.Context, a1 string, a2 client.TunnelChange) (*client.TunnelResponse, error)
+	}); ok {
+		return target.UpdateTunnel(a0, a1, a2)
+	}
+	return baseMock{}.UpdateTunnel(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateUpcloudBastionAllowedIPs(a0 context.Context, a1 string, a2 client.UpdateBastionAllowedIPsRequest) (*client.UpdateBastionAllowedIPsResult, error) {
 	if target, ok := m.target.(interface {

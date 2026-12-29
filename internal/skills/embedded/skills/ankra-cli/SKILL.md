@@ -79,6 +79,7 @@ exits 3 saying so and everything else works as before.
 | Provider-managed Kubernetes | `ankra cluster managed ... --provider doks\|uks\|gke\|ovh_mks\|aks\|eks\|kapsule\|ankracloud_k8s\|transip` (`transip` is a closed beta behind the `transip_provider` feature flag; until it is on for your organisation the commands answer not found) | `ankra-managed-kubernetes` |
 | A playground cluster to try things | `ankra cluster playground create\|status\|destroy` | `ankra-getting-started` |
 | Domains and DNS | `ankra cluster domain`, `ankra org domain\|dns\|custom-dns-zones\|cloudflare ...`, `ankra cluster custom-dns-zones` | `ankra-domains-dns` |
+| Publishing a service without a public address on your own hostname | `ankra tunnel list\|get\|create\|update\|add-hostname\|remove-hostname\|rotate-token\|delete` (`create` and `rotate-token` print a token once: pass `--token-file <new path>` so it never enters the conversation) | `ankra-domains-dns` for the DNS zone |
 | Helm chart sources | `ankra helm registries\|credentials ...`, `ankra charts` | `ankra-helm-registries` |
 | Secrets in Git | `ankra cluster encrypt\|decrypt\|sops-config` | `ankra-sops-secrets` |
 | Organisation secrets referenced by sentinel (values never in Git, argv or a model) | `ankra secrets list\|create\|set\|rotate\|delete` | `ankra-sops-secrets`, `ankra-security` |

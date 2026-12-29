@@ -38,6 +38,13 @@ type APIClient interface {
 	GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error)
 	GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error)
 
+	ListTunnels(ctx context.Context) (*client.TunnelList, error)
+	GetTunnel(ctx context.Context, tunnelID string) (*client.TunnelResponse, error)
+	CreateTunnel(ctx context.Context, name string, hostnames []client.TunnelHostnameInput) (*client.MintedTunnel, error)
+	UpdateTunnel(ctx context.Context, tunnelID string, change client.TunnelChange) (*client.TunnelResponse, error)
+	RotateTunnelToken(ctx context.Context, tunnelID string) (*client.MintedTunnel, error)
+	DeleteTunnel(ctx context.Context, tunnelID string) error
+
 	ListProjects() ([]client.ProjectSummary, error)
 	GetCurrentProject() (*client.ProjectSummary, error)
 	GetProject(projectID string) (*client.ProjectSummary, error)

@@ -5,6 +5,7 @@
 ### Added
 
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
+- **`ankra tunnel` publishes a service that has no public address on a hostname of yours.** `ankra tunnel create production --hostname app.example.com=http://localhost:3000` creates a tunnel and prints the docker command that runs its connector next to your service. `list` and `get` show whether a connector is connected, `add-hostname`, `remove-hostname` and `update` change what it publishes, and `delete` asks first. `rotate-token` replaces a lost or leaked token. The token is shown once; `--token-file` writes it to a new file instead of printing it. Hostnames must be in one of your organisation's Ankra Cloud DNS zones. Until tunnels are available for your organisation, the commands say so and exit 3.
 
 ### Fixed
 

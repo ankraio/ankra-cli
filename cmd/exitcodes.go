@@ -104,6 +104,19 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &wafRefusal) {
 		return exitUsage
 	}
+	if errors.Is(err, client.ErrTunnelsNotAvailable) {
+		return exitNotFound
+	}
+	var tunnelRefusal *client.TunnelRefusalError
+	if errors.As(err, &tunnelRefusal) {
+		switch tunnelRefusal.StatusCode {
+		case 404:
+			return exitNotFound
+		case 400, 409, 422:
+			return exitUsage
+		}
+		return exitError
+	}
 	// A cluster access request the organisation access policy refused (a
 	// role above the ceiling, a missing or too long --expires, a missing
 	// --reason) is fixed by changing the invocation, not the caller's role:
