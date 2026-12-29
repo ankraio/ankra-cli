@@ -53,10 +53,13 @@ On a NATS service on package 1.4.0 or later there are two choices instead of
 subjects and streams no other application reaches; shared, the default, is the
 account all the service's other applications are in. --manages-streams=false
 lets the application create streams and use them, but not update, delete or
-purge one, and a client that tries times out. Connecting an application again
-changes the choices you name and keeps the others: it moves from an account of
-its own into shared, where the streams it had stay behind, but not the other
-way.
+purge one, delete a message, or delete or reset a consumer, and a client that
+tries times out. Connecting an application again changes the choices you name
+and keeps the others: it moves from an account of its own into shared, where
+the streams it had stay behind, but not the other way. A cluster that deploys
+through Argo CD, or whose Ankra agent is older than 2.1.1166, cannot give an
+application a user of its own, so a connect that names a choice is refused
+there.
 
 Connecting is refused while the service is still being installed, while it is
 being retired, and when the service changed after this command read it: run
@@ -84,7 +87,8 @@ A name that runs on more than one cluster needs --cluster.`,
 		"NATS on package 1.4.0 or later: the account the application's user is in, shared (with the service's other "+
 			"applications, the default) or own")
 	connectCommand.Flags().Bool("manages-streams", true,
-		"NATS on package 1.4.0 or later: whether the application may update, delete and purge streams (false restricts it)")
+		"NATS on package 1.4.0 or later: whether the application may update, delete and purge streams (false restricts it); "+
+			"left out, an application that is already connected keeps what it has")
 	_ = connectCommand.MarkFlagRequired("consumer")
 	registerStructuredOutputFlags(connectCommand)
 	return connectCommand
