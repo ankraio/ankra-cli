@@ -342,10 +342,10 @@ const (
 // object storage service connects with, as the platform recorded it: names,
 // never a value. Mode is one of the ServiceCredential values or
 // own_database, kept as the platform sent it so a mode added later decodes
-// and prints as is. State says how far a role of its own is: provisioning
+// and prints as is. State says how far a login of its own is: provisioning
 // (being created; nothing delivers it yet), ready or revoking. Description
 // says in the platform's words what the credential means for the
-// application, and Waiting what a role still being created waits for.
+// application, and Waiting what a login still being created waits for.
 type ServiceConsumerCredential struct {
 	Mode        string `json:"mode" yaml:"mode"`
 	State       string `json:"state,omitempty" yaml:"state,omitempty"`

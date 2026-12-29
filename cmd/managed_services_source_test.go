@@ -543,9 +543,23 @@ func TestServicesConnectSaysWhichCredentialTheApplicationGot(t *testing.T) {
 		t.Fatalf("a connect without --credential must name none, got %+v", connects)
 	}
 	for _, expected := range []string{"Credential: Logs in as ankra_0b7c4d195f6a_41c2, a role of its own",
-		"Ankra is still creating the role; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
+		"Ankra is still creating this login; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
 		if !strings.Contains(stdout, expected) {
 			t.Errorf("connect output lacks %q:\n%s", expected, stdout)
+		}
+	}
+
+	// Another engine's own login is said the same way, a mode this client
+	// has no name for included.
+	for _, mode := range []string{"nats_user", "a_later_engine"} {
+		platform = newFakeServicesPlatform(t)
+		platform.consumerCredential = map[string]any{"mode": mode, "state": "provisioning", "role_name": "ankra_0b7c4d195f6a_41c2",
+			"description": "Connects as ankra_0b7c4d195f6a_41c2, a user of its own.", "waiting": "the server loading its users"}
+		stdout, _, runError = runServicesCommand(t, platform, "", "connect", "orders-db", "--consumer", fakeServiceConsumerID)
+		want := "Credential: Connects as ankra_0b7c4d195f6a_41c2, a user of its own. Ankra is still creating this login; the connection is delivered " +
+			"once it is ready. Waiting for: the server loading its users"
+		if runError != nil || !strings.Contains(stdout, want) {
+			t.Fatalf("connect with a %s still being created: %v\n%s", mode, runError, stdout)
 		}
 	}
 
@@ -621,7 +635,7 @@ func TestServicesDisconnectHelpSaysTheCredentialDependsOnTheConnection(t *testin
 			t.Errorf("disconnect help still says %q", stale)
 		}
 	}
-	for _, expected := range []string{"which depends on the connection", "A database role of its own (PostgreSQL): Ankra stops it logging in and removes it",
+	for _, expected := range []string{"which depends on the connection", "A login of its own (a database role on PostgreSQL, a user on NATS): Ankra switches it off and removes it",
 		"A credential it shares with the service's other applications: it is not revoked"} {
 		if !strings.Contains(help, expected) {
 			t.Errorf("disconnect help lacks %q:\n%s", expected, help)
