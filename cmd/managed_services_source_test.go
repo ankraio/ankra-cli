@@ -87,6 +87,24 @@ func TestServicesSetupFromWithoutAMomentRestoresToTheEndOfTheArchive(t *testing.
 	}
 }
 
+func TestServicesSetupStartsWithoutAnApplicationInCustomerMode(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	stdout, _, runError := runServicesCommand(t, platform, "",
+		"setup", "orders-db", "--package", "postgresql", "--cluster", fakeServiceClusterID, "--yes")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	prepared := preparedServiceReview(t, platform)
+	consumers, isList := prepared["consumer_ids"].([]any)
+	if prepared["mode"] != "customer" || !isList || len(consumers) != 0 || prepared["source_instance_id"] != nil {
+		t.Fatalf("expected a fresh customer setup with an empty consumer list, got %v", prepared)
+	}
+	if !strings.Contains(stdout, "Consumers:      none") || !strings.Contains(stdout, "ankra services connect orders-db") ||
+		strings.Contains(stdout, "delivers the connection") {
+		t.Errorf("expected a review and receipt with no applications:\n%s", stdout)
+	}
+}
+
 // A setup that names no source sends none of the optional fields, so the
 // request is what it was before they existed.
 func TestServicesSetupWithoutASourceSendsNoSourceFields(t *testing.T) {
@@ -115,6 +133,9 @@ func TestServicesSetupFromRefusesBeforePreparing(t *testing.T) {
 		exitCode  int
 		message   string
 	}{
+		{"empty source", []string{"--from", "  "}, exitUsage, "--from needs a service"},
+		{"empty binding", []string{"--consumer="}, exitUsage, "--consumer needs a binding"},
+		{"blank binding", []string{"--consumer", "  "}, exitUsage, "--consumer needs a binding"},
 		{"with a consumer", []string{"--from", "orders-db", "--consumer", fakeServiceConsumerID}, exitUsage, "--consumer cannot be used with --from"},
 		{"a moment without a source", []string{"--consumer", fakeServiceConsumerID, "--at", "2026-11-18T09:30:00Z"}, exitUsage, "--at needs --from"},
 		{"a moment without a zone", []string{"--from", "orders-db", "--at", "2026-11-18T09:30:00"}, exitUsage, "RFC 3339"},

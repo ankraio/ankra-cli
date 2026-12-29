@@ -519,9 +519,11 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		review := fakeServiceReview(false)
 		var prepared client.ServiceReviewRequest
 		_ = json.Unmarshal(bodyBytes, &prepared)
-		if prepared.SourceInstanceID != "" && !platform.sourceIgnored {
-			plan := review["plan"].(map[string]any)
+		plan := review["plan"].(map[string]any)
+		if len(prepared.ConsumerIDs) == 0 {
 			plan["consumers"] = []any{}
+		}
+		if prepared.SourceInstanceID != "" && !platform.sourceIgnored {
 			plan["source"] = platform.planSource(prepared)
 		}
 		if vault := platform.planBackupVault(prepared); vault != nil {
@@ -1113,7 +1115,7 @@ func TestServicesSetupRefusesBeforePreparing(t *testing.T) {
 		exitCode  int
 		message   string
 	}{
-		{"no consumer", []string{"--package", "postgresql"}, true, exitUsage, "at least one --consumer"},
+		{"existing without consumer", []string{"--package", "postgresql", "--mode", "existing"}, true, exitUsage, "at least one --consumer"},
 		{"bad name", []string{"Orders_DB", "--package", "postgresql", "--consumer", fakeServiceConsumerID}, true, exitUsage, "lower-case"},
 		{"unknown parameter", []string{"--package", "postgresql", "--consumer", fakeServiceConsumerID, "--param", "replicas=2"}, true, exitUsage, "no parameter"},
 		{"out of bounds", []string{"--package", "postgresql", "--consumer", fakeServiceConsumerID, "--param", "instances=9"}, true, exitUsage, "outside 1-3"},
