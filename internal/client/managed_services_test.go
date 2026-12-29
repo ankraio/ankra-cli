@@ -351,6 +351,12 @@ func TestManagedServicesSourceAndConnectLaneParity(t *testing.T) {
 		ServiceInstanceConsumerRequest{ConsumerID: "0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f", ExpectedGeneration: 2}); connectError != nil {
 		t.Fatal(connectError)
 	}
+	restricted := false
+	if _, connectError := client.ConnectServiceConsumer(ctx, testServiceInstanceID,
+		ServiceInstanceConsumerRequest{ConsumerID: "0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f", ExpectedGeneration: 2,
+			Account: ServiceAccountOwn, ManagesStreams: &restricted}); connectError != nil {
+		t.Fatal(connectError)
+	}
 	admission := "/api/v1/org/service-admission"
 	expected := []recordedServiceCall{
 		{http.MethodPost, admission + "/reviews", "",
@@ -360,6 +366,8 @@ func TestManagedServicesSourceAndConnectLaneParity(t *testing.T) {
 				`","source_moment":"2026-11-18T09:30:00Z","backup_vault":"production-backups"}`},
 		{http.MethodPost, admission + "/instances/" + testServiceInstanceID + "/consumers", "",
 			`{"consumer_id":"0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f","expected_generation":2}`},
+		{http.MethodPost, admission + "/instances/" + testServiceInstanceID + "/consumers", "",
+			`{"consumer_id":"0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f","expected_generation":2,"account":"own","manages_streams":false}`},
 	}
 	if len(calls) != len(expected) {
 		t.Fatalf("expected %d calls, got %d: %+v", len(expected), len(calls), calls)

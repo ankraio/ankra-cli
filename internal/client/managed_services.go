@@ -321,7 +321,27 @@ type ServiceInstanceConsumerRequest struct {
 	// application's own where the service can carry one and the service's
 	// owner credential where it cannot; the answer's consumer says which.
 	Credential string `json:"credential,omitempty"`
+	// Account is where the application's NATS user lives: ServiceAccountShared
+	// or ServiceAccountOwn. Empty is shared for an application that is not
+	// connected yet, and leaves a connected one where it is. Only a NATS
+	// service on package 1.4.0 or later takes it.
+	Account string `json:"account,omitempty"`
+	// ManagesStreams says whether the application's NATS user may update,
+	// delete and purge streams. Nil is true for an application that is not
+	// connected yet, and leaves a connected one as it is. Only a NATS service
+	// on package 1.4.0 or later takes it.
+	ManagesStreams *bool `json:"manages_streams,omitempty"`
 }
+
+// The accounts a NATS consumer's user can live in, as a connect asks for them.
+const (
+	// ServiceAccountShared is the account every application of the service
+	// shares: they exchange messages and reach each other's streams.
+	ServiceAccountShared = "shared"
+	// ServiceAccountOwn is an account of the application's own, whose subjects
+	// and streams no other application reaches.
+	ServiceAccountOwn = "own"
+)
 
 // The credentials a consumer connects with, as ServiceConsumerCredential.Mode
 // answers them and a connect asks for the first two.
