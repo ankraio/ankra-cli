@@ -272,8 +272,9 @@ type demoConfigDocument struct {
 	// as generated_password.
 	Protected *bool `json:"protected,omitempty"`
 	// Access is who may open a preview: open (anyone with the link) or
-	// organisation (Ankra sign-in, members only). A platform that predates
-	// the field answers none, and none is sent back.
+	// organisation (Ankra sign-in, members only). It is sent only when
+	// --access was given: the platform keeps what is saved for a body without
+	// it, and takes a body with it as somebody's choice.
 	Access *string `json:"access,omitempty"`
 }
 
@@ -437,6 +438,9 @@ It cannot be combined with the password protection (--protected): choose one.`,
 			}
 			if conflictError := demoAccessProtectionConflict(document, access != ""); conflictError != nil {
 				return conflictError
+			}
+			if access == "" {
+				document.Access = nil
 			}
 
 			body, marshalError := json.Marshal(document)

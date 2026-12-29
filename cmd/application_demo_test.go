@@ -379,14 +379,18 @@ func TestApplicationDemoConfigSetAccessPreservesTheRest(t *testing.T) {
 	}
 }
 
-func TestApplicationDemoConfigSetWithoutAccessKeepsTheSavedValue(t *testing.T) {
-	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"organisation"}`}
-	if _, executeError := runApplicationCommand(t, mockClient,
-		"demo", "config", "set", testApplicationID, "--env", "A=1"); executeError != nil {
-		t.Fatalf("demo config set error = %v", executeError)
-	}
-	if access := mockClient.writtenDocument(t)["access"]; access != "organisation" {
-		t.Errorf("access = %v, want the saved organisation carried forward", access)
+func TestApplicationDemoConfigSetWithoutAccessSendsNone(t *testing.T) {
+	for _, saved := range []string{"open", "organisation"} {
+		t.Run(saved, func(t *testing.T) {
+			mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"` + saved + `"}`}
+			if _, executeError := runApplicationCommand(t, mockClient,
+				"demo", "config", "set", testApplicationID, "--env", "A=1"); executeError != nil {
+				t.Fatalf("demo config set error = %v", executeError)
+			}
+			if access, isSent := mockClient.writtenDocument(t)["access"]; isSent {
+				t.Errorf("access %v was sent although nobody named it", access)
+			}
+		})
 	}
 }
 
