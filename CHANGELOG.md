@@ -5,6 +5,7 @@
 ### Added
 
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
+- **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
 
 ### Fixed
 

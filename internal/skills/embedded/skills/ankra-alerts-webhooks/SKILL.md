@@ -179,13 +179,16 @@ ankra alerts routes create --destination-id <id> \
   notifier posts to `<platform>/webhooks/alerts/<credential-id>` with the token as a Bearer
   `Authorization` header (or `X-Ankra-Alert-Token`). `create` prints the webhook URL and the token
   once; `--token-file` writes the token to a new 0600 file instead, so it never reaches a terminal.
-  A rebind moves the cluster pin or scope without touching the token:
+  A rebind moves the cluster pin or scope without touching the token. When a token leaked, use
+  `rotate`, never a second credential: a rotate keeps the alerts and their settings, a new
+  credential starts every alert over as a new one:
 
 ```bash
 ankra alerts ingest-credentials create --name hel1-alertmanager --cluster prod --token-file ./ingest-token
 ankra alerts ingest-credentials list                      # a pin to a deleted cluster shows BROKEN
 ankra alerts ingest-credentials rebind <id> --cluster prod
 ankra alerts ingest-credentials rebind <id> --unpin --scope platform   # scope: cluster, platform, mixed
+ankra alerts ingest-credentials rotate <id> --token-file ./new-ingest-token   # old token accepted 24h more; --overlap-hours 0 to 168
 ankra alerts ingest-credentials delete <id>               # revokes the token; asks first, --yes skips
 ```
 

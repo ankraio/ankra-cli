@@ -14,7 +14,7 @@ import (
 
 var alertsIngestCredentialsCmd = &cobra.Command{
 	Use:   "ingest-credentials",
-	Short: "Create, list, rebind and delete the credentials external notifiers deliver alerts with",
+	Short: "Create, list, rebind, rotate and delete the credentials external notifiers deliver alerts with",
 	Long: `Ingest credentials are the per-credential secrets an external Alertmanager
 or log monitor uses to deliver alerts into Ankra. A credential is pinned to
 one cluster (scope cluster), carries the platform's own alerts with no pin
@@ -24,12 +24,14 @@ The notifier posts to <platform>/webhooks/alerts/<credential-id> with the
 token as a Bearer Authorization header (or an X-Ankra-Alert-Token header).
 The token is minted by create and shown that once; it cannot be read back.
 A rebind moves the pin or the scope on the existing credential, so the
-notifier keeps delivering; a delete revokes the credential.
+notifier keeps delivering. A rotate replaces the token and keeps the
+credential, with its alerts and their settings. A delete revokes it.
 
   ankra alerts ingest-credentials create --name hel1-alertmanager --cluster prod-hel1 --token-file ./ingest-token
   ankra alerts ingest-credentials list
   ankra alerts ingest-credentials rebind <credential-id> --cluster prod-hel1
   ankra alerts ingest-credentials rebind <credential-id> --unpin --scope platform
+  ankra alerts ingest-credentials rotate <credential-id> --token-file ./new-ingest-token
   ankra alerts ingest-credentials delete <credential-id>`,
 }
 
@@ -189,16 +191,11 @@ Alertmanager delivers with a webhook receiver:
 			}
 			request.ClusterID = &clusterID
 		}
-		var tokenFile *os.File
-		if tokenFilePath != "" {
-			createdFile, openError := createTokenFile(tokenFilePath)
-			if errors.Is(openError, os.ErrExist) {
-				return withExitCode(exitUsage, fmt.Errorf("--token-file %q already exists; pass a new path so an existing secret is never overwritten", tokenFilePath))
-			}
-			if openError != nil {
-				return fmt.Errorf("opening --token-file: %w", openError)
-			}
-			tokenFile = createdFile
+		tokenFile, openError := openTokenFileFlag(tokenFilePath)
+		if openError != nil {
+			return openError
+		}
+		if tokenFile != nil {
 			defer func() { _ = tokenFile.Close() }()
 		}
 		created, createError := apiClient.CreateAlertIngestCredential(request)
@@ -213,7 +210,7 @@ Alertmanager delivers with a webhook receiver:
 			Item:        created.Item,
 			Token:       created.Token,
 			WebhookPath: created.WebhookPath,
-			WebhookURL:  alertIngestWebhookURL(*created),
+			WebhookURL:  alertIngestWebhookURL(created.WebhookPath, created.Item.ID),
 		}
 		if tokenFile != nil {
 			if writeError := writeTokenFile(tokenFile, created.Token); writeError != nil {
@@ -232,6 +229,119 @@ Alertmanager delivers with a webhook receiver:
 		writeCreatedAlertIngestCredential(cmd.OutOrStdout(), output)
 		return nil
 	},
+}
+
+var alertsIngestCredentialsRotateCmd = &cobra.Command{
+	Use:   "rotate <credential-id>",
+	Short: "Replace an ingest credential's token and keep the credential",
+	Long: `Replace the token of an ingest credential, when it leaked or on a schedule.
+The credential, its webhook URL, its alerts and their settings stay, so the
+notifier only needs the new token.
+
+The old token keeps being accepted for an overlap, so no alert is lost while
+you update the notifier. --overlap-hours sets how long, from 0 (refused at
+once) to 168; the platform default is 24 hours. Only one old token is ever
+accepted: rotating again during an overlap ends the older one at once.
+
+The new token is shown this once and cannot be read back. --token-file writes
+it to a new file with mode 0600 and leaves it out of the output, -o json
+included. The file must not exist yet.
+
+  ankra alerts ingest-credentials rotate <credential-id>
+  ankra alerts ingest-credentials rotate <credential-id> --token-file ./new-ingest-token
+  ankra alerts ingest-credentials rotate <credential-id> --overlap-hours 0 --token-file ./new-ingest-token -o json`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		credentialID := args[0]
+		tokenFilePath, _ := cmd.Flags().GetString("token-file")
+		if _, formatError := structuredFormatFromFlags(cmd); formatError != nil {
+			return formatError
+		}
+		var overlapHours *int
+		if cmd.Flags().Changed("overlap-hours") {
+			hours, _ := cmd.Flags().GetInt("overlap-hours")
+			if hours < 0 || hours > rotateMaxOverlapHours {
+				return withExitCode(exitUsage, fmt.Errorf(
+					"--overlap-hours must be between 0 and %d, got %d", rotateMaxOverlapHours, hours))
+			}
+			overlapHours = &hours
+		}
+		tokenFile, openError := openTokenFileFlag(tokenFilePath)
+		if openError != nil {
+			return openError
+		}
+		if tokenFile != nil {
+			defer func() { _ = tokenFile.Close() }()
+		}
+		removeTokenFile := func() {
+			if tokenFile != nil {
+				_ = tokenFile.Close()
+				_ = os.Remove(tokenFilePath)
+			}
+		}
+		rotated, rotateError := apiClient.RotateAlertIngestCredential(credentialID, overlapHours)
+		if rotateError != nil {
+			removeTokenFile()
+			return fmt.Errorf("rotating alert ingest credential: %w", rotateError)
+		}
+		if rotated.Token == "" {
+			removeTokenFile()
+			return fmt.Errorf("the platform answered the rotation without the new token; the old one is accepted until %s, so rotate again before then",
+				formatTokenDate(rotated.OldTokenValidUntil))
+		}
+		output := rotatedAlertIngestCredentialOutput{
+			Item:               rotated.Item,
+			Token:              rotated.Token,
+			WebhookPath:        rotated.WebhookPath,
+			WebhookURL:         alertIngestWebhookURL(rotated.WebhookPath, rotated.Item.ID),
+			OldTokenValidUntil: rotated.OldTokenValidUntil,
+		}
+		if tokenFile != nil {
+			if writeError := writeTokenFile(tokenFile, rotated.Token); writeError != nil {
+				removeTokenFile()
+				return fmt.Errorf("alert ingest credential %s has a new token but it could not be written to %s: %w; "+
+					"it cannot be read back, and the old token is accepted until %s, so rotate again before then",
+					rotated.Item.ID, tokenFilePath, writeError, formatTokenDate(rotated.OldTokenValidUntil))
+			}
+			output.Token = ""
+			output.TokenFile = tokenFilePath
+		}
+		if rendered, renderError := renderStructured(cmd, output); rendered || renderError != nil {
+			return renderError
+		}
+		writeRotatedAlertIngestCredential(cmd.OutOrStdout(), output)
+		return nil
+	},
+}
+
+// rotatedAlertIngestCredentialOutput is what rotate prints with -o: the
+// rotate response plus the full webhook URL, with the token replaced by the
+// file it went to when --token-file is set.
+type rotatedAlertIngestCredentialOutput struct {
+	Item               client.AlertIngestCredential `json:"item" yaml:"item"`
+	Token              string                       `json:"token,omitempty" yaml:"token,omitempty"`
+	TokenFile          string                       `json:"token_file,omitempty" yaml:"token_file,omitempty"`
+	WebhookPath        string                       `json:"webhook_path" yaml:"webhook_path"`
+	WebhookURL         string                       `json:"webhook_url" yaml:"webhook_url"`
+	OldTokenValidUntil string                       `json:"old_token_valid_until" yaml:"old_token_valid_until"`
+}
+
+func writeRotatedAlertIngestCredential(out io.Writer, output rotatedAlertIngestCredentialOutput) {
+	_, _ = fmt.Fprintf(out, "Alert ingest credential %q has a new token.\n", output.Item.Name)
+	_, _ = fmt.Fprintf(out, "  ID:          %s\n", output.Item.ID)
+	_, _ = fmt.Fprintf(out, "  Webhook URL: %s (unchanged)\n", output.WebhookURL)
+	if output.TokenFile != "" {
+		_, _ = fmt.Fprintf(out, "  Token:       written to %s (mode 0600)\n", output.TokenFile)
+	} else {
+		_, _ = fmt.Fprintf(out, "  Token:       %s\n", output.Token)
+	}
+	_, _ = fmt.Fprintf(out, "  Old token:   accepted until %s\n", formatTokenDate(output.OldTokenValidUntil))
+	if output.TokenFile != "" {
+		_, _ = fmt.Fprintln(out, "\nThe token cannot be read back: keep that file, or move its contents into a secret, before you delete it.")
+	} else {
+		_, _ = fmt.Fprintln(out, "\nThis token is shown once and cannot be read back. Store it now.")
+	}
+	_, _ = fmt.Fprintln(out, "Give it to the notifier before the old token stops, or its alerts are refused.")
 }
 
 var alertsIngestCredentialsDeleteCmd = &cobra.Command{
@@ -294,12 +404,28 @@ func writeCreatedAlertIngestCredential(out io.Writer, output createdAlertIngestC
 // alertIngestWebhookURL is the address the notifier posts to. The platform
 // serves /webhooks/ on the origin of its API, so the path the server
 // answers is joined to the scheme and host the CLI talks to.
-func alertIngestWebhookURL(created client.CreatedAlertIngestCredential) string {
-	webhookPath := created.WebhookPath
+func alertIngestWebhookURL(webhookPath string, credentialID string) string {
 	if webhookPath == "" {
-		webhookPath = "/webhooks/alerts/" + created.Item.ID
+		webhookPath = "/webhooks/alerts/" + credentialID
 	}
 	return portalBaseURL() + webhookPath
+}
+
+// openTokenFileFlag opens the file --token-file names, before anything is
+// minted; it returns nil when the flag was not given. A file that already
+// exists is the caller's mistake, anything else a failure of this machine.
+func openTokenFileFlag(path string) (*os.File, error) {
+	if path == "" {
+		return nil, nil
+	}
+	file, openError := createTokenFile(path)
+	if errors.Is(openError, os.ErrExist) {
+		return nil, withExitCode(exitUsage, fmt.Errorf("--token-file %q already exists; pass a new path so an existing secret is never overwritten", path))
+	}
+	if openError != nil {
+		return nil, fmt.Errorf("opening --token-file: %w", openError)
+	}
+	return file, nil
 }
 
 // createTokenFile creates the --token-file before the credential is
@@ -372,11 +498,14 @@ func init() {
 	alertsIngestCredentialsCreateCmd.Flags().String("cluster", "", "cluster name or id to pin the credential to")
 	alertsIngestCredentialsCreateCmd.Flags().String("scope", "cluster", "credential scope: cluster, platform or mixed")
 	alertsIngestCredentialsCreateCmd.Flags().String("token-file", "", "write the token to this new file (mode 0600) instead of printing it")
+	alertsIngestCredentialsRotateCmd.Flags().Int("overlap-hours", rotateDefaultOverlapHours, "hours the old token keeps being accepted, 0 to 168")
+	alertsIngestCredentialsRotateCmd.Flags().String("token-file", "", "write the new token to this new file (mode 0600) instead of printing it")
 	alertsIngestCredentialsDeleteCmd.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
-	registerStructuredOutputFlags(alertsIngestCredentialsListCmd, alertsIngestCredentialsCreateCmd)
+	registerStructuredOutputFlags(alertsIngestCredentialsListCmd, alertsIngestCredentialsCreateCmd, alertsIngestCredentialsRotateCmd)
 	alertsIngestCredentialsCmd.AddCommand(alertsIngestCredentialsCreateCmd)
 	alertsIngestCredentialsCmd.AddCommand(alertsIngestCredentialsListCmd)
 	alertsIngestCredentialsCmd.AddCommand(alertsIngestCredentialsRebindCmd)
+	alertsIngestCredentialsCmd.AddCommand(alertsIngestCredentialsRotateCmd)
 	alertsIngestCredentialsCmd.AddCommand(alertsIngestCredentialsDeleteCmd)
 	alertsCmd.AddCommand(alertsIngestCredentialsCmd)
 }
