@@ -28,6 +28,7 @@ type CreateStackProfileFromStackRequest struct {
 	StackName                  string   `json:"stack_name"`
 	IncludeAddonConfigurations bool     `json:"include_addon_configurations,omitempty"`
 	Changelog                  *string  `json:"changelog,omitempty"`
+	AppURL                     *string  `json:"app_url,omitempty"`
 }
 
 // UpdateStackProfileRequest mirrors the metadata PATCH body. Absent fields
@@ -49,6 +50,9 @@ type SaveStackProfileVersionRequest struct {
 	IncludeAddonConfigurations bool    `json:"include_addon_configurations,omitempty"`
 	Channel                    string  `json:"channel,omitempty"`
 	Changelog                  *string `json:"changelog,omitempty"`
+	// AppURL left out keeps the address of the version before, and an empty
+	// one removes it.
+	AppURL *string `json:"app_url,omitempty"`
 }
 
 // LaunchStackProfileDemoRequest mirrors the demo launch body; every field is

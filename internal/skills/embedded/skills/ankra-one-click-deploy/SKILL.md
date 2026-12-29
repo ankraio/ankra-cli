@@ -85,6 +85,7 @@ ankra org current                                   # the organisation that will
 ankra stack-profiles drafts create --name shop --source-cluster <cluster> --source-stack shop
 ankra stack-profiles drafts get <draft-id>          # the parameters it found
 ankra stack-profiles drafts annotate --help         # title, description, default and required per input
+ankra stack-profiles drafts annotate <draft-id> --app-url 'https://shop.${{ ankra.cluster_domain }}'   # must match the Ingress host
 ankra stack-profiles drafts validate <draft-id>
 ankra stack-profiles drafts publish <draft-id>
 ankra stack-profiles contents shop 1                # read what strangers will see

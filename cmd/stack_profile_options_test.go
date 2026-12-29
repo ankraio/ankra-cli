@@ -16,6 +16,8 @@ import (
 type stackProfileDraftMock struct {
 	draft         *client.StackProfileDraft
 	updateRequest *client.UpdateStackProfileDraftRequest
+	// ignoresAppURL answers as a platform from before the field does.
+	ignoresAppURL bool
 }
 
 func (mock *stackProfileDraftMock) GetStackProfileDraft(draftID string) (*client.StackProfileDraft, error) {
@@ -26,6 +28,12 @@ func (mock *stackProfileDraftMock) UpdateStackProfileDraft(draftID string, reque
 	mock.updateRequest = &request
 	updated := *mock.draft
 	updated.Parameters = request.Parameters
+	if request.AppURL != nil && !mock.ignoresAppURL {
+		updated.AppURL = request.AppURL
+		if *request.AppURL == "" {
+			updated.AppURL = nil
+		}
+	}
 	updated.Version = request.Version + 1
 	return &updated, nil
 }
@@ -52,7 +60,7 @@ func resetStackProfileDraftAuthoringFlags(t *testing.T) {
 	}{
 		{stackProfileDraftsAnnotateCmd.Flags(), map[string]string{
 			"parameter": "", "description": "", "title": "", "default": "", "type": "", "enum": "",
-			"required": "false", "add": "false", "output": ""}},
+			"required": "false", "add": "false", "app-url": "", "output": ""}},
 		{stackProfileDraftsOptionsSetCmd.Flags(), map[string]string{
 			"parameter": "", "value": "", "title": "", "description": "", "output": ""}},
 		{stackProfileDraftsOptionsRemoveCmd.Flags(), map[string]string{"parameter": "", "value": "", "output": ""}},

@@ -81,6 +81,7 @@ contents; detected inputs become the profile's parameters.`,
 			StackName:                  strings.TrimSpace(stackName),
 			IncludeAddonConfigurations: includeAddonConfigurations,
 			Changelog:                  optionalString(cmd, "changelog"),
+			AppURL:                     optionalString(cmd, "app-url"),
 		}
 		payload, createError := apiClient.CreateStackProfile(cmd.Context(), request)
 		if createError != nil {
@@ -195,6 +196,7 @@ version becomes the profile's current version.`,
 			IncludeAddonConfigurations: includeAddonConfigurations,
 			Channel:                    channel,
 			Changelog:                  optionalString(cmd, "changelog"),
+			AppURL:                     optionalString(cmd, "app-url"),
 		}
 		payload, saveError := apiClient.SaveStackProfileVersion(cmd.Context(), profileID, request)
 		if saveError != nil {
@@ -590,6 +592,7 @@ func init() {
 	stackProfilesCreateCmd.Flags().String("logo-url", "", "Logo image URL shown in the catalogue")
 	stackProfilesCreateCmd.Flags().String("visibility", "", "Profile visibility: organisation (default) or public")
 	stackProfilesCreateCmd.Flags().String("changelog", "", "Changelog note for version 1")
+	stackProfilesCreateCmd.Flags().String("app-url", "", "Where the installed app answers, e.g. "+exampleAppURL)
 	stackProfilesCreateCmd.Flags().Bool("include-addon-configurations", true, "Carry the source add-ons' values into the profile")
 	registerStructuredOutputFlags(stackProfilesCreateCmd)
 
@@ -608,6 +611,7 @@ func init() {
 	stackProfilesSaveVersionCmd.Flags().String("cluster", "", "Source cluster name or ID (defaults to the selected cluster)")
 	stackProfilesSaveVersionCmd.Flags().String("channel", "stable", "Release channel for the new version")
 	stackProfilesSaveVersionCmd.Flags().String("changelog", "", "Changelog note for the new version")
+	stackProfilesSaveVersionCmd.Flags().String("app-url", "", "Where the installed app answers, e.g. "+exampleAppURL+" (left out, the version before's is kept; empty removes it)")
 	stackProfilesSaveVersionCmd.Flags().Bool("include-addon-configurations", true, "Carry the source add-ons' values into the version")
 	registerStructuredOutputFlags(stackProfilesSaveVersionCmd)
 

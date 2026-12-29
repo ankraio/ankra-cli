@@ -118,6 +118,9 @@ var stackProfileDraftsGetCmd = &cobra.Command{
 			return nil
 		}
 		fmt.Printf("%s  (version %d)\n", text.Bold.Sprint(draft.Name), draft.Version)
+		if draft.AppURL != nil {
+			fmt.Printf("  App address: %s\n", *draft.AppURL)
+		}
 		for _, parameter := range draft.Parameters {
 			name, _ := parameter["name"].(string)
 			parameterType, _ := parameter["type"].(string)
@@ -136,13 +139,25 @@ var stackProfileDraftsGetCmd = &cobra.Command{
 
 var stackProfileDraftsAnnotateCmd = &cobra.Command{
 	Use:   "annotate <draft-id>",
-	Short: "Set the guidance a parameter shows in the launch form",
+	Short: "Set a parameter's guidance, or where the installed app answers",
 	Long: `Set a parameter's title and description on a draft. The description is
 the guidance the launch form shows under the field, so this is how a profile
 author instructs the person filling it in. Publishing the draft makes the
-annotations live.`,
+annotations live.
+
+With --app-url instead of --parameter, set the address the app answers at once
+the profile is installed. A Deploy on Ankra link to the profile shows it before
+Deploy and opens it afterwards. The address starts with https:// and may end
+its host with ${{ ankra.cluster_domain }}, the public domain of the cluster the
+profile is installed on. It must match the host the stack's own Ingress serves.
+Quote it, so the shell leaves the braces alone. An empty address removes it.`,
+	Example: `  ankra stack-profiles drafts annotate <draft-id> --parameter domain --description "The host the ingress serves"
+  ankra stack-profiles drafts annotate <draft-id> --app-url 'https://shop.${{ ankra.cluster_domain }}'`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if appURL := optionalString(cmd, "app-url"); appURL != nil {
+			return setDraftAppURL(cmd, args[0], strings.TrimSpace(*appURL))
+		}
 		parameterName, _ := cmd.Flags().GetString("parameter")
 		description, _ := cmd.Flags().GetString("description")
 		title, _ := cmd.Flags().GetString("title")
@@ -263,6 +278,45 @@ annotations live.`,
 	},
 }
 
+// exampleAppURL is the address the help of --app-url shows.
+const exampleAppURL = "'https://app.${{ ankra.cluster_domain }}'"
+
+// setDraftAppURL writes the address the installed app answers at on a draft,
+// and leaves everything else on it as it is. An empty address removes it.
+func setDraftAppURL(cmd *cobra.Command, draftID string, address string) error {
+	draft, readError := apiClient.GetStackProfileDraft(draftID)
+	if readError != nil {
+		return fmt.Errorf("reading stack profile draft: %w", readError)
+	}
+	updated, updateError := apiClient.UpdateStackProfileDraft(draft.ID, client.UpdateStackProfileDraftRequest{
+		Spec:       draft.Spec,
+		Parameters: draft.Parameters,
+		Version:    draft.Version,
+		AppURL:     &address,
+	})
+	if updateError != nil {
+		return fmt.Errorf("setting the app address: %w", updateError)
+	}
+	stored := ""
+	if updated.AppURL != nil {
+		stored = *updated.AppURL
+	}
+	if stored != address {
+		return errors.New("the app address was not stored: this version of the platform does not support it yet")
+	}
+	if isHandled, renderError := renderStructured(cmd, updated); renderError != nil || isHandled {
+		return renderError
+	}
+	if address == "" {
+		fmt.Printf("Removed the app address from draft '%s'.\n", updated.Name)
+	} else {
+		fmt.Printf("Set the app address of draft '%s' to %s.\n", updated.Name, address)
+	}
+	fmt.Println("Publish to make it live:")
+	fmt.Printf("  ankra stack-profiles drafts publish %s --changelog \"...\"\n", updated.ID)
+	return nil
+}
+
 var stackProfileDraftsPublishCmd = &cobra.Command{
 	Use:   "publish <draft-id>",
 	Short: "Publish a draft as a profile version",
@@ -373,7 +427,11 @@ func init() {
 	stackProfileDraftsAnnotateCmd.Flags().String("enum", "", "Allowed values, comma separated (implies --type enum)")
 	stackProfileDraftsAnnotateCmd.Flags().Bool("required", false, "Whether the input must be set when the profile is used (--required=false to relax)")
 	stackProfileDraftsAnnotateCmd.Flags().Bool("add", false, "Declare the input if the draft does not have it, e.g. a choice that sets other inputs and is referenced by no manifest")
-	_ = stackProfileDraftsAnnotateCmd.MarkFlagRequired("parameter")
+	stackProfileDraftsAnnotateCmd.Flags().String("app-url", "", "Where the installed app answers, e.g. "+exampleAppURL+" (empty removes it)")
+	stackProfileDraftsAnnotateCmd.MarkFlagsOneRequired("parameter", "app-url")
+	for _, parameterFlag := range []string{"parameter", "description", "title", "default", "type", "enum", "required", "add"} {
+		stackProfileDraftsAnnotateCmd.MarkFlagsMutuallyExclusive("app-url", parameterFlag)
+	}
 
 	stackProfileDraftsPublishCmd.Flags().String("channel", "stable", "Release channel for the version")
 	stackProfileDraftsPublishCmd.Flags().String("changelog", "", "Changelog entry for the version")

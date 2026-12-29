@@ -27,6 +27,9 @@ type StackProfileDraft struct {
 	Parameters  []map[string]any `json:"parameters"`
 	BaseVersion *int             `json:"base_version"`
 	Version     int              `json:"version"`
+	// AppURL is where the installed app answers. A platform from before the
+	// field sends none.
+	AppURL *string `json:"app_url,omitempty"`
 }
 
 // CreateStackProfileDraftRequest opens a draft: a blank named one, one
@@ -45,6 +48,8 @@ type UpdateStackProfileDraftRequest struct {
 	Spec       json.RawMessage  `json:"spec"`
 	Parameters []map[string]any `json:"parameters"`
 	Version    int              `json:"version"`
+	// AppURL left out keeps the stored address, and an empty one removes it.
+	AppURL *string `json:"app_url,omitempty"`
 }
 
 // PublishStackProfileDraftRequest publishes the draft as a profile version.

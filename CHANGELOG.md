@@ -4,6 +4,7 @@
 
 ### Added
 
+- **A stack profile can say where its app answers.** `ankra stack-profiles drafts annotate`, `create` and `save-version` take `--app-url`. A Deploy on Ankra link to the profile then shows the app's own address before Deploy and opens it afterwards, on a playground and on any cluster with a public domain. Use `${{ ankra.cluster_domain }}` in it for the domain of the cluster the profile is installed on.
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
 
 ### Fixed
