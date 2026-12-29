@@ -6,8 +6,8 @@ import (
 	"net/url"
 )
 
-// Personal AI keys: the Anthropic and OpenRouter API keys a member adds to
-// their own profile, reachable over the bearer /api/v1/org/account/ai-keys
+// Personal AI keys: the Anthropic, OpenRouter and OpenAI API keys a member
+// adds to their own profile, reachable over the bearer /api/v1/org/account/ai-keys
 // routes (the CLI twins of the portal's Profile > Connected accounts > Your AI
 // keys). The chats and pull request reviews the member starts run on them, in
 // the member's order, and a key only ever serves the member who added it. The
