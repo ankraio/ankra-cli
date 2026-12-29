@@ -394,6 +394,21 @@ func TestApplicationDemoConfigSetWithoutAccessSendsNone(t *testing.T) {
 	}
 }
 
+func TestApplicationDemoConfigSetKeepsASecretEntrySecret(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"database":false,"env":[
+		{"name":"BILLING_PASSWORD","value":"old","secret":true},{"name":"MODE","value":"demo","secret":false}]}`}
+	if _, executeError := runApplicationCommand(t, mockClient, "demo", "config", "set", testApplicationID,
+		"--env", "BILLING_PASSWORD=hunter2-prod", "--env", "MODE=test", "--env", "REGION=eu"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	written, _ := json.Marshal(mockClient.writtenDocument(t)["env"])
+	want := `[{"name":"BILLING_PASSWORD","secret":true,"value":"hunter2-prod"},` +
+		`{"name":"MODE","secret":false,"value":"test"},{"name":"REGION","secret":false,"value":"eu"}]`
+	if string(written) != want {
+		t.Errorf("env = %s, want %s", written, want)
+	}
+}
+
 func TestApplicationDemoConfigSetOmitsAccessThePlatformDoesNotReport(t *testing.T) {
 	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false}`}
 	if _, executeError := runApplicationCommand(t, mockClient,

@@ -344,7 +344,9 @@ func newApplicationDemoConfigSetCommand() *cobra.Command {
 		Short: "Update the saved demo defaults, preserving everything you do not name",
 		Long: `Update the application's saved demo defaults. The command fetches the
 current configuration first and applies only the flags you set: --env
-entries override by name, everything else is carried forward.
+entries override by name, everything else is carried forward. An entry that
+is saved as a secret stays one when you give it a new value; remove it first
+to save it as an ordinary entry.
 
 --access organisation puts every preview behind the organisation sign-in:
 visitors sign in with Ankra and must belong to the organisation, and to the
@@ -398,7 +400,6 @@ It cannot be combined with the password protection (--protected): choose one.`,
 				for _, existing := range document.Env {
 					if existingName, _ := existing["name"].(string); existingName == name {
 						existing["value"] = value
-						existing["secret"] = false
 						replaced = true
 					}
 				}
