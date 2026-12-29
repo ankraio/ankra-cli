@@ -1,0 +1,106 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"ankra/internal/client"
+
+	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/jedib0t/go-pretty/v6/text"
+	"golang.org/x/term"
+)
+
+func stackListWidth() int {
+	if width, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && width > 0 {
+		return width
+	}
+	if width, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && width > 0 {
+		return width
+	}
+	return 120
+}
+
+// Wrap each line independently. WrapSoft alone can join a stack's name
+// to the start of its description when a line is too long.
+func wrapStackCell(cell string, width int) string {
+	lines := strings.Split(cell, "\n")
+	for i, line := range lines {
+		lines[i] = text.WrapSoft(line, width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func printStackTable(stacks []client.ClusterStackListItem, clusterState string) {
+	width := stackListWidth()
+	t := table.NewWriter()
+	t.SetOutputMirror(os.Stdout)
+	t.SetStyle(table.StyleRounded)
+	t.Style().Options.SeparateRows = true
+	// Keep the deploy and attention columns together even at 80 columns.
+	// In the compact layout counts share one cell and wave follows state.
+	compact := width < 120
+	if compact {
+		t.AppendHeader(table.Row{"Name", "State", "Parts", "Last deploy", "Attention"})
+		t.SetColumnConfigs([]table.ColumnConfig{
+			{Number: 1, WidthMax: max(8, width-65), WidthMaxEnforcer: wrapStackCell},
+			{Number: 2, WidthMax: 13, WidthMaxEnforcer: wrapStackCell},
+			{Number: 3, WidthMax: 12, WidthMaxEnforcer: wrapStackCell},
+			{Number: 4, WidthMax: 12, WidthMaxEnforcer: wrapStackCell},
+			{Number: 5, WidthMax: 12, WidthMaxEnforcer: wrapStackCell},
+		})
+	} else {
+		// Reserve 22 cells for "○ uninstalled (failed)". Shorten the
+		// application count heading before squeezing names below 18.
+		applications, fixedWidth := "Applications", 110
+		if width < 128 {
+			applications, fixedWidth = "Apps", 102
+		}
+		t.AppendHeader(table.Row{"Name / Description", "State", "Wave", "Manifests", "Addons", applications, "Last deploy", "Attention"})
+		t.SetColumnConfigs([]table.ColumnConfig{
+			{Number: 1, WidthMax: width - fixedWidth, WidthMaxEnforcer: wrapStackCell},
+			{Number: 2, WidthMax: 22, WidthMaxEnforcer: wrapStackCell},
+			{Number: 3, WidthMax: 4},
+			{Number: 7, WidthMax: 20, WidthMaxEnforcer: wrapStackCell},
+			{Number: 8, WidthMax: 12, WidthMaxEnforcer: wrapStackCell},
+		})
+	}
+	for i := range stacks {
+		stack := &stacks[i]
+		status := readStackStatus(stack, clusterState)
+		name := stack.Name
+		if stack.Description != "" {
+			name += "\n" + stack.Description
+		}
+		state := stackListState(stack)
+		deploy := strings.Replace(status.deploy, " · ", "\n", 1)
+		wave := formatDeployWave(stack.DeployWave)
+		if compact {
+			parts := fmt.Sprintf("Manifests: %d\nAddons: %d\nApps: %d", len(stack.Manifests), len(stack.Addons), len(stack.Applications))
+			t.AppendRow(table.Row{name, state + "\nWave " + wave, parts, deploy, status.attention})
+		} else {
+			t.AppendRow(table.Row{name, state, wave, len(stack.Manifests), len(stack.Addons), len(stack.Applications), deploy, status.attention})
+		}
+	}
+	t.Render()
+}
+
+// An uninstalled stack's own state can still read up. Keep any other
+// state it reports beside the mark.
+func stackListState(stack *client.ClusterStackListItem) string {
+	state := stack.State
+	switch {
+	case stack.Uninstalled && (state == "" || strings.EqualFold(state, "up")):
+		return text.FgYellow.Sprint("○ uninstalled")
+	case stack.Uninstalled:
+		return text.FgYellow.Sprint("○ uninstalled (" + state + ")")
+	case strings.EqualFold(state, "up"):
+		return text.FgGreen.Sprint("✓ " + state)
+	case strings.EqualFold(state, "failed"):
+		return text.FgRed.Sprint("✗ " + state)
+	default:
+		return text.FgYellow.Sprint("⟳ " + state)
+	}
+}

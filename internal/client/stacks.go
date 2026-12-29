@@ -8,9 +8,39 @@ import (
 	"net/http"
 	neturl "net/url"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
+// StackReading keeps an observation from the stack listing verbatim. Missing
+// keys stay absent on older platforms, explicit nulls stay null, and an
+// unfamiliar shape costs only that observation in the human view.
+type StackReading struct{ json.RawMessage }
+
+func (r StackReading) IsZero() bool { return len(r.RawMessage) == 0 }
+
+// YAML would otherwise print a RawMessage as a sequence of bytes.
+func (r StackReading) MarshalYAML() (any, error) {
+	var value any
+	err := yaml.Unmarshal(r.RawMessage, &value)
+	return value, err
+}
+
+// StackPartReport belongs only to the list response. Stack writes and draft
+// documents use separate types.
+type StackPartReport struct {
+	Job                 StackReading `json:"job,omitzero" yaml:"job,omitempty"`
+	Health              StackReading `json:"health,omitzero" yaml:"health,omitempty"`
+	HealthReadAt        StackReading `json:"health_read_at,omitzero" yaml:"health_read_at,omitempty"`
+	HealthUnknownReason StackReading `json:"health_unknown_reason,omitzero" yaml:"health_unknown_reason,omitempty"`
+	Draft               bool         `json:"draft,omitempty" yaml:"draft,omitempty"`
+}
+
 type ClusterStackListItem struct {
+	LastDeploy  StackReading    `json:"last_deploy,omitzero" yaml:"last_deploy,omitempty"`
+	Lifecycle   string          `json:"lifecycle,omitempty" yaml:"lifecycle,omitempty"`
+	IsDraftOnly bool            `json:"is_draft_only,omitempty" yaml:"is_draft_only,omitempty"`
+	DraftID     string          `json:"draft_id,omitempty" yaml:"draft_id,omitempty"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Manifests   []StackManifest `json:"manifests"`
@@ -35,6 +65,7 @@ type ClusterStackListItem struct {
 }
 
 type StackManifest struct {
+	StackPartReport   `yaml:",inline"`
 	Name              string   `json:"name"`
 	ManifestBase64    string   `json:"manifest_base64"`
 	Namespace         string   `json:"namespace"`
@@ -46,6 +77,7 @@ type StackManifest struct {
 }
 
 type StackAddon struct {
+	StackPartReport   `yaml:",inline"`
 	Name              string           `json:"name"`
 	ChartName         string           `json:"chart_name"`
 	ChartVersion      string           `json:"chart_version"`
@@ -68,13 +100,13 @@ type StackAddonConfig struct {
 // namespace and version members are nullable on the wire, so a missing one
 // decodes to the empty string rather than failing the whole listing.
 type StackApplication struct {
+	StackPartReport            `yaml:",inline"`
 	Name                       string   `json:"name"`
 	Namespace                  string   `json:"namespace"`
 	PlatformApplicationID      string   `json:"platform_application_id"`
 	PlatformApplicationVersion string   `json:"platform_application_version"`
 	Parents                    []Parent `json:"parents"`
 	State                      string   `json:"state"`
-	Health                     string   `json:"health"`
 	DeletePermanently          bool     `json:"delete_permanently"`
 }
 
