@@ -31,7 +31,7 @@ func parseTunnelHostname(value string) (client.TunnelHostnameInput, error) {
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return client.TunnelHostnameInput{}, tunnelUsageError("the origin of %s must be an http or https URL without a login, query or fragment, such as http://localhost:3000", hostname)
 	}
-	return client.TunnelHostnameInput{Hostname: hostname, OriginURL: origin}, nil
+	return client.TunnelHostnameInput{Hostname: hostname, OriginURL: parsed.String()}, nil
 }
 
 func tunnelHostnamesFromFlags(command *cobra.Command) ([]client.TunnelHostnameInput, error) {

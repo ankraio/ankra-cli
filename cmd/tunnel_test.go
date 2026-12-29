@@ -351,7 +351,7 @@ func TestTunnelRemovingTheLastHostnameSendsAnEmptyList(t *testing.T) {
 
 func TestTunnelHostnameChangesThatWriteNothing(t *testing.T) {
 	server := newTunnelTestServer(t)
-	_, message := server.run(t, "", exitOK, "add-hostname", "production", "app.example.com=http://localhost:3000")
+	_, message := server.run(t, "", exitOK, "add-hostname", "production", "app.example.com=HTTP://localhost:3000")
 	if !strings.Contains(message, "nothing was changed") {
 		t.Errorf("a repeated add does not say so: %s", message)
 	}

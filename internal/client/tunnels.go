@@ -108,7 +108,6 @@ var tunnelReasonSentences = map[string]string{
 	"hostname_has_records":        "this hostname already has an A, AAAA or CNAME record: delete the record first",
 	"tunnel_name_taken":           "there is already a tunnel with this name",
 	"tunnel_limit_reached":        "there is no room for another tunnel: delete one you no longer need first",
-	"project_required":            "choose the project the tunnel belongs to with --project",
 }
 
 // ErrTunnelsNotAvailable reports a platform that does not serve tunnels to the organisation: its routes answer a 404
