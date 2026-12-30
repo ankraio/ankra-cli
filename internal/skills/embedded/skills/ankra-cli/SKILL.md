@@ -199,8 +199,11 @@ ankra cluster stacks history <stack>
 ankra cluster agent status
 ```
 
-`stacks list <stack>` shows the same detail as `stacks get <stack>`. Use `-o json` or `-o yaml`
-to read `last_deploy` and the parts' `job`, `health`, `health_read_at` and `health_unknown_reason`.
+`stacks list <stack>` shows the same detail as `stacks get <stack>`. The last deploy is the
+newest deploy that touched the stack itself or any of its parts, even a description change.
+Each part has its own job history. Add-on health comes from stored reports. An open draft
+shows its own wave and may hide deployed state. Use `-o json` or `-o yaml` to read
+`last_deploy` and the parts' `job`, `health`, `health_read_at` and `health_unknown_reason`.
 Older platforms may omit these fields. Treat missing reports as unknown.
 
 A failed platform execution explains more deploy failures than pod logs do - start there. See

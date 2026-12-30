@@ -5698,6 +5698,7 @@ func (m *clusterStacksListMock) ListClusterStacks(clusterID string) ([]client.Cl
 }
 
 func TestClusterStacksListCommand(t *testing.T) {
+	t.Setenv("COLUMNS", "120") // Keep the full name and description on one line each.
 	writeSelectedClusterJSON(t)
 	mock := &clusterStacksListMock{
 		stacks: []client.ClusterStackListItem{

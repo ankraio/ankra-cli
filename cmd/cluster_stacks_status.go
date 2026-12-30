@@ -14,7 +14,7 @@ const stackNotReported = "Not reported"
 
 // The stack's own jobs and a member's job can both belong to different
 // deploys. Only last_deploy identifies the latest group and its start time.
-func lastStackDeploy(reading client.StackReading, stopped bool) string {
+func lastStackDeploy(reading client.StackReading, clusterState string) string {
 	if reading.IsZero() {
 		return stackNotReported
 	}
@@ -41,19 +41,24 @@ func lastStackDeploy(reading client.StackReading, stopped bool) string {
 	case "cancelled":
 		outcome = "Cancelled"
 	}
-	if stopped && (outcome == "In progress" || outcome == "Stopping") {
-		outcome = "Stopped reporting"
+	if outcome == "In progress" || outcome == "Stopping" {
+		if clusterState == clusterStateStopped {
+			outcome = "Stopped reporting"
+		} else if clusterUnavailable(clusterState) || clusterState == "unknown" {
+			outcome = "Last reported " + strings.ToLower(outcome)
+		}
 	}
 	return deploy.Created.UTC().Format("2006-01-02 15:04 UTC") + " · " + outcome
 }
 
 type stackStatus struct {
-	deploy, attention               string
+	state, deploy, attention        string
+	draft                           bool
 	manifests, addons, applications []stackPartStatus
 }
 
 type stackPartStatus struct {
-	job, health string
+	state, job, health string
 }
 
 type stackJob struct {
@@ -70,48 +75,66 @@ func (job stackJob) removal() bool {
 	return false
 }
 
-func (job stackJob) label(stopped bool) string {
+var stackJobEndings = map[string]string{
+	"failed": "Failed", "timeout": "Timed out", "success": "Completed", "cancelled": "Cancelled",
+}
+
+// A configuration step can outlive a successful uninstall. Only the
+// three member removals above establish that a part left the cluster.
+func (job stackJob) label(clusterState string) string {
 	removal := job.removal()
+	cleanup := job.Name == "delete_addon_configuration"
+	prefix := ""
+	switch {
+	case cleanup:
+		prefix = "Configuration removal "
+	case removal:
+		prefix = "Removal "
+	}
+	if ending := stackJobEndings[job.Status]; ending != "" {
+		if cleanup && job.Status == "success" {
+			return "Configuration removed"
+		}
+		if prefix == "" {
+			return ending
+		}
+		return prefix + strings.ToLower(ending)
+	}
 	switch job.Status {
-	case "failed":
-		if removal {
-			return "Removal failed"
-		}
-		return "Failed"
-	case "timeout":
-		if removal {
-			return "Removal timed out"
-		}
-		return "Timed out"
 	case "pending", "blocked":
-		if stopped && removal {
+		if removal && clusterState == clusterStateStopped {
 			return "Removal not started"
 		}
-		if removal {
+		if removal && clusterOnline(clusterState) {
 			return "Removing"
+		}
+		if prefix != "" {
+			return prefix + "waiting"
 		}
 		return "Waiting"
 	case "running", "cancelling":
-		if stopped && removal {
-			return "Removal stopped reporting"
-		}
-		if stopped {
+		if clusterState == clusterStateStopped {
+			if prefix != "" {
+				return prefix + "stopped reporting"
+			}
 			return "Stopped reporting"
+		}
+		if clusterUnavailable(clusterState) || clusterState == "unknown" || (removal && !clusterOnline(clusterState)) {
+			if prefix != "" {
+				return prefix + "last reported " + job.Status
+			}
+			return "Last reported " + job.Status
+		}
+		if cleanup {
+			return "Removing configuration"
 		}
 		if removal {
 			return "Removing"
 		}
+		if job.Name == "" {
+			return "In progress"
+		}
 		return "Deploying"
-	case "success":
-		if removal {
-			return "Removal completed"
-		}
-		return "Completed"
-	case "cancelled":
-		if removal {
-			return "Removal cancelled"
-		}
-		return "Cancelled"
 	}
 	return stackNotReported
 }
@@ -173,13 +196,16 @@ func stackHealth(report client.StackPartReport, state string, stopped bool) stri
 	return stackNotReported
 }
 
+func clusterOnline(state string) bool { return state == "online" || state == "running" }
+
+func clusterUnavailable(state string) bool {
+	return state != "" && state != "unknown" && !clusterOnline(state)
+}
+
 // Match the Stacks page's lock when the listing rolls a group of stopping
 // members up as "up". A description is itself an up row. A deployed stack's
 // draft can mask its own lock, so only its members' observations speak.
-func stackHeld(stack *client.ClusterStackListItem) bool {
-	if stack.DraftID != "" || stack.Lifecycle == "deployed_dirty" {
-		return false
-	}
+func stackHeld(stack *client.ClusterStackListItem, clusterHold bool) bool {
 	if stack.Uninstalled || stack.DeletePermanently {
 		return true
 	}
@@ -210,7 +236,8 @@ func stackHeld(stack *client.ClusterStackListItem) bool {
 		observe(part.State, part.DeletePermanently)
 	}
 	if known < 2 {
-		return stack.State == "down" || stack.State == "stopping" && leaving
+		// The cluster hold takes precedence over a down-only stack lock.
+		return (stack.State == "down" && !clusterHold) || (stack.State == "stopping" && leaving)
 	}
 	return allLeaving && leaving
 }
@@ -218,55 +245,104 @@ func stackHeld(stack *client.ClusterStackListItem) bool {
 // Every add-on on the page gets a health decision from that read's
 // cluster availability. Limit this evidence to the stack being displayed:
 // a cluster may change state between listing pages.
-func stackReportsStopped(stack *client.ClusterStackListItem) bool {
-	reported := false
+func stackClusterState(stack *client.ClusterStackListItem, state string) string {
+	if clusterUnavailable(state) {
+		return state
+	}
+	var inferred string
 	for _, addon := range stack.Addons {
-		if addon.Draft {
+		if addon.Draft || string(addon.HealthUnknownReason.RawMessage) == `"draft"` {
 			continue
 		}
-		if string(addon.HealthUnknownReason.RawMessage) != `"cluster_stopped"` {
-			return false
+		var observed string
+		switch string(addon.HealthUnknownReason.RawMessage) {
+		case `"cluster_stopped"`:
+			observed = clusterStateStopped
+		case `"cluster_not_reporting"`:
+			observed = "offline"
+		default:
+			return state
 		}
-		reported = true
+		if inferred != "" && observed != inferred {
+			return state
+		}
+		inferred = observed
 	}
-	return reported
+	if inferred == "" {
+		return state
+	}
+	if clusterOnline(state) {
+		// The cluster changed between the lookup and the listing. Do
+		// not claim a removal is moving on conflicting evidence.
+		return "unknown"
+	}
+	return inferred
 }
 
 func readStackStatus(stack *client.ClusterStackListItem, clusterState string) stackStatus {
-	stopped := clusterState == clusterStateStopped || (clusterState == "" && stackReportsStopped(stack))
-	starting := clusterState == "starting"
-
-	view := stackStatus{deploy: lastStackDeploy(stack.LastDeploy, stopped)}
-	draft := stack.IsDraftOnly || stack.Lifecycle == "draft_only" || stack.State == "draft"
-	held := stackHeld(stack)
+	clusterState = stackClusterState(stack, clusterState)
+	powerHold := clusterState == clusterStateStopped || clusterState == "starting"
+	unavailable := clusterUnavailable(clusterState)
+	draftOnly := stack.IsDraftOnly || stack.Lifecycle == "draft_only" || stack.State == "draft"
+	view := stackStatus{
+		deploy: lastStackDeploy(stack.LastDeploy, clusterState),
+		state:  valueOrDashString(stack.State),
+		draft:  draftOnly || stack.DraftID != "" || stack.Lifecycle == "deployed_dirty",
+	}
+	if draftOnly {
+		view.state = "Draft only"
+	} else if view.draft {
+		view.state = "Open draft"
+	}
+	held := !view.draft && stackHeld(stack, powerHold)
+	paused := !view.draft && stack.DeletePermanently && unavailable
 	needs := 0
 	incomplete := stack.Manifests == nil && stack.Addons == nil && stack.Applications == nil
 	read := func(report client.StackPartReport, state string, addon, deleting bool) stackPartStatus {
-		if draft {
-			return stackPartStatus{job: "Not deployed", health: "Not reported (Draft only)"}
+		if draftOnly {
+			return stackPartStatus{state: "Draft only", job: "Not deployed", health: "Not reported (Draft only)"}
 		}
 		var job stackJob
 		if !report.Job.IsZero() && json.Unmarshal(report.Job.RawMessage, &job) != nil {
 			job = stackJob{}
 		}
-		label := job.label(stopped)
+		label := job.label(clusterState)
 		if job.Superseded && label != stackNotReported {
 			label += " (superseded)"
 		}
-		part := stackPartStatus{job: label, health: stackHealth(report, state, stopped || starting || held)}
+		// Draft rows carry placeholder state, but their job belongs to
+		// the deployed member. A successful removal proves it is down.
+		if report.Draft || string(report.HealthUnknownReason.RawMessage) == `"draft"` {
+			report.Draft = true
+			state = "Not reported (Open draft)"
+			if job.removal() && job.Status == "success" && !job.Superseded {
+				state = "down"
+			}
+		}
+		part := stackPartStatus{state: state, job: label, health: stackHealth(report, state, unavailable || held)}
 		failed := !job.Superseded && (job.Status == "failed" || job.Status == "timeout")
 		moving := !job.Superseded && (job.Status == "running" || job.Status == "pending" || job.Status == "blocked" || job.Status == "cancelling")
-		// A lock or uninstall speaks only for a removal that failed to
-		// take a stopping part off the cluster. A deletion pauses on stop.
 		switch {
+		case unavailable && deleting && !report.Draft && (state == "stopping" || state == "down") && (held || job.removal()):
+			// A permanent deletion pauses while offline. An uninstall failure
+			// remains actionable even then.
+			paused = true
 		case held:
-			if state == "stopping" && failed && job.removal() && !((stopped || starting) && deleting) {
-				needs++
-			}
-			if state == "stopping" && label == stackNotReported {
+			// A held stack needs attention only when a member removal
+			// failed while stopping. A missing state or job identity
+			// cannot establish that the member is already off the cluster.
+			switch state {
+			case "stopping":
+				if failed && job.removal() {
+					needs++
+				} else if label == stackNotReported || (failed && strings.TrimSpace(job.Name) == "") {
+					incomplete = true
+				}
+			case "down", "up", "creating", "updating":
+			default:
 				incomplete = true
 			}
-		case stopped || starting:
+		case powerHold:
 			// A stopped or starting cluster speaks for every part.
 		case failed:
 			needs++
@@ -274,7 +350,7 @@ func readStackStatus(stack *client.ClusterStackListItem, clusterState string) st
 			// An active job takes precedence over a past health report.
 		case part.health == "Unhealthy" || part.health == "Missing":
 			needs++
-		case label == stackNotReported || report.Draft:
+		case label == stackNotReported:
 			incomplete = true
 		case state == "up":
 			if addon && strings.HasPrefix(part.health, stackNotReported) {
@@ -297,18 +373,21 @@ func readStackStatus(stack *client.ClusterStackListItem, clusterState string) st
 		view.applications = append(view.applications, read(part.StackPartReport, part.State, false, part.DeletePermanently))
 	}
 	switch {
-	case draft:
+	case draftOnly:
 		view.attention = "Not deployed"
-	case starting && !held:
-		view.attention = "Cluster starting"
-	case stopped && !held:
-		view.attention = "Cluster stopped"
+	case paused && needs == 0 && !incomplete:
+		view.attention = "Deletion paused"
+	case powerHold && !held:
+		view.attention = "Cluster " + clusterState
 	case incomplete && needs == 0:
 		view.attention = stackNotReported
 	case incomplete:
 		view.attention = fmt.Sprintf("At least %d", needs)
 	default:
 		view.attention = strconv.Itoa(needs)
+	}
+	if paused && (needs > 0 || incomplete) {
+		view.attention += " · Deletion paused"
 	}
 	return view
 }

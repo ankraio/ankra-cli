@@ -43,7 +43,7 @@ func printStackTable(stacks []client.ClusterStackListItem, clusterState string) 
 	// In the compact layout counts share one cell and wave follows state.
 	compact := width < 120
 	if compact {
-		t.AppendHeader(table.Row{"Name", "State", "Parts", "Last deploy", "Attention"})
+		t.AppendHeader(table.Row{"Name / Desc.", "State", "Parts", "Last deploy", "Attention"})
 		t.SetColumnConfigs([]table.ColumnConfig{
 			{Number: 1, WidthMax: max(8, width-65), WidthMaxEnforcer: wrapStackCell},
 			{Number: 2, WidthMax: 13, WidthMaxEnforcer: wrapStackCell},
@@ -53,16 +53,16 @@ func printStackTable(stacks []client.ClusterStackListItem, clusterState string) 
 		})
 	} else {
 		// Reserve 22 cells for "○ uninstalled (failed)". Shorten the
-		// application count heading before squeezing names below 18.
-		applications, fixedWidth := "Applications", 110
+		// application count heading before squeezing names below 17.
+		applications, fixedWidth := "Applications", 111
 		if width < 128 {
-			applications, fixedWidth = "Apps", 102
+			applications, fixedWidth = "Apps", 103
 		}
-		t.AppendHeader(table.Row{"Name / Description", "State", "Wave", "Manifests", "Addons", applications, "Last deploy", "Attention"})
+		t.AppendHeader(table.Row{"Name / Desc.", "State", "Wave", "Manifests", "Addons", applications, "Last deploy", "Attention"})
 		t.SetColumnConfigs([]table.ColumnConfig{
 			{Number: 1, WidthMax: width - fixedWidth, WidthMaxEnforcer: wrapStackCell},
 			{Number: 2, WidthMax: 22, WidthMaxEnforcer: wrapStackCell},
-			{Number: 3, WidthMax: 4},
+			{Number: 3, WidthMax: 5, WidthMaxEnforcer: wrapStackCell},
 			{Number: 7, WidthMax: 20, WidthMaxEnforcer: wrapStackCell},
 			{Number: 8, WidthMax: 12, WidthMaxEnforcer: wrapStackCell},
 		})
@@ -72,16 +72,25 @@ func printStackTable(stacks []client.ClusterStackListItem, clusterState string) 
 		status := readStackStatus(stack, clusterState)
 		name := stack.Name
 		if stack.Description != "" {
-			name += "\n" + stack.Description
+			name += "\n· " + stack.Description
 		}
-		state := stackListState(stack)
+		state := stackListState(stack, status)
 		deploy := strings.Replace(status.deploy, " · ", "\n", 1)
+		attention := strings.Replace(status.attention, " · ", "\n", 1)
 		wave := formatDeployWave(stack.DeployWave)
 		if compact {
+			if status.draft {
+				wave = "Draft wave " + wave
+			} else {
+				wave = "Wave " + wave
+			}
 			parts := fmt.Sprintf("Manifests: %d\nAddons: %d\nApps: %d", len(stack.Manifests), len(stack.Addons), len(stack.Applications))
-			t.AppendRow(table.Row{name, state + "\nWave " + wave, parts, deploy, status.attention})
+			t.AppendRow(table.Row{name, state + "\n" + wave, parts, deploy, attention})
 		} else {
-			t.AppendRow(table.Row{name, state, wave, len(stack.Manifests), len(stack.Addons), len(stack.Applications), deploy, status.attention})
+			if status.draft {
+				wave = "Draft\n" + wave
+			}
+			t.AppendRow(table.Row{name, state, wave, len(stack.Manifests), len(stack.Addons), len(stack.Applications), deploy, attention})
 		}
 	}
 	t.Render()
@@ -89,15 +98,18 @@ func printStackTable(stacks []client.ClusterStackListItem, clusterState string) 
 
 // An uninstalled stack's own state can still read up. Keep any other
 // state it reports beside the mark.
-func stackListState(stack *client.ClusterStackListItem) string {
+func stackListState(stack *client.ClusterStackListItem, status stackStatus) string {
+	if status.draft {
+		return status.state
+	}
 	state := stack.State
 	switch {
 	case stack.Uninstalled && (state == "" || strings.EqualFold(state, "up")):
 		return text.FgYellow.Sprint("○ uninstalled")
 	case stack.Uninstalled:
 		return text.FgYellow.Sprint("○ uninstalled (" + state + ")")
-	case strings.EqualFold(state, "up"):
-		return text.FgGreen.Sprint("✓ " + state)
+	case strings.EqualFold(state, "up"), state == "":
+		return status.state
 	case strings.EqualFold(state, "failed"):
 		return text.FgRed.Sprint("✗ " + state)
 	default:

@@ -435,6 +435,7 @@ func TestStackInstallationStateMismatchExitsNonZero(t *testing.T) {
 // state still reads up while its members are off the cluster, so the listing
 // must not show it as running, and the detail view says how to bring it back.
 func TestClusterStacksListSaysAStackIsUninstalled(t *testing.T) {
+	t.Setenv("COLUMNS", "120") // Keep the uninstalled mark and state on the same line.
 	resetTreeFlags(t, clusterStacksListCmd)
 	t.Cleanup(func() { resetTreeFlags(t, clusterStacksListCmd) })
 	writeSelectedClusterJSON(t)
@@ -467,8 +468,8 @@ func TestClusterStacksListSaysAStackIsUninstalled(t *testing.T) {
 	if !strings.Contains(webRow, "uninstalled") || strings.Contains(webRow, "✓") {
 		t.Errorf("the uninstalled stack's row = %q, want it marked uninstalled and not up:\n%s", webRow, table)
 	}
-	if !strings.Contains(dbRow, "✓ up") || strings.Contains(dbRow, "uninstalled") {
-		t.Errorf("the installed stack's row = %q, want it up as before:\n%s", dbRow, table)
+	if !strings.Contains(dbRow, "│ up ") || strings.Contains(dbRow, "✓") || strings.Contains(dbRow, "uninstalled") {
+		t.Errorf("the installed stack's row = %q, want the raw state without a health checkmark:\n%s", dbRow, table)
 	}
 
 	detail := captureStdout(t, func() {

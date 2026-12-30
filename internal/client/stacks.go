@@ -9,7 +9,7 @@ import (
 	neturl "net/url"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"ankra/internal/jsonyaml"
 )
 
 // StackReading keeps an observation from the stack listing verbatim. Missing
@@ -21,9 +21,7 @@ func (r StackReading) IsZero() bool { return len(r.RawMessage) == 0 }
 
 // YAML would otherwise print a RawMessage as a sequence of bytes.
 func (r StackReading) MarshalYAML() (any, error) {
-	var value any
-	err := yaml.Unmarshal(r.RawMessage, &value)
-	return value, err
+	return jsonyaml.Node(r.RawMessage)
 }
 
 // StackPartReport belongs only to the list response. Stack writes and draft

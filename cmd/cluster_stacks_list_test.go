@@ -25,7 +25,7 @@ const stackReadSample = `{
     "operation_id":"fc9af83c-e7fe-45af-92eb-85ee020df677","operation_status":"failed",
     "operation_name":"private-operation","operation_type":"user","operation_kind":null,
     "created_at":"2026-12-29T14:07:08.123456+02:00","updated_at":"2026-12-29T16:07:08Z",
-    "trigger":null,"trigger_cause":{"message":"private-trigger","details":{"future":true}},
+    "trigger":null,"trigger_cause":{"message":"private-trigger","details":{"future":true,"large":18446744073709551617,"ratio":1.50,"code":"0034"}},
     "progress":{"total_jobs":4,"completed_jobs":1,"failed_jobs":3,"running_jobs":0,"pending_jobs":0}
   },
   "manifests":[{"name":"base","state":"up","manifest_base64":null,
@@ -44,6 +44,15 @@ const stackReadSample = `{
 const legacyStackRead = `{"name":"legacy","state":"up","jobs":[{"status":"failed"}],
   "manifests":[{"name":"base","state":"up"}],"addons":[{"name":"cache","state":"up"}],
   "applications":[{"name":"site","state":"up"}]}`
+
+const openStackDraft = `{"name":"pending","lifecycle":"deployed_dirty","draft_id":"draft","state":"creating","deploy_wave":4,
+  "last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"success"},
+  "addons":[{"name":"cache","state":"creating","draft":true,"job":{"name":"update_addon_configuration","status":"success"},"health_unknown_reason":"draft"}],
+  "manifests":[{"name":"base","state":"creating","draft":true,"job":{"name":"delete_kubernetes_manifest","status":"success"}}],
+  "applications":[{"name":"web","state":"creating","draft":true,"job":{"name":"delete_kubernetes_application","status":"success","superseded":true}}]}`
+
+const newStackDraft = `{"name":"new","lifecycle":"draft_only","draft_id":"draft","is_draft_only":true,"state":"draft","deploy_wave":1,
+    "last_deploy":null,"addons":[{"name":"cache","draft":true,"state":"draft","job":null,"health_unknown_reason":"draft"}]}`
 
 // Exercise the real read and command tree. Each invocation gets just one
 // page, with no follow-up reads to fill in missing observations.
@@ -64,11 +73,16 @@ func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (
 	setMockClient(t, client.New("synthetic", server.URL))
 	resetTreeFlags(t, clusterStacksCmd.Commands()...)
 	t.Cleanup(func() { resetTreeFlags(t, clusterStacksCmd.Commands()...) })
-	var output string
+	var stdout, stderr bytes.Buffer
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(&stderr)
+	rootCmd.SetArgs(append([]string{"cluster", "stacks"}, args...))
 	var err error
-	human := captureStdout(t, func() {
-		output, err = executeCommand(append([]string{"cluster", "stacks"}, args...)...)
-	})
+	human := captureStdout(t, func() { err = rootCmd.Execute() })
+	output := stdout.String()
+	if err != nil && output+human != "" {
+		t.Errorf("%v wrote to stdout on error: %q", args, output+human)
+	}
 	if calls.Load() != 1 {
 		t.Errorf("%v sent %d requests, want one", args, calls.Load())
 	}
@@ -90,8 +104,8 @@ func TestStacksReadDetails(t *testing.T) {
 				t.Errorf("%s missing %q in\n%s", verb, want, out)
 			}
 		}
-		if strings.Contains(out, "private-") || strings.Contains(out, "fc9af83c") || strings.Contains(out, "16:07") {
-			t.Errorf("leaked internal details or used update time:\n%s", out)
+		if strings.Contains(out, "private-") || strings.Contains(out, "fc9af83c") || strings.Contains(out, "16:07") || strings.Contains(out, "✓") {
+			t.Errorf("unexpected glyph, internal details or update time:\n%s", out)
 		}
 		if verb == "get" && previous != out {
 			t.Errorf("get and list <name> disagree:\n%s\n%s", out, previous)
@@ -107,11 +121,16 @@ func TestStacksReadTable(t *testing.T) {
 	}{{"80", 80}, {"120", 120}} {
 		t.Run(width.columns, func(t *testing.T) {
 			t.Setenv("COLUMNS", width.columns)
-			out, err := stackReadCommand(t, http.StatusOK, stackReadSample+","+legacyStackRead+`,{"name":"uninstalled-optional-storage","state":"failed","description":"An optional component for development","uninstalled":true,"last_deploy":null}`, "list")
+			input := strings.Join([]string{stackReadSample, legacyStackRead, openStackDraft, newStackDraft,
+				`{"name":"bad","state":"failed"}`,
+				`{"name":"uninstalled-optional-storage","state":"failed","description":"An optional component for development","uninstalled":true,"last_deploy":null}`,
+			}, ",")
+			out, err := stackReadCommand(t, http.StatusOK, input, "list")
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"LAST DEPLOY", "ATTENTION", "2026-12-29", "12:07 UTC", "Failed", "Not reported", "shop", "legacy", "Checkout", "services", "✓ up"} {
+			for _, want := range []string{"LAST DEPLOY", "ATTENTION", "2026-12-29", "12:07 UTC", "Failed", "Not reported", "shop", "legacy",
+				"· Checkout", "services", "│ up ", "✗ failed", "○ uninstalled", "(failed)", "Open draft", "Draft only", "Not deployed"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %q in\n%s", want, out)
 				}
@@ -119,8 +138,14 @@ func TestStacksReadTable(t *testing.T) {
 			if !strings.Contains(out, "│ 3            │") || strings.Contains(out, "private-") {
 				t.Errorf("expected three affected parts and no private fields:\n%s", out)
 			}
-			if strings.Contains(out, "shop Checkout") {
-				t.Errorf("name was joined to description:\n%s", out)
+			if strings.Contains(out, "✓") || strings.Contains(out, "creating") || strings.Contains(out, "shop Checkout") {
+				t.Errorf("misleading state or description:\n%s", out)
+			}
+			if width.max == 80 && (!strings.Contains(out, "Draft wave 4") || !strings.Contains(out, "Wave 2")) {
+				t.Errorf("missing compact wave labels:\n%s", out)
+			}
+			if width.max == 120 && (!strings.Contains(out, "│ Draft ") || !strings.Contains(out, "○ uninstalled (failed)")) {
+				t.Errorf("missing draft wave label or uninstalled state:\n%s", out)
 			}
 			for line := range strings.SplitSeq(out, "\n") {
 				if got := text.StringWidthWithoutEscSequences(line); got > width.max {
@@ -143,6 +168,15 @@ func TestStacksReadStructured(t *testing.T) {
 				out, err := stackReadCommand(t, http.StatusOK, input, append(args, "-o", format)...)
 				if err != nil {
 					t.Fatal(err)
+				}
+				literals := []string{`"large": 18446744073709551617`, `"ratio": 1.50`, `"chart_name": "redis"`, `"deploy_wave": 2`}
+				if format == "yaml" {
+					literals = []string{"large: 18446744073709551617", "ratio: 1.50", "chartname: redis", "deploywave: 2"}
+				}
+				for _, want := range literals {
+					if !strings.Contains(out, want) {
+						t.Errorf("missing literal or legacy key %q in %s", want, out)
+					}
 				}
 				var got any
 				if format == "json" {
@@ -219,13 +253,14 @@ func TestStacksReadExitCodes(t *testing.T) {
 		t.Fatalf("empty list: %s (%v)", out, err)
 	}
 	// Execute wraps the validators before running the root command.
-	original := clusterStacksGetCmd.Args
-	t.Cleanup(func() { clusterStacksGetCmd.Args = original })
+	originalGet, originalList := clusterStacksGetCmd.Args, clusterStacksListCmd.Args
+	t.Cleanup(func() { clusterStacksGetCmd.Args, clusterStacksListCmd.Args = originalGet, originalList })
 	wrapArgsValidators(clusterStacksGetCmd)
-	for _, args := range [][]string{{}, {"one", "two"}} {
-		_, err := executeCommand(append([]string{"cluster", "stacks", "get"}, args...)...)
+	wrapArgsValidators(clusterStacksListCmd)
+	for _, args := range [][]string{{"get"}, {"get", "one", "two"}, {"list", "one", "two"}} {
+		_, err := executeCommand(append([]string{"cluster", "stacks"}, args...)...)
 		if exitCodeFor(err) != exitUsage {
-			t.Errorf("get %v: want usage error, got %v", args, err)
+			t.Errorf("%v: want usage error, got %v", args, err)
 		}
 	}
 }
@@ -314,8 +349,15 @@ func TestStacksReadAttention(t *testing.T) {
 		{"uninstalled", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"failed"}},
 		    {"state":"up","health":"Missing","job":{"status":"failed"}},{"state":"down","job":{"name":"uninstall_addon","status":"timeout"}}]}`, "1"},
 		{"being deleted", `{"delete_permanently":true,"manifests":[{"state":"stopping","delete_permanently":true,"job":{"name":"delete_kubernetes_manifest","status":"timeout"}}]}`, "1"},
-		{"stopping rollup", `{"state":"up","addons":[{"state":"stopping","job":{"status":"failed"}},
+		{"stopping rollup", `{"state":"up","addons":[{"state":"stopping","job":{"name":"kubernetes_update_addon","status":"failed"}},
 		    {"state":"stopping","job":{"name":"uninstall_addon","status":"timeout"}}]}`, "1"},
+		{"missing state", `{"state":"up","uninstalled":true,"addons":[{"job":{"name":"uninstall_addon","status":"failed"}}]}`, stackNotReported},
+		{"unknown removal state", `{"state":"up","uninstalled":true,"addons":[{"state":"future","job":{"name":"uninstall_addon","status":"timeout"}}]}`, stackNotReported},
+		{"missing identity", `{"state":"up","uninstalled":true,"addons":[{"state":"stopping","job":{"status":"failed"}}]}`, stackNotReported},
+		{"mixed evidence", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"timeout"}},
+		    {"state":"stopping","job":{"status":"failed"}}]}`, "At least 1"},
+		{"failed cleanup after uninstall", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"delete_addon_configuration","status":"failed"}}]}`, "0"},
+		{"superseded uninstall", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"failed","superseded":true}}]}`, "0"},
 		{"down", `{"state":"down","addons":[{"state":"down","job":{"status":"failed"},"health":"Missing"}]}`, "0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -339,7 +381,7 @@ func TestStacksReadWords(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"`+status+`"}}`), &stack); err != nil {
 			t.Fatal(err)
 		}
-		if got := lastStackDeploy(stack.LastDeploy, false); !strings.HasSuffix(got, want) {
+		if got := lastStackDeploy(stack.LastDeploy, ""); !strings.HasSuffix(got, want) {
 			t.Errorf("deploy %q = %s, want %s", status, got, want)
 		}
 	}
@@ -361,5 +403,172 @@ func TestStacksReadWords(t *testing.T) {
 		if got := stackHealth(report, "up", false); got != want {
 			t.Errorf("health %s = %s, want %s", value, got, want)
 		}
+	}
+}
+
+func TestStacksReadDrafts(t *testing.T) {
+	for _, verb := range []string{"list", "get"} {
+		out, err := stackReadCommand(t, http.StatusOK, openStackDraft, verb, "pending")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"State:        Open draft", "Draft wave:   4", "04:30 UTC · Completed",
+			"job: Completed", "job: Removal completed", "job: Removal completed (superseded)",
+			"health: Not reported (Open draft)", "Attention:    Not reported"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "creating") || strings.Contains(out, "✓") || strings.Count(out, "state: down") != 1 ||
+			strings.Count(out, "state: Not reported (Open draft)") != 2 {
+			t.Errorf("draft placeholders are not deployed state, only the completed removal confirms down:\n%s", out)
+		}
+		out, err = stackReadCommand(t, http.StatusOK, newStackDraft, verb, "new")
+		if err != nil || !strings.Contains(out, "State:        Draft only") || !strings.Contains(out, "Draft wave:   1") ||
+			!strings.Contains(out, "job: Not deployed") || !strings.Contains(out, "Attention:    Not deployed") {
+			t.Errorf("unexpected never-deployed draft: %v\n%s", err, out)
+		}
+	}
+}
+
+// The API selects the worst step of each part's newest deploy. After an
+// uninstall succeeds this can be the remaining configuration cleanup.
+func TestStacksReadCleanup(t *testing.T) {
+	for _, test := range []struct{ status, want, attention string }{
+		{"running", "Removing configuration", "0"},
+		{"failed", "Configuration removal failed", "1"},
+		{"timeout", "Configuration removal timed out", "1"},
+		{"success", "Configuration removed", "0"},
+		{"blocked", "Configuration removal waiting", "0"},
+		{"cancelled", "Configuration removal cancelled", "0"},
+	} {
+		stack := `{"name":"shop","state":"up","addons":[{"name":"cache","state":"down",
+			"job":{"name":"delete_addon_configuration","status":"` + test.status + `"}}]}`
+		for _, verb := range []string{"get", "list"} {
+			out, err := stackReadCommand(t, http.StatusOK, stack, verb, "shop")
+			if err != nil || !strings.Contains(out, "job: "+test.want) || !strings.Contains(out, "Attention:    "+test.attention) {
+				t.Errorf("cleanup %s: %v\n%s", test.status, err, out)
+			}
+		}
+	}
+}
+
+func TestStacksReadDeletionPaused(t *testing.T) {
+	const deleting = `{"name":"shop","state":"stopping","delete_permanently":true,
+		"manifests":[{"name":"base","state":"stopping","delete_permanently":true,
+		"job":{"name":"delete_kubernetes_manifest","status":"failed"}}]}`
+	var stack client.ClusterStackListItem
+	if err := json.Unmarshal([]byte(deleting), &stack); err != nil {
+		t.Fatal(err)
+	}
+	for state, want := range map[string]string{
+		"": "1", "unknown": "1", "running": "1", "online": "1",
+		"offline": "Deletion paused", "stopped": "Deletion paused", "starting": "Deletion paused",
+	} {
+		if got := readStackStatus(&stack, state).attention; got != want {
+			t.Errorf("cluster %q: attention = %s, want %s", state, got, want)
+		}
+	}
+	writeSelectedClusterJSON(t)
+	mock := &stacksListMock{cluster: client.ClusterListItem{ID: testClusterID, Name: "demo", State: "offline"}, stacks: []client.ClusterStackListItem{stack}}
+	setMockClient(t, mock)
+	t.Cleanup(func() { resetTreeFlags(t, clusterStacksListCmd, clusterStacksGetCmd) })
+	for _, args := range [][]string{{"list"}, {"get", "shop"}, {"list", "shop"}} {
+		resetTreeFlags(t, clusterStacksListCmd, clusterStacksGetCmd)
+		out := runPortalLinkCommand(t, clusterStacksCmd, append([]string{"cluster", "stacks", "--cluster", "demo"}, args...)...)
+		t.Logf("%v\n%s", args, stripANSICodes(out))
+		if len(args) == 1 {
+			if !strings.Contains(out, "Deletion") || !strings.Contains(out, "paused") {
+				t.Errorf("missing pause in table:\n%s", out)
+			}
+		} else if !strings.Contains(out, "Attention:    Deletion paused") || !strings.Contains(out, "job: Removal failed") {
+			t.Errorf("missing pause or historical job:\n%s", out)
+		}
+	}
+}
+
+func TestStacksReadOfflineEvidence(t *testing.T) {
+	for _, test := range []struct{ name, cluster, stack, want string }{
+		{"inferred offline", "", `{"delete_permanently":true,"addons":[{"state":"stopping","delete_permanently":true,
+			"health_unknown_reason":"cluster_not_reporting","job":{"name":"uninstall_addon","status":"failed"}}]}`, "Deletion paused"},
+		{"unconfirmed", "", `{"delete_permanently":true,"addons":[{"state":"stopping","delete_permanently":true,
+			"health_unknown_reason":"cluster_not_reporting","job":{"name":"uninstall_addon","status":"failed"}},
+			{"state":"down","health_unknown_reason":"unavailable"}]}`, "1"},
+		{"mixed removals", "offline", `{"uninstalled":true,"addons":[{"state":"stopping","delete_permanently":true,
+			"job":{"name":"uninstall_addon","status":"failed"}},{"state":"stopping","job":{"name":"uninstall_addon","status":"timeout"}}]}`, "1 · Deletion paused"},
+		{"uninstall", "offline", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"failed"}}]}`, "1"},
+		{"normal job", "offline", `{"state":"up","addons":[{"state":"up","job":{"name":"kubernetes_update_addon","status":"failed"}}]}`, "1"},
+		{"stopped down", "stopped", `{"state":"down","addons":[{"state":"down","job":{"status":"failed"}}]}`, "Cluster stopped"},
+		{"stopped uninstall", "stopped", `{"uninstalled":true,"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"timeout"}}]}`, "1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var stack client.ClusterStackListItem
+			if err := json.Unmarshal([]byte(test.stack), &stack); err != nil {
+				t.Fatal(err)
+			}
+			if got := readStackStatus(&stack, test.cluster).attention; got != test.want {
+				t.Errorf("attention = %s, want %s", got, test.want)
+			}
+		})
+	}
+}
+
+func TestStacksReadEscapedPair(t *testing.T) {
+	const input = `{"name":"shop","last_deploy":{"trigger_cause":{"details":{"text":"\ud83d\ude80\ntrue"}}}}`
+	for _, format := range []string{"json", "yaml"} {
+		out, err := stackReadCommand(t, http.StatusOK, input, "get", "shop", "-o", format)
+		if err != nil {
+			t.Errorf("%s: %v", format, err)
+			continue
+		}
+		// Decode just the nested field. Other top-level properties have unrelated types.
+		var result struct {
+			Deploy map[string]map[string]map[string]string `json:"last_deploy" yaml:"last_deploy"`
+		}
+		if format == "json" {
+			err = json.Unmarshal([]byte(out), &result)
+		} else {
+			err = yaml.Unmarshal([]byte(out), &result)
+		}
+		if err != nil || result.Deploy["trigger_cause"]["details"]["text"] != "🚀\ntrue" {
+			t.Errorf("escaped text in %s: %v\n%s", format, err, out)
+		}
+	}
+}
+
+func TestStacksReadActivity(t *testing.T) {
+	for _, test := range []struct{ name, status, cluster, want string }{
+		{"uninstall_addon", "running", "online", "Removing"},
+		{"uninstall_addon", "running", "offline", "Removal last reported running"},
+		{"uninstall_addon", "pending", "stopped", "Removal not started"},
+		{"delete_kubernetes_manifest", "cancelling", "stopped", "Removal stopped reporting"},
+		{"delete_kubernetes_application", "blocked", "", "Removal waiting"},
+		{"delete_kubernetes_application", "cancelled", "online", "Removal cancelled"},
+		{"delete_addon_configuration", "running", "stopped", "Configuration removal stopped reporting"},
+		{"delete_addon_configuration", "cancelling", "offline", "Configuration removal last reported cancelling"},
+		{"update_addon_configuration", "running", "online", "Deploying"},
+		{"update_addon_configuration", "blocked", "online", "Waiting"},
+		{"update_addon_configuration", "cancelled", "online", "Cancelled"},
+		{"", "running", "", "In progress"},
+		{"", "future", "online", stackNotReported},
+	} {
+		job := stackJob{Name: test.name, Status: test.status}
+		if got := job.label(test.cluster); got != test.want {
+			t.Errorf("%s %s on %q: job = %q, want %q", job.Name, job.Status, test.cluster, got, test.want)
+		}
+	}
+}
+
+func TestStacksReadConflictingReports(t *testing.T) {
+	var stack client.ClusterStackListItem
+	if err := json.Unmarshal([]byte(`{"state":"stopping","delete_permanently":true,
+		"last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
+		"addons":[{"state":"stopping","delete_permanently":true,"health_unknown_reason":"cluster_not_reporting",
+			"job":{"name":"uninstall_addon","status":"running"}}]}`), &stack); err != nil {
+		t.Fatal(err)
+	}
+	status := readStackStatus(&stack, "online")
+	if status.addons[0].job != "Removal last reported running" || !strings.Contains(status.deploy, "Last reported in progress") {
+		t.Errorf("conflicting signals should qualify the last recorded activity: %+v", status)
 	}
 }

@@ -23,6 +23,10 @@ var clusterStacksListCmd = &cobra.Command{
 	Use:   "list [stack name]",
 	Short: "List stacks and their last deploy, or show one stack in detail",
 	Long: `Show when each stack's last deploy started (UTC) and how it ended.
+The last deploy is the newest deploy that touched the stack itself or any
+of its parts. A description-only change counts. An open draft shows its
+own wave and can hide deployed state.
+
 Attention counts each affected part once. Check for jobs that failed or
 timed out and for parts marked Unhealthy or Missing. An active job takes
 precedence over health. On a locked or uninstalled stack, check for failed
@@ -40,9 +44,13 @@ Pass a name for the same detail as 'ankra cluster stacks get <name>'.`,
 var clusterStacksGetCmd = &cobra.Command{
 	Use:   "get <name>",
 	Short: "Show a stack's last deploy and each part's job and health",
-	Long: `Read a stack from the cluster's stack listing. The last deploy covers
-the whole stack. A part's job comes from its own latest deploy. A superseded
-failure no longer counts against that part. Health is shown when reported.
+	Long: `Read a stack from the cluster's stack listing. The last deploy is the
+newest deploy that touched the stack itself or any of its parts, even a
+change to the description alone. Each part's job comes from its own latest
+deploy. A superseded failure no longer counts against that part.
+
+Health comes from stored reports. An open draft shows its own wave and can
+hide deployed state. The last recorded job still belongs to the deployed part.
 
 Use -o json or -o yaml for last_deploy, job, health, health_read_at and
 health_unknown_reason as the platform reported them.`,
@@ -68,6 +76,9 @@ func runClusterStacksList(cmd *cobra.Command, args []string) error {
 	var clusterState string
 	if clusterFlagOverride(cmd) != "" {
 		clusterState = strings.ToLower(cluster.State)
+		if strings.EqualFold(cluster.Kind, "sandbox") {
+			clusterState = "online"
+		}
 	}
 	if len(args) == 1 {
 		name := strings.TrimSpace(args[0])
@@ -103,13 +114,17 @@ func printStackDetails(cluster client.ClusterListItem, stack *client.ClusterStac
 	fmt.Println("Stack Details:")
 	fmt.Printf("  Name:         %s\n", stack.Name)
 	fmt.Printf("  Description:  %s\n", stack.Description)
-	fmt.Printf("  State:        %s\n", stack.State)
-	if stack.Uninstalled {
-		fmt.Printf("  Uninstalled:  yes, its members are off the cluster or being taken off; "+
-			"'ankra cluster stacks install %s --cluster %s' deploys it again\n",
+	fmt.Printf("  State:        %s\n", status.state)
+	if stack.Uninstalled && !status.draft {
+		fmt.Printf("  Uninstalled:  yes. Once removals finish and the cluster is online,\n"+
+			"                'ankra cluster stacks install %s --cluster %s' deploys it again\n",
 			stack.Name, stackInstallationClusterFlag(cluster))
 	}
-	fmt.Printf("  Deploy wave:  %s\n", formatDeployWave(stack.DeployWave))
+	if status.draft {
+		fmt.Printf("  Draft wave:   %s\n", formatDeployWave(stack.DeployWave))
+	} else {
+		fmt.Printf("  Deploy wave:  %s\n", formatDeployWave(stack.DeployWave))
+	}
 	fmt.Printf("  Last deploy:  %s\n", status.deploy)
 	fmt.Printf("  Attention:    %s\n", status.attention)
 	fmt.Printf("  Manifests:    %d\n", len(stack.Manifests))
@@ -122,32 +137,32 @@ func printStackDetails(cluster client.ClusterListItem, stack *client.ClusterStac
 	if len(stack.Manifests) > 0 {
 		fmt.Println("\n  Manifests:")
 		for i, manifest := range stack.Manifests {
-			fmt.Printf("    %s %s\n", stackMemberStateIcon(manifest.State), manifest.Name)
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.manifests[i].state), manifest.Name)
 			fmt.Printf("      ├─ kind: %s\n", extractKindFromBase64(manifest.ManifestBase64))
-			printStackPart(manifest.Namespace, manifest.State, status.manifests[i], manifest.Parents)
+			printStackPart(manifest.Namespace, status.manifests[i], manifest.Parents)
 		}
 	}
 	if len(stack.Addons) > 0 {
 		fmt.Println("  Addons:")
 		for i, addon := range stack.Addons {
-			fmt.Printf("    %s %s\n", stackMemberStateIcon(addon.State), addon.Name)
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.addons[i].state), addon.Name)
 			fmt.Printf("      ├─ chart: %s:%s\n", addon.ChartName, addon.ChartVersion)
-			printStackPart(addon.Namespace, addon.State, status.addons[i], addon.Parents)
+			printStackPart(addon.Namespace, status.addons[i], addon.Parents)
 		}
 	}
 	if len(stack.Applications) > 0 {
 		fmt.Println("  Applications:")
 		for i, application := range stack.Applications {
-			fmt.Printf("    %s %s\n", stackMemberStateIcon(application.State), application.Name)
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.applications[i].state), application.Name)
 			fmt.Printf("      ├─ application: %s\n", formatApplicationReference(application))
-			printStackPart(application.Namespace, application.State, status.applications[i], application.Parents)
+			printStackPart(application.Namespace, status.applications[i], application.Parents)
 		}
 	}
 }
 
-func printStackPart(namespace, state string, status stackPartStatus, parents []client.Parent) {
+func printStackPart(namespace string, status stackPartStatus, parents []client.Parent) {
 	fmt.Printf("      ├─ namespace: %s\n", valueOrDashString(namespace))
-	fmt.Printf("      ├─ state: %s\n", valueOrDashString(state))
+	fmt.Printf("      ├─ state: %s\n", valueOrDashString(status.state))
 	fmt.Printf("      ├─ job: %s\n", status.job)
 	fmt.Printf("      ├─ health: %s\n", status.health)
 	names := make([]string, 0, len(parents))
@@ -164,8 +179,6 @@ func printStackPart(namespace, state string, status stackPartStatus, parents []c
 // detail view, shared by manifests, addons and applications.
 func stackMemberStateIcon(state string) string {
 	switch strings.ToLower(state) {
-	case "up":
-		return "✓"
 	case "updating":
 		return "⟳"
 	case "failed":
