@@ -1294,6 +1294,8 @@ func TestPipelineSchedulesListTellsUnknownFromNone(t *testing.T) {
 		{"a server that answers schedules only", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true}]}`, doesNotSay, "│ -    "},
 		{"a reason this CLI does not know", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"no","runs_reason":"moon_phase"}],
 			"not_running":[],"definition":{"state":"read","spec_hash":"abc"}}`, "", "no: moon_phase"},
+		{"a no without a reason", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"no","runs_reason":null}],
+			"not_running":[],"definition":{"state":"read","spec_hash":"abc"}}`, "", "│ no   "},
 	} {
 		t.Run(testCase.name, func(subtest *testing.T) {
 			mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(subtest, testCase.body)}
