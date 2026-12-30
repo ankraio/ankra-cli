@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster agent ci set --step-scratch storage-class` keeps pipeline scratch off your CI nodes' disks.** An image build's layers, a scanner's database, a service's data and the temporary files of Ankra's own helpers go to a volume of the cluster's CI storage class, one per step pod, deleted with the pod. Use it when your CI nodes have small disks. `node`, the default, keeps them where they are today. The storage class must create network volumes and delete them with their claim; one that cannot is refused. `ankra cluster agent ci get` prints the setting, whether the cluster's agent supports it, and why steps would not run when the class cannot hold it.
+
 ### Fixed
 
 - **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
