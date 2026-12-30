@@ -127,7 +127,7 @@ func printServiceReviewPlan(out io.Writer, names *serviceNames, packageLabel str
 		}
 		printServiceReviewSource(out, plan.Source)
 		printServiceReviewBackups(out, plan.Backups, plan.BackupVault)
-		if len(plan.Consumers) == 0 && plan.Source != nil {
+		if len(plan.Consumers) == 0 {
 			_, _ = fmt.Fprintln(out, "  Consumers:      none ('ankra services connect' adds an application once the service runs)")
 		} else {
 			_, _ = fmt.Fprintln(out, "  Consumers:")
@@ -449,9 +449,10 @@ it to be at most 36 characters and not a system namespace (default, kube-*,
 ankra*, cert-manager, ...); the platform refuses any other name when the
 review is prepared, before anything is stored.
 
-Every setup needs at least one consumer (--consumer, from 'ankra services
-consumers bind'), except a service created from another one with --from. The
-region and data boundary default to the cluster's placement policy. Parameters
+In customer mode (the default), leave out --consumer to start without an
+application. Use 'ankra services connect' to add one later. Existing mode
+needs at least one --consumer from 'ankra services consumers bind'.
+The region and data boundary default to the cluster's placement policy. Parameters
 (--param) default to the package's defaults; 'ankra services packages get
 <package>' lists them with their bounds.
 
@@ -485,7 +486,8 @@ The review names the vault before anything is set up.
 
 Confirming starts the deployment; it is not proof that the service is ready.
 Follow it with 'ankra services get <name>'.`,
-		Example: `  ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f
+		Example: `  ankra services setup orders-db --package postgresql --cluster prod
+  ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f
   ankra services setup orders-db --package postgresql@1.11.0 --consumer <id> --param storage_gib=20 --param instances=3
   ankra services setup orders-db --package postgresql --consumer <id> --review-only
   ankra services setup orders-db --package postgresql --consumer <id> --yes -o json
@@ -533,12 +535,20 @@ func runServicesSetup(command *cobra.Command, arguments []string) error {
 	consumerIDs, _ := command.Flags().GetStringSlice("consumer")
 	consumers := make([]string, 0, len(consumerIDs))
 	for _, consumerID := range consumerIDs {
-		if consumerID = strings.TrimSpace(consumerID); consumerID != "" {
-			consumers = append(consumers, consumerID)
+		consumerID = strings.TrimSpace(consumerID)
+		if consumerID == "" {
+			return withExitCode(exitUsage, errors.New("--consumer needs a binding id"))
 		}
+		consumers = append(consumers, consumerID)
+	}
+	if command.Flags().Changed("consumer") && len(consumers) == 0 {
+		return withExitCode(exitUsage, errors.New("--consumer needs a binding id"))
 	}
 	sourceReference, _ := command.Flags().GetString("from")
 	sourceReference = strings.TrimSpace(sourceReference)
+	if command.Flags().Changed("from") && sourceReference == "" {
+		return withExitCode(exitUsage, errors.New("--from needs a service name or id"))
+	}
 	momentText, _ := command.Flags().GetString("at")
 	sourceMoment, momentError := parseServiceSourceMoment(strings.TrimSpace(momentText), sourceReference != "")
 	if momentError != nil {
@@ -551,8 +561,8 @@ func runServicesSetup(command *cobra.Command, arguments []string) error {
 	case sourceReference != "" && mode != "customer":
 		return withExitCode(exitUsage, errors.New("--from needs --mode customer: only a service that runs on your cluster can be "+
 			"created from another service's backups"))
-	case sourceReference == "" && len(consumers) == 0:
-		return withExitCode(exitUsage, errors.New("at least one --consumer is required: bind the application namespace that will use "+
+	case mode == "existing" && len(consumers) == 0:
+		return withExitCode(exitUsage, errors.New("at least one --consumer is required in existing mode: bind the application namespace that will use "+
 			"the service with 'ankra services consumers bind' and pass the id it prints"))
 	}
 	parameterEntries, _ := command.Flags().GetStringArray("param")
@@ -698,7 +708,7 @@ func runServicesSetup(command *cobra.Command, arguments []string) error {
 	if rendered, renderError := renderStructured(command, confirmed); rendered || renderError != nil {
 		return renderError
 	}
-	printServiceSetupReceipt(command.OutOrStdout(), serviceName, clusterName, *confirmed, source == nil)
+	printServiceSetupReceipt(command.OutOrStdout(), serviceName, clusterName, *confirmed, len(consumers) > 0)
 	return nil
 }
 
@@ -720,9 +730,6 @@ func serviceReviewConfirmError(confirmError error, serviceName string) error {
 }
 
 // printServiceSetupReceipt says the setup was confirmed and how to follow it.
-// hasApplications is false for a service created from another service's
-// backups, which starts with none: the receipt then names the command that
-// connects one where it would otherwise describe the delivery.
 func printServiceSetupReceipt(out io.Writer, serviceName string, clusterName string, confirmed client.ServiceReview, hasApplications bool) {
 	_, _ = fmt.Fprintf(out, "\nService %q is being set up on cluster %s.\n", serviceName, clusterName)
 	if confirmed.ExecutionID != nil {
