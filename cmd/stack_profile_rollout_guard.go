@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,9 +22,13 @@ import (
 // those members, the fleet loop kept going after a failure, and a multi-
 // cluster write started without a question. Now:
 //
-//   - --dry-run lists, per target, the members the version would remove,
-//     read from the live stack (nothing is written; a target whose members
-//     cannot be read says so instead of reporting nothing).
+//   - --dry-run lists, per target, the members the version would remove
+//     (nothing is written; a target whose removals cannot be read says so
+//     instead of reporting nothing, and fails the command). The in-place
+//     lane asks the platform,
+//     which knows the names a launch gave a stack's members and the members
+//     an update carries over; --via-apply matches members by name, so there
+//     the names are compared.
 //   - a write to more than one stack asks first (--yes skips the question).
 //   - the loop stops at the first target that fails; --continue-on-error
 //     keeps going.
@@ -123,12 +128,64 @@ func (members stackMemberNames) keys() map[string]bool {
 	return keys
 }
 
-// rolloutRemovalPlan is what one target would lose: Removes when the live
-// stack could be read, ReadError when it could not. A plan that could not be
-// read is unknown, never "nothing".
+// rolloutRemovalPlan is what one target would lose: Removes when it could be
+// read, ReadError when it could not. A plan that could not be read is
+// unknown, never "nothing". Unconfirmed is the part of Removes the write is
+// refused over until each is named with --confirm-removal, and Notes is what
+// the platform says about the update besides.
 type rolloutRemovalPlan struct {
-	Removes   []string
-	ReadError error
+	Removes     []string
+	Unconfirmed []string
+	Notes       []string
+	ReadError   error
+}
+
+// previewRolloutRemovals asks the platform, for every target, what the
+// in-place update would remove, with the inputs and confirmations the update
+// itself would send. It writes nothing. A platform that does not mark its
+// answer as a preview carried the update out instead, so the run stops there
+// and no other target is asked about.
+func previewRolloutRemovals(requestContext context.Context, profileID string, version int, targets []rolloutTarget, bindings []client.ParameterBinding, confirmed rolloutConfirmations) ([]rolloutRemovalPlan, error) {
+	plans := make([]rolloutRemovalPlan, len(targets))
+	for index, target := range targets {
+		request := inPlaceUpgradeRequest(profileID, version, target, bindings, confirmed)
+		request.DryRun = true
+		preview, previewError := previewInPlaceUpgrade(requestContext, target.ClusterID, request)
+		if previewError != nil {
+			plans[index].ReadError = fmt.Errorf("previewing the update on %s: %w", target.ClusterName, previewError)
+			continue
+		}
+		if !preview.DryRun {
+			return nil, fmt.Errorf("this platform does not know the preview of an in-place update and treated the request for stack '%s' on %s as the update itself: it answered with %s. No other stack was asked about. Check that stack before you do anything else, and use --via-apply on this platform",
+				target.StackName, target.ClusterName, describeUnmarkedPreview(preview))
+		}
+		plans[index].Notes = preview.Warnings
+		for _, removal := range preview.MemberRemovals {
+			member := removal.Kind + "/" + removal.Name
+			plans[index].Removes = append(plans[index].Removes, member)
+			if !removal.DeployedByProfile && !removal.Confirmed {
+				plans[index].Unconfirmed = append(plans[index].Unconfirmed, member)
+			}
+		}
+		sort.Strings(plans[index].Removes)
+		sort.Strings(plans[index].Unconfirmed)
+	}
+	return plans, nil
+}
+
+// describeUnmarkedPreview names what a platform that does not know previews
+// made of one: the stack it deployed, or the draft it created.
+func describeUnmarkedPreview(answer *client.InstantiateStackProfileResult) string {
+	if answer.Deployed || answer.DraftID == "" {
+		return fmt.Sprintf("stack '%s'", answer.StackName)
+	}
+	return fmt.Sprintf("draft '%s' (%s)", answer.StackName, answer.DraftID)
+}
+
+func previewInPlaceUpgrade(requestContext context.Context, clusterID string, request client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error) {
+	previewContext, cancelPreview := context.WithTimeout(requestContext, instantiateProfileTimeout)
+	defer cancelPreview()
+	return apiClient.InstantiateStackProfile(previewContext, clusterID, request)
 }
 
 // versionMemberKeys reads the members the rolled-out version lists.
@@ -175,9 +232,10 @@ func liveStackMemberKeys(documents []client.ClusterStackDocument, stackName stri
 	return members.keys(), nil
 }
 
-// planRolloutRemovals reads, for every target, the members the version would
-// remove from it. It writes nothing.
-func planRolloutRemovals(requestContext context.Context, profileID string, version int, targets []rolloutTarget) []rolloutRemovalPlan {
+// planRolloutRemovals compares, for every target, the names of the live
+// stack's members with the version's: what the cluster apply lane, which
+// knows members by name only, would remove. It writes nothing.
+func planRolloutRemovals(requestContext context.Context, profileID string, version int, targets []rolloutTarget, confirmed rolloutConfirmations) []rolloutRemovalPlan {
 	plans := make([]rolloutRemovalPlan, len(targets))
 	versionKeys, versionError := versionMemberKeys(requestContext, profileID, version)
 	if versionError != nil {
@@ -216,6 +274,7 @@ func planRolloutRemovals(requestContext context.Context, profileID string, versi
 		}
 		sort.Strings(removes)
 		plans[index].Removes = removes
+		plans[index].Unconfirmed = unconfirmedRemovals(removes, confirmed.forTarget(target))
 	}
 	return plans
 }
@@ -228,20 +287,22 @@ func describeRemovalPlan(plan rolloutRemovalPlan) string {
 	case len(plan.Removes) == 0:
 		return "nothing"
 	default:
-		return strings.Join(plan.Removes, ", ")
+		described := make([]string, 0, len(plan.Removes))
+		for _, member := range plan.Removes {
+			if slices.Contains(plan.Unconfirmed, member) {
+				member += " (needs --confirm-removal)"
+			}
+			described = append(described, member)
+		}
+		return strings.Join(described, ", ")
 	}
 }
 
-// unconfirmedRemovals lists the removals of a plan the confirmations do not
-// name.
-func unconfirmedRemovals(plan rolloutRemovalPlan, confirmed []string) []string {
-	confirmedKeys := map[string]bool{}
-	for _, key := range confirmed {
-		confirmedKeys[key] = true
-	}
+// unconfirmedRemovals lists the removals the confirmations do not name.
+func unconfirmedRemovals(removes []string, confirmed []string) []string {
 	unconfirmed := []string{}
-	for _, key := range plan.Removes {
-		if !confirmedKeys[key] {
+	for _, key := range removes {
+		if !slices.Contains(confirmed, key) {
 			unconfirmed = append(unconfirmed, key)
 		}
 	}
@@ -258,12 +319,18 @@ func confirmRolloutRemovalFlags(clusterName string, members []string) string {
 	return strings.Join(flags, " ")
 }
 
+// asksBeforeRollout reports whether the rollout asks a question first: it
+// writes to more than one stack and --yes was not given.
+func asksBeforeRollout(targets []rolloutTarget, yes bool) bool {
+	return len(targets) > 1 && !yes
+}
+
 // confirmMultiTargetRollout asks before a rollout writes to more than one
 // stack. A single target is the operator's direct instruction and is not
 // asked about; --yes skips the question, and a declined or unanswerable
 // prompt (no terminal) cancels with exit code 4.
 func confirmMultiTargetRollout(cmd *cobra.Command, profileName string, version int, targets []rolloutTarget, plans []rolloutRemovalPlan, yes bool) error {
-	if len(targets) <= 1 || yes {
+	if !asksBeforeRollout(targets, yes) {
 		return nil
 	}
 	clusters := map[string]bool{}
@@ -281,10 +348,10 @@ func confirmMultiTargetRollout(cmd *cobra.Command, profileName string, version i
 	message := fmt.Sprintf("\nRoll '%s' v%d out to %d %s on %d %s?", profileName, version,
 		len(targets), pluralise(len(targets), "stack", "stacks"), len(clusters), pluralise(len(clusters), "cluster", "clusters"))
 	if removing > 0 {
-		message += fmt.Sprintf(" %d of them would lose members the version does not list (see --dry-run).", removing)
+		message += fmt.Sprintf(" %d of them would lose members (see --dry-run).", removing)
 	}
 	if unknown > 0 {
-		message += fmt.Sprintf(" The members of %d could not be read.", unknown)
+		message += fmt.Sprintf(" What %d would lose could not be read (see --dry-run).", unknown)
 	}
 	message += " The rollout stops at the first stack that fails. [y/N] "
 	return confirmPrompt(cmd.InOrStdin(), cmd.ErrOrStderr(), message, yes)

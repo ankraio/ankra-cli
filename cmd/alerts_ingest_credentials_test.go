@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +22,11 @@ type alertIngestCredentialsMock struct {
 	createRequest *client.CreateAlertIngestCredentialRequest
 	createError   error
 	deleteCalls   []string
+
+	rotateCalls        []string
+	rotateOverlapHours *int
+	rotatedToken       string
+	rotateError        error
 }
 
 const (
@@ -372,5 +379,128 @@ func TestCreateAlertIngestCredentialRequestOmitsAnAbsentPin(t *testing.T) {
 	encoded, marshalError := json.Marshal(client.CreateAlertIngestCredentialRequest{Name: "monitor", Scope: "platform"})
 	if marshalError != nil || string(encoded) != `{"name":"monitor","scope":"platform"}` {
 		t.Fatalf("%s %v", encoded, marshalError)
+	}
+}
+
+func (mock *alertIngestCredentialsMock) RotateAlertIngestCredential(credentialID string,
+	overlapHours *int) (*client.RotatedAlertIngestCredential, error) {
+	mock.rotateCalls = append(mock.rotateCalls, credentialID)
+	mock.rotateOverlapHours = overlapHours
+	if mock.rotateError != nil {
+		return nil, mock.rotateError
+	}
+	return &client.RotatedAlertIngestCredential{
+		Item:               client.AlertIngestCredential{ID: credentialID, Name: "hel1-alertmanager", Scope: "mixed", Enabled: true},
+		Token:              mock.rotatedToken,
+		WebhookPath:        "/webhooks/alerts/" + credentialID,
+		OldTokenValidUntil: "2026-12-30T19:00:00Z",
+	}, nil
+}
+
+func TestAlertsIngestCredentialsRotatePrintsTheTokenOnceAndWhenTheOldOneStops(t *testing.T) {
+	t.Setenv("ANKRA_BASE_URL", "https://test.ankra.app")
+	mock := &alertIngestCredentialsMock{rotatedToken: sampleIngestCredentialToken}
+	stdout, _, runError := runAlertsCommand(t, mock, "", "alerts", "ingest-credentials", "rotate", sampleIngestCredentialID)
+	if runError != nil {
+		t.Fatalf("rotate failed: %v", runError)
+	}
+	if len(mock.rotateCalls) != 1 || mock.rotateCalls[0] != sampleIngestCredentialID || mock.rotateOverlapHours != nil {
+		t.Fatalf("rotate calls = %v overlap = %v, want one with the platform's default", mock.rotateCalls, mock.rotateOverlapHours)
+	}
+	for _, fragment := range []string{"hel1-alertmanager", "2026-12-30 19:00 UTC",
+		"https://test.ankra.app/webhooks/alerts/" + sampleIngestCredentialID + " (unchanged)"} {
+		if !strings.Contains(stdout, fragment) {
+			t.Errorf("expected the output to contain %q, got:\n%s", fragment, stdout)
+		}
+	}
+	if strings.Count(stdout, sampleIngestCredentialToken) != 1 {
+		t.Errorf("the token must be printed exactly once, got:\n%s", stdout)
+	}
+}
+
+func TestAlertsIngestCredentialsRotateTokenFileKeepsTheTokenOffTheOutput(t *testing.T) {
+	tokenFilePath := filepath.Join(t.TempDir(), "new-ingest-token")
+	mock := &alertIngestCredentialsMock{rotatedToken: sampleIngestCredentialToken}
+	stdout, stderr, runError := runAlertsCommand(t, mock, "", "alerts", "ingest-credentials", "rotate", sampleIngestCredentialID,
+		"--overlap-hours", "0", "--token-file", tokenFilePath, "-o", "json")
+	if runError != nil {
+		t.Fatalf("rotate --token-file failed: %v", runError)
+	}
+	if mock.rotateOverlapHours == nil || *mock.rotateOverlapHours != 0 {
+		t.Fatalf("overlap = %v, want 0 sent as given", mock.rotateOverlapHours)
+	}
+	if strings.Contains(stdout+stderr, sampleIngestCredentialToken) {
+		t.Fatalf("the token leaked into the output:\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+	var decoded map[string]any
+	if decodeError := json.Unmarshal([]byte(stdout), &decoded); decodeError != nil {
+		t.Fatalf("stdout is not JSON: %v\n%s", decodeError, stdout)
+	}
+	if _, hasToken := decoded["token"]; hasToken || decoded["token_file"] != tokenFilePath ||
+		decoded["old_token_valid_until"] != "2026-12-30T19:00:00Z" {
+		t.Fatalf("decoded = %v", decoded)
+	}
+	contents, readError := os.ReadFile(tokenFilePath)
+	if readError != nil || string(contents) != sampleIngestCredentialToken {
+		t.Fatalf("token file does not hold exactly the token: %d bytes, %v", len(contents), readError)
+	}
+	if information, statError := os.Stat(tokenFilePath); statError != nil ||
+		(runtime.GOOS != "windows" && information.Mode().Perm() != 0o600) {
+		t.Fatalf("token file: %v %v, want mode 0600", information, statError)
+	}
+}
+
+func TestAlertsIngestCredentialsRotateValidatesBeforeRotating(t *testing.T) {
+	existingPath := filepath.Join(t.TempDir(), "ingest-token")
+	if writeError := os.WriteFile(existingPath, []byte("previous secret"), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	for name, flags := range map[string][]string{
+		"negative overlap":    {"--overlap-hours", "-1"},
+		"overlap too long":    {"--overlap-hours", "169"},
+		"existing token file": {"--token-file", existingPath},
+	} {
+		mock := &alertIngestCredentialsMock{rotatedToken: sampleIngestCredentialToken}
+		_, _, runError := runAlertsCommand(t, mock, "",
+			append([]string{"alerts", "ingest-credentials", "rotate", sampleIngestCredentialID}, flags...)...)
+		if runError == nil || exitCodeFor(runError) != exitUsage {
+			t.Errorf("%s: error = %v, want a usage error", name, runError)
+		}
+		if len(mock.rotateCalls) != 0 {
+			t.Errorf("%s: a refused command must not rotate the token", name)
+		}
+	}
+	if contents, _ := os.ReadFile(existingPath); string(contents) != "previous secret" {
+		t.Fatalf("the existing file was overwritten: %q", contents)
+	}
+}
+
+func TestAlertsIngestCredentialsRotateLeavesNoTokenFileWhenThereIsNoToken(t *testing.T) {
+	for name, attempt := range map[string]struct {
+		mock *alertIngestCredentialsMock
+		want string
+	}{
+		"the answer is lost": {&alertIngestCredentialsMock{rotateError: fmt.Errorf("request failed: %w",
+			&url.Error{Op: "Post", URL: "https://test.ankra.app", Err: errors.New("connection reset")})}, "may have been replaced"},
+		"the API refuses":         {&alertIngestCredentialsMock{rotateError: errors.New("Ingest credential not found")}, "Ingest credential not found"},
+		"an answer with no token": {&alertIngestCredentialsMock{}, "2026-12-30 19:00 UTC"},
+	} {
+		tokenFilePath := filepath.Join(t.TempDir(), "new-ingest-token")
+		_, _, runError := runAlertsCommand(t, attempt.mock, "", "alerts", "ingest-credentials", "rotate",
+			sampleIngestCredentialID, "--token-file", tokenFilePath)
+		if runError == nil || !strings.Contains(runError.Error(), attempt.want) {
+			t.Fatalf("%s: error = %v, want it to say %q", name, runError, attempt.want)
+		}
+		if _, statError := os.Stat(tokenFilePath); !os.IsNotExist(statError) {
+			t.Fatalf("%s: the token file was left behind: %v", name, statError)
+		}
+	}
+}
+
+func TestAlertsIngestCredentialsRotateWithNoOverlapSaysTheOldTokenIsAlreadyRefused(t *testing.T) {
+	_, _, runError := runAlertsCommand(t, &alertIngestCredentialsMock{}, "", "alerts", "ingest-credentials", "rotate",
+		sampleIngestCredentialID, "--overlap-hours", "0")
+	if runError == nil || !strings.Contains(runError.Error(), "already refused") || strings.Contains(runError.Error(), "accepted until") {
+		t.Fatalf("error = %v, want it to say the old token no longer works", runError)
 	}
 }
