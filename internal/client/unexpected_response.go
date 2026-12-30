@@ -27,6 +27,10 @@ type UnexpectedResponseError struct {
 	// beside its detail: the limit in the way and the remedy, which the CLI
 	// words as a command. nil when the body had none.
 	Refusal *Refusal
+	// OperationID is the backend's JSON `operation_id` when the response
+	// carried one: the operation a write started although its push to Git did
+	// not go through (UnpushedWriteFrom).
+	OperationID string
 	// body is the raw body of a 409 answer without a detail, kept because
 	// ResolveCloudWasteBatch's 409 is itself the document to show. Other
 	// statuses never keep it, and it is never part of Error(): bodies can
