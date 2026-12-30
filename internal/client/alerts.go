@@ -598,6 +598,16 @@ type CreatedAlertIngestCredential struct {
 	WebhookPath string                `json:"webhook_path" yaml:"webhook_path"`
 }
 
+// RotatedAlertIngestCredential is the rotate response: the same credential
+// with a new token (returned here and never again), the path its notifier
+// already posts to, and when the replaced token stops being accepted.
+type RotatedAlertIngestCredential struct {
+	Item               AlertIngestCredential `json:"item" yaml:"item"`
+	Token              string                `json:"token" yaml:"token"`
+	WebhookPath        string                `json:"webhook_path" yaml:"webhook_path"`
+	OldTokenValidUntil string                `json:"old_token_valid_until" yaml:"old_token_valid_until"`
+}
+
 // DeleteAlertIngestCredentialResult is the delete response body.
 type DeleteAlertIngestCredentialResult struct {
 	Success bool   `json:"success" yaml:"success"`
@@ -611,6 +621,22 @@ func (c *Client) CreateAlertIngestCredential(request CreateAlertIngestCredential
 		return nil, createError
 	}
 	return &created, nil
+}
+
+// RotateAlertIngestCredential replaces a credential's token and returns the
+// new one once. overlapHours is how long the replaced token keeps being
+// accepted; nil leaves the platform default.
+func (c *Client) RotateAlertIngestCredential(credentialID string, overlapHours *int) (*RotatedAlertIngestCredential, error) {
+	var payload any
+	if overlapHours != nil {
+		payload = rotateTokenRequest{OverlapHours: *overlapHours}
+	}
+	var rotated RotatedAlertIngestCredential
+	if rotateError := c.sendJSON(http.MethodPost, c.BaseURL+alertIngestCredentialsBasePath+"/"+neturl.PathEscape(credentialID)+"/rotate",
+		payload, &rotated); rotateError != nil {
+		return nil, rotateError
+	}
+	return &rotated, nil
 }
 
 // DeleteAlertIngestCredential revokes a credential: its notifier's

@@ -86,6 +86,7 @@
     "ankra alerts ingest-credentials delete",
     "ankra alerts ingest-credentials list",
     "ankra alerts ingest-credentials rebind",
+    "ankra alerts ingest-credentials rotate",
     "ankra alerts routes create",
     "ankra alerts routes delete",
     "ankra alerts routes list",
