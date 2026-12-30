@@ -13,6 +13,7 @@
 
 - **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
 - **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
+- **`ankra services get` no longer points at a login a NATS server refuses.** A service set up on NATS package 1.4.0 has no shared user: each connected application has a login of its own. The output now says so instead of naming the shared Secret and the command to read it.
 - **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
 
 ## v0.125.1 - 2026-12-28
