@@ -20,10 +20,10 @@ import (
 const scaleDownAnswer = `{
   "cluster_id": "0b7c4d0e-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
   "evaluated_at": "2026-12-28T19:03:00Z",
-  "autoscaler": {"state": "running", "namespace": "ankra", "deployment": "cluster-autoscaler", "version": "1.37",
+  "autoscaler": {"state": "running", "namespace": "ankra", "deployment": "cluster-autoscaler", "version": "1.37.0",
     "rules_version": "1.36", "settings_source": "deployment", "settings": {"scale_down_utilization_threshold": 0.5},
     "defaulted_settings": ["scale-down-delay-after-delete"], "report": null, "last_scale_up_at": null},
-  "mirror": {"state": "fresh", "observed_at": "2026-12-28T19:02:30Z", "age_seconds": 30},
+  "cluster_copy": {"state": "fresh", "observed_at": "2026-12-28T19:02:30Z", "age_seconds": 30},
   "groups": [{"name": "workers", "source": "node_group_settings", "node_count": 3, "min_count": 2, "max_count": 6,
     "autoscaler_target_size": 3, "autoscaler_min_size": 2, "removable_count": 1, "scale_down_hold": null}],
   "nodes": [
@@ -82,7 +82,7 @@ func TestNodeGroupAutoscalingWhyPrintsEveryNodeAndWhatCannotBeKnown(t *testing.T
 		t.Fatalf("request = %+v", mock)
 	}
 	for _, want := range []string{
-		"Cluster '" + testClusterID + "': the Cluster Autoscaler runs (ankra/cluster-autoscaler, release 1.37, " +
+		"Cluster '" + testClusterID + "': the Cluster Autoscaler runs (ankra/cluster-autoscaler, release 1.37.0, " +
 			"judged with its own flags and release 1.36 rules)\n",
 		"Ankra's copy of the cluster: current (30s old)\n",
 		"workers-1 (workers): kept\n",
@@ -92,6 +92,71 @@ func TestNodeGroupAutoscalingWhyPrintsEveryNodeAndWhatCannotBeKnown(t *testing.T
 	} {
 		if !strings.Contains(output, want) {
 			t.Errorf("missing %q in:\n%s", want, output)
+		}
+	}
+	if count := strings.Count(output, "which allows no disruption now."); count != 1 {
+		t.Errorf("the reason is printed %d times in:\n%s", count, output)
+	}
+}
+
+func TestNodeGroupAutoscalingWhyDoesNotCallAnUnreadClusterEmpty(t *testing.T) {
+	unread := client.AutoscalerScaleDown{Groups: []client.ScaleDownGroup{{Name: "workers", MinCount: 1, MaxCount: 4}},
+		Limits: []client.ScaleDownNote{{Code: "cluster_copy_not_synced", Message: "Ankra has no copy of this cluster yet."}}}
+	unread.ClusterCopy.State = "not_synced"
+	partly := unread
+	partly.ClusterCopy.State = "stale"
+	notServed := client.AutoscalerScaleDown{Limits: []client.ScaleDownNote{{Code: "autoscaled_groups_unknown", Message: "Not known."}}}
+	notServed.ClusterCopy.State = "fresh"
+	zero := 0
+	empty := client.AutoscalerScaleDown{Groups: []client.ScaleDownGroup{{Name: "workers", NodeCount: &zero, RemovableCount: &zero}}}
+	empty.ClusterCopy.State = "fresh"
+	for _, testCase := range []struct {
+		name    string
+		answer  client.AutoscalerScaleDown
+		isEmpty bool
+	}{
+		{"never read", unread, false},
+		{"nodes never read", partly, false},
+		{"groups not known", notServed, false},
+		{"no node in the group", empty, true},
+	} {
+		var output strings.Builder
+		printAutoscalerScaleDown(&output, "prod", &testCase.answer)
+		if strings.Contains(output.String(), "No autoscaled node to explain.") != testCase.isEmpty {
+			t.Errorf("%s:\n%s", testCase.name, output.String())
+		}
+		if testCase.name == "never read" && (!strings.Contains(output.String(), "Ankra's copy of the cluster: not read yet\n") ||
+			strings.Contains(output.String(), " 0 ")) {
+			t.Errorf("%s:\n%s", testCase.name, output.String())
+		}
+	}
+}
+
+func TestNodeGroupAutoscalingWhySaysEachThingOnce(t *testing.T) {
+	reasons := []client.ScaleDownReason{{Message: "Pod a stays."}, {Message: "The group is at its minimum."}}
+	for _, testCase := range []struct {
+		name string
+		node client.ScaleDownNode
+		want string
+	}{
+		{"kept by two", client.ScaleDownNode{Name: "n", Group: "g", Verdict: "kept", Reasons: reasons,
+			Summary: "Kept: Pod a stays. 1 more reason keeps it too."},
+			"\nn (g): kept\n  - Pod a stays.\n  - The group is at its minimum.\n"},
+		{"kept, with what the autoscaler did", client.ScaleDownNode{Name: "n", Group: "g", Verdict: "kept",
+			Reasons: reasons, Summary: "Kept: Pod a stays. 1 more reason keeps it too. The autoscaler tainted it and has not removed it."},
+			"\nn (g): kept\n  The autoscaler tainted it and has not removed it.\n  - Pod a stays.\n  - The group is at its minimum.\n"},
+		{"unknown for a reason of its own", client.ScaleDownNode{Name: "n", Group: "g", Verdict: "unknown",
+			Summary:  "Ankra cannot judge this node: Its pods are not known.",
+			Unknowns: []client.ScaleDownNote{{Message: "Its pods are not known."}}},
+			"\nn (g): unknown\n  ? Its pods are not known.\n"},
+		{"unknown for the whole cluster", client.ScaleDownNode{Name: "n", Verdict: "unknown", Reasons: reasons[:1],
+			Summary: "Ankra cannot judge this node: The copy is out of date."},
+			"\nn: unknown\n  Ankra cannot judge this node: The copy is out of date.\n  - Pod a stays.\n"},
+	} {
+		var output strings.Builder
+		printScaleDownNode(&output, testCase.node)
+		if output.String() != testCase.want {
+			t.Errorf("%s:\n%q\nwant\n%q", testCase.name, output.String(), testCase.want)
 		}
 	}
 }
@@ -163,22 +228,29 @@ func TestNodeGroupAutoscalingWhyRefusesBadArgumentsBeforeSending(t *testing.T) {
 	}
 }
 
-func TestNodeGroupAutoscalingWhyDescribesEveryAutoscalerAndMirrorState(t *testing.T) {
+func TestNodeGroupAutoscalingWhyDescribesEveryAutoscalerAndCopyState(t *testing.T) {
 	for _, testCase := range []struct {
 		state, source, want string
 	}{
 		{"not_running", "deployment", "has no ready replica, so it removes no node"},
 		{"not_found", "upstream_defaults", "no Cluster Autoscaler runs on it"},
 		{"unknown", "upstream_defaults", "whether the Cluster Autoscaler runs is not known"},
-		{"running", "upstream_defaults", "judged with upstream's default flags and release 1.34 rules"},
+		{"running", "upstream_defaults", "judged with upstream's default flags and release 1.34.3 rules"},
 	} {
 		explanation := &client.AutoscalerScaleDown{}
 		explanation.Autoscaler.State = testCase.state
 		explanation.Autoscaler.SettingsSource = testCase.source
-		explanation.Autoscaler.RulesVersion = "1.34"
+		explanation.Autoscaler.Version = "1.34.3"
+		explanation.Autoscaler.RulesVersion = "1.34.3"
 		if got := describeScaleDownAutoscaler(explanation); !strings.Contains(got, testCase.want) {
 			t.Errorf("%s: %q", testCase.state, got)
 		}
+	}
+	unread := &client.AutoscalerScaleDown{}
+	unread.Autoscaler.State = "running"
+	if got := describeScaleDownAutoscaler(unread); !strings.Contains(got, "release not known") ||
+		!strings.Contains(got, "the rules every release shares") {
+		t.Errorf("an unreadable release: %q", got)
 	}
 	hour := int64(7200)
 	for _, testCase := range []struct {
@@ -188,12 +260,12 @@ func TestNodeGroupAutoscalingWhyDescribesEveryAutoscalerAndMirrorState(t *testin
 	}{
 		{"stale", &hour, "out of date (2h old)"},
 		{"reconcile_pending", nil, "not yet checked against a full listing"},
-		{"not_synced", nil, "has not read this cluster yet"},
+		{"not_synced", nil, "not read yet"},
 	} {
 		explanation := &client.AutoscalerScaleDown{}
-		explanation.Mirror.State = testCase.state
-		explanation.Mirror.AgeSeconds = testCase.age
-		if got := describeScaleDownMirror(explanation); !strings.Contains(got, testCase.want) {
+		explanation.ClusterCopy.State = testCase.state
+		explanation.ClusterCopy.AgeSeconds = testCase.age
+		if got := describeScaleDownCopy(explanation); !strings.Contains(got, testCase.want) {
 			t.Errorf("%s: %q", testCase.state, got)
 		}
 	}

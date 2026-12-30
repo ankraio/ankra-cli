@@ -25,11 +25,11 @@ type AutoscalerScaleDown struct {
 		SettingsSource string   `json:"settings_source"`
 		Defaulted      []string `json:"defaulted_settings"`
 	} `json:"autoscaler"`
-	Mirror struct {
+	ClusterCopy struct {
 		State      string  `json:"state"`
 		ObservedAt *string `json:"observed_at"`
 		AgeSeconds *int64  `json:"age_seconds"`
-	} `json:"mirror"`
+	} `json:"cluster_copy"`
 	Groups         []ScaleDownGroup `json:"groups"`
 	Nodes          []ScaleDownNode  `json:"nodes"`
 	NodesNotListed int              `json:"nodes_not_listed"`
@@ -37,17 +37,20 @@ type AutoscalerScaleDown struct {
 }
 
 // ScaleDownGroup is one autoscaled node group or managed node pool.
+// NodeCount and RemovableCount are nil when the platform has not read the
+// cluster's nodes yet, which is not a group without nodes.
 type ScaleDownGroup struct {
 	Name                 string `json:"name"`
-	NodeCount            int    `json:"node_count"`
+	NodeCount            *int   `json:"node_count"`
 	MinCount             int    `json:"min_count"`
 	MaxCount             int    `json:"max_count"`
 	AutoscalerTargetSize *int   `json:"autoscaler_target_size"`
 	AutoscalerMinSize    *int   `json:"autoscaler_min_size"`
-	RemovableCount       int    `json:"removable_count"`
+	RemovableCount       *int   `json:"removable_count"`
 }
 
-// ScaleDownNode is one autoscaled node and why it stays.
+// ScaleDownNode is one autoscaled node and why it stays. Group is empty for
+// a node asked for by name that the platform's copy does not hold.
 type ScaleDownNode struct {
 	Name             string            `json:"name"`
 	Group            string            `json:"group"`
