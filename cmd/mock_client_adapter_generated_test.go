@@ -9957,6 +9957,14 @@ func (m mockClientAdapter) RotateAPIToken(a0 string, a1 *int) (*client.RotateTok
 	}
 	return baseMock{}.RotateAPIToken(a0, a1)
 }
+func (m mockClientAdapter) RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error) {
+	if target, ok := m.target.(interface {
+		RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+	}); ok {
+		return target.RotateAlertIngestCredential(a0, a1)
+	}
+	return baseMock{}.RotateAlertIngestCredential(a0, a1)
+}
 func (m mockClientAdapter) RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -13001,6 +13009,9 @@ var _ interface {
 } = (*alertIngestCredentialsMock)(nil)
 var _ interface {
 	RebindAlertIngestCredential(a0 string, a1 client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
+} = (*alertIngestCredentialsMock)(nil)
+var _ interface {
+	RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
 } = (*alertIngestCredentialsMock)(nil)
 var _ interface {
 	CreateAlertmanagerSilence(a0 string, a1 client.CreateAlertmanagerSilenceRequest) (*client.AlertmanagerSilenceCreated, error)

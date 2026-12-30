@@ -6,6 +6,17 @@
 
 - **`ankra endpoint` checks a public URL from outside and finds where it breaks.** `ankra endpoint probe <url>` asks for one answer and shows the status, latency, headers, the start of the body and the certificate; `--method HEAD`, `--host-header`, `--follow-redirects` and `--timeout` (1s to 30s) change how it asks. `ankra endpoint trace <url>` walks the URL from DNS to the Pods behind it and names the first broken hop; `--cluster` and `--namespace` say where to look. An endpoint that is down and a broken path are answers and exit 0, so a script reads `reachable` or `verdict.outcome` from `-o json`. Private and internal addresses are refused with exit 2. Needs a platform that serves these checks; an older one is reported as such.
 
+## v0.127.0 - 2026-12-30
+
+### Added
+
+- **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
+
+### Fixed
+
+- **`ankra application demo config set` leaves preview access alone unless you give `--access`.** It used to send the access it had just read back to the platform, which counted as your choice of who can open the previews. Saved access does not change.
+- **`ankra application demo config set --env` keeps an entry secret when you give it a new value.** It used to save the entry as an ordinary one. Remove the entry first if you want it to be ordinary.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added
