@@ -83,6 +83,14 @@ who has never seen this stack — that is the whole point of publishing it.
 `--add` declares an input the draft does not have, which you need for a choice input that no
 manifest references (see below).
 
+If the stack serves an app on a public host, say where it answers. A Deploy on Ankra link to the
+profile then shows that address before Deploy and opens it afterwards. The host must be the one the
+stack's own Ingress serves; quote it, so the shell leaves the braces alone:
+
+```bash
+ankra stack-profiles drafts annotate <draft-id> --app-url 'https://shop.${{ ankra.cluster_domain }}'
+```
+
 ## 3. Group the choices that move together
 
 Where one decision drives several values, declare it once as an **option set**. A single "Model
