@@ -164,24 +164,24 @@ var stackHealthReasons = map[string]string{
 // A reason, even one this CLI does not know, withholds the reading. On
 // older platforms health could be a string or an object with a status,
 // without either the reason or the timestamp field.
-func stackHealth(report client.StackPartReport, state string, stopped bool) string {
+func stackHealth(report client.StackPartReport, state string, stopped bool) (label string, reported bool) {
 	if report.Draft {
-		return "Not reported (Open draft)"
+		return "Not reported (Open draft)", false
 	}
 	if reason := report.HealthUnknownReason; !reason.IsZero() && string(reason.RawMessage) != "null" {
 		var code string
 		if json.Unmarshal(reason.RawMessage, &code) == nil && stackHealthReasons[code] != "" {
-			return "Not reported (" + stackHealthReasons[code] + ")"
+			return "Not reported (" + stackHealthReasons[code] + ")", false
 		}
-		return stackNotReported
+		return stackNotReported, false
 	}
 	if stopped || state != "up" || report.Health.IsZero() {
-		return stackNotReported
+		return stackNotReported, false
 	}
 	if !report.HealthReadAt.IsZero() || !report.HealthUnknownReason.IsZero() {
 		var at time.Time
 		if json.Unmarshal(report.HealthReadAt.RawMessage, &at) != nil || at.IsZero() {
-			return stackNotReported
+			return stackNotReported, false
 		}
 	}
 	var health string
@@ -190,23 +190,23 @@ func stackHealth(report client.StackPartReport, state string, stopped bool) stri
 			Status string `json:"status"`
 		}
 		if json.Unmarshal(report.Health.RawMessage, &legacy) != nil {
-			return stackNotReported
+			return stackNotReported, false
 		}
 		health = legacy.Status
 	}
 	switch strings.ToLower(health) {
 	case "healthy":
-		return "Running"
+		return "Running", true
 	case "progressing":
-		return "Deploying"
+		return "Deploying", true
 	case "degraded":
-		return "Unhealthy"
+		return "Unhealthy", true
 	case "missing":
-		return "Missing"
+		return "Missing", true
 	case "suspended":
-		return "Paused"
+		return "Paused", true
 	}
-	return stackNotReported
+	return stackNotReported, false
 }
 
 func clusterOnline(state string) bool { return state == "online" || state == "running" }
@@ -300,10 +300,12 @@ func stackClusterState(page []client.ClusterStackListItem, lookup string) string
 				continue
 			}
 			if lookup == "offline" {
-				// An offline cluster withholds health. Keep a newer,
-				// timestamped problem without confirming current activity.
-				if !addon.HealthReadAt.IsZero() && stackHealthProblem(stackHealth(addon.StackPartReport, addon.State, false)) {
-					return "unknown"
+				// An offline cluster withholds all health. A newer report
+				// contradicts the lookup without proving jobs are still active.
+				if !addon.HealthReadAt.IsZero() {
+					if _, reported := stackHealth(addon.StackPartReport, addon.State, false); reported {
+						return "unknown"
+					}
 				}
 				continue
 			}
@@ -374,7 +376,8 @@ func readStackStatus(stack *client.ClusterStackListItem, clusterState string) st
 		if stack.Uninstalled && !view.draft && state == "up" {
 			view.partlyUninstalled = true
 		}
-		part := stackPartStatus{state: state, job: label, health: stackHealth(report, state, unavailable)}
+		health, reported := stackHealth(report, state, unavailable)
+		part := stackPartStatus{state: state, job: label, health: health}
 		failed := job.failed()
 		moving := !job.Superseded && (job.Status == "running" || job.Status == "pending" || job.Status == "blocked" || job.Status == "cancelling")
 		switch {
@@ -408,7 +411,7 @@ func readStackStatus(stack *client.ClusterStackListItem, clusterState string) st
 		case label == stackNotReported:
 			incomplete = true
 		case state == "up":
-			if addon && strings.HasPrefix(part.health, stackNotReported) {
+			if addon && !reported {
 				incomplete = true
 			}
 		case state == "down" || state == "creating" || state == "updating" || state == "stopping":

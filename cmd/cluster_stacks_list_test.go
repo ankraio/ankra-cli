@@ -467,7 +467,7 @@ func TestStacksReadWords(t *testing.T) {
 		if err := json.Unmarshal([]byte("{"+value+"}"), &report); err != nil {
 			t.Fatal(err)
 		}
-		if got := stackHealth(report, "up", false); got != want {
+		if got, _ := stackHealth(report, "up", false); got != want {
 			t.Errorf("health %s = %s, want %s", value, got, want)
 		}
 	}
