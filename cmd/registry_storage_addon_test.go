@@ -78,6 +78,7 @@ func (mock *registryStorageAddonMock) UpdateRegistryStorageAddon(_ context.Conte
 		return nil, client.NewUnexpectedResponseError(409, "Paid storage changed since you read it. Reload it and make your change again.")
 	}
 	mock.setBlocks(blocks)
+	mock.addon.PausedBlocks = 0
 	mock.bump()
 	storage := registryStorageFixture(int64Pointer(gib(20)), client.RegistryStorageUsageComplete)
 	storage.LimitBytes = mock.addon.EffectiveLimitBytes
@@ -181,6 +182,39 @@ func TestRegistryStorageBuyConfirmsWithThePrice(t *testing.T) {
 		t.Fatalf("buy --blocks 0 --yes: %v writes=%v", runError, mock.writes)
 	}
 	mustContain(t, stdout, "Paid registry storage removed. The limit is now 50 GiB per registry project.")
+}
+
+func TestRegistryStorageBuySaysWhatPrepaidCreditPays(t *testing.T) {
+	paidFrom := "credit"
+	mock := newRegistryStorageAddonMock(0)
+	mock.addon.PaidFrom = &paidFrom
+	_, stderr, runError := runRegistryCommandSplit(t, mock, "n\n", "storage", "buy", "--blocks", "2")
+	if exitCodeFor(runError) != exitCancelled || len(mock.writes) != 0 {
+		t.Fatalf("a declined buy must not write: %v writes=%v", runError, mock.writes)
+	}
+	mustContain(t, stderr, "EUR 0.00/month -> EUR 10.00/month (taken from the prepaid credit hour by hour)",
+		"If the credit runs out and none is added within 48 hours", "no images are deleted")
+	mustNotContain(t, stderr, "invoice")
+}
+
+func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
+	paidFrom := "credit"
+	mock := newRegistryStorageAddonMock(0)
+	mock.addon.PaidFrom = &paidFrom
+	mock.addon.PausedBlocks = 2
+	output, runError := runRegistryCommand(t, mock, "", "storage")
+	if runError != nil {
+		t.Fatalf("storage: %v", runError)
+	}
+	mustContain(t, output, "Add-on: 2 x 50 GiB is paused because the prepaid credit ran out.", "no images are deleted",
+		"ankra registry storage buy --blocks 0")
+	mustNotContain(t, output, "Add-on: none")
+
+	_, stderr, runError := runRegistryCommandSplit(t, mock, "", "storage", "buy", "--blocks", "0", "--yes")
+	if runError != nil || len(mock.writes) != 1 || mock.writes[0] != "0@a1" {
+		t.Fatalf("giving paused storage up must reach the platform: %v writes=%v", runError, mock.writes)
+	}
+	mustContain(t, stderr, "the 2 blocks paused because the credit ran out are given up")
 }
 
 func TestRegistryStorageBuyJSON(t *testing.T) {

@@ -71,9 +71,16 @@ type RegistryStorageAddon struct {
 	Currency                string  `json:"currency" yaml:"currency"`
 	MaxBlocks               int     `json:"max_blocks" yaml:"max_blocks"`
 	Blocks                  int     `json:"blocks" yaml:"blocks"`
-	BaseLimitBytes          int64   `json:"base_limit_bytes" yaml:"base_limit_bytes"`
-	EffectiveLimitBytes     int64   `json:"effective_limit_bytes" yaml:"effective_limit_bytes"`
-	MonthlyCents            int64   `json:"monthly_cents" yaml:"monthly_cents"`
+	// PausedBlocks are blocks that stopped counting because the prepaid
+	// credit paying for them ran out. They cost nothing and come back once
+	// there is credit. 0 on a platform from before prepaid storage.
+	PausedBlocks int `json:"paused_blocks,omitempty" yaml:"paused_blocks,omitempty"`
+	// PaidFrom is "invoice" or "credit", and nil when the platform does not
+	// say.
+	PaidFrom            *string `json:"paid_from,omitempty" yaml:"paid_from,omitempty"`
+	BaseLimitBytes      int64   `json:"base_limit_bytes" yaml:"base_limit_bytes"`
+	EffectiveLimitBytes int64   `json:"effective_limit_bytes" yaml:"effective_limit_bytes"`
+	MonthlyCents        int64   `json:"monthly_cents" yaml:"monthly_cents"`
 	// BillingReady is false, with BillingBlocker saying why in a sentence,
 	// when billing would refuse a purchase (an overdue invoice, no payment
 	// method or billing account).

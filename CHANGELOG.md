@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra registry storage buy` works for an organisation on prepaid credit.** The monthly price of the extra storage is taken from the credit hour by hour, and the confirmation says so. If the credit runs out and none is added within 48 hours, the extra storage is paused: image pushes above the included limit are refused and no images are deleted. `ankra registry storage` shows paused storage and how it comes back, and `ankra registry storage buy --blocks 0` gives it up.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added

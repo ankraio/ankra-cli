@@ -14,7 +14,8 @@ import (
 )
 
 // Paid registry storage: blocks of storage an organisation buys self-serve
-// on top of its base limit, billed monthly by the days each block is held.
+// on top of its base limit, paid for on the monthly invoice by the days each
+// block is held, or from the prepaid credit hour by hour.
 // Amounts above the self-serve maximum go through 'registry storage
 // request' instead.
 
@@ -67,6 +68,20 @@ func formatRegistryMoney(cents int64, currency string) string {
 	return fmt.Sprintf("%s %s%d.%02d", code, sign, cents/100, cents%100)
 }
 
+// registryStorageAddonPaidFromCredit reports that blocks are paid for from
+// the organisation's prepaid credit, hour by hour, instead of on an invoice.
+func registryStorageAddonPaidFromCredit(addon *client.RegistryStorageAddon) bool {
+	return addon.PaidFrom != nil && *addon.PaidFrom == "credit"
+}
+
+// registryStorageAddonPausedNote says what paused blocks mean and how they
+// come back.
+func registryStorageAddonPausedNote(addon *client.RegistryStorageAddon) string {
+	return fmt.Sprintf("%d x %d GiB is paused because the prepaid credit ran out. It costs nothing while paused, image pushes above "+
+		"the limit are refused and no images are deleted. It comes back within minutes of adding credit; "+
+		"give it up with: ankra registry storage buy --blocks 0", addon.PausedBlocks, addon.BlockGiB)
+}
+
 // renderRegistryStorageAddonLines writes the add-on lines of the usage view.
 func renderRegistryStorageAddonLines(out io.Writer, addon *client.RegistryStorageAddon, addonError error) {
 	switch {
@@ -75,6 +90,8 @@ func renderRegistryStorageAddonLines(out io.Writer, addon *client.RegistryStorag
 		return
 	case addon == nil:
 		return
+	case addon.PausedBlocks > 0:
+		_, _ = fmt.Fprintf(out, "  Add-on: %s\n", registryStorageAddonPausedNote(addon))
 	case addon.Blocks > 0:
 		_, _ = fmt.Fprintf(out, "  Add-on: %d x %d GiB, %s/month (change it: ankra registry storage buy --blocks <n>)\n",
 			addon.Blocks, addon.BlockGiB, formatRegistryMoney(addon.MonthlyCents, addon.Currency))
@@ -108,11 +125,23 @@ func (change registryStorageAddonChange) key() string {
 func registryStorageAddonChangeFor(addon *client.RegistryStorageAddon, blocks int) registryStorageAddonChange {
 	newLimit := addon.BaseLimitBytes + int64(blocks)*addon.BlockGiB*bytesPerGiB
 	newMonthly := int64(blocks) * addon.PriceCentsPerBlockMonth
+	terms := "billed for the days held, on the monthly invoice"
+	if registryStorageAddonPaidFromCredit(addon) {
+		terms = "taken from the prepaid credit hour by hour"
+	}
 	lines := []string{
 		fmt.Sprintf("Paid registry storage: %d -> %d blocks of %d GiB", addon.Blocks, blocks, addon.BlockGiB),
 		fmt.Sprintf("  Limit:  %s -> %s per registry project", formatRegistryLimit(addon.EffectiveLimitBytes), formatRegistryLimit(newLimit)),
-		fmt.Sprintf("  Price:  %s/month -> %s/month (billed for the days held, on the monthly invoice)",
-			formatRegistryMoney(addon.MonthlyCents, addon.Currency), formatRegistryMoney(newMonthly, addon.Currency)),
+		fmt.Sprintf("  Price:  %s/month -> %s/month (%s)",
+			formatRegistryMoney(addon.MonthlyCents, addon.Currency), formatRegistryMoney(newMonthly, addon.Currency), terms),
+	}
+	if addon.PausedBlocks > 0 {
+		lines = append(lines, fmt.Sprintf("  Paused: the %d blocks paused because the credit ran out are given up; they do not come back when credit is added",
+			addon.PausedBlocks))
+	}
+	if blocks > 0 && registryStorageAddonPaidFromCredit(addon) {
+		lines = append(lines, "  If the credit runs out and none is added within 48 hours, the extra storage is paused: "+
+			"image pushes above the included limit are refused, and no images are deleted")
 	}
 	if blocks > addon.Blocks && addon.BillingBlocker != nil && strings.TrimSpace(*addon.BillingBlocker) != "" {
 		lines = append(lines, "  Billing: "+strings.TrimSpace(*addon.BillingBlocker))
@@ -123,11 +152,17 @@ func registryStorageAddonChangeFor(addon *client.RegistryStorageAddon, blocks in
 func newRegistryStorageBuyCommand() *cobra.Command {
 	buyCommand := &cobra.Command{
 		Use:   "buy",
-		Short: "Buy more registry storage in blocks, billed monthly",
+		Short: "Buy more registry storage in blocks, priced per month",
 		Long: `Set how many paid storage blocks the organisation holds on top of its included
 registry storage. Each block adds its size to the limit of every registry
-project and is billed monthly for the days it is held. --blocks is the number
-to hold, not the number to add; 0 stops paying for extra storage.
+project. --blocks is the number to hold, not the number to add; 0 stops paying
+for extra storage.
+
+An organisation Ankra invoices pays monthly for the days each block is held.
+An organisation on prepaid credit pays the monthly price from its credit, hour
+by hour. If the credit runs out and none is added within 48 hours, the extra
+storage is paused: image pushes above the included limit are refused, no images
+are deleted, and it comes back once credit is added.
 
 It shows the limit and the monthly price before and after, and asks first;
 --yes skips the prompt. Lowering it below what the registry already holds is
@@ -183,7 +218,7 @@ func runRegistryStorageBuy(command *cobra.Command, _ []string) error {
 		if addon == nil {
 			return errors.New("reading paid registry storage: the platform answered nothing")
 		}
-		if blocks == addon.Blocks {
+		if blocks == addon.Blocks && addon.PausedBlocks == 0 {
 			if rendered, renderError := renderStructured(command, map[string]any{"addon": addon, "changed": false}); rendered || renderError != nil {
 				return renderError
 			}
