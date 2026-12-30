@@ -628,6 +628,44 @@ func TestServicesConnectCredentialFlag(t *testing.T) {
 	}
 }
 
+// --account and --manages-streams are sent only when they are given, so a
+// repeat connect that names neither changes neither, and an account the
+// platform does not know is refused before a request is sent.
+func TestServicesConnectNATSChoices(t *testing.T) {
+	for _, testCase := range []struct {
+		flags []string
+		sent  string
+	}{
+		{nil, ``},
+		{[]string{"--account", "own"}, `,"account":"own"`},
+		{[]string{"--account", "shared"}, `,"account":"shared"`},
+		{[]string{"--manages-streams=false"}, `,"manages_streams":false`},
+		{[]string{"--manages-streams"}, `,"manages_streams":true`},
+		{[]string{"--account", "own", "--manages-streams=false"}, `,"account":"own","manages_streams":false`},
+	} {
+		platform := newFakeServicesPlatform(t)
+		arguments := append([]string{"connect", "orders-db", "--consumer", fakeServiceConsumerID}, testCase.flags...)
+		if _, _, runError := runServicesCommand(t, platform, "", arguments...); runError != nil {
+			t.Fatalf("connect %v: %v", testCase.flags, runError)
+		}
+		connects := platform.requests(http.MethodPost, "/instances/"+fakeServiceInstanceID+"/consumers")
+		want := `{"consumer_id":"` + fakeServiceConsumerID + `","expected_generation":2` + testCase.sent + `}`
+		if len(connects) != 1 || connects[0].body != want {
+			t.Fatalf("connect %v sent %+v, want %s", testCase.flags, connects, want)
+		}
+	}
+	for _, account := range []string{"", "Own", "private"} {
+		platform := newFakeServicesPlatform(t)
+		_, _, runError := runServicesCommand(t, platform, "", "connect", "orders-db", "--consumer", fakeServiceConsumerID, "--account", account)
+		if runError == nil || exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "expected shared or own") {
+			t.Fatalf("--account %q: expected a usage refusal, got %v (exit %d)", account, runError, exitCodeFor(runError))
+		}
+		if calls := platform.requests(http.MethodPost, "/consumers"); len(calls) != 0 {
+			t.Errorf("--account %q: a refused connect was sent", account)
+		}
+	}
+}
+
 // services get says which credential each consumer connects with.
 func TestServicesGetSaysWhichCredentialEachConsumerUses(t *testing.T) {
 	platform := newFakeServicesPlatform(t)
