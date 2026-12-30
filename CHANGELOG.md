@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
 - **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
 - **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
 
