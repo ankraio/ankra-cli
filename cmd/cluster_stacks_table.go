@@ -33,7 +33,7 @@ func wrapStackCell(cell string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-func printStackTable(stacks []client.ClusterStackListItem, clusterState string) {
+func printStackTable(stacks []client.ClusterStackListItem, pageStates map[int]string) {
 	width := stackListWidth()
 	t := table.NewWriter()
 	t.SetOutputMirror(os.Stdout)
@@ -69,7 +69,7 @@ func printStackTable(stacks []client.ClusterStackListItem, clusterState string) 
 	}
 	for i := range stacks {
 		stack := &stacks[i]
-		status := readStackStatus(stack, clusterState)
+		status := readStackStatus(stack, pageStates[stack.ResponsePage])
 		name := stack.Name
 		if stack.Description != "" {
 			name += "\n· " + stack.Description

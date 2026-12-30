@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,16 +91,41 @@ const partlyUninstalledStack = `{
 // page, with no follow-up reads to fill in missing observations.
 func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (string, error) {
 	t.Helper()
+	return stackReadPages(t, status, "", []string{stacks}, args...)
+}
+
+// Use the actual request boundary, even for short pages. A --cluster
+// lookup precedes the listing, and may give an older answer.
+func stackReadPages(t *testing.T, status int, lookup string, pages []string, args ...string) (string, error) {
+	t.Helper()
 	writeSelectedClusterJSON(t)
 	var calls atomic.Int32
+	wantCalls := len(pages)
+	if lookup != "" {
+		args = append(args, "--cluster", "demo")
+		wantCalls++
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/org/clusters/imported/"+testClusterID+"/stacks?page=1&page_size=100" {
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-		}
+		page := int(calls.Add(1))
 		w.Header().Set("Content-Type", "application/json")
+		if lookup != "" {
+			page--
+			if page == 0 {
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/clusters?name=demo&page=1&page_size=100" {
+					t.Errorf("unexpected lookup %s %s", r.Method, r.URL)
+				}
+				_, _ = fmt.Fprintf(w, `{"result":[{"id":%q,"name":"demo","state":%q}]}`, testClusterID, lookup)
+				return
+			}
+		}
+		path := fmt.Sprintf("/api/v1/org/clusters/imported/%s/stacks?page=%d&page_size=100", testClusterID, page)
+		if page > len(pages) || r.Method != http.MethodGet || r.URL.RequestURI() != path {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(`{"stacks":[` + stacks + `],"pagination":{"total_pages":1}}`))
+		_, _ = fmt.Fprintf(w, `{"stacks":[%s],"pagination":{"total_pages":%d}}`, pages[page-1], len(pages))
 	}))
 	defer server.Close()
 	setMockClient(t, client.New("synthetic", server.URL))
@@ -115,8 +141,8 @@ func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (
 	if err != nil && output+human != "" {
 		t.Errorf("%v wrote to stdout on error: %q", args, output+human)
 	}
-	if calls.Load() != 1 {
-		t.Errorf("%v sent %d requests, want one", args, calls.Load())
+	if int(calls.Load()) != wantCalls {
+		t.Errorf("%v sent %d requests, want %d", args, calls.Load(), wantCalls)
 	}
 	t.Logf("%v\n%s", args, stripANSICodes(output+human))
 	return stripANSICodes(output + human), err
@@ -230,6 +256,9 @@ func TestStacksReadStructured(t *testing.T) {
 				}
 				for i, stack := range sent {
 					row := rows[i].(map[string]any)
+					if _, present := row["ResponsePage"]; present || row["responsepage"] != nil {
+						t.Errorf("local page number in %s output", format)
+					}
 					if row["portal_url"] == nil {
 						t.Errorf("missing portal URL in %v", row)
 					}
@@ -357,13 +386,18 @@ func TestStacksReadStoppedCluster(t *testing.T) {
 	}
 }
 
+func singleStackStatus(stack client.ClusterStackListItem, lookup string) stackStatus {
+	state := stackClusterState([]client.ClusterStackListItem{stack}, lookup)
+	return readStackStatus(&stack, state)
+}
+
 func TestStacksReadClusterAvailability(t *testing.T) {
 	var stack client.ClusterStackListItem
 	if err := json.Unmarshal([]byte(`{"name":"store","addons":[{"state":"up","job":{"status":"failed"},"health":null,"health_unknown_reason":"cluster_stopped"}]}`), &stack); err != nil {
 		t.Fatal(err)
 	}
 	for state, want := range map[string]string{"": "Cluster stopped", "starting": "Cluster starting", "offline": "1"} {
-		if got := readStackStatus(&stack, state).attention; got != want {
+		if got := singleStackStatus(stack, state).attention; got != want {
 			t.Errorf("cluster %q: attention = %s, want %s", state, got, want)
 		}
 	}
@@ -398,7 +432,7 @@ func TestStacksReadAttention(t *testing.T) {
 			if err := json.Unmarshal([]byte(test.stack), &stack); err != nil {
 				t.Fatal(err)
 			}
-			if got := readStackStatus(&stack, "").attention; got != test.want {
+			if got := singleStackStatus(stack, "").attention; got != test.want {
 				t.Errorf("attention = %q, want %q", got, test.want)
 			}
 		})
@@ -498,7 +532,7 @@ func TestStacksReadDeletionPaused(t *testing.T) {
 		"": "1", "unknown": "1", "running": "1", "online": "1",
 		"offline": "Deletion paused", "stopped": "Deletion paused", "starting": "Deletion paused",
 	} {
-		if got := readStackStatus(&stack, state).attention; got != want {
+		if got := singleStackStatus(stack, state).attention; got != want {
 			t.Errorf("cluster %q: attention = %s, want %s", state, got, want)
 		}
 	}
@@ -539,7 +573,7 @@ func TestStacksReadOfflineEvidence(t *testing.T) {
 			if err := json.Unmarshal([]byte(test.stack), &stack); err != nil {
 				t.Fatal(err)
 			}
-			if got := readStackStatus(&stack, test.cluster).attention; got != test.want {
+			if got := singleStackStatus(stack, test.cluster).attention; got != test.want {
 				t.Errorf("attention = %s, want %s", got, test.want)
 			}
 		})
@@ -604,7 +638,7 @@ func TestStacksReadConflictingReports(t *testing.T) {
 			"job":{"name":"uninstall_addon","status":"running"}}]}`), &stack); err != nil {
 		t.Fatal(err)
 	}
-	status := readStackStatus(&stack, "online")
+	status := singleStackStatus(stack, "online")
 	if status.addons[0].job != "Removal last reported running" || !strings.Contains(status.deploy, "Last reported in progress") {
 		t.Errorf("conflicting signals should qualify the last recorded activity: %+v", status)
 	}
@@ -629,8 +663,8 @@ func TestStacksReadPartialUninstall(t *testing.T) {
 	if err := json.Unmarshal([]byte(partlyUninstalledStack), &stack); err != nil {
 		t.Fatal(err)
 	}
-	for state, want := range map[string]string{"online": "Unhealthy", "offline": stackNotReported, "stopped": stackNotReported} {
-		status := readStackStatus(&stack, state)
+	for state, want := range map[string]string{"online": "Unhealthy", "offline": "Unhealthy", "stopped": stackNotReported} {
+		status := singleStackStatus(stack, state)
 		if status.addons[0].health != want || status.attention != "0" {
 			t.Errorf("on %s got %+v, want health %q and no failed removals", state, status, want)
 		}
@@ -679,7 +713,7 @@ func TestStacksReadRemovalSiblings(t *testing.T) {
 			if err := json.Unmarshal([]byte(test.input), &stack); err != nil {
 				t.Fatal(err)
 			}
-			got := readStackStatus(&stack, "online")
+			got := singleStackStatus(stack, "online")
 			if got.manifests[0].job != test.manifest || got.addons[0].job != test.addon ||
 				got.applications[0].job != test.application || got.attention != test.attention {
 				t.Errorf("got %+v, want %s, %s, %s and attention %s", got, test.manifest, test.addon, test.application, test.attention)
@@ -689,8 +723,7 @@ func TestStacksReadRemovalSiblings(t *testing.T) {
 }
 
 func TestStacksReadActivityWithoutCurrentCluster(t *testing.T) {
-	const input = `{"name":"base","addons":[{"name":"cache","state":"down","health_unknown_reason":"cluster_stopped"}]},
-		{"name":"store","state":"up","last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
+	const input = `{"name":"store","state":"up","last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
 		"applications":[{"name":"web","state":"up","job":{"name":"update_kubernetes_application","status":"running"}}]}`
 	for _, args := range [][]string{{"list"}, {"get", "store"}, {"list", "store"}} {
 		out, err := stackReadCommand(t, http.StatusOK, input, args...)
@@ -705,5 +738,105 @@ func TestStacksReadActivityWithoutCurrentCluster(t *testing.T) {
 		} else if !strings.Contains(out, "Last reported in progress") || !strings.Contains(out, "job: Last reported running") {
 			t.Errorf("%v claims unconfirmed activity:\n%s", args, out)
 		}
+	}
+}
+
+// Read the last cell of one row, including wrapped lines at either width.
+func stackTableAttention(out, name string) string {
+	_, row, found := strings.Cut(out, "│ "+name+" ")
+	if !found {
+		return ""
+	}
+	row, _, _ = strings.Cut(row, "├")
+	var words []string
+	for line := range strings.SplitSeq(row, "\n") {
+		cells := strings.Split(line, "│")
+		if len(cells) >= 2 {
+			words = append(words, strings.Fields(cells[len(cells)-2])...)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+func TestStacksReadPagePower(t *testing.T) {
+	const stopped = `{"name":"base","addons":[{"state":"down","health_unknown_reason":"cluster_stopped"}]}`
+	const offline = `{"name":"web","addons":[{"state":"up","health_unknown_reason":"cluster_not_reporting"}]}`
+	const current = `{"name":"cache","addons":[{"state":"up","health":"Degraded","health_read_at":"2026-12-29T04:30:00Z","health_unknown_reason":null}]}`
+	const down = `{"name":"store","state":"up","manifests":[{"state":"down","job":{"status":"failed"}},
+		{"state":"down","job":{"status":"success"}}]}`
+	const deleting = `{"name":"store","state":"stopping","delete_permanently":true,
+		"manifests":[{"state":"stopping","delete_permanently":true,"job":{"name":"delete_kubernetes_manifest","status":"failed"}}]}`
+	const removing = `{"name":"store","state":"stopping","uninstalled":true,
+		"applications":[{"state":"stopping","job":{"name":"delete_kubernetes_application","status":"failed"}}]}`
+	const moving = `{"name":"store","state":"up","last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
+		"applications":[{"state":"up","job":{"name":"update_kubernetes_application","status":"running"}}]}`
+	for _, test := range []struct {
+		name, lookup, attention, job string
+		pages                        []string
+	}{
+		{"stopped", "", "Cluster stopped", "Failed", []string{stopped + "," + down}},
+		{"later evidence", "", "Cluster stopped", "Failed", []string{down + "," + newStackDraft + "," + stopped}},
+		{"next page", "", "1", "Failed", []string{stopped, down}},
+		{"previous page", "", "1", "Failed", []string{down, stopped}},
+		{"second page", "", "Cluster stopped", "Failed", []string{offline, stopped + "," + down}},
+		{"mixed", "", "1", "Failed", []string{stopped + "," + offline + "," + down}},
+		{"draft only", "", "1", "Failed", []string{newStackDraft + "," + down}},
+		{"offline", "", "Deletion paused", "Removal failed", []string{offline + "," + deleting}},
+		{"reconnected", "offline", "1", "Removal failed", []string{current + "," + deleting}},
+		{"separate readings", "offline", "Deletion paused", "Removal failed", []string{current, deleting}},
+		{"held", "", "1", "Removal failed", []string{stopped + "," + removing}},
+		{"stopped job", "", "Cluster stopped", "Stopped reporting", []string{stopped + "," + moving}},
+		{"lost connection", "online", "0", "Last reported running", []string{offline + "," + moving}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, args := range [][]string{{"list"}, {"get", "store"}, {"list", "store"}} {
+				out, err := stackReadPages(t, http.StatusOK, test.lookup, test.pages, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(args) == 1 {
+					if got := stackTableAttention(out, "store"); got != test.attention {
+						t.Errorf("list attention = %q, want %q", got, test.attention)
+					}
+				} else if !strings.Contains(out, "Attention:    "+test.attention+"\n") || !strings.Contains(out, "job: "+test.job) {
+					t.Errorf("%v: want attention %q, job %q", args, test.attention, test.job)
+				}
+			}
+		})
+	}
+}
+
+func TestStacksReadReconnect(t *testing.T) {
+	const report = `"health_read_at":"2026-12-29T04:30:00Z","health_unknown_reason":null`
+	for _, test := range []struct{ name, fields, health, attention string }{
+		{"degraded", `"health":"Degraded",` + report, "Unhealthy", "1"},
+		{"missing", `"health":"Missing",` + report, "Missing", "1"},
+		{"legacy", `"health":"Degraded"`, stackNotReported, stackNotReported},
+		{"draft", `"draft":true,"health":"Degraded",` + report, stackNotReported, stackNotReported},
+		{"invalid", `"health":"Degraded","health_read_at":"invalid"`, stackNotReported, stackNotReported},
+		{"stale", `"health":"Missing","health_read_at":"2026-12-29T04:30:00Z","health_unknown_reason":"stale"`, stackNotReported, stackNotReported},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := `{"name":"store","state":"up","last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
+				"manifests":[{"state":"up","job":{"status":"running"}}],
+				"addons":[{"state":"up","job":{"status":"success"},` + test.fields + `}]}`
+			for _, args := range [][]string{{"list"}, {"get", "store"}, {"list", "store"}} {
+				out, err := stackReadPages(t, http.StatusOK, "offline", []string{input}, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(args) == 1 {
+					if got := stackTableAttention(out, "store"); got != test.attention {
+						t.Errorf("list attention = %q, want %q", got, test.attention)
+					}
+					continue
+				}
+				_, addons, _ := strings.Cut(out, "  Addons:\n")
+				if !strings.Contains(out, "Attention:    "+test.attention+"\n") || !strings.Contains(addons, "health: "+test.health) ||
+					!strings.Contains(out, "job: Last reported running") || !strings.Contains(out, "Last reported in progress") {
+					t.Errorf("%v: want attention %q, health %q and qualified activity", args, test.attention, test.health)
+				}
+			}
+		})
 	}
 }

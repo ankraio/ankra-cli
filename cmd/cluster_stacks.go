@@ -93,7 +93,7 @@ func runClusterStacksList(cmd *cobra.Command, args []string) error {
 			if rendered, err := renderStructured(cmd, stack); rendered || err != nil {
 				return err
 			}
-			printStackDetails(cluster, stack, clusterState)
+			printStackDetails(cluster, stack, stackPageStates(stacks, clusterState)[stack.ResponsePage])
 			return nil
 		}
 		return withExitCode(exitNotFound, fmt.Errorf("stack %q not found on the active cluster", name))
@@ -108,7 +108,7 @@ func runClusterStacksList(cmd *cobra.Command, args []string) error {
 		fmt.Println("No stacks found for the active cluster.")
 		return nil
 	}
-	printStackTable(stacks, clusterState)
+	printStackTable(stacks, stackPageStates(stacks, clusterState))
 	return nil
 }
 

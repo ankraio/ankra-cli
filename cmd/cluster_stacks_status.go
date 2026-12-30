@@ -262,48 +262,80 @@ func stackHolds(stack *client.ClusterStackListItem, clusterHold bool) (held, rem
 	return allLeaving && leaving, removalFailed
 }
 
-// Every add-on on the page gets a health decision from that read's
-// cluster availability. Limit this evidence to the stack being displayed:
-// a cluster may change state between listing pages.
-func stackClusterState(stack *client.ClusterStackListItem, state string) string {
-	if clusterUnavailable(state) {
-		return state
+// The API decides every add-on's health on a page from one cluster
+// reading. A later page may see a different state. Use the actual response
+// boundaries, including short pages, before selecting a stack by name.
+func stackPageStates(stacks []client.ClusterStackListItem, lookup string) map[int]string {
+	states := make(map[int]string)
+	start := 0
+	for i := range stacks {
+		page := stacks[i].ResponsePage
+		if i+1 == len(stacks) || stacks[i+1].ResponsePage != page {
+			states[page] = stackClusterState(stacks[start:i+1], lookup)
+			start = i + 1
+		}
+	}
+	return states
+}
+
+func stackDraftOnly(stack *client.ClusterStackListItem) bool {
+	return stack.IsDraftOnly || stack.Lifecycle == "draft_only" || stack.State == "draft"
+}
+
+func stackHealthProblem(health string) bool {
+	return health == "Unhealthy" || health == "Missing"
+}
+
+func stackClusterState(page []client.ClusterStackListItem, lookup string) string {
+	if clusterUnavailable(lookup) && lookup != "offline" {
+		return lookup
 	}
 	var inferred string
-	for _, addon := range stack.Addons {
-		if stackPartDraft(addon.StackPartReport) {
+	for i := range page {
+		if stackDraftOnly(&page[i]) {
 			continue
 		}
-		var observed string
-		switch string(addon.HealthUnknownReason.RawMessage) {
-		case `"cluster_stopped"`:
-			observed = clusterStateStopped
-		case `"cluster_not_reporting"`:
-			observed = "offline"
-		default:
-			return state
+		for _, addon := range page[i].Addons {
+			if stackPartDraft(addon.StackPartReport) {
+				continue
+			}
+			if lookup == "offline" {
+				// An offline cluster withholds health. Keep a newer,
+				// timestamped problem without confirming current activity.
+				if !addon.HealthReadAt.IsZero() && stackHealthProblem(stackHealth(addon.StackPartReport, addon.State, false)) {
+					return "unknown"
+				}
+				continue
+			}
+			var observed string
+			switch string(addon.HealthUnknownReason.RawMessage) {
+			case `"cluster_stopped"`:
+				observed = clusterStateStopped
+			case `"cluster_not_reporting"`:
+				observed = "offline"
+			default:
+				observed = "unknown"
+			}
+			if observed != "unknown" && clusterOnline(lookup) {
+				// The lookup and listing disagree about current activity.
+				return "unknown"
+			}
+			if inferred != "" && observed != inferred {
+				return lookup
+			}
+			inferred = observed
 		}
-		if inferred != "" && observed != inferred {
-			return state
-		}
-		inferred = observed
 	}
-	if inferred == "" {
-		return state
-	}
-	if clusterOnline(state) {
-		// The cluster changed between the lookup and the listing. Do
-		// not claim a removal is moving on conflicting evidence.
-		return "unknown"
+	if inferred == "" || inferred == "unknown" {
+		return lookup
 	}
 	return inferred
 }
 
 func readStackStatus(stack *client.ClusterStackListItem, clusterState string) stackStatus {
-	clusterState = stackClusterState(stack, clusterState)
 	powerHold := clusterState == clusterStateStopped || clusterState == "starting"
 	unavailable := clusterUnavailable(clusterState)
-	draftOnly := stack.IsDraftOnly || stack.Lifecycle == "draft_only" || stack.State == "draft"
+	draftOnly := stackDraftOnly(stack)
 	view := stackStatus{
 		deploy: lastStackDeploy(stack.LastDeploy, clusterState),
 		state:  valueOrDashString(stack.State),
@@ -371,7 +403,7 @@ func readStackStatus(stack *client.ClusterStackListItem, clusterState string) st
 			needs++
 		case moving:
 			// An active job takes precedence over a past health report.
-		case part.health == "Unhealthy" || part.health == "Missing":
+		case stackHealthProblem(part.health):
 			needs++
 		case label == stackNotReported:
 			incomplete = true

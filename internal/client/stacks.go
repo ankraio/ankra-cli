@@ -35,6 +35,10 @@ type StackPartReport struct {
 }
 
 type ClusterStackListItem struct {
+	// ResponsePage keeps the boundary of each availability reading after
+	// ListClusterStacks joins the pages. It is local to this listing.
+	ResponsePage int `json:"-" yaml:"-"`
+
 	LastDeploy  StackReading    `json:"last_deploy,omitzero" yaml:"last_deploy,omitempty"`
 	Lifecycle   string          `json:"lifecycle,omitempty" yaml:"lifecycle,omitempty"`
 	IsDraftOnly bool            `json:"is_draft_only,omitempty" yaml:"is_draft_only,omitempty"`
@@ -178,6 +182,9 @@ func (c *Client) ListClusterStacks(clusterID string) ([]ClusterStackListItem, er
 		var response ListClusterStacksResponse
 		if err := c.getJSON(url, &response); err != nil {
 			return nil, fmt.Errorf("failed to list cluster stacks: %w", err)
+		}
+		for i := range response.Stacks {
+			response.Stacks[i].ResponsePage = page
 		}
 		stacks = append(stacks, response.Stacks...)
 		if page >= response.Pagination.TotalPages || len(response.Stacks) == 0 {
