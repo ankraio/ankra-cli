@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra services get` no longer points at a login a NATS server refuses.** On NATS package 1.4.0 the server stops accepting the shared user once nothing uses it any more. The output now says so instead of naming the shared Secret and the command to read it.
+- **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
+
+## v0.126.0 - 2026-12-30
+
 ### Added
 
 - **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
@@ -11,10 +18,11 @@
 
 ### Fixed
 
+- **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
+- **The `ankra-cicd` skill no longer says that a playground cannot run pipelines, and its example fits on one.** Playgrounds have run pipelines for a while. The example asked for 2 CPU and 4Gi beside a database, more than a small node has free, so a pipeline copied from it never started its test step. The example is now 500m and 1536Mi, and a new **Size** note says how a step and its services add up and how to read what your nodes have.
+
 - **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
 - **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
-- **`ankra services get` no longer points at a login a NATS server refuses.** On NATS package 1.4.0 the server stops accepting the shared user once nothing uses it any more. The output now says so instead of naming the shared Secret and the command to read it.
-- **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
 
 ## v0.125.1 - 2026-12-28
 
