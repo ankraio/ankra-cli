@@ -1,8 +1,8 @@
 package cmd
 
 // Cron schedules (go/internal/pipelineapi/schedules.go). The server validates
-// the cron expression and timezone on create and update, so a schedule that
-// can never fire is not stored.
+// the cron expression and timezone on create and update, so a schedule whose
+// cron has no next time is refused there.
 
 import (
 	"fmt"
@@ -127,9 +127,10 @@ var schedulesUnknownTexts = map[string]string{
 // renderSchedulesNothingStarts names the pipeline file's on.schedule entries
 // that have no schedule, each with the command that starts it: an entry in the
 // file starts nothing by itself. An entry that no schedule of its own would
-// start gets the reason instead of a command. When the server does not know
-// the entries it says so, so that a list without them is not taken for "every
-// entry has a schedule".
+// start gets the reason instead of a command. From a server too old to answer
+// that, the command comes with a warning when another entry has the same cron.
+// When the server does not know the entries it says so, so that a list without
+// them is not taken for "every entry has a schedule".
 func renderSchedulesNothingStarts(output io.Writer, selector client.PipelineSelector, list *client.PipelineScheduleList) {
 	if list.NotRunning == nil {
 		text := "This list does not say which schedules of the pipeline file nothing starts."
@@ -145,19 +146,46 @@ func renderSchedulesNothingStarts(output io.Writer, selector client.PipelineSele
 	_, _ = fmt.Fprintln(output, "\nIn the pipeline file, not running. An on.schedule entry starts nothing until it has a schedule:")
 	for _, entry := range list.NotRunning {
 		branch, stages := "the default branch", "the whole pipeline"
-		if entry.Branch != nil && *entry.Branch != "" {
+		namesBranch := entry.Branch != nil && *entry.Branch != ""
+		if namesBranch {
 			branch = *entry.Branch
 		}
 		if len(entry.Stages) > 0 {
 			stages = strings.Join(entry.Stages, ", ")
 		}
 		howToStart := startScheduleCommand(selector, entry.PipelineDeclaredSchedule)
-		if entry.Reachable != nil && !*entry.Reachable {
+		switch {
+		case entry.Reachable != nil && !*entry.Reachable:
 			howToStart = "A schedule on " + branch + " would not start it: a firing runs the first entry of the file" +
-				"\n    that it matches, and that is not this one. Give this one a cron of its own."
+				"\n    that it matches, and that is not this one. Give this one a cron of its own"
+			if !namesBranch {
+				howToStart += ", or a\n    schedule on another branch with --ref"
+			}
+			howToStart += "."
+		case entry.Reachable == nil && entriesWithCron(list, entry.Cron) > 1:
+			howToStart += "\n    Another entry of the file has this cron. If it stands above this one and takes the same" +
+				"\n    branch, the command starts that one instead: give this one a cron of its own."
 		}
 		_, _ = fmt.Fprintf(output, "\n  %s  on %s, runs %s\n    %s\n", entry.Cron, branch, stages, howToStart)
 	}
+}
+
+// entriesWithCron counts the on.schedule entries with one cron that the list
+// names: those nothing starts, and those a schedule runs. Two schedules that
+// run the same entry count twice, which only makes the warning come sooner.
+func entriesWithCron(list *client.PipelineScheduleList, cron string) int {
+	count := 0
+	for _, entry := range list.NotRunning {
+		if entry.Cron == cron {
+			count++
+		}
+	}
+	for _, schedule := range list.Schedules {
+		if schedule.Declared != nil && schedule.Declared.Cron == cron {
+			count++
+		}
+	}
+	return count
 }
 
 // startScheduleCommand is the command that makes a schedule for one entry of

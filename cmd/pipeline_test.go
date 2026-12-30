@@ -1250,6 +1250,7 @@ func TestPipelineSchedulesListNamesTheEntriesNothingStarts(t *testing.T) {
 			"27 5 * * *  on main, runs checkout, build-image\n    " + startCommand + "'27 5 * * *' --ref 'main'\n",
 			"0 3 * * 1  on the default branch, runs the whole pipeline\n    " + startCommand + "'0 3 * * 1'\n",
 			"17 2 * * *  on the default branch, runs report\n    A schedule on the default branch would not start it: a firing runs the first entry",
+			"Give this one a cron of its own, or a\n    schedule on another branch with --ref.\n",
 			"no: no on.schedule entry has this cron and branch",
 		} {
 			if !strings.Contains(output, wanted) {
@@ -1271,6 +1272,37 @@ func TestPipelineSchedulesListNamesThemWithoutAnySchedule(t *testing.T) {
 	}
 	if !strings.Contains(output, "No schedules configured") || !strings.Contains(output, "--cron '27 5 * * *' --ref 'main'") {
 		t.Errorf("a pipeline whose file has a schedule and no other must name it:\n%s", output)
+	}
+}
+
+// TestPipelineSchedulesListWarnsAboutASharedCron: a server that does not say
+// whether the command starts the entry leaves that open, and with two entries
+// on one cron the command can start the other one.
+func TestPipelineSchedulesListWarnsAboutASharedCron(t *testing.T) {
+	const warning = "Another entry of the file has this cron."
+	const nightly = `{"cron":"17 2 * * *","branch":null,"stages":["report"]`
+	const schedules = `"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"yes",` +
+		`"declared":{"cron":"17 2 * * *","branch":"main","stages":[]}}]`
+	for name, testCase := range map[string]struct {
+		body     string
+		warnings int
+	}{
+		"with an entry a schedule runs":             {`{` + schedules + `,"not_running":[` + nightly + `}]}`, 1},
+		"with another that nothing starts":          {`{"schedules":[],"not_running":[` + nightly + `},` + nightly + `}]}`, 2},
+		"with none":                                 {`{"schedules":[],"not_running":[` + nightly + `},{"cron":"0 3 * * *","branch":null,"stages":[]}]}`, 0},
+		"where the server says it starts the entry": {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":true}]}`, 0},
+		"where the server says it does not":         {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":false}]}`, 0},
+	} {
+		t.Run(name, func(subtest *testing.T) {
+			mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(subtest, testCase.body)}
+			output, executeError := runPipelineCommand(subtest, mockClient, "schedules", "list", "--application", testApplicationID)
+			if executeError != nil {
+				subtest.Fatalf("list error = %v", executeError)
+			}
+			if count := strings.Count(output, warning); count != testCase.warnings {
+				subtest.Errorf("%d warnings, want %d:\n%s", count, testCase.warnings, output)
+			}
+		})
 	}
 }
 
