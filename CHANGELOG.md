@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.128.0 - 2026-12-30
+
 ### Added
 
 - **See which stacks need attention.** `ankra cluster stacks list` shows when the last deploy started, how it ended and how many parts need attention. Use `ankra cluster stacks get <name>` or `ankra cluster stacks list <name>` to check each part's job and health. An open draft shows its own wave and can hide deployed state. Missing reports are marked as such, and a superseded failure no longer counts against a part. In JSON and YAML, an application's missing or null health now stays absent or null.
@@ -14,7 +16,6 @@
 - **`ankra services get` no longer points at a login a NATS server refuses.** On NATS package 1.4.0 the server stops accepting the shared user once nothing uses it any more. The output now says so instead of naming the shared Secret and the command to read it.
 - **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
 - **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
-
 - **Looking up a missing stack exits 3 even on an empty cluster.** `ankra cluster stacks list <name>` now reports a missing stack consistently. A plain `stacks list` still succeeds and returns `[]` in JSON.
 
 ## v0.127.0 - 2026-12-30
