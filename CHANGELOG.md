@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
+
 ### Fixed
 
 - **`ankra stack-profiles rollout --dry-run` reports what the platform would do.** It compared member names, so it said that a stack launched beside another one of the same profile would lose every member the launch had renamed, and that a managed service would lose its backup policy. Neither happens. The dry run now asks the platform, with the `--set` and `--confirm-removal` values you give it, and marks each removal that needs a confirmation (`removes_unconfirmed` in `-o json`). It needs the same permission as the rollout. A stack it could not be told for has the status `unknown`, and the command then exits with an error. The question before a rollout to several stacks counts the same answer. `--via-apply` still compares names, because that is what it does when it writes.

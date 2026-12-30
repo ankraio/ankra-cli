@@ -1449,6 +1449,7 @@ type APIClient interface {
 	ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error)
 	RebindAlertIngestCredential(credentialID string, request client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 	CreateAlertIngestCredential(request client.CreateAlertIngestCredentialRequest) (*client.CreatedAlertIngestCredential, error)
+	RotateAlertIngestCredential(credentialID string, overlapHours *int) (*client.RotatedAlertIngestCredential, error)
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)
