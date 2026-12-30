@@ -80,8 +80,8 @@ stages:
       - format: "go-test"
         path: "api/test-results.json"
     timeout: "20m"                      # protected
-    resources:                          # protected
-      cpu: "2"
+    resources:                          # protected; what this suite needs, on nodes that have it free
+      cpu: "2"                          # (the database beside it adds 500m and 1Gi)
       memory: "4Gi"
 
   - name: "api-lint"
