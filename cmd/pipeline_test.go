@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"ankra/internal/client"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 // pipelineLaneMock stubs the pipeline surface of APIClient with call
@@ -1204,6 +1208,190 @@ func TestPipelineValidateJSONOmitsANetworkTierAnOlderPlatformDoesNotSend(t *test
 	step := decoded["events"].([]any)[0].(map[string]any)["steps"].([]any)[0].(map[string]any)
 	if _, isPresent := step["network"]; isPresent {
 		t.Errorf("step = %+v, want the key absent rather than empty", step)
+	}
+}
+
+// scheduleListFromServer decodes a GET …/pipeline/schedules body as the
+// client does.
+func scheduleListFromServer(t *testing.T, body string) *client.PipelineScheduleList {
+	t.Helper()
+	var list client.PipelineScheduleList
+	if decodeError := json.Unmarshal([]byte(body), &list); decodeError != nil {
+		t.Fatal(decodeError)
+	}
+	return &list
+}
+
+const scheduleListWithEntriesNothingStarts = `{"schedules":[
+	{"id":"sched-1","repository_id":"repo-1","cron":"17 2 * * *","timezone":"UTC","ref":"main","inputs":{},"enabled":true,
+	 "next_fire_at":null,"last_fired_at":null,"last_run_id":null,"created_at":"","updated_at":"","last_reason":null,
+	 "runs":"yes","runs_reason":null,"declared":{"cron":"17 2 * * *","branch":"main","stages":["scan"]}},
+	{"id":"sched-2","repository_id":"repo-1","cron":"9 9 * * *","timezone":"UTC","ref":"main","inputs":{},"enabled":true,
+	 "next_fire_at":null,"last_fired_at":null,"last_run_id":null,"created_at":"","updated_at":"","last_reason":null,
+	 "runs":"no","runs_reason":"not_in_file","declared":null}],
+	"not_running":[{"cron":"27 5 * * *","branch":"main","stages":["checkout","build-image"],"reachable":true},
+	 {"cron":"0 3 * * 1","branch":null,"stages":[]},
+	 {"cron":"17 2 * * *","branch":null,"stages":["report"],"reachable":false}],
+	"definition":{"state":"read","spec_hash":"abc"}}`
+
+func TestPipelineSchedulesListNamesTheEntriesNothingStarts(t *testing.T) {
+	for _, testCase := range []struct {
+		selectorFlag string
+		selectorID   string
+	}{{"--application", testApplicationID}, {"--repository", "7d0c5a4e-7f55-4f0e-9d8a-2f5a3c1b9e61"}} {
+		mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(t, scheduleListWithEntriesNothingStarts)}
+		output, executeError := runPipelineCommand(t, mockClient, "schedules", "list", testCase.selectorFlag, testCase.selectorID)
+		if executeError != nil {
+			t.Fatalf("list error = %v", executeError)
+		}
+		startCommand := "ankra pipeline schedules create " + testCase.selectorFlag + " '" + testCase.selectorID + "' --cron "
+		for _, wanted := range []string{
+			"In the pipeline file, not running.",
+			"27 5 * * *  on main, runs checkout, build-image\n    " + startCommand + "'27 5 * * *' --ref 'main'\n",
+			"0 3 * * 1  on the default branch, runs the whole pipeline\n    " + startCommand + "'0 3 * * 1'\n",
+			"17 2 * * *  on the default branch, runs report\n    A schedule on the default branch would not start it: a firing runs the first entry",
+			"Give this one a cron of its own, or a\n    schedule on another branch with --ref.\n",
+			"no: no on.schedule entry has this cron and branch",
+		} {
+			if !strings.Contains(output, wanted) {
+				t.Errorf("%s: the list does not say %q:\n%s", testCase.selectorFlag, wanted, output)
+			}
+		}
+		if strings.Contains(output, "'17 2 * * *'") {
+			t.Errorf("the list gives a command for a schedule that runs, or for an entry it would not start:\n%s", output)
+		}
+	}
+}
+
+func TestPipelineSchedulesListNamesThemWithoutAnySchedule(t *testing.T) {
+	mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(t,
+		`{"schedules":[],"not_running":[{"cron":"27 5 * * *","branch":"main","stages":[]}],"definition":{"state":"read","spec_hash":"abc"}}`)}
+	output, executeError := runPipelineCommand(t, mockClient, "schedules", "list", "--application", testApplicationID)
+	if executeError != nil {
+		t.Fatalf("list error = %v", executeError)
+	}
+	if !strings.Contains(output, "No schedules configured") || !strings.Contains(output, "--cron '27 5 * * *' --ref 'main'") {
+		t.Errorf("a pipeline whose file has a schedule and no other must name it:\n%s", output)
+	}
+}
+
+// TestPipelineSchedulesListWarnsAboutASharedCron: a server that does not say
+// whether the command starts the entry leaves that open, and with two entries
+// on one cron the command can start the other one.
+func TestPipelineSchedulesListWarnsAboutASharedCron(t *testing.T) {
+	const warning = "Another entry of the file has this cron."
+	const nightly = `{"cron":"17 2 * * *","branch":null,"stages":["report"]`
+	const schedules = `"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"yes",` +
+		`"declared":{"cron":"17 2 * * *","branch":"main","stages":[]}}]`
+	for name, testCase := range map[string]struct {
+		body     string
+		warnings int
+	}{
+		"with an entry a schedule runs":             {`{` + schedules + `,"not_running":[` + nightly + `}]}`, 1},
+		"with another that nothing starts":          {`{"schedules":[],"not_running":[` + nightly + `},` + nightly + `}]}`, 2},
+		"with one that is spaced differently":       {`{"schedules":[],"not_running":[` + nightly + `},{"cron":"17  2 * * *","branch":null,"stages":[]}]}`, 2},
+		"below a schedule's, spaced differently":    {`{` + schedules + `,"not_running":[{"cron":"17  2 * * *","branch":null,"stages":[]}]}`, 1},
+		"with none":                                 {`{"schedules":[],"not_running":[` + nightly + `},{"cron":"0 3 * * *","branch":null,"stages":[]}]}`, 0},
+		"where the server says it starts the entry": {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":true}]}`, 0},
+		"where the server says it does not":         {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":false}]}`, 0},
+	} {
+		t.Run(name, func(subtest *testing.T) {
+			mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(subtest, testCase.body)}
+			output, executeError := runPipelineCommand(subtest, mockClient, "schedules", "list", "--application", testApplicationID)
+			if executeError != nil {
+				subtest.Fatalf("list error = %v", executeError)
+			}
+			if count := strings.Count(output, warning); count != testCase.warnings {
+				subtest.Errorf("%d warnings, want %d:\n%s", count, testCase.warnings, output)
+			}
+		})
+	}
+}
+
+func TestPipelineSchedulesListTellsUnknownFromNone(t *testing.T) {
+	const doesNotSay = "This list does not say which schedules of the pipeline file nothing starts."
+	for _, testCase := range []struct {
+		name    string
+		body    string
+		unknown string
+		runs    string
+	}{
+		{"every entry has a schedule", `{"schedules":[],"not_running":[],"definition":{"state":"read","spec_hash":"abc"}}`, "", ""},
+		{"no pipeline file", `{"schedules":[],"not_running":[],"definition":{"state":"absent","spec_hash":null}}`, "", ""},
+		{"the file does not parse", `{"schedules":[],"not_running":null,"definition":{"state":"unreadable","spec_hash":"abc"}}`,
+			"The pipeline file does not parse", ""},
+		{"the read failed", `{"schedules":[],"not_running":null,"definition":{"state":"unavailable","spec_hash":null}}`,
+			"Ankra could not read the pipeline file just now", ""},
+		{"a repository that runs no pipeline", `{"schedules":[],"not_running":null,"definition":{"state":"workspaces_only","spec_hash":null}}`,
+			"connected for Workspaces only", ""},
+		{"a state this CLI does not know", `{"schedules":[],"not_running":null,"definition":{"state":"moon_phase","spec_hash":null}}`, doesNotSay, ""},
+		{"a server that answers schedules only", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true}]}`, doesNotSay, "│ -    "},
+		{"a reason this CLI does not know", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"no","runs_reason":"moon_phase"}],
+			"not_running":[],"definition":{"state":"read","spec_hash":"abc"}}`, "", "no: moon_phase"},
+		{"a no without a reason", `{"schedules":[{"id":"sched-1","cron":"17 2 * * *","enabled":true,"runs":"no","runs_reason":null}],
+			"not_running":[],"definition":{"state":"read","spec_hash":"abc"}}`, "", "│ no   "},
+	} {
+		t.Run(testCase.name, func(subtest *testing.T) {
+			mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(subtest, testCase.body)}
+			output, executeError := runPipelineCommand(subtest, mockClient, "schedules", "list", "--application", testApplicationID)
+			if executeError != nil {
+				subtest.Fatalf("list error = %v", executeError)
+			}
+			for _, text := range append(slices.Collect(maps.Values(schedulesUnknownTexts)), doesNotSay) {
+				isWanted := testCase.unknown != "" && strings.Contains(text, testCase.unknown)
+				if strings.Contains(output, text) != isWanted {
+					subtest.Errorf("said %q = %v, want %v:\n%s", text, !isWanted, isWanted, output)
+				}
+			}
+			if strings.Contains(output, "In the pipeline file, not running") {
+				subtest.Errorf("named entries nothing starts where the server named none:\n%s", output)
+			}
+			if !strings.Contains(output, testCase.runs) {
+				subtest.Errorf("the list does not say %q:\n%s", testCase.runs, output)
+			}
+		})
+	}
+}
+
+// TestPipelineSchedulesListYAMLKeepsASchedulesFieldsOnTheSchedule: scripts read
+// a schedule's id and cron on the schedule itself, where they were before the
+// list carried whether each schedule runs.
+func TestPipelineSchedulesListYAMLKeepsASchedulesFieldsOnTheSchedule(t *testing.T) {
+	mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(t, scheduleListWithEntriesNothingStarts)}
+	output, executeError := runPipelineCommand(t, mockClient, "schedules", "list", "--application", testApplicationID, "-o", "yaml")
+	if executeError != nil {
+		t.Fatalf("list error = %v", executeError)
+	}
+	var printed struct {
+		Schedules  []map[string]any
+		NotRunning []map[string]any `yaml:"notrunning"`
+	}
+	if decodeError := yaml.Unmarshal([]byte(output), &printed); decodeError != nil {
+		t.Fatalf("the output is not YAML: %v\n%s", decodeError, output)
+	}
+	if len(printed.Schedules) != 2 || printed.Schedules[0]["id"] != "sched-1" || printed.Schedules[0]["cron"] != "17 2 * * *" {
+		t.Errorf("a schedule's id and cron are not on the schedule:\n%s", output)
+	}
+	if len(printed.NotRunning) != 3 || printed.NotRunning[0]["cron"] != "27 5 * * *" {
+		t.Errorf("an entry's cron is not on the entry:\n%s", output)
+	}
+}
+
+func TestPipelineSchedulesListJSONKeepsTheServersAnswer(t *testing.T) {
+	mockClient := &pipelineLaneMock{schedulesResult: scheduleListFromServer(t, scheduleListWithEntriesNothingStarts)}
+	output, executeError := runPipelineCommand(t, mockClient, "schedules", "list", "--application", testApplicationID, "-o", "json")
+	if executeError != nil {
+		t.Fatalf("list error = %v", executeError)
+	}
+	var fromServer, printed any
+	if decodeError := json.Unmarshal([]byte(scheduleListWithEntriesNothingStarts), &fromServer); decodeError != nil {
+		t.Fatal(decodeError)
+	}
+	if decodeError := json.Unmarshal([]byte(output), &printed); decodeError != nil {
+		t.Fatalf("the output is not JSON: %v\n%s", decodeError, output)
+	}
+	if !reflect.DeepEqual(printed, fromServer) {
+		t.Errorf("printed %s\nwant what the server answered", output)
 	}
 }
 

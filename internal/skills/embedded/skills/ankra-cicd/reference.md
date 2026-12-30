@@ -418,7 +418,8 @@ Path sets: top-level `path_sets: {<name>: [<pattern> | {set: <name>}, ...]}`; ev
 (`pipeline_path_sets:`), unused set a warning.
 
 Triggers: `push {branches, paths}` · `pull_request {branches, paths, fork_policy: none|read_only|trusted}`
-· `tag {patterns}` (glob) · `schedule [{cron, branch, stages}]` · `manual {inputs [{name, type:
+· `tag {patterns}` (glob) · `schedule [{cron, branch, stages}]` (starts nothing without a schedule of
+the same cron: `ankra pipeline schedules create`) · `manual {inputs [{name, type:
 string|boolean|number|choice, default, enum, required, description}]}` · `webhook {}`.
 
 Stage (common): `name` · `kind` · `image` · `run` · `with` · `needs` · `skippable_needs` · `if` ·

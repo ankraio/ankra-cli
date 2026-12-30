@@ -927,9 +927,13 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 		for _, endpoint := range connection.Endpoints {
 			_, _ = fmt.Fprintf(out, "    Endpoint:  %s  %s\n", endpoint.Name, endpoint.Address)
 		}
-		_, _ = fmt.Fprintf(out, "    Secret:    %s (keys: %s)\n", connection.Secret.Name, strings.Join(connection.Secret.Keys, ", "))
-		_, _ = fmt.Fprintf(out, "               The values stay in the cluster. To read them: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
-			connection.Secret.Name, connection.Namespace, names.cluster(instance.ClusterID))
+		if len(connection.Secret.Keys) == 0 {
+			_, _ = fmt.Fprintln(out, "    Secret:    none to read: the service has no shared login")
+		} else {
+			_, _ = fmt.Fprintf(out, "    Secret:    %s (keys: %s)\n", connection.Secret.Name, strings.Join(connection.Secret.Keys, ", "))
+			_, _ = fmt.Fprintf(out, "               The values stay in the cluster. To read them: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
+				connection.Secret.Name, connection.Namespace, names.cluster(instance.ClusterID))
+		}
 	}
 
 	if len(instance.Consumers) == 0 {
