@@ -4721,6 +4721,10 @@ func (m baseMock) CreateAlertIngestCredential(client.CreateAlertIngestCredential
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) RotateAlertIngestCredential(string, *int) (*client.RotatedAlertIngestCredential, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeleteAlertIngestCredential(string) (*client.DeleteAlertIngestCredentialResult, error) {
 	return nil, errors.New("not implemented")
 }
