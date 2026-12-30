@@ -45,7 +45,7 @@ source the logic came from.
 | `on.push` | `branches`, `paths` | empty `branches` = every branch; a path filter never excludes a run whose diff could not be read |
 | `on.pull_request` | `branches` (base), `paths`, `fork_policy` | `fork_policy`: `none` (refuse), `read_only` (default: no secrets, no credentials, no push target, clamped budgets), `trusted`. Protected. |
 | `on.tag` | `patterns` | globs |
-| `on.schedule` | list of `cron`, `branch`, `stages` | five **numeric** fields; `stages` restricts the run to a subset (the nightly that runs only the slow suite) |
+| `on.schedule` | list of `cron`, `branch`, `stages` | five **numeric** fields; `stages` restricts the run to a subset (the nightly that runs only the slow suite). An entry starts nothing until `ankra pipeline schedules create` makes a schedule with the same cron |
 | `on.manual` | `inputs` | `name` (`[A-Za-z0-9_]`), `type` (`string`, `boolean`, `number`, `choice` + `enum`), `default`, `required`, `description` |
 | `on.webhook` | none | declaration only; tokens not available yet |
 
