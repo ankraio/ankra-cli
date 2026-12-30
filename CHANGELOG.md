@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster node-group autoscaling why` shows what keeps an autoscaled node from being removed.** For each node of the autoscaled node groups or managed node pools it lists every rule of the Cluster Autoscaler that keeps it, with the pod, volume or PodDisruptionBudget involved, and says so when Ankra cannot tell. `--group` and `--node` narrow the answer.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added
