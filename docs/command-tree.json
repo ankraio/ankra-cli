@@ -1019,6 +1019,8 @@
     "ankra dns update",
     "ankra dns verify",
     "ankra dns zones",
+    "ankra endpoint probe",
+    "ankra endpoint trace",
     "ankra exec",
     "ankra helm addon-catalog certifications",
     "ankra helm addon-catalog get",

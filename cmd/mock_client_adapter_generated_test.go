@@ -8851,6 +8851,14 @@ func (m mockClientAdapter) PreviewUpgradePlan(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.PreviewUpgradePlan(a0, a1, a2, a3, a4)
 }
+func (m mockClientAdapter) ProbeEndpoint(a0 context.Context, a1 client.EndpointProbeRequest) (*client.EndpointProbe, error) {
+	if target, ok := m.target.(interface {
+		ProbeEndpoint(a0 context.Context, a1 client.EndpointProbeRequest) (*client.EndpointProbe, error)
+	}); ok {
+		return target.ProbeEndpoint(a0, a1)
+	}
+	return baseMock{}.ProbeEndpoint(a0, a1)
+}
 func (m mockClientAdapter) ProbeStackProfileDemoConnection(a0 context.Context, a1 string, a2 string, a3 client.ServicePackageConnection) (*client.StackProfileDemoConnectionProbe, error) {
 	if target, ok := m.target.(interface {
 		ProbeStackProfileDemoConnection(a0 context.Context, a1 string, a2 string, a3 client.ServicePackageConnection) (*client.StackProfileDemoConnectionProbe, error)
@@ -11344,6 +11352,14 @@ func (m mockClientAdapter) TestPersonalAIKey(a0 string) (*client.PersonalAIKeyTe
 		return target.TestPersonalAIKey(a0)
 	}
 	return baseMock{}.TestPersonalAIKey(a0)
+}
+func (m mockClientAdapter) TraceRequestPath(a0 context.Context, a1 client.RequestPathTraceRequest) (*client.RequestPathTrace, error) {
+	if target, ok := m.target.(interface {
+		TraceRequestPath(a0 context.Context, a1 client.RequestPathTraceRequest) (*client.RequestPathTrace, error)
+	}); ok {
+		return target.TraceRequestPath(a0, a1)
+	}
+	return baseMock{}.TraceRequestPath(a0, a1)
 }
 func (m mockClientAdapter) TransitionTicket(a0 string, a1 string, a2 string) (*client.Ticket, error) {
 	if target, ok := m.target.(interface {
