@@ -464,7 +464,7 @@ func (client *Client) SetApplicationRepositoryCredential(requestContext context.
 // new owner and name. The platform refuses (409) unless GitHub answers that the
 // application's current repository now has that name.
 func (client *Client) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest MoveApplicationRepositoryRequest) (json.RawMessage, error) {
-	return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/repository-move"), nil, moveRequest)
+	return client.requestDocument(requestContext, http.MethodPost, applicationPath(applicationID, "/repository-move"), moveRequest)
 }
 
 // --- tracked branch ---

@@ -274,11 +274,13 @@ the application until it is moved to the new name:
 ankra application repository move <application-id> acme/webshop
 ```
 
-Rename on GitHub first, then run this at once, with no pipeline run in flight. The move goes
-through only when GitHub says the application's repository has that name now. The application keeps
-its id, deployments, history and image paths, and its pipeline repository moves with it. Other
-applications in the same repository are listed; move each one too. Never delete and re-add an
-application to follow a rename.
+Rename on GitHub first, then run this at once. After a transfer, the Ankra GitHub App has to be
+installed on the new owner too, or its pushes do not reach Ankra. The move goes through only when
+GitHub says the application's repository has that name now, and it is refused while a job for the
+application is running, such as its setup: a refusal changes nothing, says why and exits 8. The
+application keeps its id, deployments, history and image paths, and its pipeline repository moves
+with it. The other applications you can see in the same repository are listed; move each one too.
+Never delete and re-add an application to follow a rename.
 
 ## 6. Security scanning
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -38,14 +39,20 @@ func newApplicationRepositoryMoveCommand() *cobra.Command {
 		Long: `Move an application to its GitHub repository's new owner and name.
 
 Rename or transfer the repository on GitHub first, then run this at once: until
-the move, a push to the renamed repository starts nothing in Ankra. The
-application moves only when GitHub itself says that its current repository now
-has the name you give, so this cannot point an application at another
-repository.
+the move, a push to the renamed repository starts nothing in Ankra. After a
+transfer, the Ankra GitHub App has to be installed on the new owner too, or its
+pushes do not reach Ankra.
+
+The application moves only when GitHub itself says that its current repository
+now has the name you give, so this cannot point an application at another
+repository. Otherwise nothing is changed, the message says why, and the exit
+code is 8; it is also refused while a job for the application is running, such
+as its setup.
 
 The application keeps its id, its deployments and its history. Its pipeline
-repository moves with it, and its images keep the paths they have. Other
-applications in the same repository are listed, and each needs its own move.`,
+repository moves with it, and its images keep the paths they have. The other
+applications you can see in the same repository are listed, and each needs its
+own move.`,
 		Example: "  ankra application repository move shop acme/webshop\n" +
 			"  ankra application repository move 0b7c4d06-5f6a-4b8c-9d0e-1f2a3b4c5d6e acme/webshop -o json",
 		Args: cobra.ExactArgs(2),
@@ -64,7 +71,7 @@ applications in the same repository are listed, and each needs its own move.`,
 			}
 			payload, moveError := apiClient.MoveApplicationRepository(command.Context(), applicationID, moveRequest)
 			if moveError != nil {
-				return moveError
+				return repositoryMoveError(moveError)
 			}
 			if format != outputDefault {
 				return renderApplicationPayload(command, payload)
@@ -79,6 +86,23 @@ applications in the same repository are listed, and each needs its own move.`,
 	}
 	registerStructuredOutputFlags(moveCommand)
 	return moveCommand
+}
+
+// repositoryMoveError gives the platform's answer its exit code: a name GitHub
+// could not have is a bad argument, and a refusal changed nothing. A GitHub that
+// could not answer stays a failure that is worth trying again.
+func repositoryMoveError(moveError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if !errors.As(moveError, &unexpected) {
+		return moveError
+	}
+	switch unexpected.StatusCode {
+	case http.StatusBadRequest:
+		return withExitCode(exitUsage, moveError)
+	case http.StatusConflict:
+		return withExitCode(exitBlocked, moveError)
+	}
+	return moveError
 }
 
 // applicationRepositoryMove is the part of the platform's answer the summary
@@ -124,6 +148,6 @@ func writeApplicationRepositoryMove(output io.Writer, application string, move a
 	}
 	_, _ = fmt.Fprintf(output, "\nStill at %s, each needs its own move:\n", move.PreviousRepository)
 	for _, other := range move.ApplicationsAtPreviousRepository {
-		_, _ = fmt.Fprintf(output, "  ankra application repository move %s %s  # %s\n", other.ID, move.Repository, other.Name)
+		_, _ = fmt.Fprintf(output, "  ankra application repository move %s %s  # %q\n", other.ID, move.Repository, other.Name)
 	}
 }
