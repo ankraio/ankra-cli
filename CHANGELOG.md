@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
 - **The `ankra-cicd` skill no longer says that a playground cannot run pipelines, and its example fits on one.** Playgrounds have run pipelines for a while. The example asked for 2 CPU and 4Gi beside a database, more than a small node has free, so a pipeline copied from it never started its test step. The example is now 500m and 1536Mi, and a new **Size** note says how a step and its services add up and how to read what your nodes have.
 
 - **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
