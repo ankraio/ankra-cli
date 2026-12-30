@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added
