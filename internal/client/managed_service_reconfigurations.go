@@ -7,9 +7,8 @@ import (
 )
 
 // Changing a running managed service through a reviewed reconfiguration
-// (cluster ankra-otrxtu.46.3 and ankra-otrxtu.49): its size settings
-// (PostgreSQL's instances, tier, storage_gib, memory_mib and cpu_millicores;
-// Valkey's replicas, memory_mib and cpu_millicores), a PostgreSQL service's
+// (cluster ankra-otrxtu.46.3 and ankra-otrxtu.49): its size settings (the ones
+// ServiceInstanceCapabilities.Resize lists for it), a PostgreSQL service's
 // server parameters, or both in one review. It is two steps on the platform,
 // like a rotation or a disconnection: a prepare that resolves and stores a
 // plan with a digest and a ten-minute expiry and changes nothing, and a
