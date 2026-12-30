@@ -379,14 +379,33 @@ func TestApplicationDemoConfigSetAccessPreservesTheRest(t *testing.T) {
 	}
 }
 
-func TestApplicationDemoConfigSetWithoutAccessKeepsTheSavedValue(t *testing.T) {
-	mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"organisation"}`}
-	if _, executeError := runApplicationCommand(t, mockClient,
-		"demo", "config", "set", testApplicationID, "--env", "A=1"); executeError != nil {
+func TestApplicationDemoConfigSetWithoutAccessSendsNone(t *testing.T) {
+	for _, saved := range []string{"open", "organisation"} {
+		t.Run(saved, func(t *testing.T) {
+			mockClient := &applicationDemoConfigMock{saved: `{"env":[],"database":false,"access":"` + saved + `"}`}
+			if _, executeError := runApplicationCommand(t, mockClient,
+				"demo", "config", "set", testApplicationID, "--env", "A=1"); executeError != nil {
+				t.Fatalf("demo config set error = %v", executeError)
+			}
+			if access, isSent := mockClient.writtenDocument(t)["access"]; isSent {
+				t.Errorf("access %v was sent although nobody named it", access)
+			}
+		})
+	}
+}
+
+func TestApplicationDemoConfigSetKeepsASecretEntrySecret(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: `{"database":false,"env":[
+		{"name":"BILLING_PASSWORD","value":"old","secret":true},{"name":"MODE","value":"demo","secret":false}]}`}
+	if _, executeError := runApplicationCommand(t, mockClient, "demo", "config", "set", testApplicationID,
+		"--env", "BILLING_PASSWORD=hunter2-prod", "--env", "MODE=test", "--env", "REGION=eu"); executeError != nil {
 		t.Fatalf("demo config set error = %v", executeError)
 	}
-	if access := mockClient.writtenDocument(t)["access"]; access != "organisation" {
-		t.Errorf("access = %v, want the saved organisation carried forward", access)
+	written, _ := json.Marshal(mockClient.writtenDocument(t)["env"])
+	want := `[{"name":"BILLING_PASSWORD","secret":true,"value":"hunter2-prod"},` +
+		`{"name":"MODE","secret":false,"value":"test"},{"name":"REGION","secret":false,"value":"eu"}]`
+	if string(written) != want {
+		t.Errorf("env = %s, want %s", written, want)
 	}
 }
 
