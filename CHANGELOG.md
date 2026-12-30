@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.126.0 - 2026-12-30
+
 ### Added
 
 - **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
