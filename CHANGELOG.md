@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
 - **`ankra application demo config set` leaves preview access alone unless you give `--access`.** It used to send the access it had just read back to the platform, which counted as your choice of who can open the previews. Saved access does not change.
 - **`ankra application demo config set --env` keeps an entry secret when you give it a new value.** It used to save the entry as an ordinary one. Remove the entry first if you want it to be ordinary.
 
