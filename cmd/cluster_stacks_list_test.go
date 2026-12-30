@@ -783,6 +783,10 @@ func TestStacksReadPagePower(t *testing.T) {
 		{"draft only", "", "1", "Failed", []string{newStackDraft + "," + down}},
 		{"offline", "", "Deletion paused", "Removal failed", []string{offline + "," + deleting}},
 		{"reconnected", "offline", "1", "Removal failed", []string{current + "," + deleting}},
+		{"reconnected Healthy", "offline", "1", "Removal failed", []string{strings.Replace(current, "Degraded", "Healthy", 1) + "," + deleting}},
+		{"reconnected Progressing", "offline", "1", "Removal failed", []string{strings.Replace(current, "Degraded", "Progressing", 1) + "," + deleting}},
+		{"reconnected Suspended", "offline", "1", "Removal failed", []string{strings.Replace(current, "Degraded", "Suspended", 1) + "," + deleting}},
+		{"reconnected Unknown", "offline", "Deletion paused", "Removal failed", []string{strings.Replace(current, "Degraded", "Unknown", 1) + "," + deleting}},
 		{"separate readings", "offline", "Deletion paused", "Removal failed", []string{current, deleting}},
 		{"held", "", "1", "Removal failed", []string{stopped + "," + removing}},
 		{"stopped job", "", "Cluster stopped", "Stopped reporting", []string{stopped + "," + moving}},
@@ -810,6 +814,9 @@ func TestStacksReadReconnect(t *testing.T) {
 	const report = `"health_read_at":"2026-12-29T04:30:00Z","health_unknown_reason":null`
 	for _, test := range []struct{ name, fields, health, attention string }{
 		{"degraded", `"health":"Degraded",` + report, "Unhealthy", "1"},
+		{"healthy", `"health":"Healthy",` + report, "Running", "0"},
+		{"progressing", `"health":"Progressing",` + report, "Deploying", "0"},
+		{"suspended", `"health":"Suspended",` + report, "Paused", "0"},
 		{"missing", `"health":"Missing",` + report, "Missing", "1"},
 		{"legacy", `"health":"Degraded"`, stackNotReported, stackNotReported},
 		{"draft", `"draft":true,"health":"Degraded",` + report, stackNotReported, stackNotReported},
