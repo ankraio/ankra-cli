@@ -537,7 +537,7 @@ type APIClient interface {
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
-	RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error)
 	ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeleteApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeployApplication(requestContext context.Context, applicationID string, deployRequest client.DeployApplicationRequest) (json.RawMessage, error)

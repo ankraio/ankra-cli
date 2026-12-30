@@ -83,9 +83,7 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 		newApplicationListCommand(),
 		newApplicationGetCommand(),
 		newApplicationJobsCommand(),
-		newApplicationSubresourceCommand("retry", "Re-trigger a failed application's setup", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
-			return apiClient.RetryApplication(command.Context(), applicationID)
-		}),
+		newApplicationRetryCommand(),
 		newApplicationSubresourceCommand("reconcile", "Request an application refresh", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
 			return apiClient.ReconcileApplication(command.Context(), applicationID)
 		}),
@@ -156,6 +154,57 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationBackupCommand())
 	applicationCommand.AddCommand(newApplicationPipelineCommand())
 	registerApplicationAutonomyCommands(applicationCommand)
+}
+
+// newApplicationRetryCommand runs an application's setup again, and is where
+// its owner says who runs the database: the platform records the answer and
+// makes the setup again with it.
+func newApplicationRetryCommand() *cobra.Command {
+	retryCommand := &cobra.Command{
+		Use:   "retry <application-id>",
+		Short: "Run an application's setup again, or say who runs its database",
+		Long: `Run an application's setup again.
+
+With --database, the setup is made again for a database you already have, or
+for one Ankra creates:
+
+  own    The application uses a database you already have. Ankra creates none.
+         Save its connection as a secret of the application, for example
+         DATABASE_URL. Ankra does not test it or back it up.
+  ankra  Ankra creates a new, empty database beside the application. Your data
+         is not moved.
+
+"own" never deletes a database that already runs. Ankra refuses it, and names
+the clusters, when the next deploy would.`,
+		Example: `  ankra application retry <application-id>
+  ankra application retry <application-id> --database own`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
+				return formatError
+			}
+			var retryRequest client.RetryApplicationRequest
+			if command.Flags().Changed("database") {
+				database, _ := command.Flags().GetString("database")
+				if database != "own" && database != "ankra" {
+					return fmt.Errorf("--database is %q: use own for a database you already have, or ankra for one Ankra creates", database)
+				}
+				retryRequest.DatabasePreference = database
+			}
+			applicationID, resolveError := resolveApplicationArgument(command, arguments)
+			if resolveError != nil {
+				return resolveError
+			}
+			payload, retryError := apiClient.RetryApplication(command.Context(), applicationID, retryRequest)
+			if retryError != nil {
+				return retryError
+			}
+			return renderApplicationPayload(command, payload)
+		},
+	}
+	retryCommand.Flags().String("database", "", "Who runs the application's database: own (one you already have) or ankra (Ankra creates it)")
+	registerStructuredOutputFlags(retryCommand)
+	return retryCommand
 }
 
 func newApplicationDeleteCommand() *cobra.Command {

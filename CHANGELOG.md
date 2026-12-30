@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra application retry --database own` sets an application up with a database you already have.** Ankra then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates, new and empty. Neither moves your data, and `own` is refused when the next deploy would delete a database that runs now.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added

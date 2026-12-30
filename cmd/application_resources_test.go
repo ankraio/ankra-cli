@@ -149,6 +149,56 @@ func TestApplicationResourceCommandsRegistered(t *testing.T) {
 	}
 }
 
+// applicationRetryMock records what a retry stated.
+type applicationRetryMock struct {
+	applicationResourceMock
+	retryRequests []client.RetryApplicationRequest
+}
+
+func (mock *applicationRetryMock) RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error) {
+	mock.retryRequests = append(mock.retryRequests, retryRequest)
+	return json.RawMessage(`{"application_id":"` + applicationID + `"}`), nil
+}
+
+func TestApplicationRetrySaysWhoRunsTheDatabase(t *testing.T) {
+	for _, example := range []struct {
+		name      string
+		arguments []string
+		stated    string
+	}{
+		{"nothing stated", nil, ""},
+		{"a database the owner has", []string{"--database", "own"}, "own"},
+		{"one Ankra creates", []string{"--database", "ankra"}, "ankra"},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			mockClient := &applicationRetryMock{}
+			output, executeError := runApplicationCommand(t, mockClient, append([]string{"retry", testApplicationID}, example.arguments...)...)
+			if executeError != nil {
+				t.Fatalf("retry error = %v", executeError)
+			}
+			if len(mockClient.retryRequests) != 1 || mockClient.retryRequests[0].DatabasePreference != example.stated {
+				t.Errorf("retry requests = %+v, want one stating %q", mockClient.retryRequests, example.stated)
+			}
+			if !strings.Contains(output, testApplicationID) {
+				t.Errorf("output does not carry the answer: %q", output)
+			}
+		})
+	}
+}
+
+func TestApplicationRetryRefusesAnotherDatabaseAnswer(t *testing.T) {
+	for _, stated := range []string{"neon", ""} {
+		mockClient := &applicationRetryMock{}
+		_, executeError := runApplicationCommand(t, mockClient, "retry", testApplicationID, "--database", stated)
+		if executeError == nil || !strings.Contains(executeError.Error(), "use own for a database you already have") {
+			t.Errorf("--database %q error = %v, want the two answers named", stated, executeError)
+		}
+		if len(mockClient.retryRequests) != 0 {
+			t.Errorf("--database %q reached the platform: %+v", stated, mockClient.retryRequests)
+		}
+	}
+}
+
 func TestApplicationSubresourceRendersJSON(t *testing.T) {
 	mockClient := &applicationResourceMock{payload: json.RawMessage(`{"deployments":[{"cluster_id":"c1"}]}`)}
 	output, executeError := runApplicationCommand(t, mockClient, "deployments", testApplicationID)

@@ -258,8 +258,22 @@ func (client *Client) GetApplicationJobs(requestContext context.Context, applica
 	return client.applicationResourceRequest(requestContext, http.MethodGet, applicationPath(applicationID, "/jobs"), query, nil)
 }
 
-func (client *Client) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
-	return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, nil)
+// RetryApplicationRequest is what a setup retry may state about the
+// application. An empty field is left out and leaves what the platform has on
+// record as it is.
+type RetryApplicationRequest struct {
+	// DatabasePreference is who runs the application's database: "own" when it
+	// uses one its owner already has, "ankra" when Ankra creates it.
+	DatabasePreference string `json:"database_preference,omitempty"`
+}
+
+// RetryApplication runs the application's setup again. A retry that states
+// nothing sends no body, as every CLI before this field did.
+func (client *Client) RetryApplication(requestContext context.Context, applicationID string, retryRequest RetryApplicationRequest) (json.RawMessage, error) {
+	if retryRequest == (RetryApplicationRequest{}) {
+		return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, nil)
+	}
+	return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, retryRequest)
 }
 
 func (client *Client) ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
