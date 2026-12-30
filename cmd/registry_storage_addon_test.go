@@ -197,6 +197,21 @@ func TestRegistryStorageBuySaysWhatPrepaidCreditPays(t *testing.T) {
 	mustNotContain(t, stderr, "invoice")
 }
 
+// An organisation whose billing charges for no storage has its blocks paused
+// too, and adding credit would not bring them back.
+func TestRegistryStorageSaysWhyStorageNothingPaysForIsPaused(t *testing.T) {
+	mock := newRegistryStorageAddonMock(0)
+	mock.addon.PaidFrom = nil
+	mock.addon.PausedBlocks = 2
+	output, runError := runRegistryCommand(t, mock, "", "storage")
+	if runError != nil {
+		t.Fatalf("storage: %v", runError)
+	}
+	mustContain(t, output, "2 x 50 GiB is paused because nothing pays for it at the moment.", "no images are deleted")
+	mustNotContain(t, output, "ran out")
+	mustNotContain(t, output, "adding credit")
+}
+
 func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
 	paidFrom := "credit"
 	mock := newRegistryStorageAddonMock(0)
@@ -214,7 +229,7 @@ func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
 	if runError != nil || len(mock.writes) != 1 || mock.writes[0] != "0@a1" {
 		t.Fatalf("giving paused storage up must reach the platform: %v writes=%v", runError, mock.writes)
 	}
-	mustContain(t, stderr, "the 2 blocks paused because the credit ran out are given up")
+	mustContain(t, stderr, "the 2 paused blocks are given up")
 }
 
 func TestRegistryStorageBuyJSON(t *testing.T) {

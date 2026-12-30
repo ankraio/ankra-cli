@@ -77,9 +77,13 @@ func registryStorageAddonPaidFromCredit(addon *client.RegistryStorageAddon) bool
 // registryStorageAddonPausedNote says what paused blocks mean and how they
 // come back.
 func registryStorageAddonPausedNote(addon *client.RegistryStorageAddon) string {
-	return fmt.Sprintf("%d x %d GiB is paused because the prepaid credit ran out. It costs nothing while paused, image pushes above "+
-		"the limit are refused and no images are deleted. It comes back within minutes of adding credit; "+
-		"give it up with: ankra registry storage buy --blocks 0", addon.PausedBlocks, addon.BlockGiB)
+	reason, remedy := "nothing pays for it at the moment", "once the organisation pays for it from credit or on an invoice again"
+	if registryStorageAddonPaidFromCredit(addon) {
+		reason, remedy = "the prepaid credit ran out", "within minutes of adding credit"
+	}
+	return fmt.Sprintf("%d x %d GiB is paused because %s. It costs nothing while paused, image pushes above "+
+		"the limit are refused and no images are deleted. It comes back %s; "+
+		"give it up with: ankra registry storage buy --blocks 0", addon.PausedBlocks, addon.BlockGiB, reason, remedy)
 }
 
 // renderRegistryStorageAddonLines writes the add-on lines of the usage view.
@@ -136,7 +140,7 @@ func registryStorageAddonChangeFor(addon *client.RegistryStorageAddon, blocks in
 			formatRegistryMoney(addon.MonthlyCents, addon.Currency), formatRegistryMoney(newMonthly, addon.Currency), terms),
 	}
 	if addon.PausedBlocks > 0 {
-		lines = append(lines, fmt.Sprintf("  Paused: the %d blocks paused because the credit ran out are given up; they do not come back when credit is added",
+		lines = append(lines, fmt.Sprintf("  Paused: the %d paused blocks are given up and do not come back",
 			addon.PausedBlocks))
 	}
 	if blocks > 0 && registryStorageAddonPaidFromCredit(addon) {
