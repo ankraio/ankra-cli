@@ -1289,6 +1289,8 @@ func TestPipelineSchedulesListWarnsAboutASharedCron(t *testing.T) {
 	}{
 		"with an entry a schedule runs":             {`{` + schedules + `,"not_running":[` + nightly + `}]}`, 1},
 		"with another that nothing starts":          {`{"schedules":[],"not_running":[` + nightly + `},` + nightly + `}]}`, 2},
+		"with one that is spaced differently":       {`{"schedules":[],"not_running":[` + nightly + `},{"cron":"17  2 * * *","branch":null,"stages":[]}]}`, 2},
+		"below a schedule's, spaced differently":    {`{` + schedules + `,"not_running":[{"cron":"17  2 * * *","branch":null,"stages":[]}]}`, 1},
 		"with none":                                 {`{"schedules":[],"not_running":[` + nightly + `},{"cron":"0 3 * * *","branch":null,"stages":[]}]}`, 0},
 		"where the server says it starts the entry": {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":true}]}`, 0},
 		"where the server says it does not":         {`{` + schedules + `,"not_running":[` + nightly + `,"reachable":false}]}`, 0},

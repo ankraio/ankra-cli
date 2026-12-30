@@ -7,6 +7,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"ankra/internal/client"
@@ -117,7 +118,8 @@ func scheduleRunsText(schedule client.PipelineScheduleListItem) string {
 }
 
 // schedulesUnknownTexts says why the server does not know which on.schedule
-// entries have no schedule, by the state of its read of the pipeline file.
+// entries have no schedule, by the state of its read of the pipeline file. A
+// state that is not here gets the general sentence.
 var schedulesUnknownTexts = map[string]string{
 	"unreadable":      "The pipeline file does not parse, so this list does not say which of its schedules nothing starts.",
 	"unavailable":     "Ankra could not read the pipeline file just now, so this list does not say which of its schedules nothing starts. Try again.",
@@ -171,17 +173,20 @@ func renderSchedulesNothingStarts(output io.Writer, selector client.PipelineSele
 }
 
 // entriesWithCron counts the on.schedule entries with one cron that the list
-// names: those nothing starts, and those a schedule runs. Two schedules that
-// run the same entry count twice, which only makes the warning come sooner.
+// names: those nothing starts, and those a schedule runs. Two crons are the
+// same when their fields are, whatever the spacing, as the server matches them.
+// Two schedules that run the same entry count twice, which only makes the
+// warning come sooner.
 func entriesWithCron(list *client.PipelineScheduleList, cron string) int {
+	fields := strings.Fields(cron)
 	count := 0
 	for _, entry := range list.NotRunning {
-		if entry.Cron == cron {
+		if slices.Equal(strings.Fields(entry.Cron), fields) {
 			count++
 		}
 	}
 	for _, schedule := range list.Schedules {
-		if schedule.Declared != nil && schedule.Declared.Cron == cron {
+		if schedule.Declared != nil && slices.Equal(strings.Fields(schedule.Declared.Cron), fields) {
 			count++
 		}
 	}
