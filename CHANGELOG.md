@@ -6,14 +6,20 @@
 
 - **See which stacks need attention.** `ankra cluster stacks list` shows when the last deploy started, how it ended and how many parts need attention. Use `ankra cluster stacks get <name>` or `ankra cluster stacks list <name>` to check each part's job and health. An open draft shows its own wave and can hide deployed state. Missing reports are marked as such, and a superseded failure no longer counts against a part. In JSON and YAML, an application's missing or null health now stays absent or null.
 
+### Fixed
+
+- **Looking up a missing stack exits 3 even on an empty cluster.** `ankra cluster stacks list <name>` now reports a missing stack consistently. A plain `stacks list` still succeeds and returns `[]` in JSON.
+
+## v0.126.0 - 2026-12-30
+
+### Added
+
 - **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
 
 - **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
 - **`ankra services connect` takes the two choices of a managed NATS service.** On package 1.4.0 or later, `--account own` gives the application an account no other application reaches, and `--manages-streams=false` lets it create and use streams but not update, delete or purge one, or delete a consumer. Connecting an application again changes the choices you name and keeps the others.
 
 ### Fixed
-
-- **Looking up a missing stack exits 3 even on an empty cluster.** `ankra cluster stacks list <name>` now reports a missing stack consistently. A plain `stacks list` still succeeds and returns `[]` in JSON.
 
 - **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
 - **The `ankra-cicd` skill no longer says that a playground cannot run pipelines, and its example fits on one.** Playgrounds have run pipelines for a while. The example asked for 2 CPU and 4Gi beside a database, more than a small node has free, so a pipeline copied from it never started its test step. The example is now 500m and 1536Mi, and a new **Size** note says how a step and its services add up and how to read what your nodes have.
