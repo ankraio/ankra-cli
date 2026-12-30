@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
+
 ## v0.126.0 - 2026-12-30
 
 ### Added
