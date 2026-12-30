@@ -50,6 +50,9 @@ failed and exits 0. In a script, read "reachable" and "status_code" from
 -o json. Private and internal addresses are refused (exit 2). Redirects are
 shown and not followed unless you pass --follow-redirects.
 
+-o json keeps the URL, the final URL and the headers whole. A secret that is in
+the URL is in that output too, so mind where you store it.
+
 Quote a URL that has a ? or a & in it. A token may make a limited number of
 checks a minute.`,
 		Example: `  ankra endpoint probe https://app.example.com
@@ -82,7 +85,10 @@ its Kubernetes resources there.
 
 A broken path is an answer: the command exits 0. In a script, read
 "verdict.outcome" from -o json: broken, healthy or inconclusive. A hop that is
-"unknown" was not read, which is not a finding.`,
+"unknown" was not read, which is not a finding.
+
+-o json keeps the URL whole. A secret that is in the URL is in that output too,
+so mind where you store it.`,
 		Example: `  ankra endpoint trace https://app.example.com
   ankra endpoint trace app.example.com --cluster prod --namespace web
   ankra endpoint trace https://app.example.com -o json`,
