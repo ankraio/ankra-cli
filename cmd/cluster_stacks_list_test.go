@@ -54,6 +54,38 @@ const openStackDraft = `{"name":"pending","lifecycle":"deployed_dirty","draft_id
 const newStackDraft = `{"name":"new","lifecycle":"draft_only","draft_id":"draft","is_draft_only":true,"state":"draft","deploy_wave":1,
     "last_deploy":null,"addons":[{"name":"cache","draft":true,"state":"draft","job":null,"health_unknown_reason":"draft"}]}`
 
+// A stack list row after an uninstall removed one member but left another up.
+// Keep the full listing shape, including the independent job and deploy times.
+const partlyUninstalledStack = `{
+  "name":"metrics","description":null,"description_from_file":null,"variables":{},
+  "manifests":[{"name":"dashboard","namespace":null,"manifest_base64":null,"parents":[],
+    "dependencies_override":null,"from_file":null,"encrypted_paths":null,"force":false,
+    "auto_remediate":false,"group":null,"agents_md":null,"agents_md_from_file":null,
+    "delete_permanently":false,"state":"down","position":null,"node_id":null,
+    "job_configuration":null,"draft":false,"job":{"job_id":"2c20dbff-b31d-4c5a-8fb1-83f07e3dad36",
+      "name":"delete_kubernetes_manifest","status":"success","created_at":"2026-12-29T04:30:00Z",
+      "updated_at":"2026-12-29T04:30:10Z","superseded":false},
+    "resource_id":"456f1042-56ff-4337-9ed0-79bcb1c6ec3a","version_history":[]}],
+  "addons":[{"name":"grafana","chart_name":"grafana","chart_version":"8.1.0","registry_name":"charts",
+    "registry_url":"https://charts.example.com","namespace":"metrics","registry_credential_name":null,
+    "configuration":null,"parents":[],"dependencies_override":null,"settings":null,
+    "namespace_migration_strategy":null,"group":null,"agents_md":null,"agents_md_from_file":null,
+    "health":"Degraded","health_read_at":"2026-12-29T04:31:00Z","health_unknown_reason":null,
+    "state":"up","chart_icon":null,"delete_permanently":false,"force_delete":false,
+    "intent_requested_at":null,"position":null,"node_id":null,"job_configuration":null,"draft":false,
+    "job":{"job_id":"d01b6df5-88b6-44ec-9442-7f242c589afc","name":"kubernetes_update_addon",
+      "status":"success","created_at":"2026-12-29T02:10:00Z","updated_at":"2026-12-29T02:11:00Z","superseded":false},
+    "resource_id":"0e0da71e-f24b-4243-9122-311b85f38a7d","version_history":[]}],
+  "applications":[],"deploy_wave":null,"state":"up","delete_permanently":false,
+  "draft_id":null,"jobs":[],"is_draft_only":false,"lifecycle":"deployed_clean",
+  "has_encrypted_values":false,"uninstalled":true,
+  "last_deploy":{"operation_id":"4280e170-1564-44c9-a6a8-d70322703483","operation_status":"success",
+    "operation_name":null,"operation_type":"user","operation_kind":null,
+    "created_at":"2026-12-29T04:30:00Z","updated_at":"2026-12-29T04:30:10Z","trigger":null,
+    "trigger_cause":{"source":"cli","reason":"uninstall","message":null,"activity_ids":[],"resource_ids":[],"details":{}},
+    "progress":{"total_jobs":1,"completed_jobs":1,"failed_jobs":0,"running_jobs":0,"pending_jobs":0}}
+}`
+
 // Exercise the real read and command tree. Each invocation gets just one
 // page, with no follow-up reads to fill in missing observations.
 func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (string, error) {
@@ -121,7 +153,7 @@ func TestStacksReadTable(t *testing.T) {
 	}{{"80", 80}, {"120", 120}} {
 		t.Run(width.columns, func(t *testing.T) {
 			t.Setenv("COLUMNS", width.columns)
-			input := strings.Join([]string{stackReadSample, legacyStackRead, openStackDraft, newStackDraft,
+			input := strings.Join([]string{stackReadSample, legacyStackRead, openStackDraft, newStackDraft, partlyUninstalledStack,
 				`{"name":"bad","state":"failed"}`,
 				`{"name":"uninstalled-optional-storage","state":"failed","description":"An optional component for development","uninstalled":true,"last_deploy":null}`,
 			}, ",")
@@ -130,7 +162,7 @@ func TestStacksReadTable(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, want := range []string{"LAST DEPLOY", "ATTENTION", "2026-12-29", "12:07 UTC", "Failed", "Not reported", "shop", "legacy",
-				"· Checkout", "services", "│ up ", "✗ failed", "○ uninstalled", "(failed)", "Open draft", "Draft only", "Not deployed"} {
+				"· Checkout", "services", "│ up ", "✗ failed", "○ uninstalled", "(failed)", "Open draft", "Draft only", "Not deployed", "Partly"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %q in\n%s", want, out)
 				}
@@ -144,7 +176,8 @@ func TestStacksReadTable(t *testing.T) {
 			if width.max == 80 && (!strings.Contains(out, "Draft wave 4") || !strings.Contains(out, "Wave 2")) {
 				t.Errorf("missing compact wave labels:\n%s", out)
 			}
-			if width.max == 120 && (!strings.Contains(out, "│ Draft ") || !strings.Contains(out, "○ uninstalled (failed)")) {
+			if width.max == 120 && (!strings.Contains(out, "│ Draft ") || !strings.Contains(out, "○ uninstalled (failed)") ||
+				!strings.Contains(out, "Partly uninstalled")) {
 				t.Errorf("missing draft wave label or uninstalled state:\n%s", out)
 			}
 			for line := range strings.SplitSeq(out, "\n") {
@@ -163,7 +196,7 @@ func TestStacksReadStructured(t *testing.T) {
 			t.Run(strings.Join(args, "-")+"-"+format, func(t *testing.T) {
 				input := stackReadSample
 				if len(args) == 1 {
-					input += "," + legacyStackRead + "," + noDeploy
+					input += "," + legacyStackRead + "," + noDeploy + "," + partlyUninstalledStack
 				}
 				out, err := stackReadCommand(t, http.StatusOK, input, append(args, "-o", format)...)
 				if err != nil {
@@ -313,7 +346,7 @@ func TestStacksReadStoppedCluster(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "In progress"},
+		{nil, "Last reported in progress"},
 		{[]string{"--cluster", "test-cluster"}, "Stopped reporting"},
 	} {
 		resetTreeFlags(t, clusterStacksGetCmd)
@@ -381,7 +414,7 @@ func TestStacksReadWords(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"`+status+`"}}`), &stack); err != nil {
 			t.Fatal(err)
 		}
-		if got := lastStackDeploy(stack.LastDeploy, ""); !strings.HasSuffix(got, want) {
+		if got := lastStackDeploy(stack.LastDeploy, "online"); !strings.HasSuffix(got, want) {
 			t.Errorf("deploy %q = %s, want %s", status, got, want)
 		}
 	}
@@ -435,7 +468,7 @@ func TestStacksReadDrafts(t *testing.T) {
 // uninstall succeeds this can be the remaining configuration cleanup.
 func TestStacksReadCleanup(t *testing.T) {
 	for _, test := range []struct{ status, want, attention string }{
-		{"running", "Removing configuration", "0"},
+		{"running", "Configuration removal last reported running", "0"},
 		{"failed", "Configuration removal failed", "1"},
 		{"timeout", "Configuration removal timed out", "1"},
 		{"success", "Configuration removed", "0"},
@@ -549,11 +582,15 @@ func TestStacksReadActivity(t *testing.T) {
 		{"update_addon_configuration", "running", "online", "Deploying"},
 		{"update_addon_configuration", "blocked", "online", "Waiting"},
 		{"update_addon_configuration", "cancelled", "online", "Cancelled"},
-		{"", "running", "", "In progress"},
+		{"", "running", "", "Last reported running"},
+		{"", "running", "online", "In progress"},
+		{"uninstall_addon", "blocked", "online", "Removal waiting"},
+		{"delete_kubernetes_manifest", "pending", "online", "Removal waiting"},
+		{"delete_addon_configuration", "running", "online", "Removing configuration"},
 		{"", "future", "online", stackNotReported},
 	} {
 		job := stackJob{Name: test.name, Status: test.status}
-		if got := job.label(test.cluster); got != test.want {
+		if got := job.label(test.cluster, false); got != test.want {
 			t.Errorf("%s %s on %q: job = %q, want %q", job.Name, job.Status, test.cluster, got, test.want)
 		}
 	}
@@ -570,5 +607,103 @@ func TestStacksReadConflictingReports(t *testing.T) {
 	status := readStackStatus(&stack, "online")
 	if status.addons[0].job != "Removal last reported running" || !strings.Contains(status.deploy, "Last reported in progress") {
 		t.Errorf("conflicting signals should qualify the last recorded activity: %+v", status)
+	}
+}
+
+func TestStacksReadPartialUninstall(t *testing.T) {
+	for _, verb := range []string{"get", "list"} {
+		out, err := stackReadCommand(t, http.StatusOK, partlyUninstalledStack, verb, "metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Partly uninstalled", "health: Unhealthy", "Attention:    0", "job: Removal completed"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s missing %q in\n%s", verb, want, out)
+			}
+		}
+		if strings.Contains(out, "Uninstalled:  yes") {
+			t.Errorf("%s implies the uninstall finished:\n%s", verb, out)
+		}
+	}
+	var stack client.ClusterStackListItem
+	if err := json.Unmarshal([]byte(partlyUninstalledStack), &stack); err != nil {
+		t.Fatal(err)
+	}
+	for state, want := range map[string]string{"online": "Unhealthy", "offline": stackNotReported, "stopped": stackNotReported} {
+		status := readStackStatus(&stack, state)
+		if status.addons[0].health != want || status.attention != "0" {
+			t.Errorf("on %s got %+v, want health %q and no failed removals", state, status, want)
+		}
+	}
+}
+
+// A stopping child can hold other members. The listing lacks the full graph,
+// and a failure can appear before or after a sibling in the rendered order.
+func TestStacksReadRemovalSiblings(t *testing.T) {
+	for _, test := range []struct {
+		name, input, manifest, addon, application, attention string
+	}{
+		{"failed uninstall", `{"uninstalled":true,
+			"manifests":[{"state":"stopping","job":{"name":"delete_kubernetes_manifest","status":"running"}}],
+			"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"failed"}}],
+			"applications":[{"state":"stopping","job":{"name":"delete_kubernetes_application","status":"blocked"}}]}`,
+			"Removal last reported running", "Removal failed", "Removal waiting", "1"},
+		{"timed out deletion", `{"delete_permanently":true,
+			"manifests":[{"state":"stopping","delete_permanently":true,"job":{"name":"delete_kubernetes_manifest","status":"timeout"}}],
+			"addons":[{"state":"stopping","delete_permanently":true,"job":{"name":"uninstall_addon","status":"running"}}],
+			"applications":[{"state":"stopping","delete_permanently":true,"job":{"name":"delete_kubernetes_application","status":"pending"}}]}`,
+			"Removal timed out", "Removal last reported running", "Removal waiting", "1"},
+		{"failed deletion during uninstall", `{"uninstalled":true,
+			"manifests":[{"state":"stopping","job":{"name":"delete_kubernetes_manifest","status":"cancelling"}}],
+			"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"cancelled"}}],
+			"applications":[{"state":"stopping","delete_permanently":true,"job":{"name":"delete_kubernetes_application","status":"failed"}}]}`,
+			"Removal last reported cancelling", "Removal cancelled", "Removal failed", "1"},
+		{"failed cleanup", `{"uninstalled":true,
+			"manifests":[{"state":"stopping","job":{"name":"delete_kubernetes_manifest","status":"running"}}],
+			"addons":[{"state":"stopping","job":{"name":"delete_addon_configuration","status":"failed"}}],
+			"applications":[{"state":"stopping","job":{"name":"delete_kubernetes_application","status":"cancelled"}}]}`,
+			"Removing", "Configuration removal failed", "Removal cancelled", "0"},
+		{"superseded failure", `{"uninstalled":true,
+			"manifests":[{"state":"stopping","job":{"name":"delete_kubernetes_manifest","status":"running"}}],
+			"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"failed","superseded":true}}],
+			"applications":[{"state":"stopping","job":{"name":"delete_kubernetes_application","status":"cancelled"}}]}`,
+			"Removing", "Removal failed (superseded)", "Removal cancelled", "0"},
+		{"old failure on down member", `{"uninstalled":true,
+			"manifests":[{"state":"down","job":{"name":"delete_kubernetes_manifest","status":"failed"}}],
+			"addons":[{"state":"stopping","job":{"name":"uninstall_addon","status":"running"}}],
+			"applications":[{"state":"stopping","job":{"name":"delete_kubernetes_application","status":"running"}}]}`,
+			"Removal failed", "Removing", "Removing", "0"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var stack client.ClusterStackListItem
+			if err := json.Unmarshal([]byte(test.input), &stack); err != nil {
+				t.Fatal(err)
+			}
+			got := readStackStatus(&stack, "online")
+			if got.manifests[0].job != test.manifest || got.addons[0].job != test.addon ||
+				got.applications[0].job != test.application || got.attention != test.attention {
+				t.Errorf("got %+v, want %s, %s, %s and attention %s", got, test.manifest, test.addon, test.application, test.attention)
+			}
+		})
+	}
+}
+
+func TestStacksReadActivityWithoutCurrentCluster(t *testing.T) {
+	const input = `{"name":"base","addons":[{"name":"cache","state":"down","health_unknown_reason":"cluster_stopped"}]},
+		{"name":"store","state":"up","last_deploy":{"created_at":"2026-12-29T04:30:00Z","operation_status":"running"},
+		"applications":[{"name":"web","state":"up","job":{"name":"update_kubernetes_application","status":"running"}}]}`
+	for _, args := range [][]string{{"list"}, {"get", "store"}, {"list", "store"}} {
+		out, err := stackReadCommand(t, http.StatusOK, input, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(args) == 1 {
+			_, store, found := strings.Cut(out, "store")
+			if !found || !strings.Contains(store, "Last") || !strings.Contains(store, "reported") || strings.Contains(store, "In progress") {
+				t.Errorf("table claims unconfirmed activity:\n%s", out)
+			}
+		} else if !strings.Contains(out, "Last reported in progress") || !strings.Contains(out, "job: Last reported running") {
+			t.Errorf("%v claims unconfirmed activity:\n%s", args, out)
+		}
 	}
 }

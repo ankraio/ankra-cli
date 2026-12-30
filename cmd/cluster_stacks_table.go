@@ -104,10 +104,15 @@ func stackListState(stack *client.ClusterStackListItem, status stackStatus) stri
 	}
 	state := stack.State
 	switch {
-	case stack.Uninstalled && (state == "" || strings.EqualFold(state, "up")):
-		return text.FgYellow.Sprint("○ uninstalled")
 	case stack.Uninstalled:
-		return text.FgYellow.Sprint("○ uninstalled (" + state + ")")
+		mark := "○ uninstalled"
+		if status.partlyUninstalled {
+			mark = "Partly uninstalled"
+		}
+		if state != "" && !strings.EqualFold(state, "up") {
+			mark += " (" + state + ")"
+		}
+		return text.FgYellow.Sprint(mark)
 	case strings.EqualFold(state, "up"), state == "":
 		return status.state
 	case strings.EqualFold(state, "failed"):

@@ -31,7 +31,8 @@ Attention counts each affected part once. Check for jobs that failed or
 timed out and for parts marked Unhealthy or Missing. An active job takes
 precedence over health. On a locked or uninstalled stack, check for failed
 removals. "At least" means some parts could not be assessed. "Not reported"
-means the platform gave too little information.
+means the platform gave too little information. "Last reported" means
+the CLI cannot confirm that work is still in progress.
 
 Pass a name for the same detail as 'ankra cluster stacks get <name>'.`,
 	Example: `  ankra cluster stacks list
@@ -48,6 +49,8 @@ var clusterStacksGetCmd = &cobra.Command{
 newest deploy that touched the stack itself or any of its parts, even a
 change to the description alone. Each part's job comes from its own latest
 deploy. A superseded failure no longer counts against that part.
+"Last reported" means the CLI cannot confirm that work is still in
+progress. A failed removal can leave other parts waiting.
 
 Health comes from stored reports. An open draft shows its own wave and can
 hide deployed state. The last recorded job still belongs to the deployed part.
@@ -115,7 +118,9 @@ func printStackDetails(cluster client.ClusterListItem, stack *client.ClusterStac
 	fmt.Printf("  Name:         %s\n", stack.Name)
 	fmt.Printf("  Description:  %s\n", stack.Description)
 	fmt.Printf("  State:        %s\n", status.state)
-	if stack.Uninstalled && !status.draft {
+	if status.partlyUninstalled {
+		fmt.Println("  Uninstall:    Partly uninstalled. At least one part still reports up.")
+	} else if stack.Uninstalled && !status.draft {
 		fmt.Printf("  Uninstalled:  yes. Once removals finish and the cluster is online,\n"+
 			"                'ankra cluster stacks install %s --cluster %s' deploys it again\n",
 			stack.Name, stackInstallationClusterFlag(cluster))
