@@ -39,12 +39,15 @@ func newServicesCommand() *cobra.Command {
 VictoriaMetrics, VictoriaLogs and the other engines in the service catalogue,
 run on your own cluster as reviewed, health-checked platform services.
 
-A service is set up in three steps:
+To set up a service for an application:
 
   1. Pick a package from the catalogue:   ankra services packages list
   2. Bind the application namespace that
      will use the service:                 ankra services consumers bind --application <a> --cluster <c> --namespace <ns>
   3. Review and confirm the setup:         ankra services setup <name> --package postgresql --cluster <c> --consumer <id>
+
+In customer mode you can skip step 2 and leave out --consumer in step 3.
+Connect an application later with 'ankra services connect'.
 
 Declaring where a cluster is ('ankra services policy set') is optional: do it
 when services must keep data within a data boundary.

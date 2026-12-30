@@ -348,12 +348,14 @@ way back.
 request and the agent raises it to the step's full request, in place, when the
 step's own work starts, so the checkout and cache restore before it do not hold
 a node's CPU and a step is scheduled as soon as the low request fits. The pod
-is scheduled at the low request, so a node that later cannot grant the full
-request ends the step as an infrastructure failure that is retried, where the
-pod would otherwise have waited Pending until the full request fit. It needs
-an agent that advertises in-place CPU resize and a Kubernetes that serves pod
-resize; without either, steps get their full request from the start. It
-applies to the next step dispatched, and off (the default) is the way back.
+is scheduled at the low request, so its node can be full when the step starts:
+the step then runs on the CPU the node has to spare and is raised once other
+pods there have ended, where it would otherwise have waited Pending. A step
+that waits for at least half its time and then runs out of it ends as an
+infrastructure failure that is retried. It needs an agent that advertises
+in-place CPU resize and a Kubernetes that serves pod resize; without either,
+steps get their full request from the start. It applies to the next step
+dispatched, and off (the default) is the way back.
 
 --warm-pods <0-128> is the most step pods the agent keeps running ahead of
 time, claimed ones included, so a step that matches one claims it instead of

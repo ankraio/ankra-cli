@@ -15,6 +15,7 @@ import (
 
 	"ankra/internal/client"
 
+	"github.com/google/uuid"
 	"github.com/jedib0t/go-pretty/v6/text"
 )
 
@@ -52,6 +53,78 @@ func (m baseMock) ProjectOverride() string { return "" }
 func (m baseMock) SetCostProjectScope(string) {}
 
 func (m baseMock) SetSecurityProjectScope(string) {}
+
+func (m baseMock) ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PauseBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ResumeBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ResizeBox(ctx context.Context, id uuid.UUID, size string) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateBox(ctx context.Context, id uuid.UUID, change client.BoxChange) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ForkBox(ctx context.Context, id uuid.UUID, name string, count int, key string) (*client.BoxFork, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListBoxPorts(ctx context.Context, id uuid.UUID) (*client.BoxPortList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PublishBoxPort(ctx context.Context, id uuid.UUID, port int, access string) (*client.BoxPort, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UnpublishBoxPort(ctx context.Context, id uuid.UUID, port int) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) ListBoxSnapshots(ctx context.Context, id uuid.UUID) (*client.BoxSnapshotList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SaveBoxSnapshot(ctx context.Context, id uuid.UUID, name string) (*client.BoxSnapshot, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxSnapshot, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestoreBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error) {
+	return nil, errors.New("not implemented")
+}
 
 func (m baseMock) ListProjects() ([]client.ProjectSummary, error) {
 	return nil, errors.New("not implemented")
