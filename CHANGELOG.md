@@ -4,7 +4,7 @@
 
 ### Added
 
-- **`ankra ai keys` takes an OpenAI API key.** Add a project key (`sk-...`) and put it first in your order to run your chats and the reviews of your pull requests on OpenAI's GPT models, billed to your own OpenAI organisation. That includes API credits a ChatGPT plan gives it. OpenAI admin keys are refused before anything is sent.
+- **`ankra ai keys` takes an OpenAI API key.** Add a project key (`sk-...`) and put it first in your order to run your chats and the reviews of your pull requests on OpenAI's GPT models, billed to your own OpenAI organisation. That includes API credits a ChatGPT plan gives it. An older key that starts with `sk-` alone needs `--provider openai`, because other providers use that prefix too. OpenAI admin keys are refused before anything is sent.
 
 - **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
 

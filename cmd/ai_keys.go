@@ -109,8 +109,9 @@ process list. Run the command in a terminal and paste the key when asked (the
 input is hidden), or pipe it in with --key-stdin.
 
 The provider is worked out from the key: a Claude Console API key (it starts
-with sk-ant-) is Anthropic, sk-or-... is OpenRouter and any other sk-... is
-OpenAI. --provider is only needed to check that the key is the kind you meant.
+with sk-ant-) is Anthropic, sk-or-... is OpenRouter and sk-proj-... or
+sk-svcacct-... is OpenAI. An OpenAI key that starts with sk- alone needs
+--provider openai, because other providers use that prefix too.
 A Claude subscription token (sk-ant-oat...) or an admin key is refused before
 anything is sent.
 
@@ -592,10 +593,18 @@ func personalAIKeyProvider(apiKey string, requested string) (string, error) {
 		detected = "anthropic"
 	case strings.HasPrefix(apiKey, "sk-or-"):
 		detected = "openrouter"
-	case strings.HasPrefix(apiKey, "sk-"):
+	case strings.HasPrefix(apiKey, "sk-proj-"), strings.HasPrefix(apiKey, "sk-svcacct-"):
+		detected = "openai"
+	case strings.HasPrefix(apiKey, "sk-") && requested == "openai":
+		// OpenAI's older keys start with sk- alone, and so do other vendors'
+		// keys, so only the person can say whose this one is.
 		detected = "openai"
 	}
 	switch {
+	case detected == "" && requested == "" && strings.HasPrefix(apiKey, "sk-"):
+		return "", withExitCode(exitUsage, errors.New(
+			"that key starts with sk-, which OpenAI and other providers both use. "+
+				"If it is an OpenAI key, add --provider openai. Nothing was sent"))
 	case detected == "" && requested == "":
 		return "", withExitCode(exitUsage, errors.New(
 			"that does not look like a Claude Console API key (it starts with sk-ant-), an OpenRouter key (it starts with sk-or-) "+
@@ -803,7 +812,7 @@ func renderPersonalAIKeys(out io.Writer, keys []client.PersonalAIKey, policy str
 }
 
 func init() {
-	aiKeysAddCmd.Flags().String("provider", "", "anthropic, openrouter or openai; worked out from the key when left out")
+	aiKeysAddCmd.Flags().String("provider", "", "anthropic, openrouter or openai; worked out from the key when left out, except for a key that starts with sk- alone")
 	aiKeysAddCmd.Flags().String("label", "", "Your name for the key, shown beside it (at most 100 characters)")
 	aiKeysAddCmd.Flags().Bool("key-stdin", false,
 		"Read the API key from stdin instead of asking for it (the key is never taken as a flag)")

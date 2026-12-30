@@ -356,11 +356,16 @@ func TestAIKeysAddTakesEveryClaudeConsoleAPIKeyAsAnthropic(t *testing.T) {
 	}
 }
 
-// Every key OpenAI makes starts with sk-, and so do Anthropic's and
-// OpenRouter's, so the longer prefixes have to be read first.
+// OpenAI's project and service account keys name themselves. Its older keys
+// start with sk- alone, as other vendors' keys do, so those need --provider.
 func TestAIKeysAddTakesEveryOpenAIAPIKeyAsOpenAI(t *testing.T) {
-	for _, rawKey := range []string{"sk-proj-PROJECT-SECRET", "sk-svcacct-SERVICE-SECRET", "sk-LEGACY-SECRET"} {
-		for _, flags := range [][]string{nil, {"--provider", "openai"}} {
+	withProvider := []string{"--provider", "openai"}
+	for rawKey, flagSets := range map[string][][]string{
+		"sk-proj-PROJECT-SECRET":    {nil, withProvider},
+		"sk-svcacct-SERVICE-SECRET": {nil, withProvider},
+		"sk-LEGACY-SECRET":          {withProvider},
+	} {
+		for _, flags := range flagSets {
 			resetAIKeysCommandState(t)
 			mock := &aiKeysMock{}
 			setMockClient(t, mock)
@@ -429,6 +434,8 @@ func TestAIKeysAddRefusesWhatIsNotAnAPIKeyBeforeSending(t *testing.T) {
 		{"openai key under another provider", "sk-proj-MISMATCH-SECRET", []string{"--provider", "openrouter"}, "is an OpenAI key"},
 		{"anthropic key offered as openai", "sk-ant-api03-MISMATCH-SECRET", []string{"--provider", "openai"}, "is an Anthropic key"},
 		{"not an openai key", "eyJ-NOT-A-KEY-SECRET", []string{"--provider", "openai"}, "does not look like an OpenAI API key, which starts with sk-;"},
+		{"a key several providers could have made", "sk-ANYONES-SECRET", nil, "add --provider openai"},
+		{"another vendor's key offered as anthropic", "sk-ANYONES-SECRET", []string{"--provider", "anthropic"}, "does not look like an Anthropic API key, which starts with sk-ant-;"},
 		{"two words", "sk-ant-api03-ONE SECOND-SECRET", nil, "holds a space"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
