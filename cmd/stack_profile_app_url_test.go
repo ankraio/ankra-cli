@@ -128,6 +128,7 @@ func TestCreateAndSaveVersionSendTheAppAddressOnlyWhenGiven(t *testing.T) {
 		}{
 			{"left out", nil, nil},
 			{"given", []string{"--app-url", appAddress}, stringPointerTo(appAddress)},
+			{"given with spaces around it", []string{"--app-url", " " + appAddress + " "}, stringPointerTo(appAddress)},
 			{"empty", []string{"--app-url", ""}, stringPointerTo("")},
 		} {
 			t.Run(name+" "+test.title, func(t *testing.T) {

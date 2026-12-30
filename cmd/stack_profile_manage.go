@@ -81,7 +81,7 @@ contents; detected inputs become the profile's parameters.`,
 			StackName:                  strings.TrimSpace(stackName),
 			IncludeAddonConfigurations: includeAddonConfigurations,
 			Changelog:                  optionalString(cmd, "changelog"),
-			AppURL:                     optionalString(cmd, "app-url"),
+			AppURL:                     givenAppURL(cmd),
 		}
 		payload, createError := apiClient.CreateStackProfile(cmd.Context(), request)
 		if createError != nil {
@@ -196,7 +196,7 @@ version becomes the profile's current version.`,
 			IncludeAddonConfigurations: includeAddonConfigurations,
 			Channel:                    channel,
 			Changelog:                  optionalString(cmd, "changelog"),
-			AppURL:                     optionalString(cmd, "app-url"),
+			AppURL:                     givenAppURL(cmd),
 		}
 		payload, saveError := apiClient.SaveStackProfileVersion(cmd.Context(), profileID, request)
 		if saveError != nil {

@@ -155,8 +155,8 @@ Quote it, so the shell leaves the braces alone. An empty address removes it.`,
   ankra stack-profiles drafts annotate <draft-id> --app-url 'https://shop.${{ ankra.cluster_domain }}'`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if appURL := optionalString(cmd, "app-url"); appURL != nil {
-			return setDraftAppURL(cmd, args[0], strings.TrimSpace(*appURL))
+		if appURL := givenAppURL(cmd); appURL != nil {
+			return setDraftAppURL(cmd, args[0], *appURL)
 		}
 		parameterName, _ := cmd.Flags().GetString("parameter")
 		description, _ := cmd.Flags().GetString("description")
@@ -280,6 +280,17 @@ Quote it, so the shell leaves the braces alone. An empty address removes it.`,
 
 // exampleAppURL is the address the help of --app-url shows.
 const exampleAppURL = "'https://app.${{ ankra.cluster_domain }}'"
+
+// givenAppURL is --app-url without the spaces around it, or nil when the flag
+// was left out. The platform judges the address and says what is wrong with it.
+func givenAppURL(cmd *cobra.Command) *string {
+	appURL := optionalString(cmd, "app-url")
+	if appURL == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*appURL)
+	return &trimmed
+}
 
 // setDraftAppURL writes the address the installed app answers at on a draft,
 // and leaves everything else on it as it is. An empty address removes it.
