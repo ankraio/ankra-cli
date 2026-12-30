@@ -37,8 +37,8 @@ func newServicesReconfigureCommand() *cobra.Command {
 of a PostgreSQL service, or both in one review.
 
 --size changes a size setting, by the name the service's package gives it,
-such as memory_mib, cpu_millicores, storage_gib, retention_days, replicas or,
-for PostgreSQL, instances and tier (0 Standard, 1 Production).
+such as memory_mib, cpu_millicores, storage_gib, retention_days, replicas
+(Valkey) or instances and tier (PostgreSQL; tier 0 is Standard, 1 Production).
 'ankra services get <service>' lists, on its Day 2 line, every setting a
 resize of that service may change. Storage only grows.
 
@@ -82,7 +82,7 @@ while it restarts.`,
   ankra services reconfigure orders-db --postgresql-parameter work_mem=16MB --review-only
   ankra services reconfigure orders-db --postgresql-parameter shared_buffers=512MB --postgresql-parameter max_connections=200 --yes
   ankra services reconfigure orders-db --reset-postgresql-parameter random_page_cost
-  ankra services resize cache --size replicas=3 --cluster prod -o json --yes
+  ankra services resize cache --size replicas=2 --cluster prod -o json --yes
   ankra services resize metrics --size retention_days=90 --size storage_gib=50`,
 		Args: cobra.ExactArgs(1),
 		RunE: runServicesReconfigure,
