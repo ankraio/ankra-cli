@@ -243,6 +243,7 @@
     "ankra application registry robot rotate",
     "ankra application registry set",
     "ankra application remove",
+    "ankra application repository move",
     "ankra application rerun-workflow",
     "ankra application retry",
     "ankra application rollback",

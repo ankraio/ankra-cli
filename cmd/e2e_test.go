@@ -6747,6 +6747,10 @@ func (m baseMock) SetApplicationRepositoryCredential(requestContext context.Cont
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }

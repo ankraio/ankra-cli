@@ -112,6 +112,13 @@ type ApplicationImageRegistry struct {
 	ProjectPublic bool `json:"project_public,omitempty"`
 }
 
+// MoveApplicationRepositoryRequest mirrors the repository-move request body:
+// the repository's new owner and name.
+type MoveApplicationRepositoryRequest struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
 // SetApplicationRepositoryCredentialRequest mirrors the repository-credential
 // body: the GitHub credential the application's repository calls ride on.
 type SetApplicationRepositoryCredentialRequest struct {
@@ -449,6 +456,15 @@ func (client *Client) GetApplicationRepositoryCredential(requestContext context.
 
 func (client *Client) SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest SetApplicationRepositoryCredentialRequest) (json.RawMessage, error) {
 	return client.applicationResourceRequest(requestContext, http.MethodPut, applicationPath(applicationID, "/repository-credential"), nil, credentialRequest)
+}
+
+// --- repository move ---
+
+// MoveApplicationRepository points the application at its GitHub repository's
+// new owner and name. The platform refuses (409) unless GitHub answers that the
+// application's current repository now has that name.
+func (client *Client) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	return client.requestDocument(requestContext, http.MethodPost, applicationPath(applicationID, "/repository-move"), moveRequest)
 }
 
 // --- tracked branch ---
