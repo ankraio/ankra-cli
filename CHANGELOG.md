@@ -4,6 +4,33 @@
 
 ### Added
 
+- **`ankra endpoint` checks a public URL from outside and finds where it breaks.** `ankra endpoint probe <url>` asks for one answer and shows the status, latency, headers, the start of the body and the certificate; `--method HEAD`, `--host-header`, `--follow-redirects` and `--timeout` (1s to 30s) change how it asks. `ankra endpoint trace <url>` walks the URL from DNS to the Pods behind it and names the first broken hop; `--cluster` and `--namespace` say where to look. An endpoint that is down and a broken path are answers and exit 0, so a script reads `reachable` or `verdict.outcome` from `-o json`. Private and internal addresses are refused with exit 2. Needs a platform that serves these checks; an older one is reported as such.
+
+- **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
+
+- **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
+- **`ankra services connect` takes the two choices of a managed NATS service.** On package 1.4.0 or later, `--account own` gives the application an account no other application reaches, and `--manages-streams=false` lets it create and use streams but not update, delete or purge one, or delete a consumer. Connecting an application again changes the choices you name and keeps the others.
+
+### Fixed
+
+- **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
+- **The `ankra-cicd` skill no longer says that a playground cannot run pipelines, and its example fits on one.** Playgrounds have run pipelines for a while. The example asked for 2 CPU and 4Gi beside a database, more than a small node has free, so a pipeline copied from it never started its test step. The example is now 500m and 1536Mi, and a new **Size** note says how a step and its services add up and how to read what your nodes have.
+
+- **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
+- **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
+
+## v0.125.1 - 2026-12-28
+
+### Fixed
+
+- **Deprovisioning an Ankra Cloud cluster says that the snapshots of its volumes are deleted too.** The warning, the prompt and the refusal without `--accept-volume-data-loss` now name them. A cluster whose retention policy is `retain`, the default, keeps its volumes and their snapshots.
+- **The `ankra-cicd` skill says where a pipeline step can write.** A step's `/tmp` holds 256 MiB, and Yarn 2 and later unpack every package there, so an install failed with `ENOSPC: no space left on device`. The skill now has the line that prevents it, and its Node.js and Rust examples keep their caches in the workspace and no longer run `corepack enable`, which fails in a step.
+- **`ankra cluster manifests delete` now warns that Kubernetes objects stay in place.** Disconnecting a manifest can leave a public endpoint reachable or a load balancer incurring charges. The help, dry run, confirmation and result explain how to remove the objects separately or request removal through the stack before disconnecting.
+
+## v0.125.0 - 2026-12-27
+
+### Added
+
 - **`ankra application env-values` manages the plain environment values an application's workloads read.** `list` shows them, shared or for one environment, `set` stores one from `--value` or stdin, `delete` removes a shared value or turns a key off in one environment, and `inherit` makes an environment use the shared value again. A value that looks like a secret is refused unless you pass `--confirm-plain`. A change reaches what is running when you apply it with `ankra application env-secrets apply`.
 - **`ankra application metrics-tabs` and `ankra cluster metrics tabs` arrange the tabs of a Metrics page.** `get` shows them, `set` and `reset` change the order for everyone, `set-own` adds dashboards only you see, and `set-last` chooses the tab your page opens on.
 - **See a cluster at a glance, and what connects to what in it.** `ankra cluster overview` prints a cluster's health, agent, GitOps connection, nodes, pods, add-ons and latest operation, and what stopped its setup when something did. `ankra cluster architecture` lists who owns each namespace, the parts in it and the connections between them that a Kubernetes object declares or Ankra has on record; `--application` expands one application's namespaces.
@@ -40,7 +67,6 @@
 - **`ankra cluster access revoke-all` ends everyone's kubectl access to a cluster at once.** It ends every token already handed out and deletes every grant made by hand, yours included, after a question that names the cluster and its organisation (`--yes` skips it, declining exits 4). A cluster of another organisation than the one the command is scoped to is refused, with the `--org` to pass. Grants that come from an organisation role are kept, and the command says how many and why. Needs an organisation admin.
 - **`ankra cluster held-updates list` shows the platform add-on updates that wait on a cluster**, with the id and fingerprint that `ankra cluster held-updates take` asks for, and for each add-on the version that runs, the version Ankra has and why it waits. Notifications you dismissed or muted are left out. The help of both commands now says which updates a take applies and which stay as they are.
 - **Creating a self-managed cluster says how long setup usually takes.** `ankra cluster <provider> create` prints one line first, such as `Setup time: usually about 9 minutes, up to 15 minutes when it is slow.`, from your organisation's own clusters of the same shape, or that there is no history yet. The line goes to stderr. The create waits at most two seconds for it, and goes ahead without it.
-- **`ankra endpoint` checks a public URL from outside and finds where it breaks.** `ankra endpoint probe <url>` asks for one answer and shows the status, latency, headers, the start of the body and the certificate; `--method HEAD`, `--host-header`, `--follow-redirects` and `--timeout` (1s to 30s) change how it asks. `ankra endpoint trace <url>` walks the URL from DNS to the Pods behind it and names the first broken hop; `--cluster` and `--namespace` say where to look. An endpoint that is down and a broken path are answers and exit 0, so a script reads `reachable` or `verdict.outcome` from `-o json`. Private and internal addresses are refused with exit 2. Needs a platform that serves these checks; an older one is reported as such.
 
 ### Changed
 

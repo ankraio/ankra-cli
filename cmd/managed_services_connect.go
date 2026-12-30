@@ -37,16 +37,29 @@ of its running pods reads the connection, otherwise at its next deploy.
 'ankra services get <service>' shows its pickup.
 
 Which credential the application connects with is printed when it is
-connected. On a PostgreSQL service that can carry one, Ankra gives the
-application a database role of its own: it acts as the database owner in the
-shared database, so the application reads and writes the same tables, and
-disconnecting the application stops the role logging in and removes it.
-Otherwise the application gets the service's owner credential, shared by
-every application on it, which disconnecting one application cannot revoke.
---credential owner asks for the shared owner credential instead, and
---credential shared_role asks for a role and is refused, with the reason,
-where the service cannot carry one. An application that is already connected
-keeps the credential it has.
+connected. Where the service can carry one, Ankra gives the application a
+login of its own, and disconnecting the application switches it off and
+removes it. On PostgreSQL that is a database role that acts as the database
+owner in the shared database, so the application reads and writes the same
+tables; on NATS it is a user. Otherwise the application gets the credential
+the service's other applications use too, which disconnecting one application
+cannot revoke. On a PostgreSQL service, --credential owner asks for the
+shared owner credential instead, and --credential shared_role asks for a role
+and is refused, with the reason, where the service cannot carry one. An
+application that is already connected keeps the credential it has.
+
+On a NATS service on package 1.4.0 or later there are two choices instead of
+--credential. --account own gives the application an account of its own, whose
+subjects and streams no other application reaches; shared, the default, is the
+account all the service's other applications are in. --manages-streams=false
+lets the application create streams and use them, but not update, delete or
+purge one, delete a message, or delete or reset a consumer, and a client that
+tries times out. Connecting an application again changes the choices you name
+and keeps the others: it moves from an account of its own into shared, where
+the streams it had stay behind, but not the other way. A cluster that deploys
+through Argo CD, or whose Ankra agent is older than 2.1.1166, cannot give an
+application a user of its own, so a connect that names a choice is refused
+there.
 
 Connecting is refused while the service is still being installed, while it is
 being retired, and when the service changed after this command read it: run
@@ -59,6 +72,8 @@ A name that runs on more than one cluster needs --cluster.`,
 		Example: "  ankra services consumers bind --application storefront --cluster prod --namespace storefront\n" +
 			"  ankra services connect orders-db --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f\n" +
 			"  ankra services connect orders-db --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f --credential owner\n" +
+			"  ankra services connect events --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f --account own\n" +
+			"  ankra services connect events --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f --manages-streams=false\n" +
 			"  ankra services connect orders-db --cluster prod --consumer 0b7c4d19-5f6a-4b8c-9d0e-1f2a3b4c5d6f -o json",
 		Args: cobra.ExactArgs(1),
 		RunE: runServicesConnect,
@@ -68,6 +83,12 @@ A name that runs on more than one cluster needs --cluster.`,
 	connectCommand.Flags().String("credential", "",
 		"The credential the application connects with: owner (the service's shared owner credential) or shared_role "+
 			"(a database role of its own); left out, Ankra chooses")
+	connectCommand.Flags().String("account", "",
+		"NATS on package 1.4.0 or later: the account the application's user is in, shared (with the service's other "+
+			"applications, the default) or own")
+	connectCommand.Flags().Bool("manages-streams", true,
+		"NATS on package 1.4.0 or later: whether the application may update, delete and purge streams (false restricts it); "+
+			"left out, an application that is already connected keeps what it has")
 	_ = connectCommand.MarkFlagRequired("consumer")
 	registerStructuredOutputFlags(connectCommand)
 	return connectCommand
@@ -89,6 +110,19 @@ func runServicesConnect(command *cobra.Command, arguments []string) error {
 		return withExitCode(exitUsage, fmt.Errorf("--credential %q: expected %s or %s",
 			credential, client.ServiceCredentialOwner, client.ServiceCredentialSharedRole))
 	}
+	account, _ := command.Flags().GetString("account")
+	account = strings.TrimSpace(account)
+	if command.Flags().Changed("account") && account != client.ServiceAccountShared && account != client.ServiceAccountOwn {
+		return withExitCode(exitUsage, fmt.Errorf("--account %q: expected %s or %s",
+			account, client.ServiceAccountShared, client.ServiceAccountOwn))
+	}
+	// Sent only when it was given: left out, a connected application keeps
+	// what it has, which the flag's default would otherwise overwrite.
+	var managesStreams *bool
+	if command.Flags().Changed("manages-streams") {
+		value, _ := command.Flags().GetBool("manages-streams")
+		managesStreams = &value
+	}
 	instance, resolveError := resolveServiceInstance(command, arguments[0])
 	if resolveError != nil {
 		return resolveError
@@ -98,7 +132,8 @@ func runServicesConnect(command *cobra.Command, arguments []string) error {
 			instance.Name, *instance.ReleasedAt))
 	}
 	connected, connectError := apiClient.ConnectServiceConsumer(command.Context(), instance.ID,
-		client.ServiceInstanceConsumerRequest{ConsumerID: consumerID, ExpectedGeneration: instance.Generation, Credential: credential})
+		client.ServiceInstanceConsumerRequest{ConsumerID: consumerID, ExpectedGeneration: instance.Generation,
+			Credential: credential, Account: account, ManagesStreams: managesStreams})
 	if connectError != nil {
 		return serviceConnectError(connectError, instance.Name)
 	}
@@ -150,8 +185,9 @@ func serviceConnectedCredentialLine(connected *client.ServiceInstance, consumerI
 }
 
 // serviceCredentialSummary says what a consumer's credential is in one line:
-// the platform's own description, and for a role that is not ready yet, that
-// it is still being created and what it waits for.
+// the platform's own description, and for a login of the application's own
+// that is not ready yet (a database role, or another engine's user), that it
+// is still being created and what it waits for.
 func serviceCredentialSummary(credential client.ServiceConsumerCredential) string {
 	if credential.Mode == client.ServiceCredentialUnknown {
 		return "unknown: Ankra could not read which credential it connects with; 'ankra services get' shows it once it can"
@@ -160,8 +196,8 @@ func serviceCredentialSummary(credential client.ServiceConsumerCredential) strin
 	if summary == "" {
 		summary = credential.Mode
 	}
-	if credential.Mode == client.ServiceCredentialSharedRole && credential.State == "provisioning" {
-		summary += " Ankra is still creating the role; the connection is delivered once it is ready."
+	if credential.State == "provisioning" {
+		summary += " Ankra is still creating this login; the connection is delivered once it is ready."
 		if credential.Waiting != "" {
 			summary += " Waiting for: " + credential.Waiting
 		}

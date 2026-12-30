@@ -80,8 +80,8 @@ stages:
       - format: "go-test"
         path: "api/test-results.json"
     timeout: "20m"                      # protected
-    resources:                          # protected
-      cpu: "2"
+    resources:                          # protected; what this suite needs, on nodes that have it free
+      cpu: "2"                          # (the database beside it adds 500m and 1Gi)
       memory: "4Gi"
 
   - name: "api-lint"
@@ -102,10 +102,14 @@ stages:
       cargo fmt --all -- --check
       cargo clippy --workspace --all-targets -- -D warnings
       cargo test --workspace
+    env:
+      CARGO_HOME: "/workspace/.ankra-cargo/home"      # the image's own is read-only
+      CARGO_TARGET_DIR: "/workspace/.ankra-cargo/target"
     cache:
       - key: "cargo-${{ hashFiles('agent/Cargo.lock') }}"
-        paths: ["/usr/local/cargo/registry", "agent/target"]
+        paths: [".ankra-cargo/home/registry", ".ankra-cargo/target"]
         restore_keys: ["cargo-"]
+        fallback: none
     timeout: "30m"
 
   - name: "portal-test"
@@ -115,12 +119,16 @@ stages:
     working_directory: "portal"
     run: |
       set -eu
-      corepack enable
-      pnpm install --frozen-lockfile
-      pnpm test:ci
+      corepack pnpm install --frozen-lockfile --store-dir /workspace/.ankra-node-cache/pnpm-store
+      corepack pnpm test:ci
+    env:
+      COREPACK_HOME: "/workspace/.ankra-node-cache/corepack"   # `corepack enable` fails: read-only root
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     cache:
-      - key: "pnpm-${{ hashFiles('portal/pnpm-lock.yaml') }}"
-        paths: ["/root/.local/share/pnpm/store"]
+      - key: "pnpm-${{ hashFiles('pnpm-lock.yaml') }}"         # read from working_directory
+        paths: [".ankra-node-cache/pnpm-store", ".ankra-node-cache/corepack"]
+        restore_keys: ["pnpm-"]
+        fallback: none
     artifacts:
       - name: "portal-test-report"
         paths: ["portal/test-results/"]

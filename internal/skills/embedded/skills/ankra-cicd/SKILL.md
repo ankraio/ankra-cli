@@ -66,11 +66,12 @@ ankra pipeline repositories list                     # is it already connected? 
 Three things must be true before the first run, and none of them errors when false: the
 organisation names a CI cluster (`ankra org ci-settings set --cluster <cluster>`), that cluster's
 agent runs pipeline workers (`ankra cluster agent ci set --workers 2 --cluster <cluster>`), and the
-Git credential reaches the repository. A playground cluster has no StorageClass and cannot host CI
-steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
-(`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
-move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
-command` is a CLI older than this skill, never an absent feature: ask the user to update it
+Git credential reaches the repository. A playground hosts CI steps too, on one small node, so keep
+its steps small (**Size** in section 3). More CI capacity than one cluster's quota: list more
+clusters in the organisation's CI pool (`ankra org ci-settings pool add <cluster>`); runs are spread
+to the least-loaded member and never move once started. To fill one cluster before another, give it
+a higher `--priority`. An `unknown command` is a CLI older than this skill, never an absent feature:
+ask the user to update it
 (https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli).
 
 ## 2. A bare repository: connect it
@@ -161,7 +162,7 @@ stages:
     test_results: [{ format: "go-test", path: "test-results.json" }]   # junit | go-test | pytest | playwright
     matrix: { go: ["1.25", "1.26"] }  # cross product of axes (+ include/exclude), GitHub Actions semantics, max 64 legs
     timeout: "20m"
-    resources: { cpu: "2", memory: "4Gi" }
+    resources: { cpu: "500m", memory: "1536Mi" }   # must fit one node together with its services; see Size below
     runs_on: { node_selector: { "kubernetes.io/arch": "amd64" } }     # placement: cluster, node_selector, tolerations, runtime_class, arch
     affected: { go: ["./..."] }      # run only when a changed file is in this stage's import graph (Go packages or pnpm: ["@acme/web"]); skipped stages are satisfied for what needs them
     when: { events: ["push", "pull_request"], branches: ["main"] }    # first-class event filter
@@ -186,6 +187,21 @@ Facts that decide whether the first run works:
   protected section. `services` is the tier a stage needs to reach a sidecar, and it **is**
   protected (§5). `egress-https` reaches public addresses only; a private host needs
   `ankra org ci-settings set --egress-allowed-cidr 10.0.0.0/8` first.
+- **Where a step can write.** It runs as a non-root user on a read-only root filesystem, so `apt-get
+  install` and `corepack enable` fail; call `corepack pnpm` and `corepack yarn` instead. Two places
+  take files: `/workspace`, on disk and shared by the run's stages, and `/tmp`, which is 256 MiB in
+  memory and is also `HOME`. Point every cache at `/workspace` (`GOCACHE`, `CARGO_HOME`,
+  `npm_config_cache`, `--store-dir`). **Yarn 2 and later unpack every package in the temporary
+  directory**, so an ordinary web project's install fails with `ENOSPC: no space left on device`
+  unless its script starts with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`. `HOME` and
+  `TMPDIR` are refused in a stage's `env`; export them in the script.
+- **Size.** A step and its `services` run as one pod on one node, so their CPU and memory add up: a
+  stage that asks for nothing gets 500m and 1Gi, and each service adds 500m and 1Gi unless it says
+  otherwise. A pod larger than any node fails the run as `never_schedulable`, and one no node has
+  room for in time as `never_scheduled`. Before you raise `resources`, read what the nodes have
+  (`ankra cluster get nodes`, `ankra cluster top`). A playground's node has about 1.2 CPU and 2.6Gi
+  free, which is a step of 500m and 1536Mi beside one database. Start small: a step killed for
+  memory is run once more with more, and `ankra pipeline get <run-id>` shows each step's peak.
 - **Images.** Name the toolchain image per stage (`rust:1.85`, `golang:1.26`, `node:22`); Ankra
   runs whatever the organisation's image allow-list permits. Do not pin `build.platforms` — builds
   run natively and a fabricated `linux/amd64` fails on an arm64 cluster.
@@ -549,6 +565,7 @@ environments".
 | Step "running" for minutes with no output | pod Pending: CPU quota, no StorageClass, disk | `ankra pipeline get <run-id>` Queueing says where the wait went ("Pending 5m in the cluster (scheduling 4m30s, volumes 8s, image pull 19s)"); then `ankra cluster events -n ankra-ci --type Warning --cluster <cluster>` |
 | Test cannot reach a private host | `egress-https` is public-only | `ankra org ci-settings set --egress-allowed-cidr <cidr>` |
 | `npm ci`/`pip install`/`cargo`/`go mod`/`pnpm install` cannot resolve or fetch the registry | `run` stages default to `network: none` | `defaults: { network: egress-https }` (not protected) |
+| `No space left on device` / `ENOSPC` within seconds of an install, a link or a test run | the step filled `/tmp` (256 MiB in memory), not the workspace; raising `workspace.size` changes nothing | start the script with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`; raise `workspace.size` only when the log names a file under `/workspace` |
 | Stages run in parallel and a checkout fails: `untracked working tree files would be overwritten by checkout` | several checkout stages or matrix legs share the default shared workspace | one checkout stage, and `workspace: { mode: per_step }` so each step has a workspace of its own (as the platform's own pipeline does) |
 | Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; when containerd AppArmor confines it, `ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster <cluster>` lets the agent ship and load Ankra's profile on the nodes and keep builds where it is loaded (needs `Managed AppArmor: advertised` on `ankra cluster agent ci get`, which also shows `Profile loaded on: M of N nodes` and why a node lacks it; `''` turns it off; any other name is a profile you installed on every node yourself); otherwise `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
 | Step log: `UNAUTHORIZED: project <name> not found`, or a 401 on a manifest lookup, from a Harbor registry whose credential is known good | **the project does not exist.** Harbor answers a missing project as unauthorized to a robot that cannot see it; this is not a credential or scope fault, so rotating the robot changes nothing | a hand-written copy or push stage is aiming at a project nobody created: delete the stage and deploy the `image_ref` that `publish` wrote (§3), or declare the registry with `ankra application registry set … --admin-credential …`, which creates the project or refuses |

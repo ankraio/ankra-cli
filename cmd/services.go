@@ -7,6 +7,8 @@ import (
 	"net/url"
 
 	"ankra/internal/client"
+
+	"github.com/google/uuid"
 )
 
 type APIClient interface {
@@ -16,6 +18,25 @@ type APIClient interface {
 	ProjectOverride() string
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
+
+	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
+	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
+	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	PauseBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResumeBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResizeBox(ctx context.Context, id uuid.UUID, size string) (*client.BoxResponse, error)
+	UpdateBox(ctx context.Context, id uuid.UUID, change client.BoxChange) (*client.BoxResponse, error)
+	ForkBox(ctx context.Context, id uuid.UUID, name string, count int, key string) (*client.BoxFork, error)
+	ListBoxPorts(ctx context.Context, id uuid.UUID) (*client.BoxPortList, error)
+	PublishBoxPort(ctx context.Context, id uuid.UUID, port int, access string) (*client.BoxPort, error)
+	UnpublishBoxPort(ctx context.Context, id uuid.UUID, port int) error
+	ListBoxSnapshots(ctx context.Context, id uuid.UUID) (*client.BoxSnapshotList, error)
+	SaveBoxSnapshot(ctx context.Context, id uuid.UUID, name string) (*client.BoxSnapshot, error)
+	DeleteBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxSnapshot, error)
+	RestoreBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxResponse, error)
+	GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error)
+	GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error)
 
 	ListProjects() ([]client.ProjectSummary, error)
 	GetCurrentProject() (*client.ProjectSummary, error)
