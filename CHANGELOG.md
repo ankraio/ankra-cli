@@ -5,21 +5,29 @@
 ### Added
 
 - **`ankra cluster agent ci set --step-scratch storage-class` keeps pipeline scratch off your CI nodes' disks.** An image build's layers, a scanner's database, a service's data and the temporary files of Ankra's own helpers go to a volume of the cluster's CI storage class, one per step pod, deleted with the pod. Use it when your CI nodes have small disks. `node`, the default, keeps them where they are today. The storage class must create network volumes and delete them with their claim; one that cannot is refused. `ankra cluster agent ci get` prints the setting, whether the cluster's agent supports it, and why steps would not run when the class cannot hold it.
+- **Move an application when you rename or transfer its GitHub repository.** `ankra application repository move <application> <owner/name>` points the application at the new name, so pushes and pull requests reach it again. It keeps its id, deployments, history and image paths, and the move only goes through when GitHub confirms that the repository has that name now; a refusal changes nothing and exits 8. After a transfer, the Ankra GitHub App has to be installed on the new owner too. The other applications you can see in the same repository are listed, because each needs its own move.
+
+## v0.128.0 - 2026-12-30
+
+### Added
+
+- **See which stacks need attention.** `ankra cluster stacks list` shows when the last deploy started, how it ended and how many parts need attention. Use `ankra cluster stacks get <name>` or `ankra cluster stacks list <name>` to check each part's job and health. An open draft shows its own wave and can hide deployed state. Missing reports are marked as such, and a superseded failure no longer counts against a part. In JSON and YAML, an application's missing or null health now stays absent or null.
 
 ### Fixed
 
+- **`ankra application demo config set` leaves preview access alone unless you give `--access`.** It used to send the access it had just read back to the platform, which counted as your choice of who can open the previews. Saved access does not change.
+- **`ankra application demo config set --env` keeps an entry secret when you give it a new value.** It used to save the entry as an ordinary one. Remove the entry first if you want it to be ordinary.
+- **`ankra stack-profiles rollout --dry-run` reports what the platform would do.** It compared member names, so it said that a stack launched beside another one of the same profile would lose every member the launch had renamed, and that a managed service would lose its backup policy. Neither happens. The dry run now asks the platform, with the `--set` and `--confirm-removal` values you give it, and marks each removal that needs a confirmation (`removes_unconfirmed` in `-o json`). It needs the same permission as the rollout. A stack it could not be told for has the status `unknown`, and the command then exits with an error. The question before a rollout to several stacks counts the same answer. `--via-apply` still compares names, because that is what it does when it writes.
+- **`ankra services get` no longer points at a login a NATS server refuses.** On NATS package 1.4.0 the server stops accepting the shared user once nothing uses it any more. The output now says so instead of naming the shared Secret and the command to read it.
+- **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
 - **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
+- **Looking up a missing stack exits 3 even on an empty cluster.** `ankra cluster stacks list <name>` now reports a missing stack consistently. A plain `stacks list` still succeeds and returns `[]` in JSON.
 
 ## v0.127.0 - 2026-12-30
 
 ### Added
 
 - **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
-
-### Fixed
-
-- **`ankra application demo config set` leaves preview access alone unless you give `--access`.** It used to send the access it had just read back to the platform, which counted as your choice of who can open the previews. Saved access does not change.
-- **`ankra application demo config set --env` keeps an entry secret when you give it a new value.** It used to save the entry as an ordinary one. Remove the entry first if you want it to be ordinary.
 
 ## v0.126.0 - 2026-12-30
 

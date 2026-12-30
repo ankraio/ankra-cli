@@ -5702,6 +5702,7 @@ func (m *clusterStacksListMock) ListClusterStacks(clusterID string) ([]client.Cl
 }
 
 func TestClusterStacksListCommand(t *testing.T) {
+	t.Setenv("COLUMNS", "120") // Keep the full name and description on one line each.
 	writeSelectedClusterJSON(t)
 	mock := &clusterStacksListMock{
 		stacks: []client.ClusterStackListItem{
@@ -6743,6 +6744,10 @@ func (m baseMock) GetApplicationRepositoryCredential(requestContext context.Cont
 }
 
 func (m baseMock) SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 

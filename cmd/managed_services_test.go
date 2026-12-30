@@ -1335,6 +1335,23 @@ func TestServiceUsedByNamesTheNamespaceWithoutAnEnvironment(t *testing.T) {
 	}
 }
 
+// A service whose shared user is off names its Secret without keys: get says
+// there is no shared login instead of printing the command that would show one
+// the server refuses.
+func TestServicesGetSaysWhenAServiceHasNoSharedLogin(t *testing.T) {
+	var out bytes.Buffer
+	printServiceInstance(&out, &serviceNames{clustersLoaded: true, packagesLoaded: true, applicationsLoaded: true}, client.ServiceInstance{Name: "events", Connection: &client.ServiceConnection{Namespace: "events",
+		Endpoints: []client.ServiceEndpoint{{Name: "client", Address: "nats://nats.events.svc.cluster.local:4222"}},
+		Secret:    client.ServiceSecretReference{Name: "nats-credentials", Keys: []string{}}}})
+	if !strings.Contains(out.String(), "Secret:    none to read: the service has no shared login") ||
+		!strings.Contains(out.String(), "nats://nats.events.svc.cluster.local:4222") {
+		t.Errorf("the output does not say the service has no shared login:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "--reveal") || strings.Contains(out.String(), "nats-credentials") {
+		t.Errorf("the output still points at the shared login:\n%s", out.String())
+	}
+}
+
 // A consumer's delivery prints under it with the platform's reason, and a
 // consumer the platform reported none for (a platform from before delivery)
 // prints nothing rather than claiming it is connected or not.
