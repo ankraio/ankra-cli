@@ -550,3 +550,38 @@ func TestAlertsClient_UnauthorizedMapsToErrUnauthorized(t *testing.T) {
 		t.Errorf("expected ErrUnauthorized, got %v", listError)
 	}
 }
+
+func TestRotateAlertIngestCredentialSendsTheOverlapOnlyWhenGiven(t *testing.T) {
+	var sentBody string
+	testClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/org/alerts/ingest-credentials/cred-1/rotate" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		sentBody = strings.TrimSpace(string(body))
+		jsonResponse(t, w, http.StatusOK, map[string]any{
+			"item":                  map[string]any{"id": "cred-1", "name": "hel1-alertmanager", "scope": "mixed"},
+			"token":                 "ankra_ingest_new",
+			"webhook_path":          "/webhooks/alerts/cred-1",
+			"old_token_valid_until": "2026-12-30T19:00:00Z",
+		})
+	})
+	rotated, rotateError := testClient.RotateAlertIngestCredential("cred-1", nil)
+	if rotateError != nil {
+		t.Fatalf("RotateAlertIngestCredential() error = %v", rotateError)
+	}
+	if sentBody != "" {
+		t.Errorf("body = %q, want none so the platform's default applies", sentBody)
+	}
+	if rotated.Item.ID != "cred-1" || rotated.Token != "ankra_ingest_new" ||
+		rotated.WebhookPath != "/webhooks/alerts/cred-1" || rotated.OldTokenValidUntil != "2026-12-30T19:00:00Z" {
+		t.Errorf("rotated = %+v", rotated)
+	}
+	zero := 0
+	if _, rotateError = testClient.RotateAlertIngestCredential("cred-1", &zero); rotateError != nil {
+		t.Fatalf("RotateAlertIngestCredential() error = %v", rotateError)
+	}
+	if sentBody != `{"overlap_hours":0}` {
+		t.Errorf("body = %q, want an overlap of 0 sent as given", sentBody)
+	}
+}

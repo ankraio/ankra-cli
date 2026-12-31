@@ -5645,6 +5645,14 @@ func (m mockClientAdapter) GetStackHistory(a0 string, a1 string) (*client.GetSta
 	}
 	return baseMock{}.GetStackHistory(a0, a1)
 }
+func (m mockClientAdapter) GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error) {
+	if target, ok := m.target.(interface {
+		GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error)
+	}); ok {
+		return target.GetStackManifestView(a0, a1, a2)
+	}
+	return baseMock{}.GetStackManifestView(a0, a1, a2)
+}
 func (m mockClientAdapter) GetStackProfile(a0 string) (*client.StackProfileDetail, error) {
 	if target, ok := m.target.(interface {
 		GetStackProfile(a0 string) (*client.StackProfileDetail, error)
@@ -8533,6 +8541,14 @@ func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, 
 	}
 	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
 }
+func (m mockClientAdapter) MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+	}); ok {
+		return target.MoveApplicationRepository(a0, a1, a2)
+	}
+	return baseMock{}.MoveApplicationRepository(a0, a1, a2)
+}
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
 		MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
@@ -9948,6 +9964,14 @@ func (m mockClientAdapter) RotateAPIToken(a0 string, a1 *int) (*client.RotateTok
 		return target.RotateAPIToken(a0, a1)
 	}
 	return baseMock{}.RotateAPIToken(a0, a1)
+}
+func (m mockClientAdapter) RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error) {
+	if target, ok := m.target.(interface {
+		RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+	}); ok {
+		return target.RotateAlertIngestCredential(a0, a1)
+	}
+	return baseMock{}.RotateAlertIngestCredential(a0, a1)
 }
 func (m mockClientAdapter) RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -12987,6 +13011,9 @@ var _ interface {
 	RebindAlertIngestCredential(a0 string, a1 client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 } = (*alertIngestCredentialsMock)(nil)
 var _ interface {
+	RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+} = (*alertIngestCredentialsMock)(nil)
+var _ interface {
 	CreateAlertmanagerSilence(a0 string, a1 client.CreateAlertmanagerSilenceRequest) (*client.AlertmanagerSilenceCreated, error)
 } = (*alertmanagerSilencesMock)(nil)
 var _ interface {
@@ -13247,6 +13274,9 @@ var _ interface {
 var _ interface {
 	RemoveApplicationDeployment(a0 context.Context, a1 string, a2 client.RemoveApplicationDeploymentRequest) (*client.RemoveApplicationDeploymentResult, error)
 } = (*applicationRemoveMock)(nil)
+var _ interface {
+	MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+} = (*applicationRepositoryMock)(nil)
 var _ interface {
 	DeleteApplication(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
@@ -14863,6 +14893,9 @@ var _ interface {
 	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
 } = (*managedTierMock)(nil)
 var _ interface {
+	GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
+} = (*manifestDraftLookup)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -16313,6 +16346,9 @@ var _ interface {
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfile(a0 string) (*client.StackProfileDetail, error)
+} = (*stackProfileManageMock)(nil)
+var _ interface {
+	GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfileLogo(a0 context.Context, a1 string) (*client.StackProfileLogo, error)

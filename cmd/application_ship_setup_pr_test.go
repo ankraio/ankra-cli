@@ -133,19 +133,38 @@ func TestShipStopsWaitingWhenTheSetupPullRequestHasNoRun(t *testing.T) {
 	}
 }
 
-func TestShipSetupPullRequestNumberReadsOnlyAGitHubPullRequest(t *testing.T) {
+func TestShipFollowsSelfManagedGitLabSetupRun(t *testing.T) {
+	mock := newShipSetupMock(t, func(run client.PipelineRun) *client.PipelineRunDetail {
+		return shipRunDetail(run, "concluded", "success")
+	})
+	const mr = "https://git.example:8443/acme/team/shop/-/merge_requests/1"
+	mock.applicationDetailPayloads[0] = []byte(strings.Replace(string(mock.applicationDetailPayloads[0]),
+		"https://github.com/acme/shop/pull/1", mr, 1))
+	_, progress, err := runApplicationShipCommand(t, mock, "--cluster", "production")
+	if exitCodeFor(err) != exitWaiting || !strings.Contains(progress, mr) ||
+		!strings.Contains(err.Error(), "run #2 passed") || mock.deployCalls != 0 {
+		t.Fatalf("expected setup MR run without deployment, got %v, progress %s", err, progress)
+	}
+}
+
+func TestShipSetupPullRequestNumber(t *testing.T) {
 	cases := map[string]int64{
-		"https://github.com/acme/shop/pull/12":             12,
-		"https://github.com/acme/shop/pull/12/":            12,
-		"https://gitlab.com/acme/shop/-/merge_requests/12": 0,
-		"https://bitbucket.org/acme/shop/pull-requests/12": 0,
-		"https://github.com/acme/shop/pull/not-a-number":   0,
+		"https://github.com/acme/shop/pull/12":                      12,
+		"https://github.com/acme/shop/pull/12/":                     12,
+		"https://gitlab.com/acme/shop/-/merge_requests/12":          12,
+		"https://git.example/a/b/c/-/merge_requests/9/?tab=changes": 9,
+		"https://gitlab.com/shop/-/merge_requests/12":               0,
+		"https://gitlab.com/a/b/-/merge_requests/0":                 0,
+		"https://gitlab.com/a/b/-/merge_requests/3/diffs":           0,
+		"/a/b/-/merge_requests/3":                                   0,
+		"https://bitbucket.org/acme/shop/pull-requests/12":          0,
+		"https://github.com/acme/shop/pull/not-a-number":            0,
 		"": 0,
 	}
 	for pullRequestURL, want := range cases {
-		got, isGitHub := shipSetupPullRequestNumber(pullRequestURL)
-		if got != want || isGitHub != (want != 0) {
-			t.Errorf("%q: got %d, %v, want %d", pullRequestURL, got, isGitHub, want)
+		got, recognized := shipSetupPullRequestNumber(pullRequestURL)
+		if got != want || recognized != (want != 0) {
+			t.Errorf("%q: got %d, %v, want %d", pullRequestURL, got, recognized, want)
 		}
 	}
 }

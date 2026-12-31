@@ -451,7 +451,7 @@ Pick the filter by what stands behind the stage:
 | The same list on many stages | top-level `path_sets:` and `{set: <name>}` in any path filter |
 | A merge publishes the image its pull request already tested | `publish: { promote_from: pull_request }` |
 | Each pull request tested on top of the latest main | the merge train |
-| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite |
+| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite, **and** `ankra pipeline schedules create --cron <the same cron> --ref <branch>`: an entry in the file starts nothing by itself. `ankra pipeline schedules list` names the entries nothing starts |
 
 **Build once and re-tag.** With `promote_from: pull_request` on `publish`, a push whose commit has
 the **same git tree** as a pull request run that passed every stage `publish` needs - same approved

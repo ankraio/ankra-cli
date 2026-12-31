@@ -185,6 +185,18 @@ type AgentCISettings struct {
 	// capability, without which on leaves the choice of node as under off.
 	CIStepPacking       *string `json:"ci_step_packing,omitempty" yaml:"ci_step_packing,omitempty"`
 	SupportsStepPacking *bool   `json:"supports_step_packing,omitempty" yaml:"supports_step_packing,omitempty"`
+	// CIStepScratch is where the scratch of the cluster's pipeline steps lives
+	// as stored: node (the node's own disk) or storage_class (a volume of
+	// CIStorageClass). It is nil both for a cluster that never chose, which
+	// runs as node, and on a platform older than the setting;
+	// CIStepScratchStatus tells the two apart, because a platform with the
+	// setting always answers it. The status is one of the
+	// AgentCIStepScratchStatus values. SupportsStepScratch says whether the
+	// cluster's agent advertises the capability; without it storage_class is
+	// stored and scratch stays on the node's disk.
+	CIStepScratch       *string `json:"ci_step_scratch,omitempty" yaml:"ci_step_scratch,omitempty"`
+	CIStepScratchStatus *string `json:"ci_step_scratch_status,omitempty" yaml:"ci_step_scratch_status,omitempty"`
+	SupportsStepScratch *bool   `json:"supports_step_scratch,omitempty" yaml:"supports_step_scratch,omitempty"`
 	// SupportsPlacementFallback says whether the cluster's agent advertises
 	// fallback node groups. Without it the platform sends the agent the
 	// primary node group alone. Nil on a platform that predates the setting.
@@ -344,6 +356,29 @@ const (
 // name them.
 var AgentCIStepPackingModes = []string{AgentCIStepPackingOff, AgentCIStepPackingOn}
 
+// The step scratch modes. node (every cluster's default) keeps a step's scratch
+// (build layers, scanner databases, temporary files) on the disk of the node it
+// runs on; storage_class puts it on a volume of the cluster's CI storage class.
+const (
+	AgentCIStepScratchNode         = "node"
+	AgentCIStepScratchStorageClass = "storage_class"
+)
+
+// The answers of ci_step_scratch_status. node and requested are the two in
+// which steps run: on the node's disk, or on the storage class as asked.
+// agent_unsupported runs them on the node's disk although storage_class is
+// stored, and under each of the four storage class answers the agent refuses
+// every step.
+const (
+	AgentCIStepScratchStatusNode                      = "node"
+	AgentCIStepScratchStatusRequested                 = "requested"
+	AgentCIStepScratchStatusAgentUnsupported          = "agent_unsupported"
+	AgentCIStepScratchStatusNoStorageClass            = "no_storage_class"
+	AgentCIStepScratchStatusNodeLocalStorageClass     = "node_local_storage_class"
+	AgentCIStepScratchStatusNoProvisionerStorageClass = "no_provisioner_storage_class"
+	AgentCIStepScratchStatusRetainStorageClass        = "retain_storage_class"
+)
+
 // The step workspaces modes. off runs every pipeline on one shared volume
 // (every cluster's default), shadow still does and records the mode each
 // per_step run would have taken under on, and on gives each step of a per_step
@@ -447,8 +482,8 @@ type AgentCIPlacementToleration struct {
 // run's first step and the agent's release never carries it, so a write naming
 // nothing else re-renders nothing either.
 //
-// CINodeLocalCache, CIInPlaceCPUResize and CIStepPacking are sent only when
-// named. Each rides the next step's payload, so a write naming nothing else re-renders nothing.
+// CINodeLocalCache, CIInPlaceCPUResize, CIStepPacking and CIStepScratch are sent
+// only when named. Each rides the next step's payload, so a write naming nothing else re-renders nothing.
 //
 // CIWarmPods and CIAutomaticSizing are sent only when named. The dispatcher
 // reads both at every dispatch, so a write naming nothing else re-renders
@@ -494,6 +529,8 @@ type AgentCISettingsUpdate struct {
 	CIAutomaticSizing *string
 	// CIStepPacking is documented on the type.
 	CIStepPacking *string
+	// CIStepScratch is documented on the type.
+	CIStepScratch *string
 }
 
 // NamesChartSetting reports whether the write names a setting rendered into
@@ -512,7 +549,7 @@ func (update AgentCISettingsUpdate) NamesStepPayloadSetting() bool {
 	return update.CIPlacement != nil || update.ClearPlacement || update.CIRunReservation != nil ||
 		update.CIImagePrepull != nil || update.CIBuildAppArmorProfile != nil || update.CIStepWorkspaces != nil ||
 		update.CINodeLocalCache != nil || update.CIInPlaceCPUResize != nil || update.CIWarmPods != nil ||
-		update.CIAutomaticSizing != nil || update.CIStepPacking != nil
+		update.CIAutomaticSizing != nil || update.CIStepPacking != nil || update.CIStepScratch != nil
 }
 
 // MarshalJSON renders the partial body: only the named members, and
@@ -566,6 +603,9 @@ func (update AgentCISettingsUpdate) MarshalJSON() ([]byte, error) {
 	}
 	if update.CIStepPacking != nil {
 		body["ci_step_packing"] = *update.CIStepPacking
+	}
+	if update.CIStepScratch != nil {
+		body["ci_step_scratch"] = *update.CIStepScratch
 	}
 	return json.Marshal(body)
 }

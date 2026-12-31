@@ -449,6 +449,7 @@ type APIClient interface {
 	UploadSupportAttachment(ctx context.Context, ticketID, filePath string) (*client.SupportTicket, error)
 
 	ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error)
+	GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error)
 	ListClusterStackDocuments(clusterID string) ([]client.ClusterStackDocument, error)
 	DeployClusterStackDraft(ctx context.Context, clusterID string, document client.ClusterStackDocument) (*client.StackWriteResult, error)
 	GetClusterStackDraft(ctx context.Context, clusterID string, draftID string) (client.ClusterStackDocument, error)
@@ -600,6 +601,7 @@ type APIClient interface {
 	UpdateRegistryStorageAddon(requestContext context.Context, blocks int, expectedVersion string) (*client.RegistryStorageAddonUpdateResult, error)
 	GetApplicationRepositoryCredential(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
+	MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)
@@ -1449,6 +1451,7 @@ type APIClient interface {
 	ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error)
 	RebindAlertIngestCredential(credentialID string, request client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 	CreateAlertIngestCredential(request client.CreateAlertIngestCredentialRequest) (*client.CreatedAlertIngestCredential, error)
+	RotateAlertIngestCredential(credentialID string, overlapHours *int) (*client.RotatedAlertIngestCredential, error)
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)

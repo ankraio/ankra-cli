@@ -3,16 +3,12 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"reflect"
-	"strconv"
 
 	"ankra/internal/client"
+	"ankra/internal/jsonyaml"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 )
 
 // structuredOutputFlagAnnotation marks an -o/--output flag declared by
@@ -117,92 +113,13 @@ func structuredDocumentFor(format outputFormat, value interface{}) interface{} {
 	case outputJSON:
 		return document
 	case outputYAML:
-		node, convertError := yamlNodeFromJSON(document)
+		node, convertError := jsonyaml.Node(document)
 		if convertError != nil {
 			return value
 		}
 		return node
 	default:
 		return value
-	}
-}
-
-// yamlNodeFromJSON converts a JSON document to a YAML node tree in block
-// style. It walks the JSON tokens rather than decoding into Go maps, so the
-// platform's key order is kept, and numbers keep their literal: a JSON
-// integer above 2^53 is not respelled as a float.
-func yamlNodeFromJSON(document []byte) (*yaml.Node, error) {
-	decoder := json.NewDecoder(bytes.NewReader(document))
-	decoder.UseNumber()
-	node, err := yamlNodeFromJSONTokens(decoder)
-	if err != nil {
-		return nil, err
-	}
-	if _, trailingError := decoder.Token(); !errors.Is(trailingError, io.EOF) {
-		return nil, errors.New("trailing data after the JSON document")
-	}
-	return node, nil
-}
-
-func yamlNodeFromJSONTokens(decoder *json.Decoder) (*yaml.Node, error) {
-	token, err := decoder.Token()
-	if err != nil {
-		return nil, err
-	}
-	switch typed := token.(type) {
-	case json.Delim:
-		switch typed {
-		case '{':
-			mapping := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-			for decoder.More() {
-				keyToken, keyError := decoder.Token()
-				if keyError != nil {
-					return nil, keyError
-				}
-				key, isString := keyToken.(string)
-				if !isString {
-					return nil, fmt.Errorf("object key %v is not a string", keyToken)
-				}
-				value, valueError := yamlNodeFromJSONTokens(decoder)
-				if valueError != nil {
-					return nil, valueError
-				}
-				mapping.Content = append(mapping.Content, yamlStringNode(key), value)
-			}
-			if _, closeError := decoder.Token(); closeError != nil {
-				return nil, closeError
-			}
-			return mapping, nil
-		case '[':
-			sequence := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-			for decoder.More() {
-				item, itemError := yamlNodeFromJSONTokens(decoder)
-				if itemError != nil {
-					return nil, itemError
-				}
-				sequence.Content = append(sequence.Content, item)
-			}
-			if _, closeError := decoder.Token(); closeError != nil {
-				return nil, closeError
-			}
-			return sequence, nil
-		default:
-			return nil, fmt.Errorf("unexpected JSON delimiter %q", typed)
-		}
-	case string:
-		// yamlStringNode's !!str tag makes the encoder quote a value that
-		// would otherwise read back as another type ("true", "12", "").
-		return yamlStringNode(typed), nil
-	case json.Number:
-		// No tag: the plain literal resolves to the number it spells, and
-		// a tag would print as "!!int" on an integer too large for int64.
-		return &yaml.Node{Kind: yaml.ScalarNode, Value: typed.String()}, nil
-	case bool:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(typed)}, nil
-	case nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}, nil
-	default:
-		return nil, fmt.Errorf("unexpected JSON token %v", token)
 	}
 }
 

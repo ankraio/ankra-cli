@@ -135,6 +135,27 @@ func TestPublishTimeoutReportsAnUnknownOutcome(t *testing.T) {
 	}
 }
 
+// TestAPreviewTimeoutIsAPlainFailure: a dry run writes nothing, so telling
+// someone to look for the stack it may have created would be wrong. The
+// write it previews keeps the unknown outcome.
+func TestAPreviewTimeoutIsAPlainFailure(t *testing.T) {
+	server := slowHeaderServer(t, 2*time.Second, `{}`)
+	apiClient := New("token", server.URL)
+	apiClient.slowWriteTimeout = 50 * time.Millisecond
+
+	for _, dryRun := range []bool{true, false} {
+		_, requestError := apiClient.InstantiateStackProfile(context.Background(), "cluster-1",
+			InstantiateStackProfileRequest{ProfileID: "profile-1", UpgradeExisting: true, DryRun: dryRun})
+		if requestError == nil {
+			t.Fatalf("dry run %v: a timeout must report something", dryRun)
+		}
+		var unknownError *WriteOutcomeUnknownError
+		if isUnknown := errors.As(requestError, &unknownError); isUnknown == dryRun {
+			t.Errorf("dry run %v: timeout = %T (%v)", dryRun, requestError, requestError)
+		}
+	}
+}
+
 // TestNonTimeoutErrorsAreNotDressedUpAsUnknown: a 4xx, a refused
 // connection or a DNS failure all mean the write did NOT happen. Telling
 // someone to go and check would be worse than saying nothing.

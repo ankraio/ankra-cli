@@ -125,6 +125,21 @@ type InstantiateStackProfileRequest struct {
 	// them there. Without it the platform refuses such a removal with
 	// *MemberRemovalUnconfirmedError and changes nothing.
 	ConfirmedMemberRemovals []string `json:"confirmed_member_removals,omitempty"`
+	// DryRun previews an in-place upgrade: the platform judges the target
+	// and the members the upgrade would remove as the upgrade itself would,
+	// and writes nothing. The platform accepts it only with UpgradeExisting.
+	DryRun bool `json:"dry_run,omitempty"`
+}
+
+// PlannedMemberRemoval is one member an in-place upgrade would remove, and
+// what lets it: the deployment record shows the profile put it there, or the
+// request confirmed it by name. The upgrade is refused over a removal that
+// has neither.
+type PlannedMemberRemoval struct {
+	Kind              string `json:"kind"`
+	Name              string `json:"name"`
+	DeployedByProfile bool   `json:"deployed_by_profile"`
+	Confirmed         bool   `json:"confirmed"`
 }
 
 type InstantiateStackProfileResult struct {
@@ -137,6 +152,10 @@ type InstantiateStackProfileResult struct {
 	Deployed       bool     `json:"deployed"`
 	OperationID    *string  `json:"operation_id"`
 	JobCount       int      `json:"job_count"`
+	// DryRun marks the answer to a preview; MemberRemovals is what the
+	// upgrade would remove. An answer without the mark is a write.
+	DryRun         bool                   `json:"dry_run,omitempty"`
+	MemberRemovals []PlannedMemberRemoval `json:"member_removals,omitempty"`
 }
 
 // MemberRemovalUnconfirmedCode is the error_code of the platform's refusal
@@ -427,7 +446,8 @@ func (c *Client) GetStackProfile(profileID string) (*StackProfileDetail, error) 
 // stack. Like publishing, it does its work synchronously and is not
 // idempotent - a second call adds a second stack - so it rides the
 // slow-write lane and reports a timeout as an unknown outcome rather than
-// a failure (ankra-rs107).
+// a failure (ankra-rs107). A dry run writes nothing, so its timeout is an
+// ordinary failure.
 func (c *Client) InstantiateStackProfile(ctx context.Context, clusterID string, instantiateRequest InstantiateStackProfileRequest) (*InstantiateStackProfileResult, error) {
 	requestURL := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/stacks/from-profile",
 		c.BaseURL, neturl.PathEscape(clusterID))
@@ -443,6 +463,9 @@ func (c *Client) InstantiateStackProfile(ctx context.Context, clusterID string, 
 	request.Header.Set("Authorization", "Bearer "+c.Token)
 	response, err := c.httpClientForSlowWrite().Do(request)
 	if err != nil {
+		if instantiateRequest.DryRun {
+			return nil, fmt.Errorf("request failed: %w", err)
+		}
 		return nil, unknownOutcome(fmt.Errorf("request failed: %w", err),
 			"instantiate stack profile",
 			"ankra cluster stacks list   # against this cluster; the stack is present when it landed",
