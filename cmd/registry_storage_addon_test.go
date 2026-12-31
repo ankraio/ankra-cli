@@ -208,7 +208,7 @@ func TestRegistryStorageSaysWhyStorageIsPausedAndWhatBringsItBack(t *testing.T) 
 		"credit ran out": {stringPointer(client.RegistryStorageUnpaidCreditRanOut),
 			[]string{"2 x 50 GiB is paused because the prepaid credit ran out.", "once there is credit to spend"}},
 		"credit on hold": {stringPointer(client.RegistryStorageUnpaidCreditOnHold),
-			[]string{"because the prepaid credit is on hold", "once the hold is lifted, which adding credit does not do"}},
+			[]string{"because the prepaid credit is on hold", "once the hold is lifted and there is credit to spend", "adding credit does not lift the hold"}},
 		"not billed": {stringPointer(client.RegistryStorageUnpaidNotBilled),
 			[]string{"on no plan that pays for it", "from credit or on an invoice again"}},
 		"a later platform's reason": {stringPointer("something_new"),
@@ -228,7 +228,7 @@ func TestRegistryStorageSaysWhyStorageIsPausedAndWhatBringsItBack(t *testing.T) 
 			mustNotContain(t, output, "Add-on: none")
 			if name != "credit ran out" {
 				mustNotContain(t, output, "ran out")
-				mustNotContain(t, output, "credit to spend")
+				mustNotContain(t, output, "within minutes once there is credit to spend")
 			}
 		})
 	}

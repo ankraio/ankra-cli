@@ -84,7 +84,7 @@ func registryStorageUnpaidWords(unpaidReason string) (because, remedy string) {
 		return "the prepaid credit ran out", "within minutes once there is credit to spend"
 	case client.RegistryStorageUnpaidCreditOnHold:
 		return "the prepaid credit is on hold while a payment dispute or an account hold is resolved",
-			"within minutes once the hold is lifted, which adding credit does not do (contact Ankra support)"
+			"within minutes once the hold is lifted and there is credit to spend (adding credit does not lift the hold: contact Ankra support)"
 	case client.RegistryStorageUnpaidNotBilled:
 		return "the organisation is on no plan that pays for it",
 			"once the organisation pays for it from credit or on an invoice again"
@@ -230,8 +230,9 @@ An organisation on prepaid credit pays the monthly price from its credit, hour
 by hour. If the credit runs out and none is added within 48 hours, the extra
 storage is paused: image pushes above the included limit are refused, no images
 are deleted, and it comes back within minutes once there is credit to spend. A
-hold on the credit, such as a payment dispute, pauses it the same way until the
-hold is lifted. 'ankra registry storage' says which one it is.
+hold on the credit, such as a payment dispute, pauses it the same way, and
+adding credit does not lift the hold. 'ankra registry storage' says which one
+it is.
 
 It shows the limit and the monthly price before and after, and asks first;
 --yes skips the prompt. Lowering it below what the registry already holds is
