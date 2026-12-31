@@ -34,7 +34,8 @@ removals. "At least" means some parts could not be assessed. "Not reported"
 means the platform gave too little information. "Last reported" means
 the CLI cannot confirm that work is still in progress.
 
-Pass a name for the same detail as 'ankra cluster stacks get <name>'.`,
+Pass a name for the same detail as 'ankra cluster stacks get <name>',
+including each manifest's kind and declared namespace when available.`,
 	Example: `  ankra cluster stacks list
   ankra cluster stacks list --cluster staging -o json
   ankra cluster stacks list checkout`,
@@ -54,6 +55,10 @@ progress. A failed removal can leave other parts waiting.
 
 Health comes from stored reports. An open draft shows its own wave and can
 hide deployed state. The last recorded job still belongs to the deployed part.
+
+For missing manifest details, the CLI can read this stack once more.
+A dash means the kind or declared namespace is unavailable. It does
+not imply a default namespace or cluster-wide scope.
 
 Use -o json or -o yaml for last_deploy, job, health, health_read_at and
 health_unknown_reason as the platform reported them.`,
@@ -90,6 +95,7 @@ func runClusterStacksList(cmd *cobra.Command, args []string) error {
 			if !strings.EqualFold(stack.Name, name) {
 				continue
 			}
+			fillStackManifestIdentities(cmd.Context(), cluster.ID, stack, stacks[i+1:])
 			if rendered, err := renderStructured(cmd, stack); rendered || err != nil {
 				return err
 			}
@@ -143,7 +149,7 @@ func printStackDetails(cluster client.ClusterListItem, stack *client.ClusterStac
 		fmt.Println("\n  Manifests:")
 		for i, manifest := range stack.Manifests {
 			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.manifests[i].state), manifest.Name)
-			fmt.Printf("      ├─ kind: %s\n", extractKindFromBase64(manifest.ManifestBase64))
+			fmt.Printf("      ├─ kind: %s\n", valueOrDashString(manifest.Kind))
 			printStackPart(manifest.Namespace, status.manifests[i], manifest.Parents)
 		}
 	}
