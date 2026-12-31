@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -74,16 +75,54 @@ func registryStorageAddonPaidFromCredit(addon *client.RegistryStorageAddon) bool
 	return addon.PaidFrom != nil && *addon.PaidFrom == "credit"
 }
 
+// registryStorageUnpaidWords says why nothing pays for storage and what
+// brings paused storage back. A reason a later platform adds is said as
+// unpaid, never as credit that ran out: adding credit might not help.
+func registryStorageUnpaidWords(unpaidReason string) (because, remedy string) {
+	switch unpaidReason {
+	case client.RegistryStorageUnpaidCreditRanOut:
+		return "the prepaid credit ran out", "within minutes once there is credit to spend"
+	case client.RegistryStorageUnpaidCreditOnHold:
+		return "the prepaid credit is on hold while a payment dispute or an account hold is resolved",
+			"within minutes once the hold is lifted, which adding credit does not do (contact Ankra support)"
+	case client.RegistryStorageUnpaidNotBilled:
+		return "the organisation is on no plan that pays for it",
+			"once the organisation pays for it from credit or on an invoice again"
+	default:
+		return "nothing pays for it at the moment", "once it is paid for again"
+	}
+}
+
 // registryStorageAddonPausedNote says what paused blocks mean and how they
 // come back.
 func registryStorageAddonPausedNote(addon *client.RegistryStorageAddon) string {
-	reason, remedy := "nothing pays for it at the moment", "once the organisation pays for it from credit or on an invoice again"
-	if registryStorageAddonPaidFromCredit(addon) {
-		reason, remedy = "the prepaid credit ran out or is on hold", "within minutes once there is credit to spend"
+	paused := fmt.Sprintf("%d x %d GiB is paused", addon.PausedBlocks, addon.BlockGiB)
+	if addon.UnpaidReason == nil {
+		return paused + ". It is paid for again and comes back within minutes; until then image pushes above " +
+			"the limit are refused and no images are deleted."
 	}
-	return fmt.Sprintf("%d x %d GiB is paused because %s. It costs nothing while paused, image pushes above "+
+	because, remedy := registryStorageUnpaidWords(*addon.UnpaidReason)
+	return fmt.Sprintf("%s because %s. It costs nothing while paused, image pushes above "+
 		"the limit are refused and no images are deleted. It comes back %s; "+
-		"give it up with: ankra registry storage buy --blocks 0", addon.PausedBlocks, addon.BlockGiB, reason, remedy)
+		"give it up with: ankra registry storage buy --blocks 0", paused, because, remedy)
+}
+
+// registryStorageAddonPauseDueNote says when the blocks held are paused, and
+// is empty while no pause is due.
+func registryStorageAddonPauseDueNote(addon *client.RegistryStorageAddon, now time.Time) string {
+	if addon.Blocks == 0 || addon.UnpaidReason == nil || addon.PausesAt == nil {
+		return ""
+	}
+	when := "on " + *addon.PausesAt
+	if pausesAt, parseError := time.Parse(time.RFC3339Nano, *addon.PausesAt); parseError == nil {
+		when = "on " + pausesAt.UTC().Format("2006-01-02 at 15:04 UTC")
+		if !pausesAt.After(now) {
+			when = "within minutes"
+		}
+	}
+	because, _ := registryStorageUnpaidWords(*addon.UnpaidReason)
+	return fmt.Sprintf("this storage is paused %s because %s, unless that changes before then. From then on "+
+		"image pushes above the included limit are refused, and no images are deleted.", when, because)
 }
 
 // renderRegistryStorageAddonLines writes the add-on lines of the usage view.
@@ -99,6 +138,9 @@ func renderRegistryStorageAddonLines(out io.Writer, addon *client.RegistryStorag
 	case addon.Blocks > 0:
 		_, _ = fmt.Fprintf(out, "  Add-on: %d x %d GiB, %s/month (change it: ankra registry storage buy --blocks <n>)\n",
 			addon.Blocks, addon.BlockGiB, formatRegistryMoney(addon.MonthlyCents, addon.Currency))
+		if note := registryStorageAddonPauseDueNote(addon, time.Now()); note != "" {
+			_, _ = fmt.Fprintf(out, "  Unpaid: %s\n", note)
+		}
 	case addon.Available:
 		_, _ = fmt.Fprintf(out, "  Add-on: none. Buy more in %d GiB blocks at %s/month each: ankra registry storage buy --blocks <n>\n",
 			addon.BlockGiB, formatRegistryMoney(addon.PriceCentsPerBlockMonth, addon.Currency))
@@ -140,8 +182,7 @@ func registryStorageAddonChangeFor(addon *client.RegistryStorageAddon, blocks in
 			formatRegistryMoney(addon.MonthlyCents, addon.Currency), formatRegistryMoney(newMonthly, addon.Currency), terms),
 	}
 	if addon.PausedBlocks > 0 {
-		lines = append(lines, fmt.Sprintf("  Paused: the %d paused blocks are given up and do not come back",
-			addon.PausedBlocks))
+		lines = append(lines, "  Paused: "+registryStoragePausedChange(addon.PausedBlocks, blocks))
 	}
 	if blocks > 0 && registryStorageAddonPaidFromCredit(addon) {
 		lines = append(lines, "  If the credit runs out and none is added within 48 hours, the extra storage is paused: "+
@@ -151,6 +192,28 @@ func registryStorageAddonChangeFor(addon *client.RegistryStorageAddon, blocks in
 		lines = append(lines, "  Billing: "+strings.TrimSpace(*addon.BillingBlocker))
 	}
 	return registryStorageAddonChange{lines: lines}
+}
+
+// registryStoragePausedChange says what holding blocks does to the paused
+// ones: the new number replaces them, so only what it does not cover is
+// given up.
+func registryStoragePausedChange(pausedBlocks, blocks int) string {
+	givenUp := pausedBlocks - blocks
+	switch {
+	case givenUp <= 0:
+		return fmt.Sprintf("the %s replaced by this purchase", countedBlocks(pausedBlocks, "paused block is", "paused blocks are"))
+	case blocks == 0:
+		return fmt.Sprintf("the %s given up and will not come back", countedBlocks(pausedBlocks, "paused block is", "paused blocks are"))
+	default:
+		return fmt.Sprintf("%d of the %d paused blocks will not come back", givenUp, pausedBlocks)
+	}
+}
+
+func countedBlocks(count int, one, many string) string {
+	if count == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", count, many)
 }
 
 func newRegistryStorageBuyCommand() *cobra.Command {
@@ -166,7 +229,9 @@ An organisation Ankra invoices pays monthly for the days each block is held.
 An organisation on prepaid credit pays the monthly price from its credit, hour
 by hour. If the credit runs out and none is added within 48 hours, the extra
 storage is paused: image pushes above the included limit are refused, no images
-are deleted, and it comes back once credit is added.
+are deleted, and it comes back within minutes once there is credit to spend. A
+hold on the credit, such as a payment dispute, pauses it the same way until the
+hold is lifted. 'ankra registry storage' says which one it is.
 
 It shows the limit and the monthly price before and after, and asks first;
 --yes skips the prompt. Lowering it below what the registry already holds is

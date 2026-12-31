@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"ankra/internal/client"
 )
@@ -197,19 +198,100 @@ func TestRegistryStorageBuySaysWhatPrepaidCreditPays(t *testing.T) {
 	mustNotContain(t, stderr, "invoice")
 }
 
-// An organisation whose billing charges for no storage has its blocks paused
-// too, and adding credit would not bring them back.
-func TestRegistryStorageSaysWhyStorageNothingPaysForIsPaused(t *testing.T) {
-	mock := newRegistryStorageAddonMock(0)
-	mock.addon.PaidFrom = nil
-	mock.addon.PausedBlocks = 2
+// Adding credit brings paused storage back for one reason only, so no other
+// reason may read as if it would.
+func TestRegistryStorageSaysWhyStorageIsPausedAndWhatBringsItBack(t *testing.T) {
+	cases := map[string]struct {
+		reason *string
+		wants  []string
+	}{
+		"credit ran out": {stringPointer(client.RegistryStorageUnpaidCreditRanOut),
+			[]string{"2 x 50 GiB is paused because the prepaid credit ran out.", "once there is credit to spend"}},
+		"credit on hold": {stringPointer(client.RegistryStorageUnpaidCreditOnHold),
+			[]string{"because the prepaid credit is on hold", "once the hold is lifted, which adding credit does not do"}},
+		"not billed": {stringPointer(client.RegistryStorageUnpaidNotBilled),
+			[]string{"on no plan that pays for it", "from credit or on an invoice again"}},
+		"a later platform's reason": {stringPointer("something_new"),
+			[]string{"nothing pays for it at the moment", "once it is paid for again"}},
+		"paid for again": {nil, []string{"It is paid for again and comes back within minutes"}},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			mock := newRegistryStorageAddonMock(0)
+			mock.addon.PausedBlocks = 2
+			mock.addon.UnpaidReason = testCase.reason
+			output, runError := runRegistryCommand(t, mock, "", "storage")
+			if runError != nil {
+				t.Fatalf("storage: %v", runError)
+			}
+			mustContain(t, output, append(testCase.wants, "2 x 50 GiB is paused", "no images are deleted")...)
+			mustNotContain(t, output, "Add-on: none")
+			if name != "credit ran out" {
+				mustNotContain(t, output, "ran out")
+				mustNotContain(t, output, "credit to spend")
+			}
+		})
+	}
+}
+
+func TestRegistryStorageSaysWhenUnpaidStorageIsPaused(t *testing.T) {
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	held := func(change func(*client.RegistryStorageAddon)) string {
+		mock := newRegistryStorageAddonMock(2)
+		mock.addon.UnpaidReason = stringPointer(client.RegistryStorageUnpaidCreditOnHold)
+		mock.addon.PausesAt = stringPointer("2027-01-01T11:30:00+01:00")
+		change(&mock.addon)
+		return registryStorageAddonPauseDueNote(&mock.addon, now)
+	}
+	mustContain(t, held(func(*client.RegistryStorageAddon) {}),
+		"paused on 2027-01-01 at 10:30 UTC because the prepaid credit is on hold", "no images are deleted")
+	mustContain(t, held(func(addon *client.RegistryStorageAddon) { addon.PausesAt = stringPointer("2026-12-31T09:59:00Z") }),
+		"paused within minutes because")
+	for name, change := range map[string]func(*client.RegistryStorageAddon){
+		"paid for":   func(addon *client.RegistryStorageAddon) { addon.UnpaidReason = nil },
+		"no date":    func(addon *client.RegistryStorageAddon) { addon.PausesAt = nil },
+		"holds none": func(addon *client.RegistryStorageAddon) { addon.Blocks = 0 },
+	} {
+		if note := held(change); note != "" {
+			t.Errorf("%s: no pause is due, got %q", name, note)
+		}
+	}
+
+	mock := newRegistryStorageAddonMock(2)
+	mock.addon.UnpaidReason = stringPointer(client.RegistryStorageUnpaidCreditRanOut)
+	mock.addon.PausesAt = stringPointer("2099-01-01T10:00:00Z")
 	output, runError := runRegistryCommand(t, mock, "", "storage")
 	if runError != nil {
 		t.Fatalf("storage: %v", runError)
 	}
-	mustContain(t, output, "2 x 50 GiB is paused because nothing pays for it at the moment.", "no images are deleted")
-	mustNotContain(t, output, "ran out")
-	mustNotContain(t, output, "credit to spend")
+	mustContain(t, output, "Unpaid: this storage is paused on 2099-01-01 at 10:00 UTC because the prepaid credit ran out")
+}
+
+func TestRegistryStoragePausedChangeSaysOnlyWhatIsGivenUp(t *testing.T) {
+	for _, testCase := range []struct {
+		paused, blocks int
+		want           string
+	}{
+		{2, 0, "the 2 paused blocks are given up and will not come back"},
+		{1, 0, "the 1 paused block is given up and will not come back"},
+		{3, 1, "2 of the 3 paused blocks will not come back"},
+		{2, 2, "the 2 paused blocks are replaced by this purchase"},
+		{1, 4, "the 1 paused block is replaced by this purchase"},
+	} {
+		if got := registryStoragePausedChange(testCase.paused, testCase.blocks); got != testCase.want {
+			t.Errorf("%d paused, %d chosen: got %q, want %q", testCase.paused, testCase.blocks, got, testCase.want)
+		}
+	}
+}
+
+// A script reads "nothing paused" and "not paid for from credit" as values,
+// not as missing keys.
+func TestRegistryStorageJSONAlwaysNamesThePausedFields(t *testing.T) {
+	output, runError := runRegistryCommand(t, newRegistryStorageAddonMock(0), "", "storage", "-o", "json")
+	if runError != nil {
+		t.Fatalf("storage -o json: %v", runError)
+	}
+	mustContain(t, output, `"paused_blocks": 0`, `"unpaid_reason": null`, `"pauses_at": null`, `"paid_from": null`)
 }
 
 func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
@@ -217,11 +299,12 @@ func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
 	mock := newRegistryStorageAddonMock(0)
 	mock.addon.PaidFrom = &paidFrom
 	mock.addon.PausedBlocks = 2
+	mock.addon.UnpaidReason = stringPointer(client.RegistryStorageUnpaidCreditRanOut)
 	output, runError := runRegistryCommand(t, mock, "", "storage")
 	if runError != nil {
 		t.Fatalf("storage: %v", runError)
 	}
-	mustContain(t, output, "Add-on: 2 x 50 GiB is paused because the prepaid credit ran out or is on hold.", "no images are deleted",
+	mustContain(t, output, "Add-on: 2 x 50 GiB is paused because the prepaid credit ran out.", "no images are deleted",
 		"ankra registry storage buy --blocks 0")
 	mustNotContain(t, output, "Add-on: none")
 

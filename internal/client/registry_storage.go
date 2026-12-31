@@ -57,6 +57,14 @@ type RegistryStorage struct {
 	BaseLimitBytes *int64 `json:"base_limit_bytes,omitempty" yaml:"base_limit_bytes,omitempty"`
 }
 
+// Why nothing pays for an organisation's registry storage. Only
+// RegistryStorageUnpaidCreditRanOut ends by adding credit.
+const (
+	RegistryStorageUnpaidCreditRanOut = "credit_ran_out"
+	RegistryStorageUnpaidCreditOnHold = "credit_on_hold"
+	RegistryStorageUnpaidNotBilled    = "not_billed"
+)
+
 // RegistryStorageAddon is the organisation's paid registry storage: blocks
 // of BlockGiB bought self-serve at PriceCentsPerBlockMonth each, on top of
 // the base limit.
@@ -71,14 +79,21 @@ type RegistryStorageAddon struct {
 	Currency                string  `json:"currency" yaml:"currency"`
 	MaxBlocks               int     `json:"max_blocks" yaml:"max_blocks"`
 	Blocks                  int     `json:"blocks" yaml:"blocks"`
-	// PausedBlocks are blocks that stopped counting because the prepaid
-	// credit paying for them ran out or is on hold. They cost nothing and
-	// come back once there is credit to spend. 0 on a platform from before
-	// prepaid storage.
-	PausedBlocks int `json:"paused_blocks,omitempty" yaml:"paused_blocks,omitempty"`
+	// PausedBlocks are blocks that stopped counting because nothing pays for
+	// them. They cost nothing and come back once they are paid for again. 0
+	// on a platform from before prepaid storage.
+	PausedBlocks int `json:"paused_blocks" yaml:"paused_blocks"`
+	// UnpaidReason is why nothing pays for the blocks held or paused, one of
+	// the RegistryStorageUnpaid values, and nil while they are paid for. It
+	// came with PausedBlocks, so nil beside paused blocks means they are
+	// paid for again and about to come back.
+	UnpaidReason *string `json:"unpaid_reason" yaml:"unpaid_reason"`
+	// PausesAt is when the blocks held are paused unless they are paid for
+	// by then, and nil when no pause is due.
+	PausesAt *string `json:"pauses_at" yaml:"pauses_at"`
 	// PaidFrom is "invoice" or "credit", and nil when the platform does not
 	// say.
-	PaidFrom            *string `json:"paid_from,omitempty" yaml:"paid_from,omitempty"`
+	PaidFrom            *string `json:"paid_from" yaml:"paid_from"`
 	BaseLimitBytes      int64   `json:"base_limit_bytes" yaml:"base_limit_bytes"`
 	EffectiveLimitBytes int64   `json:"effective_limit_bytes" yaml:"effective_limit_bytes"`
 	MonthlyCents        int64   `json:"monthly_cents" yaml:"monthly_cents"`
