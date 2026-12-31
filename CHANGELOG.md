@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **See what each manifest declares in `ankra cluster stacks get <name>` and `ankra cluster stacks list <name>`.** Both commands now show the kind and declared namespace when available, including for stacks that exist only as drafts. A dash means the CLI could not determine the value. JSON and YAML omit empty manifest bodies, and looking up these details adds no bodies to the output.
+
 ## v0.129.0 - 2026-12-31
 
 ### Added

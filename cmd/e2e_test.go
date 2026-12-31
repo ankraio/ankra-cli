@@ -1861,6 +1861,10 @@ func (m baseMock) ListClusterStacks(clusterID string) ([]client.ClusterStackList
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) ListClusterStackDocuments(clusterID string) ([]client.ClusterStackDocument, error) {
 	return nil, errors.New("not implemented")
 }
