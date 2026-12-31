@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -37,19 +38,27 @@ type registryRetentionWaitedRun struct {
 }
 
 // registryRetentionWaitedProject is one project's start and outcome. Outcome
-// is nil when no cleanup started, and when it could not be followed to its
-// end. Its run id differs from the project's when another cleanup ran before
-// the started one's result was read.
+// is the started cleanup's own, nil when none started and when it could not be
+// followed to its end. LaterOutcome is set instead when another cleanup had
+// ended before the started one's result was read: the started one is over then,
+// and the later one's counts say nothing about what it removed.
 type registryRetentionWaitedProject struct {
 	client.RegistryRetentionRunProject `yaml:",inline"`
 	Outcome                            *client.RegistryRetentionRunOutcome `json:"outcome" yaml:"outcome"`
+	LaterOutcome                       *client.RegistryRetentionRunOutcome `json:"later_outcome,omitempty" yaml:"later_outcome,omitempty"`
+
+	// unreadReason is why the registry could not be read the last time, empty
+	// when it could.
+	unreadReason string
 }
 
-// hasLaterRunOutcome reports whether the outcome is that of a cleanup after the
-// started one, whose counts say nothing about what the started one removed.
-func (project registryRetentionWaitedProject) hasLaterRunOutcome() bool {
-	return project.Outcome != nil && project.RunID != nil && project.Outcome.RunID != nil &&
-		*project.Outcome.RunID != *project.RunID
+// ended is the cleanup that ended the wait for this project, nil while there
+// is none.
+func (project registryRetentionWaitedProject) ended() *client.RegistryRetentionRunOutcome {
+	if project.Outcome != nil {
+		return project.Outcome
+	}
+	return project.LaterOutcome
 }
 
 func newRegistryRetentionRunCommand() *cobra.Command {
@@ -91,7 +100,7 @@ removed and kept.`,
 			}
 			outcomes, readError := apiClient.GetRegistryRetentionRun(command.Context())
 			if readError != nil {
-				return registryStorageRouteError(readError)
+				return registryRetentionStatusRouteError(readError)
 			}
 			if outcomes.Projects == nil {
 				outcomes.Projects = []client.RegistryRetentionRunOutcome{}
@@ -213,7 +222,7 @@ func awaitRegistryRetentionOutcomes(waitContext context.Context, progress io.Wri
 			failedReads++
 			if failedReads >= registryRetentionRunReadAttempts {
 				return fmt.Errorf("the cleanup started, but following it failed (see it with '%s'): %w",
-					registryRetentionStatusHint, registryStorageRouteError(readError))
+					registryRetentionStatusHint, registryRetentionStatusRouteError(readError))
 			}
 		default:
 			failedReads = 0
@@ -239,7 +248,7 @@ func registryRetentionWaitExpired(waitContext context.Context) error {
 		return waitContext.Err()
 	}
 	return withExitCode(exitWaitTimeout, fmt.Errorf(
-		"--timeout expired before the cleanup finished; it keeps running - see it with '%s'", registryRetentionStatusHint))
+		"--timeout expired before the result of the cleanup was known - see it with '%s'", registryRetentionStatusHint))
 }
 
 // registryRetentionProjectsToFollow counts the projects whose cleanup started
@@ -247,7 +256,7 @@ func registryRetentionWaitExpired(waitContext context.Context) error {
 func registryRetentionProjectsToFollow(projects []registryRetentionWaitedProject) int {
 	following := 0
 	for _, project := range projects {
-		if project.Started && project.RunID != nil && project.Outcome == nil {
+		if project.Started && project.RunID != nil && project.ended() == nil {
 			following++
 		}
 	}
@@ -255,21 +264,31 @@ func registryRetentionProjectsToFollow(projects []registryRetentionWaitedProject
 }
 
 // recordRegistryRetentionOutcomes sets the outcome of each project whose own
-// run has ended. An answer about an earlier run, a run still going, and one
-// the registry could not be read for all leave the project to be read again.
+// run, or a later one, has ended. An answer about an earlier run, a run still
+// going, and one the registry could not be read for all leave the project to be
+// read again.
 func recordRegistryRetentionOutcomes(projects []registryRetentionWaitedProject, outcomes []client.RegistryRetentionRunOutcome) {
 	for index := range projects {
 		project := &projects[index]
-		if !project.Started || project.RunID == nil || project.Outcome != nil {
+		if !project.Started || project.RunID == nil || project.ended() != nil {
 			continue
 		}
 		for _, outcome := range outcomes {
-			if outcome.Project != project.Project || !isRegistryRetentionRunOrLater(outcome.RunID, *project.RunID) {
+			if outcome.Project != project.Project {
 				continue
 			}
-			if outcome.State == client.RegistryRetentionRunFinished || outcome.State == client.RegistryRetentionRunFailed {
-				ended := outcome
+			project.unreadReason = registryRetentionUnreadReason(outcome)
+			if !isRegistryRetentionRunOrLater(outcome.RunID, *project.RunID) {
+				continue
+			}
+			if outcome.State != client.RegistryRetentionRunFinished && outcome.State != client.RegistryRetentionRunFailed {
+				continue
+			}
+			ended := outcome
+			if *ended.RunID == *project.RunID {
 				project.Outcome = &ended
+			} else {
+				project.LaterOutcome = &ended
 			}
 		}
 	}
@@ -277,8 +296,7 @@ func recordRegistryRetentionOutcomes(projects []registryRetentionWaitedProject, 
 
 // isRegistryRetentionRunOrLater reports whether latest is the started run or
 // one after it, so that nothing is left to wait for. Run ids count upwards; one
-// that is not a number only matches itself. What a later run removed and kept is
-// its own: see hasLaterRunOutcome.
+// that is not a number only matches itself.
 func isRegistryRetentionRunOrLater(latest *string, started string) bool {
 	if latest == nil {
 		return false
@@ -301,11 +319,13 @@ func renderRegistryRetentionWaitedRun(out io.Writer, waited registryRetentionWai
 		switch {
 		case !project.Started:
 			_, _ = fmt.Fprintf(out, "  %s: %s\n", project.Project, describeRegistryRetentionNotStarted(project.RegistryRetentionRunProject))
+		case project.LaterOutcome != nil:
+			_, _ = fmt.Fprintf(out, "  %s: another cleanup has run since, latest result: %s\n", project.Project,
+				describeRegistryRetentionOutcome(*project.LaterOutcome))
+		case project.Outcome == nil && project.unreadReason != "":
+			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result could not be read: %s\n", project.Project, project.unreadReason)
 		case project.Outcome == nil:
 			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result is not known yet\n", project.Project)
-		case project.hasLaterRunOutcome():
-			_, _ = fmt.Fprintf(out, "  %s: another cleanup has run since, latest result: %s\n", project.Project,
-				describeRegistryRetentionOutcome(*project.Outcome))
 		default:
 			_, _ = fmt.Fprintf(out, "  %s: %s\n", project.Project, describeRegistryRetentionOutcome(*project.Outcome))
 			removed := project.Outcome.ImagesRemoved
@@ -325,9 +345,9 @@ func registryRetentionWaitedFailure(projects []registryRetentionWaitedProject) e
 		switch {
 		case !project.Started:
 			notCleaned++
-		case project.Outcome == nil:
+		case project.ended() == nil:
 			notFollowed++
-		case project.Outcome.State != client.RegistryRetentionRunFinished:
+		case project.ended().State != client.RegistryRetentionRunFinished:
 			notCleaned++
 		}
 	}
@@ -337,7 +357,7 @@ func registryRetentionWaitedFailure(projects []registryRetentionWaitedProject) e
 	}
 	if notFollowed > 0 {
 		return withExitCode(exitWaiting, fmt.Errorf(
-			"the registry did not name the cleanup it started, so it cannot be followed - see it with '%s'", registryRetentionStatusHint))
+			"the platform did not say which cleanup it started, so it cannot be followed - see it with '%s'", registryRetentionStatusHint))
 	}
 	return nil
 }
@@ -352,10 +372,7 @@ func describeRegistryRetentionNotStarted(project client.RegistryRetentionRunProj
 // describeRegistryRetentionOutcome says what a cleanup came to. A run that
 // could not be read is said to be unknown, never to have removed nothing.
 func describeRegistryRetentionOutcome(outcome client.RegistryRetentionRunOutcome) string {
-	reason := ""
-	if outcome.Reason != nil {
-		reason = strings.TrimSpace(*outcome.Reason)
-	}
+	reason := registryRetentionReason(outcome)
 	switch outcome.State {
 	case client.RegistryRetentionRunNone:
 		return fallbackMessage(reason, "no cleanup has run yet")
@@ -374,8 +391,39 @@ func describeRegistryRetentionOutcome(outcome client.RegistryRetentionRunOutcome
 		}
 		return failure
 	default:
-		return "not known: " + fallbackMessage(reason, "the registry could not be read")
+		return "not known: " + registryRetentionUnreadReason(outcome)
 	}
+}
+
+func registryRetentionReason(outcome client.RegistryRetentionRunOutcome) string {
+	if outcome.Reason == nil {
+		return ""
+	}
+	return strings.TrimSpace(*outcome.Reason)
+}
+
+// registryRetentionUnreadReason is why the registry could not be read, empty
+// for an outcome that was read.
+func registryRetentionUnreadReason(outcome client.RegistryRetentionRunOutcome) string {
+	switch outcome.State {
+	case client.RegistryRetentionRunNone, client.RegistryRetentionRunRunning,
+		client.RegistryRetentionRunFinished, client.RegistryRetentionRunFailed:
+		return ""
+	default:
+		return fallbackMessage(registryRetentionReason(outcome), "the registry could not be read")
+	}
+}
+
+// registryRetentionStatusRouteError turns the answer of a platform that starts
+// cleanups but does not report them yet into a sentence saying so. Such a
+// platform knows the path for starting one only, so it refuses the method.
+func registryRetentionStatusRouteError(routeError error) error {
+	var unexpected *client.UnexpectedResponseError
+	if errors.As(routeError, &unexpected) && (unexpected.StatusCode == http.StatusMethodNotAllowed ||
+		unexpected.StatusCode == http.StatusNotFound && unexpected.Detail == "") {
+		return withExitCode(exitError, errors.New("this platform does not report what a cleanup removed yet"))
+	}
+	return routeError
 }
 
 func describeRegistryRetentionCounts(outcome client.RegistryRetentionRunOutcome) string {

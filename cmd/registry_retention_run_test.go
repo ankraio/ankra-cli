@@ -136,6 +136,30 @@ func TestRegistryRetentionRunWaitTellsALaterRunFromItsOwn(t *testing.T) {
 	if strings.Contains(output, "See what the policy keeps") {
 		t.Fatalf("a later run that removed nothing does not say this one did:\n%s", output)
 	}
+
+	mock.outcomeReads = 0
+	stdout, _, jsonError := runRegistryCommandSplit(t, mock, "", "storage", "retention", "run", "--wait", "-o", "json")
+	var decoded registryRetentionWaitedRun
+	if jsonError != nil || json.Unmarshal([]byte(stdout), &decoded) != nil || len(decoded.Projects) != 1 {
+		t.Fatalf("run --wait -o json: %v\n%s", jsonError, stdout)
+	}
+	if project := decoded.Projects[0]; project.Outcome != nil || project.LaterOutcome == nil || *project.LaterOutcome.RunID != "8" {
+		t.Fatalf("a later run's counts are not the started one's outcome:\n%s", stdout)
+	}
+}
+
+func TestRegistryRetentionRunWaitSaysWhyTheResultCouldNotBeRead(t *testing.T) {
+	pollRegistryCleanupQuickly(t)
+	mock := &registryStorageMock{
+		run: registryCleanupRun(startedRegistryCleanup("org-1", stringPointer("7"))),
+		outcomes: []registryRetentionRead{{projects: []client.RegistryRetentionRunOutcome{{Project: "org-1",
+			State: client.RegistryRetentionRunUnknown, Reason: stringPointer("too many repositories to read")}}}},
+	}
+	stdout, _, runError := runRegistryCommandSplit(t, mock, "", "storage", "retention", "run", "--wait", "--timeout", "20ms")
+	if exitCodeFor(runError) != exitWaitTimeout || strings.Contains(runError.Error(), "keeps running") {
+		t.Fatalf("a result that could not be read does not say the cleanup runs: %v", runError)
+	}
+	mustContain(t, stdout, "org-1: cleanup started, its result could not be read: too many repositories to read")
 }
 
 func TestRegistryRetentionRunWaitExitCodes(t *testing.T) {
@@ -283,7 +307,7 @@ func TestRegistryRetentionStatusOnAPlatformWithoutIt(t *testing.T) {
 	mock := &registryStorageMock{outcomes: []registryRetentionRead{{
 		failure: &client.UnexpectedResponseError{StatusCode: http.StatusMethodNotAllowed}}}}
 	_, runError := runRegistryCommand(t, mock, "", "storage", "retention", "status")
-	if runError == nil {
-		t.Fatal("a platform without the read must not look like a registry with no cleanup")
+	if runError == nil || !strings.Contains(runError.Error(), "does not report what a cleanup removed yet") {
+		t.Fatalf("a platform without the read must not look like a registry with no cleanup: %v", runError)
 	}
 }
