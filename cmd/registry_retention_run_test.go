@@ -121,6 +121,23 @@ func TestRegistryRetentionRunWaitSaysWhyNothingWasRemoved(t *testing.T) {
 		"See what the policy keeps: ankra registry storage retention")
 }
 
+func TestRegistryRetentionRunWaitTellsALaterRunFromItsOwn(t *testing.T) {
+	pollRegistryCleanupQuickly(t)
+	mock := &registryStorageMock{
+		run: registryCleanupRun(startedRegistryCleanup("org-1", stringPointer("7"))),
+		outcomes: []registryRetentionRead{{projects: []client.RegistryRetentionRunOutcome{
+			endedRegistryCleanup("org-1", "8", client.RegistryRetentionRunFinished, 0, 9, 0)}}},
+	}
+	output, runError := runRegistryCommand(t, mock, "", "storage", "retention", "run", "--wait")
+	if runError != nil {
+		t.Fatalf("run --wait: %v", runError)
+	}
+	mustContain(t, output, "org-1: another cleanup has run since, latest result: removed nothing, the policy keeps 9 images\n")
+	if strings.Contains(output, "See what the policy keeps") {
+		t.Fatalf("a later run that removed nothing does not say this one did:\n%s", output)
+	}
+}
+
 func TestRegistryRetentionRunWaitExitCodes(t *testing.T) {
 	pollRegistryCleanupQuickly(t)
 	notStarted := client.RegistryRetentionRunProject{Project: "org-1-staging", Reason: stringPointer("no retention policy yet")}

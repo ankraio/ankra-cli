@@ -38,10 +38,18 @@ type registryRetentionWaitedRun struct {
 
 // registryRetentionWaitedProject is one project's start and outcome. Outcome
 // is nil when no cleanup started, and when it could not be followed to its
-// end.
+// end. Its run id differs from the project's when another cleanup ran before
+// the started one's result was read.
 type registryRetentionWaitedProject struct {
 	client.RegistryRetentionRunProject `yaml:",inline"`
 	Outcome                            *client.RegistryRetentionRunOutcome `json:"outcome" yaml:"outcome"`
+}
+
+// hasLaterRunOutcome reports whether the outcome is that of a cleanup after the
+// started one, whose counts say nothing about what the started one removed.
+func (project registryRetentionWaitedProject) hasLaterRunOutcome() bool {
+	return project.Outcome != nil && project.RunID != nil && project.Outcome.RunID != nil &&
+		*project.Outcome.RunID != *project.RunID
 }
 
 func newRegistryRetentionRunCommand() *cobra.Command {
@@ -268,8 +276,9 @@ func recordRegistryRetentionOutcomes(projects []registryRetentionWaitedProject, 
 }
 
 // isRegistryRetentionRunOrLater reports whether latest is the started run or
-// one after it. Run ids count upwards; one that is not a number only matches
-// itself.
+// one after it, so that nothing is left to wait for. Run ids count upwards; one
+// that is not a number only matches itself. What a later run removed and kept is
+// its own: see hasLaterRunOutcome.
 func isRegistryRetentionRunOrLater(latest *string, started string) bool {
 	if latest == nil {
 		return false
@@ -294,6 +303,9 @@ func renderRegistryRetentionWaitedRun(out io.Writer, waited registryRetentionWai
 			_, _ = fmt.Fprintf(out, "  %s: %s\n", project.Project, describeRegistryRetentionNotStarted(project.RegistryRetentionRunProject))
 		case project.Outcome == nil:
 			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result is not known yet\n", project.Project)
+		case project.hasLaterRunOutcome():
+			_, _ = fmt.Fprintf(out, "  %s: another cleanup has run since, latest result: %s\n", project.Project,
+				describeRegistryRetentionOutcome(*project.Outcome))
 		default:
 			_, _ = fmt.Fprintf(out, "  %s: %s\n", project.Project, describeRegistryRetentionOutcome(*project.Outcome))
 			removed := project.Outcome.ImagesRemoved
