@@ -52,6 +52,9 @@ type stackProfileManageMock struct {
 	logoClearCalls      int
 	validatedDraftID    string
 	rebaseRequest       *client.RebaseStackProfileDraftRequest
+	rebaseDraft         *client.StackProfileDraft
+	rebaseReadError     error
+	rebaseReadID        string
 	suggestionTitle     string
 }
 
@@ -193,6 +196,11 @@ func (mock *stackProfileManageMock) DeleteStackProfileLogo(requestContext contex
 func (mock *stackProfileManageMock) ValidateStackProfileDraft(requestContext context.Context, draftID string) (json.RawMessage, error) {
 	mock.validatedDraftID = draftID
 	return mock.answer()
+}
+
+func (mock *stackProfileManageMock) GetStackProfileDraft(draftID string) (*client.StackProfileDraft, error) {
+	mock.rebaseReadID = draftID
+	return mock.rebaseDraft, mock.rebaseReadError
 }
 
 func (mock *stackProfileManageMock) RebaseStackProfileDraft(requestContext context.Context, draftID string, rebaseRequest client.RebaseStackProfileDraftRequest) (json.RawMessage, error) {
@@ -627,10 +635,22 @@ func TestStackProfilesLogoSetRejectsNonImages(t *testing.T) {
 	}
 }
 
+func TestStackProfilesDraftRebaseRequiresVersion(t *testing.T) {
+	resetStackProfileCommandFlags(t, stackProfileDraftsRebaseCmd)
+	for _, mock := range []*stackProfileManageMock{
+		{rebaseReadError: os.ErrPermission},
+		{rebaseDraft: &client.StackProfileDraft{}},
+	} {
+		if _, err := runStackProfilesCommand(t, mock, "", "drafts", "rebase", "draft-1"); err == nil || mock.rebaseRequest != nil {
+			t.Fatalf("rebase without a version: err = %v, request = %+v", err, mock.rebaseRequest)
+		}
+	}
+}
+
 func TestStackProfilesDraftVerbTwins(t *testing.T) {
 	resetStackProfileCommandFlags(t, stackProfileDraftsValidateCmd, stackProfileDraftsRebaseCmd,
 		stackProfileDraftsSubmitSuggestionCmd)
-	mock := &stackProfileManageMock{}
+	mock := &stackProfileManageMock{rebaseDraft: &client.StackProfileDraft{Version: 7}}
 	if _, executeError := runStackProfilesCommand(t, mock, "", "drafts", "validate", "draft-1"); executeError != nil {
 		t.Fatalf("drafts validate failed: %v", executeError)
 	}
@@ -640,7 +660,7 @@ func TestStackProfilesDraftVerbTwins(t *testing.T) {
 	if _, executeError := runStackProfilesCommand(t, mock, "", "drafts", "rebase", "draft-1"); executeError != nil {
 		t.Fatalf("drafts rebase failed: %v", executeError)
 	}
-	if mock.rebaseRequest == nil || mock.rebaseRequest.Strategy != "acknowledge" {
+	if mock.rebaseRequest == nil || mock.rebaseRequest.Strategy != "acknowledge" || mock.rebaseRequest.Version != 7 || mock.rebaseReadID != "draft-1" {
 		t.Errorf("rebase request = %+v", mock.rebaseRequest)
 	}
 	if _, executeError := runStackProfilesCommand(t, mock, "", "drafts", "submit-suggestion", "draft-1"); executeError == nil {

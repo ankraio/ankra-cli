@@ -330,8 +330,15 @@ opened before someone else published cannot be published until it is
 rebased; the draft's contents are kept and the upstream changes reported.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		draft, err := apiClient.GetStackProfileDraft(args[0])
+		if err != nil {
+			return fmt.Errorf("reading stack profile draft before rebase: %w", err)
+		}
+		if draft == nil || draft.Version < 1 {
+			return errors.New("cannot rebase without the current draft version")
+		}
 		payload, err := apiClient.RebaseStackProfileDraft(cmd.Context(), args[0],
-			client.RebaseStackProfileDraftRequest{Strategy: "acknowledge"})
+			client.RebaseStackProfileDraftRequest{Strategy: "acknowledge", Version: draft.Version})
 		if err != nil {
 			return fmt.Errorf("rebasing stack profile draft: %w", err)
 		}
