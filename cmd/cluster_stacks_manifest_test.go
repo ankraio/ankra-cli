@@ -337,3 +337,33 @@ func TestStacksReadManifestDraftMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestStacksReadManifestDeclaredNamespace(t *testing.T) {
+	const row = `{"name":"shop","manifests":[{"name":"api"}]}`
+	for _, test := range []struct {
+		namespace, want string
+	}{
+		{"${{ ankra.stack_name }}", "${{ ankra.stack_name }}"},
+		{"ingress-${{ankra.env}}", "ingress-${{ankra.env}}"},
+		{"${{ ankra.env }}-${{   ankra.stack_name   }}", "${{ ankra.env }}-${{   ankra.stack_name   }}"},
+		{"UPPER-${{ ankra.stack_name }}", ""},
+		{"${{ ankra.env }}_system", ""},
+		{"${{ other.env }}", ""},
+		{"${{ ankra.env", ""},
+		{"${{ ankra.env\n}}", ""},
+	} {
+		t.Run(test.namespace, func(t *testing.T) {
+			body := stackManifestBody(fmt.Sprintf("kind: Service\nmetadata:\n  name: api\n  namespace: %q\n", test.namespace))
+			detail := &stackDetailFixture{"stacks/shop", http.StatusOK, fmt.Sprintf(`{"stack":{"name":"shop","manifests":[{"name":"api","manifest_base64":%q}]}}`, body)}
+			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, "get", "shop")
+			if err != nil || !strings.Contains(out, "kind: Service\n      ├─ namespace: "+valueOrDashString(test.want)+"\n") {
+				t.Errorf("unexpected declared namespace (%v): %s", err, out)
+			}
+			out, err = stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, "list", "shop", "-o", "json")
+			var got struct{ Manifests []struct{ Namespace string } }
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Manifests) != 1 || got.Manifests[0].Namespace != test.want {
+				t.Errorf("wrong namespace in JSON (%v): %s", err, out)
+			}
+		})
+	}
+}
