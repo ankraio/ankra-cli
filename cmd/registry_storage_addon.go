@@ -79,7 +79,7 @@ func registryStorageAddonPaidFromCredit(addon *client.RegistryStorageAddon) bool
 func registryStorageAddonPausedNote(addon *client.RegistryStorageAddon) string {
 	reason, remedy := "nothing pays for it at the moment", "once the organisation pays for it from credit or on an invoice again"
 	if registryStorageAddonPaidFromCredit(addon) {
-		reason, remedy = "the prepaid credit ran out", "within minutes of adding credit"
+		reason, remedy = "the prepaid credit ran out or is on hold", "within minutes once there is credit to spend"
 	}
 	return fmt.Sprintf("%d x %d GiB is paused because %s. It costs nothing while paused, image pushes above "+
 		"the limit are refused and no images are deleted. It comes back %s; "+

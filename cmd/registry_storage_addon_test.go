@@ -209,7 +209,7 @@ func TestRegistryStorageSaysWhyStorageNothingPaysForIsPaused(t *testing.T) {
 	}
 	mustContain(t, output, "2 x 50 GiB is paused because nothing pays for it at the moment.", "no images are deleted")
 	mustNotContain(t, output, "ran out")
-	mustNotContain(t, output, "adding credit")
+	mustNotContain(t, output, "credit to spend")
 }
 
 func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
@@ -221,7 +221,7 @@ func TestRegistryStorageShowsPausedStorageAndLetsItBeGivenUp(t *testing.T) {
 	if runError != nil {
 		t.Fatalf("storage: %v", runError)
 	}
-	mustContain(t, output, "Add-on: 2 x 50 GiB is paused because the prepaid credit ran out.", "no images are deleted",
+	mustContain(t, output, "Add-on: 2 x 50 GiB is paused because the prepaid credit ran out or is on hold.", "no images are deleted",
 		"ankra registry storage buy --blocks 0")
 	mustNotContain(t, output, "Add-on: none")
 

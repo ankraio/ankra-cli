@@ -72,8 +72,9 @@ type RegistryStorageAddon struct {
 	MaxBlocks               int     `json:"max_blocks" yaml:"max_blocks"`
 	Blocks                  int     `json:"blocks" yaml:"blocks"`
 	// PausedBlocks are blocks that stopped counting because the prepaid
-	// credit paying for them ran out. They cost nothing and come back once
-	// there is credit. 0 on a platform from before prepaid storage.
+	// credit paying for them ran out or is on hold. They cost nothing and
+	// come back once there is credit to spend. 0 on a platform from before
+	// prepaid storage.
 	PausedBlocks int `json:"paused_blocks,omitempty" yaml:"paused_blocks,omitempty"`
 	// PaidFrom is "invoice" or "credit", and nil when the platform does not
 	// say.
