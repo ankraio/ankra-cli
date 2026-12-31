@@ -23,6 +23,8 @@ type UnexpectedResponseError struct {
 	// one: the stable code a caller branches on instead of the detail's
 	// wording. Empty when the body had none.
 	ErrorCode string
+	// Rollback holds the identifiers of a refused restore separately from the message.
+	Rollback *RollbackDetails
 	// Refusal is the backend's "no" as data when the response carried one
 	// beside its detail: the limit in the way and the remedy, which the CLI
 	// words as a command. nil when the body had none.

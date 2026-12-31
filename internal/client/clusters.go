@@ -315,6 +315,9 @@ func (c *Client) RollToClusterResourceVersion(ctx context.Context, clusterID, ve
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
+		if refusal := rollbackRefusal(resp.StatusCode, body); refusal != nil {
+			return nil, refusal
+		}
 		return nil, newUnexpectedResponseError("roll-to failed", resp.StatusCode, redactedBodyForError(body, 500))
 	}
 
