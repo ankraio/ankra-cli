@@ -345,3 +345,26 @@ func TestCloneStackToCluster(t *testing.T) {
 		})
 	}
 }
+
+func TestGetStackManifestViewEnvelope(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		wantError  bool
+		wantStack  bool
+	}{
+		{"missing", `{"deployed_stack":{"name":"shop"}}`, true, false},
+		{"wrong type", `{"stack":42}`, true, false},
+		{"null", `{"stack":null}`, false, false},
+		{"present", `{"stack":{"name":"shop"}}`, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				jsonResponse(t, w, http.StatusOK, json.RawMessage(test.body))
+			})
+			view, err := c.GetStackManifestView(context.Background(), "cluster-id", "shop")
+			if (err != nil) != test.wantError || (view != nil) != test.wantStack || (view != nil && view.Name != "shop") {
+				t.Fatalf("GetStackManifestView: got view %v, error %v", view, err)
+			}
+		})
+	}
+}

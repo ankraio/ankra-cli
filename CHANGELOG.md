@@ -6,6 +6,11 @@
 
 - **`ankra application retry --database own` sets an application up with a database you already have.** Ankra then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates, new and empty. Neither moves your data, and `own` is refused when the next deploy would delete a database that runs now.
 
+### Fixed
+
+- **Rebasing a Stack profile checks for a concurrent save.** Use `ankra stack-profiles drafts rebase <draft-id> --expected-version 4` to rebase the draft revision you reviewed. Without the option, the command reads the current draft first and stops if the read fails. Platforms that support version checks reject a rebase if another editor saved a newer revision.
+- **See what each manifest declares in `ankra cluster stacks get <name>` and `ankra cluster stacks list <name>`.** Both commands now show the kind and declared namespace when available, including for stacks that exist only as drafts. A dash means the CLI could not determine the value. JSON and YAML omit empty manifest bodies, and looking up these details adds no bodies to the output.
+
 ## v0.129.0 - 2026-12-31
 
 ### Added
