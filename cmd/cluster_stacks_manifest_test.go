@@ -25,7 +25,7 @@ func TestStacksReadManifestIdentities(t *testing.T) {
 	ns := stackManifestBody("kind: Namespace\nmetadata: {name: orders}\n")
 	// The second read has a different order and an extra member. Only
 	// identities belong in the original row, even in structured output.
-	detail := &stackDetailFixture{"shop", http.StatusOK, fmt.Sprintf(`{
+	detail := &stackDetailFixture{"stacks/shop", http.StatusOK, fmt.Sprintf(`{
 		"stack":{"name":"shop","lifecycle":"deployed_clean","draft_id":null,"state":"down",
 			"variables":{"internal":"detail-only"},"manifests":[
 				{"name":"tenant","resource_id":"second","manifest_base64":%q},
@@ -106,7 +106,7 @@ func TestStacksReadManifestSnapshots(t *testing.T) {
 		{"missing view", "null", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			detail := &stackDetailFixture{"shop", http.StatusOK, `{"stack":` + test.view + `,"deployed_stack":` + view + `}`}
+			detail := &stackDetailFixture{"stacks/shop", http.StatusOK, `{"stack":` + test.view + `,"deployed_stack":` + view + `}`}
 			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, "get", "shop")
 			if err != nil || strings.Contains(out, "kind: Deployment") != test.want || strings.Contains(out, "namespace: orders") != test.want {
 				t.Errorf("wrong identity (%v): %s", err, out)
@@ -135,7 +135,7 @@ func TestStacksReadManifestFallback(t *testing.T) {
 			if !strings.HasPrefix(response, "{") {
 				response = fmt.Sprintf(`{"stack":{"name":"shop","manifests":[{"name":"api","manifest_base64":%q}]}}`, response)
 			}
-			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, &stackDetailFixture{"shop", test.status, response}, "get", "shop")
+			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, &stackDetailFixture{"stacks/shop", test.status, response}, "get", "shop")
 			if err != nil || strings.Contains(out, "detail-only") || !strings.Contains(out, "kind: -\n      ├─ namespace: -\n") {
 				t.Errorf("expected unavailable identity (%v): %s", err, out)
 			}
@@ -160,6 +160,8 @@ func TestStacksReadManifestListing(t *testing.T) {
 	}
 	for _, input := range []string{
 		`{"name":"shop","is_draft_only":true,"manifests":[{"name":"api","draft":true}]}`,
+		`{"name":"shop","lifecycle":"draft_only","draft_id":"..","manifests":[{"name":"api","draft":true}]}`,
+		`{"name":"shop","lifecycle":"deployed_dirty","is_draft_only":true,"draft_id":"draft","manifests":[{"name":"api"}]}`,
 		`{"name":"shop","manifests":[{"name":"api"},{"name":"api"}]}`,
 		`{"name":"shop","manifests":[{"name":"api"}]},{"name":"SHOP","manifests":[{"name":"api"}]}`,
 	} {
@@ -167,5 +169,87 @@ func TestStacksReadManifestListing(t *testing.T) {
 		if err != nil || !strings.Contains(out, "kind: -") {
 			t.Errorf("expected listing alone (%v): %s", err, out)
 		}
+	}
+}
+
+func TestStacksReadManifestDraftOnly(t *testing.T) {
+	const row = `{"name":"shop","lifecycle":"draft_only","is_draft_only":true,"draft_id":"draft","state":"draft",
+		"manifests":[{"name":"api","draft":true,"state":"draft","resource_id":"one","manifest_base64":null},
+			{"name":"tenant","draft":true,"state":"draft","resource_id":"two","manifest_base64":null}]}`
+	body := stackManifestBody("kind: Service\nmetadata: {namespace: orders}")
+	ns := stackManifestBody("kind: Namespace\nmetadata: {name: orders}")
+	// The draft read has the draft's rows, without the listing's lifecycle
+	// decoration. Its placeholder state must not displace the listed one.
+	view := fmt.Sprintf(`{"stack":{"name":"shop","lifecycle":null,"is_draft_only":false,"draft_id":"draft","state":"creating",
+		"variables":{"internal":"detail-only"},"manifests":[
+			{"name":"tenant","draft":true,"state":"creating","resource_id":"two","manifest_base64":%q},
+			{"name":"api","draft":true,"state":"creating","resource_id":"one","manifest_base64":%q}]}}`, ns, body)
+	const path = "drafts/stacks/draft"
+	detail := &stackDetailFixture{path, http.StatusOK, view}
+	for _, verb := range []string{"get", "list"} {
+		out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, verb, "shop")
+		if err != nil || !strings.Contains(out, "kind: Service\n      ├─ namespace: orders") ||
+			!strings.Contains(out, "kind: Namespace\n      ├─ namespace: -") {
+			t.Errorf("%s lost draft identity (%v): %s", verb, err, out)
+		}
+		out, err = stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, verb, "shop", "-o", "json")
+		var got struct {
+			Lifecycle, State string
+			Manifests        []struct{ Name, Kind, Namespace, State string }
+		}
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.Lifecycle != "draft_only" || got.State != "draft" ||
+			len(got.Manifests) != 2 || got.Manifests[0].Name != "api" || got.Manifests[0].Kind != "Service" ||
+			got.Manifests[0].Namespace != "orders" || got.Manifests[0].State != "draft" || got.Manifests[1].Kind != "Namespace" ||
+			strings.Contains(out, "manifest_base64") || strings.Contains(out, "resource_id") || strings.Contains(out, "detail-only") {
+			t.Errorf("%s unexpected draft output (%v): %s", verb, err, out)
+		}
+	}
+
+	for _, test := range []struct {
+		name   string
+		status int
+		data   string
+	}{
+		{"discarded", http.StatusGone, `{"detail":{"message":"detail-only"}}`},
+		{"renamed", http.StatusOK, strings.Replace(view, "shop", "other", 1)},
+		{"different draft", http.StatusOK, strings.Replace(view, `"draft_id":"draft"`, `"draft_id":"other"`, 1)},
+		{"deployed", http.StatusOK, strings.Replace(view, `"lifecycle":null`, `"lifecycle":"deployed_dirty"`, 1)},
+		{"member replaced", http.StatusOK, strings.Replace(view, `"one"`, `"three"`, 1)},
+		{"member ID missing", http.StatusOK, strings.Replace(view, `"one"`, "null", 1)},
+		{"malformed members", http.StatusOK, `{"stack":{"name":"shop","draft_id":"draft","manifests":{}}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			detail := &stackDetailFixture{path, test.status, test.data}
+			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, detail, "get", "shop")
+			if err != nil || strings.Contains(out, "kind: Service") || strings.Contains(out, "namespace: orders") ||
+				strings.Contains(out, "detail-only") || !strings.Contains(out, "kind: -") {
+				t.Errorf("unexpected draft identity (%v): %s", err, out)
+			}
+		})
+	}
+}
+
+func TestStacksReadManifestMissingIDs(t *testing.T) {
+	body := stackManifestBody("kind: Service\nmetadata: {namespace: orders}")
+	const added = `"draft_id":"draft","lifecycle":"deployed_dirty",`
+	const draft = `"draft":true,"state":"creating",`
+	for _, test := range []struct {
+		name, stack, listed, detail string
+		want                        bool
+	}{
+		{"addition in named view", added, draft + `"resource_id":"one",`, draft + `"resource_id":null,`, true},
+		{"edited existing member", added, draft + `"resource_id":"one",`, `"draft":true,"state":"up","resource_id":null,`, false},
+		{"older replies without IDs", "", "", "", true},
+		{"missing deployed ID", "", `"resource_id":"one",`, "", false},
+		{"missing listing ID", "", "", `"resource_id":"one",`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			row := `{"name":"shop",` + test.stack + `"manifests":[{` + test.listed + `"name":"api"}]}`
+			view := fmt.Sprintf(`{"stack":{"name":"shop",%s"manifests":[{%s"name":"api","manifest_base64":%q}]}}`, test.stack, test.detail, body)
+			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, &stackDetailFixture{"stacks/shop", http.StatusOK, view}, "get", "shop")
+			if err != nil || strings.Contains(out, "kind: Service") != test.want || strings.Contains(out, "namespace: orders") != test.want {
+				t.Errorf("unexpected identity (%v): %s", err, out)
+			}
+		})
 	}
 }

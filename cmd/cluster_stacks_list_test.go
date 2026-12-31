@@ -102,7 +102,7 @@ func stackReadPages(t *testing.T, status int, lookup string, pages []string, arg
 }
 
 type stackDetailFixture struct {
-	name   string
+	path   string
 	status int
 	body   string
 }
@@ -112,7 +112,7 @@ type stackDetailFixture struct {
 func stackReadWithoutDetail(t *testing.T, stack, name string, args ...string) (string, error) {
 	t.Helper()
 	return stackReadHTTP(t, http.StatusOK, "", []string{stack},
-		&stackDetailFixture{name, http.StatusNotFound, `{"detail":"unavailable"}`}, args...)
+		&stackDetailFixture{"stacks/" + name, http.StatusNotFound, `{"detail":"unavailable"}`}, args...)
 }
 
 func stackReadHTTP(t *testing.T, status int, lookup string, pages []string, detail *stackDetailFixture, args ...string) (string, error) {
@@ -141,7 +141,7 @@ func stackReadHTTP(t *testing.T, status int, lookup string, pages []string, deta
 			}
 		}
 		if detail != nil && page == len(pages)+1 {
-			path := fmt.Sprintf("/api/v1/org/clusters/imported/%s/stacks/%s", testClusterID, detail.name)
+			path := fmt.Sprintf("/api/v1/org/clusters/imported/%s/%s", testClusterID, detail.path)
 			if r.Method != http.MethodGet || r.URL.RequestURI() != path {
 				t.Errorf("unexpected detail %s %s", r.Method, r.URL)
 			}
@@ -260,7 +260,7 @@ func TestStacksReadStructured(t *testing.T) {
 				}
 				var detail *stackDetailFixture
 				if len(args) == 2 {
-					detail = &stackDetailFixture{"shop", http.StatusNotFound, `{}`}
+					detail = &stackDetailFixture{"stacks/shop", http.StatusNotFound, `{}`}
 				}
 				out, err := stackReadHTTP(t, http.StatusOK, "", []string{input}, detail, append(args, "-o", format)...)
 				if err != nil {
@@ -384,7 +384,7 @@ func TestStacksReadLegacyAndUnknown(t *testing.T) {
 	} {
 		var detail *stackDetailFixture
 		if test.stack == legacyStackRead {
-			detail = &stackDetailFixture{"legacy", http.StatusNotFound, `{}`}
+			detail = &stackDetailFixture{"stacks/legacy", http.StatusNotFound, `{}`}
 		}
 		out, err := stackReadHTTP(t, http.StatusOK, "", []string{test.stack}, detail, "get", "legacy")
 		if err != nil {
