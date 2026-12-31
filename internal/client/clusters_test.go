@@ -789,6 +789,9 @@ func TestRollToReportsRefusalWithoutPrintingIDs(t *testing.T) {
 				refusal.Error() != why || !reflect.DeepEqual(refusal.Rollback, &ids) {
 				t.Fatalf("unexpected restore error: %#v", err)
 			}
+			if printed := fmt.Sprintf("%+v", fmt.Errorf("rolling to version: %w", err)); printed != "rolling to version: "+why {
+				t.Fatalf("wrapped error included extra details: %s", printed)
+			}
 		})
 	}
 }
@@ -809,5 +812,21 @@ func TestRollToRefusalHandlesLegacyAndUnexpectedResponses(t *testing.T) {
 		if rollbackRefusal(409, []byte(body)) != nil || rollbackRefusal(422, []byte(body)) != nil {
 			t.Errorf("accepted unexpected body %s", body)
 		}
+	}
+}
+
+func TestRollToBoundsLongResourceListsAndPreservesTheRemedy(t *testing.T) {
+	body, err := json.Marshal(map[string]string{
+		"error_code": "ROLLBACK_NAME_TAKEN",
+		"detail":     "Restoring " + strings.Repeat("集", 8000) + ". Choose another version.",
+		"token":      "hidden-secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusal := rollbackRefusal(409, body)
+	if refusal == nil || len([]rune(refusal.Error())) != 4096 || !strings.HasPrefix(refusal.Error(), "Restoring ") ||
+		!strings.HasSuffix(refusal.Error(), "Choose another version.") || strings.Contains(refusal.Error(), "�") {
+		t.Fatalf("unexpected bounded refusal: %v", refusal)
 	}
 }

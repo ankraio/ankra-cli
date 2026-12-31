@@ -58,6 +58,16 @@ func rollbackRefusal(status int, body []byte) *UnexpectedResponseError {
 	if message == "" {
 		return nil
 	}
+	// These six codes carry server-authored guidance. Only its text is
+	// displayed, so no other JSON keys (including secrets or IDs) enter
+	// the diagnostic. Bound a very large list while preserving the remedy.
+	const maxRunes = 4096
+	if len(message) > maxRunes {
+		if text := []rune(message); len(text) > maxRunes {
+			const tail = 512
+			message = string(text[:maxRunes-tail-3]) + " … " + string(text[len(text)-tail:])
+		}
+	}
 	refusal := newBackendDetailError(status, message)
 	refusal.ErrorCode = response.Code
 	refusal.Rollback = response.Details
