@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -12,6 +13,10 @@ type RollbackDetails struct {
 	Version     string   `json:"version"`
 	ResourceIDs []string `json:"resource_ids"`
 }
+
+// Remove a complete terminal control sequence before replacing any stray
+// control characters. Both ESC [ and the single CSI character can start it.
+var rollbackCSI = regexp.MustCompile(`(?:\x1b\[|\x{009b})[0-?]*[ -/]*[@-~]`)
 
 // Conflicts carry a string detail and a sibling details object. Validation
 // errors nest both the message and the identifiers under detail. Only known
@@ -49,6 +54,7 @@ func rollbackRefusal(status int, body []byte) *UnexpectedResponseError {
 	}
 	// The message includes resource names. Decoding the JSON must not let
 	// control sequences in those names reach the terminal.
+	message = rollbackCSI.ReplaceAllString(message, "")
 	message = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return ' '

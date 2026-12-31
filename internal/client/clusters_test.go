@@ -798,8 +798,8 @@ func TestRollToReportsRefusalWithoutPrintingIDs(t *testing.T) {
 
 func TestRollToRefusalHandlesLegacyAndUnexpectedResponses(t *testing.T) {
 	const code = "ROLLBACK_NAME_TAKEN"
-	legacy := rollbackRefusal(409, []byte(`{"error_code":"ROLLBACK_NAME_TAKEN","detail":"busy\u001b[0m\nwait"}`))
-	if legacy == nil || legacy.ErrorCode != code || legacy.Error() != "busy [0m wait" || legacy.Rollback != nil {
+	legacy := rollbackRefusal(409, []byte(`{"error_code":"ROLLBACK_NAME_TAKEN","detail":"\u001b[31mbusy\u001b[0m\n\u009b1mwait\u009b0m"}`))
+	if legacy == nil || legacy.ErrorCode != code || legacy.Error() != "busy wait" || legacy.Rollback != nil {
 		t.Fatalf("legacy conflict = %#v", legacy)
 	}
 	for _, body := range []string{
