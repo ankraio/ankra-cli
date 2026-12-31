@@ -6,8 +6,15 @@
 
 - **`ankra registry storage buy` works for an organisation on prepaid credit.** The monthly price of the extra storage is taken from the credit hour by hour, and the confirmation says so. If the credit runs out and none is added within 48 hours, the extra storage is paused: image pushes above the included limit are refused and no images are deleted. A hold on the credit pauses it the same way, and adding credit does not lift the hold. `ankra registry storage` says when storage is about to be paused, why it is paused and what brings it back, and `ankra registry storage buy --blocks 0` gives it up. `-o json` carries `paid_from`, `paused_blocks`, `unpaid_reason` and `pauses_at`.
 
+## v0.130.0 - 2026-12-31
+
+### Added
+
+- **See how many images a registry cleanup removed and kept.** `ankra registry storage retention run --wait` follows the cleanup to its end and prints both numbers. `ankra registry storage retention status` shows the latest cleanup of each registry project, the daily one included. When a cleanup removed nothing it says how many images the policy keeps, and a cleanup that could not be read is shown as not known, never as nothing removed.
+
 ### Fixed
 
+- **`ankra registry storage retention` no longer says that space comes back at a weekly garbage collection.** Deleted images stop counting against your storage limit when the cleanup finishes.
 - **Rebasing a Stack profile checks for a concurrent save.** Use `ankra stack-profiles drafts rebase <draft-id> --expected-version 4` to rebase the draft revision you reviewed. Without the option, the command reads the current draft first and stops if the read fails. Platforms that support version checks reject a rebase if another editor saved a newer revision.
 - **See what each manifest declares in `ankra cluster stacks get <name>` and `ankra cluster stacks list <name>`.** Both commands now show the kind and declared namespace when available, including for stacks that exist only as drafts. A dash means the CLI could not determine the value. JSON and YAML omit empty manifest bodies, and looking up these details adds no bodies to the output.
 
