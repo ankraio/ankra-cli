@@ -16359,6 +16359,9 @@ var _ interface {
 	GetStackProfile(a0 string) (*client.StackProfileDetail, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
+	GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
+} = (*stackProfileManageMock)(nil)
+var _ interface {
 	GetStackProfileLogo(a0 context.Context, a1 string) (*client.StackProfileLogo, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
