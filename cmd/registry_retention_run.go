@@ -47,9 +47,10 @@ type registryRetentionWaitedProject struct {
 	Outcome                            *client.RegistryRetentionRunOutcome `json:"outcome" yaml:"outcome"`
 	LaterOutcome                       *client.RegistryRetentionRunOutcome `json:"later_outcome,omitempty" yaml:"later_outcome,omitempty"`
 
-	// unreadReason is why the registry could not be read the last time, empty
-	// when it could.
-	unreadReason string
+	// UnreadReason is why the registry could not be read the last time, empty
+	// when it could. It tells a cleanup nothing is known about from one that
+	// had not finished when the wait ended.
+	UnreadReason string `json:"unread_reason,omitempty" yaml:"unread_reason,omitempty"`
 }
 
 // ended is the cleanup that ended the wait for this project, nil while there
@@ -278,7 +279,7 @@ func recordRegistryRetentionOutcomes(projects []registryRetentionWaitedProject, 
 			if outcome.Project != project.Project {
 				continue
 			}
-			project.unreadReason = registryRetentionUnreadReason(outcome)
+			project.UnreadReason = registryRetentionUnreadReason(outcome)
 			hasEnded := outcome.State == client.RegistryRetentionRunFinished || outcome.State == client.RegistryRetentionRunFailed
 			if hasEnded && isRegistryRetentionRunOrLater(outcome.RunID, *project.RunID) {
 				ended := outcome
@@ -321,8 +322,8 @@ func renderRegistryRetentionWaitedRun(out io.Writer, waited registryRetentionWai
 		case project.LaterOutcome != nil:
 			_, _ = fmt.Fprintf(out, "  %s: another cleanup has run since, latest result: %s\n", project.Project,
 				describeRegistryRetentionOutcome(*project.LaterOutcome))
-		case project.Outcome == nil && project.unreadReason != "":
-			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result could not be read: %s\n", project.Project, project.unreadReason)
+		case project.Outcome == nil && project.UnreadReason != "":
+			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result could not be read: %s\n", project.Project, project.UnreadReason)
 		case project.Outcome == nil:
 			_, _ = fmt.Fprintf(out, "  %s: cleanup started, its result is not known yet\n", project.Project)
 		default:

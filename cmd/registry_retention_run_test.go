@@ -272,6 +272,32 @@ func TestRegistryRetentionRunWaitJSONCarriesTheOutcome(t *testing.T) {
 	}
 }
 
+func TestRegistryRetentionRunWaitJSONTellsAnUnreadResultFromAnUnfinishedOne(t *testing.T) {
+	pollRegistryCleanupQuickly(t)
+	mock := &registryStorageMock{
+		run: registryCleanupRun(startedRegistryCleanup("org-1", stringPointer("7")), startedRegistryCleanup("org-2", stringPointer("8"))),
+		outcomes: []registryRetentionRead{{projects: []client.RegistryRetentionRunOutcome{
+			{Project: "org-1", State: client.RegistryRetentionRunUnknown, Reason: stringPointer("too many repositories to read")},
+			{Project: "org-2", State: client.RegistryRetentionRunRunning, RunID: stringPointer("8")}}}},
+	}
+	stdout, _, runError := runRegistryCommandSplit(t, mock, "", "storage", "retention", "run", "--wait", "--timeout", "20ms", "-o", "json")
+	if exitCodeFor(runError) != exitWaitTimeout {
+		t.Fatalf("neither result came in time: %v", runError)
+	}
+	var decoded struct {
+		Projects []map[string]any `json:"projects"`
+	}
+	if decodeError := json.NewDecoder(strings.NewReader(stdout)).Decode(&decoded); decodeError != nil || len(decoded.Projects) != 2 {
+		t.Fatalf("decode: %v\n%s", decodeError, stdout)
+	}
+	if reason := decoded.Projects[0]["unread_reason"]; reason != "too many repositories to read" {
+		t.Fatalf("the unread project says why: %v", decoded.Projects[0])
+	}
+	if _, hasReason := decoded.Projects[1]["unread_reason"]; hasReason || decoded.Projects[1]["outcome"] != nil {
+		t.Fatalf("the unfinished project was read: %v", decoded.Projects[1])
+	}
+}
+
 func TestRegistryRetentionRunRefusesATimeoutItWouldIgnore(t *testing.T) {
 	for _, arguments := range [][]string{{"--timeout", "5m"}, {"--wait", "--timeout", "0s"}} {
 		mock := &registryStorageMock{run: registryCleanupRun()}
