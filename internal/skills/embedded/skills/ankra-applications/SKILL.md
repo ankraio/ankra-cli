@@ -109,7 +109,7 @@ ankra application branch-files <application-id>      # what is tracked on the se
 ankra application files <application-id> \
   --file Dockerfile=./Dockerfile --message "Pin the base image"
 ankra application retry <application-id>             # re-run a failed setup
-ankra application retry <application-id> --database own  # use a database the owner already has; Ankra creates none
+ankra application retry <application-id> --database own  # use a database the owner already has: the setup creates none, and one already on the default branch stays
 ```
 
 Things worth checking before merging: the base image and its tag, the exposed port, the health

@@ -169,14 +169,17 @@ func newApplicationRetryCommand() *cobra.Command {
 With --database, the setup is made again for a database you already have, or
 for one Ankra creates:
 
-  own    The application uses a database you already have. Ankra creates none.
-         Save its connection as a secret of the application, for example
-         DATABASE_URL. Ankra does not test it or back it up.
-  ankra  Ankra creates a new, empty database beside the application. Your data
-         is not moved.
+  own    The application uses a database you already have, and the setup
+         creates none. Save its connection as a secret of the application, for
+         example DATABASE_URL. Ankra does not test it or back it up.
+  ankra  The setup creates a database beside the application when your code
+         uses PostgreSQL. Your data is not moved into it.
 
-"own" never deletes a database that already runs. Ankra refuses it, and names
-the clusters, when the next deploy would.`,
+"own" never deletes a database. When the next deploy would delete one that
+runs, Ankra refuses "own" and names the clusters. A database file that is
+already on your default branch stays there, and a deploy keeps running that
+database. Copy the data you need before you delete the file: the next deploy
+then deletes the database.`,
 		Example: `  ankra application retry <application-id>
   ankra application retry <application-id> --database own`,
 		Args: cobra.ExactArgs(1),
@@ -188,7 +191,7 @@ the clusters, when the next deploy would.`,
 			if command.Flags().Changed("database") {
 				database, _ := command.Flags().GetString("database")
 				if database != "own" && database != "ankra" {
-					return fmt.Errorf("--database is %q: use own for a database you already have, or ankra for one Ankra creates", database)
+					return withExitCode(exitUsage, fmt.Errorf("--database is %q: use own for a database you already have, or ankra for one Ankra creates", database))
 				}
 				retryRequest.DatabasePreference = database
 			}

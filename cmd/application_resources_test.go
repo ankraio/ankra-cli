@@ -187,11 +187,14 @@ func TestApplicationRetrySaysWhoRunsTheDatabase(t *testing.T) {
 }
 
 func TestApplicationRetryRefusesAnotherDatabaseAnswer(t *testing.T) {
-	for _, stated := range []string{"neon", ""} {
+	for _, stated := range []string{"neon", "OWN", ""} {
 		mockClient := &applicationRetryMock{}
 		_, executeError := runApplicationCommand(t, mockClient, "retry", testApplicationID, "--database", stated)
 		if executeError == nil || !strings.Contains(executeError.Error(), "use own for a database you already have") {
 			t.Errorf("--database %q error = %v, want the two answers named", stated, executeError)
+		}
+		if code := exitCodeFor(executeError); code != exitUsage {
+			t.Errorf("--database %q exits with %d, want %d: nothing was sent, so a script must not try again", stated, code, exitUsage)
 		}
 		if len(mockClient.retryRequests) != 0 {
 			t.Errorf("--database %q reached the platform: %+v", stated, mockClient.retryRequests)
