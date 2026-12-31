@@ -327,18 +327,34 @@ var stackProfileDraftsRebaseCmd = &cobra.Command{
 	Short: "Move a stale draft's base to the profile's latest version",
 	Long: `Move a draft's base to the profile's latest published version. A draft
 opened before someone else published cannot be published until it is
-rebased; the draft's contents are kept and the upstream changes reported.`,
+rebased. The draft's contents are kept and the upstream changes reported.
+
+Pass --expected-version with the draft revision you reviewed to guard
+against changes since then. Otherwise the command reads the current
+draft before rebasing and stops if that read fails. Version checks
+require a platform that supports them.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		draft, err := apiClient.GetStackProfileDraft(args[0])
+		version, err := cmd.Flags().GetInt("expected-version")
 		if err != nil {
-			return fmt.Errorf("reading stack profile draft before rebase: %w", err)
+			return err
 		}
-		if draft == nil || draft.Version < 1 {
-			return errors.New("cannot rebase without the current draft version")
+		if cmd.Flags().Changed("expected-version") {
+			if version < 1 {
+				return errors.New("--expected-version must be a positive draft revision")
+			}
+		} else {
+			draft, readErr := apiClient.GetStackProfileDraft(args[0])
+			if readErr != nil {
+				return fmt.Errorf("reading stack profile draft before rebase: %w", readErr)
+			}
+			if draft == nil || draft.Version < 1 {
+				return errors.New("cannot rebase without the current draft version")
+			}
+			version = draft.Version
 		}
 		payload, err := apiClient.RebaseStackProfileDraft(cmd.Context(), args[0],
-			client.RebaseStackProfileDraftRequest{Strategy: "acknowledge", Version: draft.Version})
+			client.RebaseStackProfileDraftRequest{Strategy: "acknowledge", Version: version})
 		if err != nil {
 			return fmt.Errorf("rebasing stack profile draft: %w", err)
 		}
@@ -382,6 +398,7 @@ func init() {
 	stackProfileDraftsAnnotateCmd.Flags().Bool("add", false, "Declare the input if the draft does not have it, e.g. a choice that sets other inputs and is referenced by no manifest")
 	_ = stackProfileDraftsAnnotateCmd.MarkFlagRequired("parameter")
 
+	stackProfileDraftsRebaseCmd.Flags().Int("expected-version", 0, "Draft revision you reviewed (defaults to reading the current draft)")
 	stackProfileDraftsPublishCmd.Flags().String("channel", "stable", "Release channel for the version")
 	stackProfileDraftsPublishCmd.Flags().String("changelog", "", "Changelog entry for the version")
 	stackProfileDraftsPublishCmd.Flags().String("visibility", "", "Profile visibility applied at publish (organisation or public)")

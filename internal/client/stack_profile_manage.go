@@ -381,13 +381,18 @@ func (client *Client) ValidateStackProfileDraft(requestContext context.Context, 
 		stackProfilesAPIPath+"/drafts/"+url.PathEscape(draftID)+"/validate", nil, nil)
 }
 
-// RebaseStackProfileDraftRequest guards the draft revision read before rebasing.
+// RebaseStackProfileDraftRequest requires a positive draft revision.
+// The "acknowledge" strategy keeps draft contents and moves the base
+// to the profile's latest published version.
 type RebaseStackProfileDraftRequest struct {
 	Version  int    `json:"version"`
 	Strategy string `json:"strategy"`
 }
 
 func (client *Client) RebaseStackProfileDraft(requestContext context.Context, draftID string, rebaseRequest RebaseStackProfileDraftRequest) (json.RawMessage, error) {
+	if rebaseRequest.Version < 1 {
+		return nil, fmt.Errorf("rebasing requires a positive draft revision")
+	}
 	return client.stackProfileResourceRequest(requestContext, http.MethodPost,
 		stackProfilesAPIPath+"/drafts/"+url.PathEscape(draftID)+"/rebase", nil, rebaseRequest)
 }

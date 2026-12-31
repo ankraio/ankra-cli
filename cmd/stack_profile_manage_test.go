@@ -635,6 +635,25 @@ func TestStackProfilesLogoSetRejectsNonImages(t *testing.T) {
 	}
 }
 
+func TestStackProfilesDraftRebaseReviewedVersion(t *testing.T) {
+	resetStackProfileCommandFlags(t, stackProfileDraftsRebaseCmd)
+	mock := &stackProfileManageMock{rebaseReadError: os.ErrPermission}
+	if _, err := runStackProfilesCommand(t, mock, "", "drafts", "rebase", "draft-1", "--expected-version", "4"); err != nil {
+		t.Fatal(err)
+	}
+	if mock.rebaseReadID != "" || mock.rebaseRequest == nil || mock.rebaseRequest.Version != 4 {
+		t.Fatalf("read = %q, rebase = %+v", mock.rebaseReadID, mock.rebaseRequest)
+	}
+}
+
+func TestStackProfilesDraftRebaseInvalidVersion(t *testing.T) {
+	resetStackProfileCommandFlags(t, stackProfileDraftsRebaseCmd)
+	mock := &stackProfileManageMock{rebaseDraft: &client.StackProfileDraft{Version: 7}}
+	if _, err := runStackProfilesCommand(t, mock, "", "drafts", "rebase", "draft-1", "--expected-version", "0"); err == nil || mock.rebaseReadID != "" || mock.rebaseRequest != nil {
+		t.Fatalf("err = %v, read = %q, rebase = %+v", err, mock.rebaseReadID, mock.rebaseRequest)
+	}
+}
+
 func TestStackProfilesDraftRebaseRequiresVersion(t *testing.T) {
 	resetStackProfileCommandFlags(t, stackProfileDraftsRebaseCmd)
 	for _, mock := range []*stackProfileManageMock{
