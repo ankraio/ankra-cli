@@ -79,7 +79,9 @@ Promote anything environment-specific (domains, replica counts, storage classes,
 ## Inspecting and changing
 
 ```bash
-ankra cluster stacks list [stack] [-o json]
+ankra cluster stacks list                    # last deploy and how many parts need attention
+ankra cluster stacks get <stack>             # same details as stacks list <stack>
+ankra cluster stacks get <stack> -o json     # also accepts -o yaml
 ankra cluster stacks history <stack>
 ankra cluster addons list
 ankra cluster addons values <addon>            # current Helm values (YAML)
@@ -89,6 +91,20 @@ ankra cluster addons upgrade <addon> --set image.tag=1.2.3       # mutate values
 ankra cluster addons upgrade <addon> --values-from-file v.yaml   # REPLACES all values
 ankra cluster manifests upgrade <name>
 ```
+
+The last deploy is the newest deploy that touched the stack itself or any of its parts.
+A description change counts. Each part's job comes from its own latest deploy. Add-on
+health comes from stored reports. An open draft shows its own wave and may hide deployed
+state. The listing still shows the recorded jobs of deployed parts.
+
+Attention counts each affected part once, even if its job timed out
+and its health is Unhealthy. A superseded failure no longer counts. “At least” means some
+parts could not be assessed. “Not reported” means the information is missing. A permanent
+deletion pauses while the cluster is offline. A failed uninstall still needs attention.
+
+In JSON or YAML, read `last_deploy.created_at` and `last_deploy.operation_status` on the stack
+and `job` on each part. Check `health`, `health_read_at` and `health_unknown_reason` on
+add-ons. A reason means the health reading is unavailable. Older platforms can omit fields.
 
 `addons upgrade --namespace` is a destructive Helm reinstall and asks for confirmation. On a GitOps
 cluster these CLI changes are committed back to the repository; prefer editing the file in a pull

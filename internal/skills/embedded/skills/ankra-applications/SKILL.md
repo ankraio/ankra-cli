@@ -266,6 +266,23 @@ The routes answer **404 while the `platform_builds` flag is off**. It is on for 
 unless Ankra has switched it off for yours (`ankra org ci-settings get` prints `Platform builds
 enabled`). A 404 on an application you can otherwise read means the flag, not the application.
 
+## 5c. When the repository is renamed or transferred on GitHub
+
+Ankra knows a repository by its owner and name, so after a rename or a transfer no push reaches
+the application until it is moved to the new name:
+
+```bash
+ankra application repository move <application-id> acme/webshop
+```
+
+Rename on GitHub first, then run this at once. After a transfer, the Ankra GitHub App has to be
+installed on the new owner too, or its pushes do not reach Ankra. The move goes through only when
+GitHub says the application's repository has that name now, and it is refused while a job for the
+application is running, such as its setup: a refusal changes nothing, says why and exits 8. The
+application keeps its id, deployments, history and image paths, and its pipeline repository moves
+with it. The other applications you can see in the same repository are listed; move each one too.
+Never delete and re-add an application to follow a rename.
+
 ## 6. Security scanning
 
 ```bash
