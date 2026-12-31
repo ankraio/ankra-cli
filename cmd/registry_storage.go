@@ -56,7 +56,7 @@ project.
   ankra registry storage retention set ...    keep fewer or more images
   ankra registry storage retention run        clean up now instead of at the daily run
   ankra registry storage retention status     what the latest cleanup removed and kept
-  ankra registry storage buy --blocks <n>     buy more storage, billed monthly
+  ankra registry storage buy --blocks <n>     buy more storage, priced per month
   ankra registry storage request ...          ask Ankra for a bigger limit`,
 		Example: "  ankra registry storage\n  ankra registry storage -o json",
 		Args:    cobra.NoArgs,
