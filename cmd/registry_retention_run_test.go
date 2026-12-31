@@ -310,4 +310,13 @@ func TestRegistryRetentionStatusOnAPlatformWithoutIt(t *testing.T) {
 	if runError == nil || !strings.Contains(runError.Error(), "does not report what a cleanup removed yet") {
 		t.Fatalf("a platform without the read must not look like a registry with no cleanup: %v", runError)
 	}
+
+	// The platform gives each 404 of its own a message, so an empty one came
+	// from somewhere else and says nothing about what the platform reports.
+	mock = &registryStorageMock{outcomes: []registryRetentionRead{{
+		failure: &client.UnexpectedResponseError{StatusCode: http.StatusNotFound}}}}
+	_, runError = runRegistryCommand(t, mock, "", "storage", "retention", "status")
+	if runError == nil || strings.Contains(runError.Error(), "does not report") {
+		t.Fatalf("an empty 404 must be passed on as it is: %v", runError)
+	}
 }

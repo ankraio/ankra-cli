@@ -278,18 +278,16 @@ func recordRegistryRetentionOutcomes(projects []registryRetentionWaitedProject, 
 				continue
 			}
 			project.unreadReason = registryRetentionUnreadReason(outcome)
-			if !isRegistryRetentionRunOrLater(outcome.RunID, *project.RunID) {
-				continue
+			hasEnded := outcome.State == client.RegistryRetentionRunFinished || outcome.State == client.RegistryRetentionRunFailed
+			if hasEnded && isRegistryRetentionRunOrLater(outcome.RunID, *project.RunID) {
+				ended := outcome
+				if *ended.RunID == *project.RunID {
+					project.Outcome = &ended
+				} else {
+					project.LaterOutcome = &ended
+				}
 			}
-			if outcome.State != client.RegistryRetentionRunFinished && outcome.State != client.RegistryRetentionRunFailed {
-				continue
-			}
-			ended := outcome
-			if *ended.RunID == *project.RunID {
-				project.Outcome = &ended
-			} else {
-				project.LaterOutcome = &ended
-			}
+			break
 		}
 	}
 }
@@ -419,8 +417,7 @@ func registryRetentionUnreadReason(outcome client.RegistryRetentionRunOutcome) s
 // platform knows the path for starting one only, so it refuses the method.
 func registryRetentionStatusRouteError(routeError error) error {
 	var unexpected *client.UnexpectedResponseError
-	if errors.As(routeError, &unexpected) && (unexpected.StatusCode == http.StatusMethodNotAllowed ||
-		unexpected.StatusCode == http.StatusNotFound && unexpected.Detail == "") {
+	if errors.As(routeError, &unexpected) && unexpected.StatusCode == http.StatusMethodNotAllowed {
 		return withExitCode(exitError, errors.New("this platform does not report what a cleanup removed yet"))
 	}
 	return routeError
