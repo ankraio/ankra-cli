@@ -716,7 +716,7 @@ func (m baseMock) GetApplicationJobs(requestContext context.Context, application
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+func (m baseMock) RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 

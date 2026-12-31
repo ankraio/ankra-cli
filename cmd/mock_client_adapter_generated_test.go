@@ -9757,13 +9757,13 @@ func (m mockClientAdapter) RetireAIPlaybook(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.RetireAIPlaybook(a0, a1, a2)
 }
-func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error) {
+func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
-		RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error)
+		RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
 	}); ok {
-		return target.RetryApplication(a0, a1)
+		return target.RetryApplication(a0, a1, a2)
 	}
-	return baseMock{}.RetryApplication(a0, a1)
+	return baseMock{}.RetryApplication(a0, a1, a2)
 }
 func (m mockClientAdapter) RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error) {
 	if target, ok := m.target.(interface {
@@ -13309,6 +13309,9 @@ var _ interface {
 var _ interface {
 	UpdateApplicationFiles(a0 context.Context, a1 string, a2 client.UpdateApplicationFilesRequest) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
+var _ interface {
+	RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
+} = (*applicationRetryMock)(nil)
 var _ interface {
 	GetApplicationRollbackTargets(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
 } = (*applicationRollbackMock)(nil)
