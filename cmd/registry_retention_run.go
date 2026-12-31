@@ -184,17 +184,18 @@ func followRegistryRetentionRun(command *cobra.Command, run *client.RegistryRete
 	}
 	waitContext, cancelWait := context.WithTimeout(command.Context(), timeout)
 	defer cancelWait()
-	waitError := awaitRegistryRetentionOutcomes(waitContext, command.ErrOrStderr(), waited.Projects)
+	outcomeError := awaitRegistryRetentionOutcomes(waitContext, command.ErrOrStderr(), waited.Projects)
+	if outcomeError == nil {
+		outcomeError = registryRetentionWaitedFailure(waited.Projects)
+	}
 
 	if rendered, renderError := renderStructured(command, waited); renderError != nil {
-		return renderError
+		// An answer that could not be written does not hide how the cleanup ended.
+		return errors.Join(renderError, outcomeError)
 	} else if !rendered {
 		renderRegistryRetentionWaitedRun(command.OutOrStdout(), waited)
 	}
-	if waitError != nil {
-		return waitError
-	}
-	return registryRetentionWaitedFailure(waited.Projects)
+	return outcomeError
 }
 
 // awaitRegistryRetentionOutcomes reads the latest cleanup of each project

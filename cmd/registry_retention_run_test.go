@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -201,6 +202,41 @@ func TestRegistryRetentionRunWaitExitCodes(t *testing.T) {
 				t.Fatalf("exit code = %d, want %d (%v)", exitCode, testCase.exitCode, runError)
 			}
 			mustContain(t, stdout, testCase.want...)
+		})
+	}
+}
+
+// refusingWriter is a stdout that takes nothing, such as a pipe whose reader left.
+type refusingWriter struct{}
+
+func (refusingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestRegistryRetentionRunWaitKeepsItsFailureWhenTheAnswerCannotBeWritten(t *testing.T) {
+	pollRegistryCleanupQuickly(t)
+	for name, testCase := range map[string]struct {
+		outcome   client.RegistryRetentionRunOutcome
+		arguments []string
+		exitCode  int
+	}{
+		"a timeout": {runningRegistryCleanup("org-1", "7"), []string{"--timeout", "20ms"}, exitWaitTimeout},
+		"a finished cleanup": {endedRegistryCleanup("org-1", "7", client.RegistryRetentionRunFinished, 3, 9, 0),
+			nil, exitError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			previousClient := apiClient
+			apiClient = adaptMockClient(&registryStorageMock{
+				run:      registryCleanupRun(startedRegistryCleanup("org-1", stringPointer("7"))),
+				outcomes: []registryRetentionRead{{projects: []client.RegistryRetentionRunOutcome{testCase.outcome}}},
+			})
+			t.Cleanup(func() { apiClient = adaptMockClient(previousClient) })
+			registryCommand := newRegistryCommand()
+			registryCommand.SetOut(refusingWriter{})
+			registryCommand.SetErr(io.Discard)
+			registryCommand.SetArgs(append([]string{"storage", "retention", "run", "--wait", "-o", "json"}, testCase.arguments...))
+			runError := registryCommand.Execute()
+			if !errors.Is(runError, io.ErrClosedPipe) || exitCodeFor(runError) != testCase.exitCode {
+				t.Fatalf("exit code = %d, want %d (%v)", exitCodeFor(runError), testCase.exitCode, runError)
+			}
 		})
 	}
 }
