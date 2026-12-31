@@ -87,8 +87,8 @@ const partlyUninstalledStack = `{
     "progress":{"total_jobs":1,"completed_jobs":1,"failed_jobs":0,"running_jobs":0,"pending_jobs":0}}
 }`
 
-// Exercise the real read and command tree. Each invocation gets just one
-// page, with no follow-up reads to fill in missing observations.
+// Exercise the real read and command tree. Expect no detail request unless
+// the test explicitly names the stack whose manifests need a lookup.
 func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (string, error) {
 	t.Helper()
 	return stackReadPages(t, status, "", []string{stacks}, args...)
@@ -98,9 +98,31 @@ func stackReadCommand(t *testing.T, status int, stacks string, args ...string) (
 // lookup precedes the listing, and may give an older answer.
 func stackReadPages(t *testing.T, status int, lookup string, pages []string, args ...string) (string, error) {
 	t.Helper()
+	return stackReadHTTP(t, status, lookup, pages, nil, args...)
+}
+
+type stackDetailFixture struct {
+	name   string
+	status int
+	body   string
+}
+
+// A missing manifest description may cost one GET for the named stack.
+// Its failure must not change how we report the listing's observations.
+func stackReadWithoutDetail(t *testing.T, stack, name string, args ...string) (string, error) {
+	t.Helper()
+	return stackReadHTTP(t, http.StatusOK, "", []string{stack},
+		&stackDetailFixture{name, http.StatusNotFound, `{"detail":"unavailable"}`}, args...)
+}
+
+func stackReadHTTP(t *testing.T, status int, lookup string, pages []string, detail *stackDetailFixture, args ...string) (string, error) {
+	t.Helper()
 	writeSelectedClusterJSON(t)
 	var calls atomic.Int32
 	wantCalls := len(pages)
+	if detail != nil {
+		wantCalls++
+	}
 	if lookup != "" {
 		args = append(args, "--cluster", "demo")
 		wantCalls++
@@ -117,6 +139,15 @@ func stackReadPages(t *testing.T, status int, lookup string, pages []string, arg
 				_, _ = fmt.Fprintf(w, `{"result":[{"id":%q,"name":"demo","state":%q}]}`, testClusterID, lookup)
 				return
 			}
+		}
+		if detail != nil && page == len(pages)+1 {
+			path := fmt.Sprintf("/api/v1/org/clusters/imported/%s/stacks/%s", testClusterID, detail.name)
+			if r.Method != http.MethodGet || r.URL.RequestURI() != path {
+				t.Errorf("unexpected detail %s %s", r.Method, r.URL)
+			}
+			w.WriteHeader(detail.status)
+			_, _ = fmt.Fprint(w, detail.body)
+			return
 		}
 		path := fmt.Sprintf("/api/v1/org/clusters/imported/%s/stacks?page=%d&page_size=100", testClusterID, page)
 		if page > len(pages) || r.Method != http.MethodGet || r.URL.RequestURI() != path {
@@ -141,6 +172,9 @@ func stackReadPages(t *testing.T, status int, lookup string, pages []string, arg
 	if err != nil && output+human != "" {
 		t.Errorf("%v wrote to stdout on error: %q", args, output+human)
 	}
+	if strings.Contains(stderr.String(), "detail-only") {
+		t.Errorf("private response on stderr: %q", stderr.String())
+	}
 	if int(calls.Load()) != wantCalls {
 		t.Errorf("%v sent %d requests, want %d", args, calls.Load(), wantCalls)
 	}
@@ -151,7 +185,7 @@ func stackReadPages(t *testing.T, status int, lookup string, pages []string, arg
 func TestStacksReadDetails(t *testing.T) {
 	var previous string
 	for _, verb := range []string{"list", "get"} {
-		out, err := stackReadCommand(t, http.StatusOK, stackReadSample, verb, " SHOP ")
+		out, err := stackReadWithoutDetail(t, stackReadSample, "shop", verb, " SHOP ")
 		if err != nil {
 			t.Fatalf("%s: %v", verb, err)
 		}
@@ -224,7 +258,11 @@ func TestStacksReadStructured(t *testing.T) {
 				if len(args) == 1 {
 					input += "," + legacyStackRead + "," + noDeploy + "," + partlyUninstalledStack
 				}
-				out, err := stackReadCommand(t, http.StatusOK, input, append(args, "-o", format)...)
+				var detail *stackDetailFixture
+				if len(args) == 2 {
+					detail = &stackDetailFixture{"shop", http.StatusNotFound, `{}`}
+				}
+				out, err := stackReadHTTP(t, http.StatusOK, "", []string{input}, detail, append(args, "-o", format)...)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -344,7 +382,11 @@ func TestStacksReadLegacyAndUnknown(t *testing.T) {
 		 "addons":[{"state":"up","job":{"status":4},"health":true},{"state":"up","job":{"status":"failed"},"health":null,"health_unknown_reason":"stale"}]}`,
 			[]string{"04:30 UTC · Not reported", "job: Not reported", "Health report out of date", "Attention:    At least 1"}},
 	} {
-		out, err := stackReadCommand(t, http.StatusOK, test.stack, "get", "legacy")
+		var detail *stackDetailFixture
+		if test.stack == legacyStackRead {
+			detail = &stackDetailFixture{"legacy", http.StatusNotFound, `{}`}
+		}
+		out, err := stackReadHTTP(t, http.StatusOK, "", []string{test.stack}, detail, "get", "legacy")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +517,7 @@ func TestStacksReadWords(t *testing.T) {
 
 func TestStacksReadDrafts(t *testing.T) {
 	for _, verb := range []string{"list", "get"} {
-		out, err := stackReadCommand(t, http.StatusOK, openStackDraft, verb, "pending")
+		out, err := stackReadWithoutDetail(t, openStackDraft, "pending", verb, "pending")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -646,7 +688,7 @@ func TestStacksReadConflictingReports(t *testing.T) {
 
 func TestStacksReadPartialUninstall(t *testing.T) {
 	for _, verb := range []string{"get", "list"} {
-		out, err := stackReadCommand(t, http.StatusOK, partlyUninstalledStack, verb, "metrics")
+		out, err := stackReadWithoutDetail(t, partlyUninstalledStack, "metrics", verb, "metrics")
 		if err != nil {
 			t.Fatal(err)
 		}
