@@ -49,7 +49,7 @@ func fillStackManifestIdentities(ctx context.Context, clusterID string, stack *c
 	// Unchanged deployed members, in turn, are absent from the draft read.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if len(drafts) > 0 {
+	if len(drafts) > 0 && ctx.Err() == nil {
 		fillMatchingManifests(drafts, readDraftManifests(ctx, clusterID, stack))
 	}
 	if len(deployed) == 0 || !hasDeployedManifestView(stack) || ctx.Err() != nil {
@@ -146,7 +146,9 @@ func uniqueStackManifests(manifests []client.StackManifest) map[string]*client.S
 }
 
 var (
-	stackManifestKind      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
+	// Kubernetes checks the lowercased custom resource kind as a DNS-1035
+	// label. Preserve the declared case, including any internal hyphens.
+	stackManifestKind      = regexp.MustCompile(`^[A-Za-z]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?$`)
 	stackManifestNamespace = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 	stackNamespaceVariable = regexp.MustCompile(`\$\{\{ *ankra\.\w+ *\}\}`)
 )

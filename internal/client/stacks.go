@@ -212,12 +212,20 @@ func (c *Client) GetStackManifestView(ctx context.Context, clusterID, stackName 
 	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/stacks/%s",
 		c.BaseURL, neturl.PathEscape(clusterID), neturl.PathEscape(stackName))
 	var response struct {
-		Stack *ClusterStackListItem `json:"stack"`
+		Stack json.RawMessage `json:"stack"`
 	}
 	if err := c.sendJSONContext(ctx, http.MethodGet, url, nil, &response); err != nil {
 		return nil, fmt.Errorf("reading stack manifests: %w", err)
 	}
-	return response.Stack, nil
+	// An explicit null means no view. A missing key is an incomplete reply.
+	if len(response.Stack) == 0 {
+		return nil, fmt.Errorf("reading stack manifests: missing stack field")
+	}
+	var view *ClusterStackListItem
+	if err := json.Unmarshal(response.Stack, &view); err != nil {
+		return nil, fmt.Errorf("reading stack manifests: %w", err)
+	}
+	return view, nil
 }
 
 func (c *Client) GetStackHistory(clusterID, stackName string) (*GetStackHistoryResponse, error) {

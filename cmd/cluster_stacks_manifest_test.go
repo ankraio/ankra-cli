@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"ankra/internal/client"
 
 	"gopkg.in/yaml.v3"
 )
@@ -365,5 +368,62 @@ func TestStacksReadManifestDeclaredNamespace(t *testing.T) {
 				t.Errorf("wrong namespace in JSON (%v): %s", err, out)
 			}
 		})
+	}
+}
+
+func TestStacksReadManifestKindNames(t *testing.T) {
+	const row = `{"name":"shop","manifests":[{"name":"api"}]}`
+	for _, test := range []struct {
+		kind, want string
+	}{
+		{"A", "A"},
+		{"My-App2", "My-App2"},
+		{"X--2", "X--2"},
+		{"A" + strings.Repeat("-", 61) + "0", "A" + strings.Repeat("-", 61) + "0"},
+		{"A" + strings.Repeat("-", 62) + "0", ""},
+		{"-App", ""},
+		{"App-", ""},
+		{"3App", ""},
+		{"App.v1", ""},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			body := stackManifestBody(fmt.Sprintf("kind: %q\nmetadata: {name: api, namespace: orders}\n", test.kind))
+			details := []stackDetailFixture{{"stacks/shop", http.StatusOK, fmt.Sprintf(`{"stack":{"name":"shop","manifests":[{"name":"api","manifest_base64":%q}]}}`, body)}}
+			out, err := stackReadHTTP(t, http.StatusOK, "", []string{row}, details, "get", "shop", "-o", "json")
+			var got struct{ Manifests []struct{ Kind string } }
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || len(got.Manifests) != 1 || got.Manifests[0].Kind != test.want {
+				t.Errorf("unexpected manifest kind (%v): %s", err, out)
+			}
+		})
+	}
+}
+
+type manifestDraftLookup struct{ calls int }
+
+func (d *manifestDraftLookup) GetClusterStackDraft(context.Context, string, string) (client.ClusterStackDocument, error) {
+	d.calls++
+	return nil, context.Canceled
+}
+
+func TestStacksReadManifestSkipsCancelledDraftLookup(t *testing.T) {
+	previous := apiClient
+	t.Cleanup(func() { apiClient = previous })
+	lookup := &manifestDraftLookup{}
+	apiClient = adaptMockClient(lookup)
+	stack := client.ClusterStackListItem{
+		Name: "shop", DraftID: "draft-1", Lifecycle: "deployed_dirty",
+		Manifests: []client.StackManifest{{
+			Name: "api", ResourceID: "row-1", StackPartReport: client.StackPartReport{Draft: true},
+		}},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	fillStackManifestIdentities(ctx, "cluster", &stack, nil)
+	if lookup.calls != 0 {
+		t.Fatal("started a draft lookup after cancellation")
+	}
+	fillStackManifestIdentities(context.Background(), "cluster", &stack, nil)
+	if lookup.calls != 1 {
+		t.Fatalf("draft lookups with a live context = %d, want 1", lookup.calls)
 	}
 }
