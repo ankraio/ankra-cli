@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra application retry --database own` sets an application up with a database you already have.** Ankra then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates, new and empty. Neither moves your data, and `own` is refused when the next deploy would delete a database that runs now.
+
 ## v0.129.0 - 2026-12-31
 
 ### Added
@@ -29,7 +33,6 @@
 
 ### Added
 
-- **`ankra application retry --database own` sets an application up with a database you already have.** Ankra then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates, new and empty. Neither moves your data, and `own` is refused when the next deploy would delete a database that runs now.
 - **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
 
 ## v0.126.0 - 2026-12-30
