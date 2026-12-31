@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`ankra cluster agent ci set --step-scratch storage-class` keeps pipeline scratch off your CI nodes' disks.** An image build's layers, a scanner's database, a service's data and the temporary files of Ankra's own helpers go to a volume of the cluster's CI storage class, one per step pod, deleted with the pod. Use it when your CI nodes have small disks. `node`, the default, keeps them where they are today. The storage class must create network volumes and delete them with their claim; one that cannot is refused. `ankra cluster agent ci get` prints the setting, whether the cluster's agent supports it, and why steps would not run when the class cannot hold it.
 - **Move an application when you rename or transfer its GitHub repository.** `ankra application repository move <application> <owner/name>` points the application at the new name, so pushes and pull requests reach it again. It keeps its id, deployments, history and image paths, and the move only goes through when GitHub confirms that the repository has that name now; a refusal changes nothing and exits 8. After a transfer, the Ankra GitHub App has to be installed on the new owner too. The other applications you can see in the same repository are listed, because each needs its own move.
 
 ## v0.128.0 - 2026-12-30

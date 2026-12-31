@@ -386,6 +386,19 @@ that run in parallel on one shared workspace keep choosing the emptiest node,
 because they must all fit beside each other. It needs an agent that advertises
 step packing; it applies to the next step dispatched with no agent restart.
 
+--step-scratch node|storage-class decides where a step's scratch lives: an
+image build's layers, a scanner's vulnerability database, a service's data and
+the temporary files of Ankra's own helpers. node (the default) keeps it on the
+disk of the node the step runs on. storage-class puts it on a volume of the
+cluster's CI storage class instead, for CI nodes with small disks: each step
+pod that writes such files gets one volume, deleted with the pod, so a pod
+starts once its volume is attached. An image build's volume is at least 50 GiB.
+The CI storage class must create network volumes and delete them with their
+claim; one on the node's own disk, or with reclaimPolicy Retain, is refused. It
+needs an agent that advertises step scratch; until it does, scratch stays on
+the node. It applies to the next step dispatched with no agent restart, and
+node is the way back.
+
 --build-apparmor-profile <name> runs the rootless image builder under a
 Localhost AppArmor profile installed on the cluster's nodes under that name.
 On nodes whose container runtime confines the builder with its default
@@ -425,6 +438,7 @@ go back to the runtime's default.`,
   ankra cluster agent ci set --warm-pods 4 --cluster ci-01
   ankra cluster agent ci set --automatic-sizing shadow --cluster ci-01
   ankra cluster agent ci set --step-packing on --cluster ci-01
+  ankra cluster agent ci set --step-scratch storage-class --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile ankra-rootless-buildkit --cluster ci-01
   ankra cluster agent ci set --build-apparmor-profile '' --cluster ci-01`,
@@ -486,6 +500,9 @@ go back to the runtime's default.`,
 	setCommand.Flags().String("step-packing", "",
 		"Step packing: on (default) has each step prefer the CI node that already runs the most pipeline pods, "+
 			"so an autoscaler can remove the emptied nodes; off leaves each step's node to the Kubernetes scheduler")
+	setCommand.Flags().String("step-scratch", "",
+		"Step scratch: node (default) keeps build layers, scanner databases and temporary files on the step's "+
+			"node, storage-class puts them on a volume of the CI storage class, for CI nodes with small disks")
 	setCommand.Flags().String("build-apparmor-profile", "",
 		"AppArmor profile the rootless image builder runs under: ankra-managed lets the agent ship and load "+
 			"Ankra's profile on the nodes (recommended), any other name is a Localhost profile installed on the "+
@@ -794,6 +811,10 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	if stepPackingError != nil {
 		return stepPackingError
 	}
+	stepScratch, stepScratchError := agentCIStepScratchFromFlag(command)
+	if stepScratchError != nil {
+		return stepScratchError
+	}
 	buildAppArmorProfile, buildAppArmorProfileError := agentCIBuildAppArmorProfileFromFlag(command)
 	if buildAppArmorProfileError != nil {
 		return buildAppArmorProfileError
@@ -822,6 +843,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		CIWarmPods:             warmPods,
 		CIAutomaticSizing:      automaticSizing,
 		CIStepPacking:          stepPacking,
+		CIStepScratch:          stepScratch,
 
 		AnkraWorkspaceStorageClass: changedStringFlag(command, "ankra-workspace-storage-class"),
 	}
@@ -840,7 +862,7 @@ func runClusterAgentCISet(command *cobra.Command) error {
 	}
 	if isNamingNothing {
 		return withExitCode(exitUsage, fmt.Errorf(`required flag(s) "workers" not set: pass --workers, `+
-			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --warm-pods, --automatic-sizing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
+			`--storage-class, --ankra-workspace-storage-class, --run-reservation, --image-prepull, --step-workspaces, --node-local-cache, --in-place-cpu-resize, --step-packing, --step-scratch, --warm-pods, --automatic-sizing, --build-apparmor-profile, --workers-ceiling, or a placement flag (--node-group, `+
 			`--fallback-node-groups, --node-selector, --toleration, --placement, --clear-placement)`))
 	}
 
@@ -865,7 +887,8 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		agentCIWarmPodsNotStored(update, settings),
 		agentCIModeNotStored("automatic-sizing", "automatic sizing", update.CIAutomaticSizing,
 			settings.CIAutomaticSizing),
-		agentCIModeNotStored("step-packing", "step packing", update.CIStepPacking, settings.CIStepPacking))
+		agentCIModeNotStored("step-packing", "step packing", update.CIStepPacking, settings.CIStepPacking),
+		agentCIStepScratchNotStored(update, settings))
 	if format != outputDefault {
 		if encodeError := encodeStructured(command.OutOrStdout(), format, settings); encodeError != nil {
 			return encodeError
@@ -877,6 +900,11 @@ func runClusterAgentCISet(command *cobra.Command) error {
 		// most.
 		if update.CIBuildAppArmorProfile != nil {
 			if note := agentCIBuildAppArmorProfileNote(settings); note != "" {
+				_, _ = fmt.Fprintf(command.ErrOrStderr(), "Warning: %s\n", note)
+			}
+		}
+		if update.CIStepScratch != nil {
+			if note := agentCIStepScratchNote(settings); note != "" {
 				_, _ = fmt.Fprintf(command.ErrOrStderr(), "Warning: %s\n", note)
 			}
 		}
@@ -1231,6 +1259,7 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 	printAgentCIMode(out, "Automatic sizing:      ", "", settings.CIAutomaticSizing, nil)
 	printAgentCIMode(out, "Step packing:          ", "Packing support:       ",
 		settings.CIStepPacking, settings.SupportsStepPacking)
+	printAgentCIStepScratch(out, settings)
 	printAgentCIBuildAppArmorProfile(out, settings)
 	printAgentCIPlacement(out, settings)
 	if outcomeSentence != "" {
@@ -1252,6 +1281,9 @@ func printAgentCISettings(out io.Writer, settings *client.AgentCISettings, outco
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIStepPackingNote(settings); note != "" {
+		_, _ = fmt.Fprintf(out, "\n%s\n", note)
+	}
+	if note := agentCIStepScratchNote(settings); note != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", note)
 	}
 	if note := agentCIInPlaceCPUResizeNote(settings); note != "" {
