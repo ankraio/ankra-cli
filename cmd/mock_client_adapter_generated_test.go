@@ -5253,6 +5253,14 @@ func (m mockClientAdapter) GetRegistryRetention(a0 context.Context) (*client.Reg
 	}
 	return baseMock{}.GetRegistryRetention(a0)
 }
+func (m mockClientAdapter) GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	if target, ok := m.target.(interface {
+		GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+	}); ok {
+		return target.GetRegistryRetentionRun(a0)
+	}
+	return baseMock{}.GetRegistryRetentionRun(a0)
+}
 func (m mockClientAdapter) GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error) {
 	if target, ok := m.target.(interface {
 		GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error)
@@ -15936,6 +15944,9 @@ var _ interface {
 } = (*registryStorageAddonMock)(nil)
 var _ interface {
 	GetRegistryRetention(a0 context.Context) (*client.RegistryRetention, error)
+} = (*registryStorageMock)(nil)
+var _ interface {
+	GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
 	GetRegistryStorage(a0 context.Context) (*client.RegistryStorage, error)

@@ -1313,6 +1313,7 @@
     "ankra registry storage retention run",
     "ankra registry storage retention set",
     "ankra registry storage retention show",
+    "ankra registry storage retention status",
     "ankra registry storage show",
     "ankra runs cancel",
     "ankra runs get",
