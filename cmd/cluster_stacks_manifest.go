@@ -148,7 +148,15 @@ func uniqueStackManifests(manifests []client.StackManifest) map[string]*client.S
 var (
 	stackManifestKind      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
 	stackManifestNamespace = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	stackNamespaceVariable = regexp.MustCompile(`\$\{\{ *ankra\.\w+ *\}\}`)
 )
+
+// Match the platform's NamespaceTemplateResolvable check without resolving
+// variables. Display the declaration verbatim, allowing only ordinary spaces
+// around a reference in the single-line CLI output.
+func declaredStackNamespace(value string) bool {
+	return stackManifestNamespace.MatchString(stackNamespaceVariable.ReplaceAllString(value, "a"))
+}
 
 // A single identity can't describe several YAML documents. Read only
 // string fields, without coercing arbitrary YAML into terminal text.
@@ -174,7 +182,7 @@ func fillManifestFromBody(m *client.StackManifest, body string) {
 		return
 	}
 	m.Kind = kind.Value
-	if m.Namespace == "" && ns.Tag == "!!str" && stackManifestNamespace.MatchString(ns.Value) {
+	if m.Namespace == "" && ns.Tag == "!!str" && declaredStackNamespace(ns.Value) {
 		m.Namespace = ns.Value
 	}
 }

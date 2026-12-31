@@ -27,8 +27,9 @@ For a named stack, the CLI can make up to two extra requests for missing
 manifest details. It reads the draft once for new or edited manifests
 and the stack once for unchanged ones. The requests share a ten-second
 timeout. An edit between reads can make the kind or declared namespace
-newer than the listed status. A dash means the value is unavailable.
-It implies neither a default namespace nor cluster-wide scope.`
+newer than the listed status. Namespace variables appear as written.
+A dash means the value is unavailable. It implies neither a default
+namespace nor cluster-wide scope.`
 
 var clusterStacksListCmd = &cobra.Command{
 	Use:   "list [stack name]",
