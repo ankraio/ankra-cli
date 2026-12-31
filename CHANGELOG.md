@@ -5,6 +5,11 @@
 ### Added
 
 - **`ankra application retry --database own` sets an application up with a database you already have.** The setup then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates. Neither moves your data. `own` is refused when the next deploy would delete a database that runs now, and a database file already on your default branch stays until you delete it.
+
+## v0.130.0 - 2026-12-31
+
+### Added
+
 - **See how many images a registry cleanup removed and kept.** `ankra registry storage retention run --wait` follows the cleanup to its end and prints both numbers. `ankra registry storage retention status` shows the latest cleanup of each registry project, the daily one included. When a cleanup removed nothing it says how many images the policy keeps, and a cleanup that could not be read is shown as not known, never as nothing removed.
 
 ### Fixed
