@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"time"
@@ -25,7 +26,7 @@ func fillStackManifestIdentities(ctx context.Context, clusterID string, stack *c
 			delete(missing, m.Name)
 		}
 	}
-	if len(missing) == 0 || !stackHasManifestView(stack) {
+	if len(missing) == 0 || !validStackReadKey(stack.Name) {
 		return
 	}
 	// The command has always selected the first case-insensitive match.
@@ -38,30 +39,66 @@ func fillStackManifestIdentities(ctx context.Context, clusterID string, stack *c
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	view, err := apiClient.GetStackManifestView(ctx, clusterID, stack.Name)
-	if err != nil || view == nil || view.Name != stack.Name || view.DraftID != stack.DraftID || !stackHasManifestView(view) {
-		return
-	}
-	details := uniqueStackManifests(view.Manifests)
+	details := uniqueStackManifests(readStackManifestDetails(ctx, clusterID, stack))
 	for name, listed := range missing {
 		detail := details[name]
 		if detail == nil || listed.Draft != detail.Draft ||
 			stackPartDraft(listed.StackPartReport) != stackPartDraft(detail.StackPartReport) {
 			continue
 		}
-		// A member added by this draft has no deployed resource ID on
-		// the named read. Otherwise a changed ID means a different row.
-		if listed.ResourceID != detail.ResourceID && !(listed.Draft && detail.Draft && detail.ResourceID == "") {
+		// The named view has no deployed ID for a draft addition. The
+		// draft-only route does return the member's ID. With no ID in
+		// either reply (older servers), we can only match by name and
+		// draft markers. None of these checks pins a content revision.
+		addition := stack.Lifecycle == "deployed_dirty" && listed.Draft &&
+			listed.State == "creating" && detail.State == "creating" && detail.ResourceID == ""
+		if listed.ResourceID != detail.ResourceID && !addition {
 			continue
 		}
 		fillManifestFromBody(listed, detail.ManifestBase64)
 	}
 }
 
-// A draft-only stack has no row at the named endpoint. A dirty stack
-// without its draft ID can't be correlated with another read.
-func stackHasManifestView(stack *client.ClusterStackListItem) bool {
-	if stackDraftOnly(stack) || strings.TrimSpace(stack.Name) == "" || stack.Name == "." || stack.Name == ".." {
+func validStackReadKey(key string) bool {
+	return strings.TrimSpace(key) != "" && key != "." && key != ".."
+}
+
+func readStackManifestDetails(ctx context.Context, clusterID string, stack *client.ClusterStackListItem) []client.StackManifest {
+	if stackDraftOnly(stack) {
+		// A draft-only stack has no row at the named endpoint. The draft
+		// endpoint returns its own members with no lifecycle decoration.
+		if (stack.Lifecycle != "" && stack.Lifecycle != "draft_only") || !validStackReadKey(stack.DraftID) {
+			return nil
+		}
+		draft, err := apiClient.GetClusterStackDraft(ctx, clusterID, stack.DraftID)
+		if err != nil || draft.Name() != stack.Name || draft.DraftID() != stack.DraftID {
+			return nil
+		}
+		if lifecycle := draft.Lifecycle(); lifecycle != "" && lifecycle != "draft_only" {
+			return nil
+		}
+		var manifests []client.StackManifest
+		if json.Unmarshal(draft["manifests"], &manifests) != nil {
+			return nil
+		}
+		return manifests
+	}
+
+	// An open draft of a deployed stack may only hold its edits. The
+	// named view overlays them on the unchanged members like the listing.
+	if !hasDeployedManifestView(stack) {
+		return nil
+	}
+	view, err := apiClient.GetStackManifestView(ctx, clusterID, stack.Name)
+	if err != nil || view == nil || view.Name != stack.Name || view.DraftID != stack.DraftID || !hasDeployedManifestView(view) {
+		return nil
+	}
+	return view.Manifests
+}
+
+// A dirty stack without its draft ID can't be correlated with another read.
+func hasDeployedManifestView(stack *client.ClusterStackListItem) bool {
+	if stackDraftOnly(stack) {
 		return false
 	}
 	switch stack.Lifecycle {

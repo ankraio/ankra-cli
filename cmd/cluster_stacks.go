@@ -19,6 +19,16 @@ var clusterStacksCmd = &cobra.Command{
 	Long:  "Commands to list, create, delete, rename, redeploy, uninstall and install stacks, and view their history.",
 }
 
+const stackManifestReadHelp = `The CLI fetches the listing each time. Health comes from stored reports.
+Use --cluster for a fresh cluster state lookup. The CLI ignores the state
+cached in a saved selection.
+
+For a named stack, the CLI may read the stack or its draft once more for
+missing manifest details. An edit between reads can make the kind or
+declared namespace newer than the listed status. A dash means the value
+is unavailable. It implies neither a default namespace nor cluster-wide
+scope.`
+
 var clusterStacksListCmd = &cobra.Command{
 	Use:   "list [stack name]",
 	Short: "List stacks and their last deploy, or show one stack in detail",
@@ -34,8 +44,9 @@ removals. "At least" means some parts could not be assessed. "Not reported"
 means the platform gave too little information. "Last reported" means
 the CLI cannot confirm that work is still in progress.
 
-Pass a name for the same detail as 'ankra cluster stacks get <name>',
-including each manifest's kind and declared namespace when available.`,
+Pass a name for the same detail as 'ankra cluster stacks get <name>'.
+
+` + stackManifestReadHelp,
 	Example: `  ankra cluster stacks list
   ankra cluster stacks list --cluster staging -o json
   ankra cluster stacks list checkout`,
@@ -53,12 +64,10 @@ deploy. A superseded failure no longer counts against that part.
 "Last reported" means the CLI cannot confirm that work is still in
 progress. A failed removal can leave other parts waiting.
 
-Health comes from stored reports. An open draft shows its own wave and can
-hide deployed state. The last recorded job still belongs to the deployed part.
+An open draft shows its own wave and can hide deployed state. The last
+recorded job still belongs to the deployed part.
 
-For missing manifest details, the CLI can read this stack once more.
-A dash means the kind or declared namespace is unavailable. It does
-not imply a default namespace or cluster-wide scope.
+` + stackManifestReadHelp + `
 
 Use -o json or -o yaml for last_deploy, job, health, health_read_at and
 health_unknown_reason as the platform reported them.`,
