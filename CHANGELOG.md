@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **See how many images a registry cleanup removed and kept.** `ankra registry storage retention run --wait` follows the cleanup to its end and prints both numbers. `ankra registry storage retention status` shows the latest cleanup of each registry project, the daily one included. When a cleanup removed nothing it says how many images the policy keeps, and a cleanup that could not be read is shown as not known, never as nothing removed.
+
+### Fixed
+
+- **`ankra registry storage retention` no longer says that space comes back at a weekly garbage collection.** Deleted images stop counting against your storage limit when the cleanup finishes.
+
 ## v0.129.0 - 2026-12-31
 
 ### Added

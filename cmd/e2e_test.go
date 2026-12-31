@@ -6723,6 +6723,10 @@ func (m baseMock) RunRegistryRetention(requestContext context.Context) (*client.
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error) {
 	return nil, errors.New("not implemented")
 }
