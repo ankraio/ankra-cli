@@ -7199,6 +7199,10 @@ func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*clie
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetServiceSettings(context.Context, string) (*client.ServiceSettings, error) {
+	return nil, errors.New("not implemented")
+}
+
 // TestClusterAgentStatusSecurityUpgradeNote pins the security-upgrade note: it
 // shows only when the platform says the upgrade is required. An agent already
 // on the scoped grant, and an answer the platform could not decide (nil), show

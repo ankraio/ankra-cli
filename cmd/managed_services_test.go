@@ -155,7 +155,8 @@ type fakeServicesPlatform struct {
 	// reconfigurationNoDigest prepares reviews that carry no digest;
 	// reconfigurationNoOperation answers a confirm that started no
 	// operation; parametersUnchangeable answers the parameters read of a
-	// service whose package version has no input for them.
+	// service whose package version has no input for them;
+	// settingsUnchangeable answers the settings read the same way.
 	reconfigurationRefusal         string
 	reconfigurationConfirmConflict bool
 	reconfigurationConfirmStatus   int
@@ -163,6 +164,7 @@ type fakeServicesPlatform struct {
 	reconfigurationNoOperation     bool
 	reconfigurations               map[string]map[string]any
 	parametersUnchangeable         bool
+	settingsUnchangeable           bool
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
@@ -673,6 +675,8 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		platform.serveConfirmReconfiguration(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/reconfigurations/"), "/confirm"), bodyBytes)
 	case request.Method == http.MethodGet && path == instancePath+"/postgresql-parameters":
 		platform.servePostgreSQLParameters(writer)
+	case request.Method == http.MethodGet && path == instancePath+"/settings":
+		platform.serveServiceSettings(writer)
 	case request.Method == http.MethodPost && path == instancePath+"/retirements":
 		var body client.ServiceRetirementRequest
 		_ = json.Unmarshal(bodyBytes, &body)
@@ -861,7 +865,7 @@ func runServicesCommand(t *testing.T, platform *fakeServicesPlatform, input stri
 
 func TestServicesCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
-		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "postgresql-parameters", "packages", "policy",
+		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "settings", "postgresql-parameters", "packages", "policy",
 			"consumers", "reviews", "retirements"},
 		"packages":    {"list", "get", "init", "publish", "propose", "probe", "collisions"},
 		"policy":      {"get", "set"},
