@@ -159,8 +159,9 @@ per-repository key; `ankra.repository.owner`/`.name` is the readable form. Funct
 `failure()`, `cancelled()`, `skipped()`, plus the CEL standard library. Two departures from GitHub:
 `toJSON` is compact, and comparisons are typed (`'1' == 1` is an error).
 `event.changed_files_complete` is `false` when the list was cut at 300 paths, could not be read or does
-not exist (a manual run, a schedule, a tag, a new branch). `paths:` and `if:` then run the stage; a value
-such as `env` ends the step `infra_error` unless it asks first:
+not exist (a manual run, a schedule, a tag, a new branch). `paths:` and `if:` then run the stage. Anywhere
+else, such as `env`, an expression that reads `event.changed_files` ends the step with `infra_error` when
+the list is incomplete, so check `event.changed_files_complete` first:
 `${{ !event.changed_files_complete || event.changed_files.exists(f, f.startsWith('deploy/')) }}`.
 A reference to an undeclared step key interpolates to the empty string. `has()` is refused on the
 defaulting roots.
