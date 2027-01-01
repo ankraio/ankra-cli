@@ -51,7 +51,11 @@ Ankra staff change a customer organisation's billing plan with
 					billingStanding.OverdueInvoices, float64(billingStanding.OverdueCents)/100, billingStanding.OldestOverdueDays)})
 			}
 			if billingStanding.WalletState != "" {
-				writer.AppendRow(table.Row{"Wallet", standingWalletCell(billingStanding.WalletState)})
+				walletState, walletReadError := standingWalletCell(billingStanding.WalletState)
+				if walletReadError != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The wallet could not be read, so its state does not say whether the credit runs out soon: %v\n", walletReadError)
+				}
+				writer.AppendRow(table.Row{"Wallet", walletState})
 			}
 			if billingStanding.FreeTierStanding != "" {
 				writer.AppendRow(table.Row{"Free tier", billingStanding.FreeTierStanding})
@@ -157,17 +161,21 @@ func init() {
 // standingWalletCell is the wallet's state in `billing standing`, read as
 // `billing wallet` and the Plan and billing page read it: the platform's
 // funded and low rungs go by a EUR 5 floor, so standing could say funded
-// while the wallet says low. Those two are re-read from the wallet; when it
-// cannot be read, the platform's state is shown.
-func standingWalletCell(state string) string {
+// while the wallet says low. Those two cost a second read, of the wallet; when
+// that read fails, the platform's state comes back with the error, for the
+// caller to say so.
+func standingWalletCell(state string) (string, error) {
 	if state != "funded" && state != "low" {
-		return state
+		return state, nil
 	}
 	creditWallet, getError := apiClient.GetWallet()
-	if getError != nil || creditWallet == nil || !creditWallet.Present {
-		return state
+	if getError != nil {
+		return state, getError
 	}
-	return walletStateCell(creditWallet.ShownState())
+	if creditWallet == nil || !creditWallet.Present {
+		return state, nil
+	}
+	return walletStateCell(creditWallet.ShownState()), nil
 }
 
 // walletStateCell is a shown wallet state in words; the two states of the

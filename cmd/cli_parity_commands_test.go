@@ -923,8 +923,8 @@ func TestWalletShownStateFollowsThePlanAndBillingPage(t *testing.T) {
 
 // `billing standing` says what `billing wallet` says about the wallet: the
 // platform's funded and low rungs go by a EUR 5 floor, so they are re-read
-// from the wallet, and the platform's state stays when the wallet cannot be
-// read.
+// from the wallet, and the platform's state stays, with a line that says so,
+// when the wallet cannot be read.
 func TestOrgBillingStandingReadsTheWalletStateAsTheWalletDoes(t *testing.T) {
 	mock := &cliParityMock{standing: &client.BillingStanding{State: "ok", WalletState: "funded"},
 		wallet: &client.Wallet{Present: true, State: "funded", LowCreditStage: "first"}}
@@ -934,7 +934,7 @@ func TestOrgBillingStandingReadsTheWalletStateAsTheWalletDoes(t *testing.T) {
 	}
 	mock.wallet, mock.walletError = nil, &client.PermissionDeniedError{Permission: "billing.read"}
 	output, runError = runParityCommand(t, mock, "", "org", "billing", "standing")
-	if runError != nil || !strings.Contains(output, "funded") {
-		t.Errorf("standing keeps the platform's state without the wallet (%v):\n%s", runError, output)
+	if runError != nil || !strings.Contains(output, "funded") || !strings.Contains(output, "The wallet could not be read") {
+		t.Errorf("standing keeps the platform's state without the wallet, and says it could not read it (%v):\n%s", runError, output)
 	}
 }

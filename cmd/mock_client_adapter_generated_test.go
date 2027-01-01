@@ -5613,6 +5613,14 @@ func (m mockClientAdapter) GetServiceReview(a0 context.Context, a1 string) (*cli
 	}
 	return baseMock{}.GetServiceReview(a0, a1)
 }
+func (m mockClientAdapter) GetServiceSettings(a0 context.Context, a1 string) (*client.ServiceSettings, error) {
+	if target, ok := m.target.(interface {
+		GetServiceSettings(a0 context.Context, a1 string) (*client.ServiceSettings, error)
+	}); ok {
+		return target.GetServiceSettings(a0, a1)
+	}
+	return baseMock{}.GetServiceSettings(a0, a1)
+}
 func (m mockClientAdapter) GetSlackInstallURL(a0 context.Context) (*client.SlackInstallURL, error) {
 	if target, ok := m.target.(interface {
 		GetSlackInstallURL(a0 context.Context) (*client.SlackInstallURL, error)
