@@ -728,6 +728,10 @@ A phase not listed here comes from a newer platform and is shown as sent.
 The connection names the Secret and its keys only. Credential values are never
 shown here; they stay in the cluster.
 
+A service with a web application of its own, such as OneUptime, shows its
+address under Web page, and the Secret with the login it was set up with. A
+password changed in the application is not written back to that Secret.
+
 Day 2 lists what Ankra serves for the service after setup:
   resize (...)                  the settings a resize review may change
   storage growth                storage may grow in place; it never shrinks
@@ -852,6 +856,27 @@ func compactCapabilityValue(raw json.RawMessage) string {
 	return compacted.String()
 }
 
+// printServiceWebAccess says where the service's own web application opens and
+// which Secret holds the login it was set up with, and how to read it. It
+// prints nothing for a service without one.
+func printServiceWebAccess(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
+	web := instance.WebAccess
+	if web == nil {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "  Web page:")
+	_, _ = fmt.Fprintf(out, "    Address:   %s\n", web.URL)
+	if web.Secret.Name == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "    Login:     Secret %s (keys: %s), as the service was set up\n",
+		web.Secret.Name, strings.Join(web.Secret.Keys, ", "))
+	if instance.Connection != nil {
+		_, _ = fmt.Fprintf(out, "               To read it: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
+			web.Secret.Name, instance.Connection.Namespace, names.cluster(instance.ClusterID))
+	}
+}
+
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
 	_, _ = fmt.Fprintf(out, "Service %q\n", instance.Name)
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", instance.ID)
@@ -935,6 +960,8 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 				connection.Secret.Name, connection.Namespace, names.cluster(instance.ClusterID))
 		}
 	}
+
+	printServiceWebAccess(out, names, instance)
 
 	if len(instance.Consumers) == 0 {
 		_, _ = fmt.Fprintln(out, "  Consumers:   none")

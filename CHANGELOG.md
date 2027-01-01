@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services setup` shows the internet address a service gets before you confirm.** A service with a web application of its own, such as OneUptime, is published under the cluster's public domain. The setup review now names the address and what publishing it means. Once the service runs, `ankra services get <name>` shows the address and which Secret holds the first login, and `-o json` carries both as `web_access`.
+
 ### Fixed
 
 - **`ankra cluster roll-to` shows why a restore was refused.** The reason and the suggested next step now appear together, even when the response includes a long list of resource IDs.

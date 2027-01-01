@@ -478,6 +478,13 @@ type ServiceReviewBackups struct {
 	Statement string `json:"statement" yaml:"statement"`
 }
 
+// ServiceReviewPublicHostnames is every name a reviewed setup publishes on the
+// internet, and the sentence the platform asks the person to approve.
+type ServiceReviewPublicHostnames struct {
+	Hostnames []string `json:"hostnames" yaml:"hostnames"`
+	Statement string   `json:"statement" yaml:"statement"`
+}
+
 // ServiceReviewBackupVault is the backup vault a reviewed setup is backed up
 // into: its name, and the sentence the platform asks the person to approve.
 type ServiceReviewBackupVault struct {
@@ -628,6 +635,14 @@ type ServiceConnection struct {
 	Secret    ServiceSecretReference `json:"secret" yaml:"secret"`
 }
 
+// ServiceWebAccess is where people open the web application a service runs,
+// and the Secret in the service's namespace that holds the login it was set up
+// with. A password changed in the application is not written back to it.
+type ServiceWebAccess struct {
+	URL    string                 `json:"url" yaml:"url"`
+	Secret ServiceSecretReference `json:"secret" yaml:"secret"`
+}
+
 // ServiceHealth is what the platform last observed of the instance from the
 // service cluster's synced state: serving, progressing, degraded or unknown.
 type ServiceHealth struct {
@@ -756,6 +771,9 @@ type ServiceInstance struct {
 	Connection            *ServiceConnection         `json:"connection" yaml:"connection"`
 	Health                *ServiceHealth             `json:"health" yaml:"health"`
 	Retirement            *ServiceInstanceRetirement `json:"retirement" yaml:"retirement"`
+	// WebAccess is nil for a service without a web application of its own, for
+	// a retired one, and from a platform that predates the field.
+	WebAccess *ServiceWebAccess `json:"web_access,omitempty" yaml:"web_access,omitempty"`
 	// Capabilities are the day-2 actions the platform serves for the service
 	// (ankra-otrxtu.46.6); nil from a platform that predates them.
 	Capabilities *ServiceInstanceCapabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`
