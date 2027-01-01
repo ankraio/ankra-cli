@@ -149,7 +149,7 @@ What every step carries: the workspace at `/workspace`; `ANKRA_RUN_ID`, `ANKRA_S
 `${{ … }}` with **CEL** inside, evaluated with no I/O. Contexts: `ankra.*` (`organisation`,
 `repository.owner|name|provider`, `application`, `ref`, `sha`, `sha_short`, `run.id|number`,
 `environment.name|url`, `urls.run|portal`), `event.*` (`kind`, `provider`, `pull_request.number|
-is_fork|head_repo`, `ref`, `before_sha`, `changed_files`), `inputs.<name>`, `matrix.<name>`,
+is_fork|head_repo`, `ref`, `before_sha`, `changed_files`, `changed_files_complete`), `inputs.<name>`, `matrix.<name>`,
 `vars.<NAME>` (organisation, cluster and environment variables), `env.<NAME>`,
 `steps.<key>.outputs.<name>` / `.outcome`, `needs.<stage>.outputs.<name>` / `.result`,
 `secrets.<NAME>` (`true` when declared, never the value). A bare object such as `${{ ankra.repository }}`
@@ -157,7 +157,12 @@ is_fork|head_repo`, `ref`, `before_sha`, `changed_files`), `inputs.<name>`, `mat
 per-repository key; `ankra.repository.owner`/`.name` is the readable form. Functions: `hashFiles`, `contains`,
 `startsWith`, `endsWith`, `fromJSON`, `toJSON`, `format`, `join`, `always()`, `success()`,
 `failure()`, `cancelled()`, `skipped()`, plus the CEL standard library. Two departures from GitHub:
-`toJSON` is compact, and comparisons are typed (`'1' == 1` is an error). A reference to an
+`toJSON` is compact, and comparisons are typed (`'1' == 1` is an error).
+`event.changed_files_complete` is `false` when the list was cut at 300 paths, could not be read or does
+not exist (a manual run, a schedule, a tag, a new branch). `paths:` and `if:` then run the stage; a value
+such as `env` ends the step `infra_error` unless it asks first:
+`${{ !event.changed_files_complete || event.changed_files.exists(f, f.startsWith('deploy/')) }}`.
+A reference to an
 undeclared step key interpolates to the empty string. `has()` is refused on the defaulting roots.
 
 ## A pipeline that uses most of it

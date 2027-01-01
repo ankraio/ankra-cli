@@ -5,6 +5,8 @@
 ### Fixed
 
 - **`ankra cluster roll-to` shows why a restore was refused.** The reason and the suggested next step now appear together, even when the response includes a long list of resource IDs.
+- **The `ankra-ship` skill knows `event.changed_files_complete`.** An expression in a pipeline file can ask whether the list of changed files is the whole change, and the skill says what to write when it is not.
+- **`ankra pipeline train add --help` no longer names `stale_against_main`.** The merge train no longer starts a second run of a pull request before its car, so no pull request leaves it for that reason any more.
 
 ## v0.131.0 - 2026-12-31
 
