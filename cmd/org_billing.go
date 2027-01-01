@@ -244,6 +244,6 @@ func walletCloudUsageCell(usage client.WalletCloudUsage) string {
 	case "unknown":
 		return "not reported yet, not counted"
 	default:
-		return usage.Status
+		return fmt.Sprintf("not known: the platform answers %q, which this version of ankra does not know", usage.Status)
 	}
 }

@@ -938,3 +938,12 @@ func TestOrgBillingStandingReadsTheWalletStateAsTheWalletDoes(t *testing.T) {
 		t.Errorf("standing keeps the platform's state without the wallet, and says it could not read it (%v):\n%s", runError, output)
 	}
 }
+
+// A Cloud usage status this version does not know is said to be unknown, not
+// printed as if it were a figure.
+func TestWalletCloudUsageCellNamesAnUnknownStatus(t *testing.T) {
+	cell := walletCloudUsageCell(client.WalletCloudUsage{Status: "paused", HeldMicros: 5_000_000, HeldDisplay: "€5.00"})
+	if want := `not known: the platform answers "paused", which this version of ankra does not know`; cell != want {
+		t.Fatalf("cell = %q, want %q", cell, want)
+	}
+}

@@ -2,15 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- **`ankra org billing wallet` shows one balance: the credit you can spend.** Ankra Cloud usage reaches the credit wallet when its monthly invoice is finalised, so the balance alone could show credit Ankra Cloud had already used. Credit left takes that usage off, and the Balance and Net position rows are gone. The Ankra Cloud, not invoiced yet row shows how much was taken off, or says when Ankra Cloud has not reported it or its figure is old. Spend per day and Runs out say how long the credit lasts at the current spend, and Expires gives the days when the credit, or part of it, expires, with no amount. The State row reads the wallet as the Plan and billing page does, so `low` means the credit runs out within about a week, and `ankra org billing standing` says the same. `-o json` and `-o yaml` still print the platform's whole answer.
+
 ## v0.135.0 - 2027-01-01
 
 ### Added
 
 - **`ankra services settings <service>` lists the engine's own settings a managed service can change.** NATS, Valkey, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics have them, such as when NATS writes messages to the disk. Each shows its value, its default and what it takes, and naming one shows what each value means. Change them with `ankra services reconfigure <service> --setting name=value`, and go back to the default with `--reset-setting name`. Both show the same review as a resize, can be combined with `--size`, and restart each of the service's pods once. A service on an older version of its package says to update it first.
-
-### Changed
-
-- **`ankra org billing wallet` shows one balance: the credit you can spend.** Ankra Cloud usage reaches the credit wallet when its monthly invoice is finalised, so the balance alone could show credit Ankra Cloud had already used. Credit left takes that usage off, and the Balance and Net position rows are gone. The Ankra Cloud, not invoiced yet row shows how much was taken off, or says when Ankra Cloud has not reported it or its figure is old. Spend per day and Runs out say how long the credit lasts at the current spend, and Expires gives the days when the credit, or part of it, expires, with no amount. The State row reads the wallet as the Plan and billing page does, so `low` means the credit runs out within about a week, and `ankra org billing standing` says the same. `-o json` and `-o yaml` still print the platform's whole answer.
 
 ## v0.134.0 - 2027-01-01
 
