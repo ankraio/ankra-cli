@@ -63,10 +63,10 @@ application off a service that keeps running for the others, and deletes
 nothing. 'ankra services connect' adds one more application to a service
 that already runs.
 
-A PostgreSQL service can be created from the backups of another one: 'ankra
-services setup <name> --from <service>' starts the new service with the
-other's data, as of --at or as of the newest point its backups reach, and
-leaves the other unchanged.
+A PostgreSQL or OneUptime service can be created from the backups of another
+one: 'ankra services setup <name> --from <service>' starts the new service
+with the other's data, as of --at or as of the newest point its backups reach,
+and leaves the other unchanged.
 
 An application namespace on the service's own cluster receives the connection
 once the service is running: a <service>-connection Secret in its namespace,
@@ -747,6 +747,8 @@ Day 2 lists what Ankra serves for the service after setup:
   owner credential rotation     Ankra rotates the shared owner credential
   backups                       its profile version is backed up; whether it
                                 is now is what its setup decided
+  restore into a new service    a new service can be set up from its backups
+                                (setup --from)
 It comes from the engine, the mode the service was set up in and the versions
 it runs, not from its state: another review that is open still refuses an
 action. A service being retired shows none, and a retired service, like a
@@ -806,6 +808,9 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 	}
 	for _, name := range slices.Sorted(maps.Keys(capabilities.Other)) {
 		if action, isServed := unknownCapabilityAction(name, capabilities.Other[name]); isServed {
+			if action == restoreCapability {
+				action = "restore into a new service"
+			}
 			actions = append(actions, action)
 		}
 	}
@@ -814,6 +819,11 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 	}
 	return strings.Join(actions, ", ")
 }
+
+// restoreCapability says a new service can be set up from the service's
+// backups. A platform from before it leaves it out, which is not a no, so it
+// stays among the members as sent and is only named here.
+const restoreCapability = "restore"
 
 // unknownCapabilityAction names a capability member a newer platform sent
 // that this CLI does not know: served when it is true, a non-empty list (named
@@ -876,6 +886,10 @@ func printServiceWebAccess(out io.Writer, names *serviceNames, instance client.S
 	}
 	_, _ = fmt.Fprintf(out, "    Login:     Secret %s (keys: %s), as the service was set up\n",
 		web.Secret.Name, strings.Join(web.Secret.Keys, ", "))
+	if web.RestoredFrom != nil {
+		_, _ = fmt.Fprintf(out, "               It was restored from %s, so everyone signs in as they did there.\n", *web.RestoredFrom)
+		_, _ = fmt.Fprintln(out, "               The Secret has no password if it was changed there.")
+	}
 	// The service's name is its namespace; its connection says so as well.
 	namespace := instance.Name
 	if instance.Connection != nil {

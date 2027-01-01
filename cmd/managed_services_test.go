@@ -2766,7 +2766,7 @@ func TestServicesGetSaysWhichDayTwoActionsThePlatformServes(t *testing.T) {
 			Other: map[string]json.RawMessage{"restore": json.RawMessage(`true`), "failover": json.RawMessage(`false`),
 				"scale_out": json.RawMessage(`["replicas"]`), "maintenance": json.RawMessage(`null`),
 				"window": json.RawMessage(`{ "day" : "sunday", "notes": "` + strings.Repeat("x", 80) + `" }`)}},
-			want: "  Day 2:       restore, scale_out (replicas), window ({\"day\":\"sunday\",\"notes\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)\n"},
+			want: "  Day 2:       restore into a new service, scale_out (replicas), window ({\"day\":\"sunday\",\"notes\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...)\n"},
 		{name: "an engine with nothing served", capabilities: &client.ServiceInstanceCapabilities{Resize: []string{}},
 			want: "  Day 2:       none served for this engine and mode yet\n"},
 		{name: "PostgreSQL in customer mode", capabilities: &client.ServiceInstanceCapabilities{

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services setup <name> --package oneuptime --from <service>` creates a OneUptime service from another one's backups.** The new service has the accounts, monitors, on-call schedules and status pages the other had at the moment you choose. It starts without logs, metrics and traces, which are not backed up. It takes the permission `kubernetes.secrets_reveal` on the other service's cluster, because the new one gets a copy of its encryption key. `ankra services get` says which service a restored OneUptime came from, whose logins it has; `-o json` has it as `web_access.restored_from`.
+
 ## v0.135.0 - 2027-01-01
 
 ### Added

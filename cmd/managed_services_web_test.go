@@ -134,6 +134,18 @@ func TestServicesGetShowsTheWebPageAndItsLogin(t *testing.T) {
 		t.Errorf("JSON output lacks %s: %s", want, encoded)
 	}
 
+	const restored = "               It was restored from uptime-before, so everyone signs in as they did there.\n"
+	if strings.Contains(out.String(), "It was restored from") {
+		t.Errorf("a service that started empty has no other service's logins:\n%s", out.String())
+	}
+	source := "uptime-before"
+	instance.WebAccess.RestoredFrom = &source
+	out.Reset()
+	printServiceInstance(&out, names, instance)
+	if !strings.Contains(out.String(), restored) {
+		t.Errorf("a restored service lacks %q:\n%s", restored, out.String())
+	}
+
 	instance.Connection = nil
 	out.Reset()
 	printServiceInstance(&out, names, instance)
