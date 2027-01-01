@@ -358,7 +358,7 @@ func newApplicationPipelineSchedulesCommand() *cobra.Command {
 	listCommand := &cobra.Command{
 		Use:     "list <application-id>",
 		Aliases: []string{"ls"},
-		Short:   "List the pipeline's cron schedules",
+		Short:   "List the pipeline's cron schedules, and the entries of its file that have none",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			applicationID, resolveError := resolveApplicationArgument(command, arguments)

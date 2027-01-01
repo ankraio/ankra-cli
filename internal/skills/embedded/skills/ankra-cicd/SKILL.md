@@ -66,11 +66,12 @@ ankra pipeline repositories list                     # is it already connected? 
 Three things must be true before the first run, and none of them errors when false: the
 organisation names a CI cluster (`ankra org ci-settings set --cluster <cluster>`), that cluster's
 agent runs pipeline workers (`ankra cluster agent ci set --workers 2 --cluster <cluster>`), and the
-Git credential reaches the repository. A playground cluster has no StorageClass and cannot host CI
-steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
-(`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
-move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
-command` is a CLI older than this skill, never an absent feature: ask the user to update it
+Git credential reaches the repository. A playground hosts CI steps too, on one small node, so keep
+its steps small (**Size** in section 3). More CI capacity than one cluster's quota: list more
+clusters in the organisation's CI pool (`ankra org ci-settings pool add <cluster>`); runs are spread
+to the least-loaded member and never move once started. To fill one cluster before another, give it
+a higher `--priority`. An `unknown command` is a CLI older than this skill, never an absent feature:
+ask the user to update it
 (https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli).
 
 ## 2. A bare repository: connect it
@@ -161,7 +162,7 @@ stages:
     test_results: [{ format: "go-test", path: "test-results.json" }]   # junit | go-test | pytest | playwright
     matrix: { go: ["1.25", "1.26"] }  # cross product of axes (+ include/exclude), GitHub Actions semantics, max 64 legs
     timeout: "20m"
-    resources: { cpu: "2", memory: "4Gi" }
+    resources: { cpu: "500m", memory: "1536Mi" }   # must fit one node together with its services; see Size below
     runs_on: { node_selector: { "kubernetes.io/arch": "amd64" } }     # placement: cluster, node_selector, tolerations, runtime_class, arch
     affected: { go: ["./..."] }      # run only when a changed file is in this stage's import graph (Go packages or pnpm: ["@acme/web"]); skipped stages are satisfied for what needs them
     when: { events: ["push", "pull_request"], branches: ["main"] }    # first-class event filter
@@ -194,6 +195,13 @@ Facts that decide whether the first run works:
   directory**, so an ordinary web project's install fails with `ENOSPC: no space left on device`
   unless its script starts with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`. `HOME` and
   `TMPDIR` are refused in a stage's `env`; export them in the script.
+- **Size.** A step and its `services` run as one pod on one node, so their CPU and memory add up: a
+  stage that asks for nothing gets 500m and 1Gi, and each service adds 500m and 1Gi unless it says
+  otherwise. A pod larger than any node fails the run as `never_schedulable`, and one no node has
+  room for in time as `never_scheduled`. Before you raise `resources`, read what the nodes have
+  (`ankra cluster get nodes`, `ankra cluster top`). A playground's node has about 1.2 CPU and 2.6Gi
+  free, which is a step of 500m and 1536Mi beside one database. Start small: a step killed for
+  memory is run once more with more, and `ankra pipeline get <run-id>` shows each step's peak.
 - **Images.** Name the toolchain image per stage (`rust:1.85`, `golang:1.26`, `node:22`); Ankra
   runs whatever the organisation's image allow-list permits. Do not pin `build.platforms` — builds
   run natively and a fabricated `linux/amd64` fails on an arm64 cluster.
@@ -443,7 +451,7 @@ Pick the filter by what stands behind the stage:
 | The same list on many stages | top-level `path_sets:` and `{set: <name>}` in any path filter |
 | A merge publishes the image its pull request already tested | `publish: { promote_from: pull_request }` |
 | Each pull request tested on top of the latest main | the merge train |
-| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite |
+| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite, **and** `ankra pipeline schedules create --cron <the same cron> --ref <branch>`: an entry in the file starts nothing by itself. `ankra pipeline schedules list` names the entries nothing starts |
 
 **Build once and re-tag.** With `promote_from: pull_request` on `publish`, a push whose commit has
 the **same git tree** as a pull request run that passed every stage `publish` needs - same approved

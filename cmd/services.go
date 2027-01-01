@@ -7,6 +7,8 @@ import (
 	"net/url"
 
 	"ankra/internal/client"
+
+	"github.com/google/uuid"
 )
 
 type APIClient interface {
@@ -16,6 +18,25 @@ type APIClient interface {
 	ProjectOverride() string
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
+
+	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
+	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
+	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	PauseBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResumeBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResizeBox(ctx context.Context, id uuid.UUID, size string) (*client.BoxResponse, error)
+	UpdateBox(ctx context.Context, id uuid.UUID, change client.BoxChange) (*client.BoxResponse, error)
+	ForkBox(ctx context.Context, id uuid.UUID, name string, count int, key string) (*client.BoxFork, error)
+	ListBoxPorts(ctx context.Context, id uuid.UUID) (*client.BoxPortList, error)
+	PublishBoxPort(ctx context.Context, id uuid.UUID, port int, access string) (*client.BoxPort, error)
+	UnpublishBoxPort(ctx context.Context, id uuid.UUID, port int) error
+	ListBoxSnapshots(ctx context.Context, id uuid.UUID) (*client.BoxSnapshotList, error)
+	SaveBoxSnapshot(ctx context.Context, id uuid.UUID, name string) (*client.BoxSnapshot, error)
+	DeleteBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxSnapshot, error)
+	RestoreBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxResponse, error)
+	GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error)
+	GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error)
 
 	ListProjects() ([]client.ProjectSummary, error)
 	GetCurrentProject() (*client.ProjectSummary, error)
@@ -428,6 +449,7 @@ type APIClient interface {
 	UploadSupportAttachment(ctx context.Context, ticketID, filePath string) (*client.SupportTicket, error)
 
 	ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error)
+	GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error)
 	ListClusterStackDocuments(clusterID string) ([]client.ClusterStackDocument, error)
 	DeployClusterStackDraft(ctx context.Context, clusterID string, document client.ClusterStackDocument) (*client.StackWriteResult, error)
 	GetClusterStackDraft(ctx context.Context, clusterID string, draftID string) (client.ClusterStackDocument, error)
@@ -516,7 +538,7 @@ type APIClient interface {
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
-	RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error)
 	ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeleteApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeployApplication(requestContext context.Context, applicationID string, deployRequest client.DeployApplicationRequest) (json.RawMessage, error)
@@ -575,10 +597,12 @@ type APIClient interface {
 	GetRegistryRetention(requestContext context.Context) (*client.RegistryRetention, error)
 	UpdateRegistryRetention(requestContext context.Context, update client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error)
 	RunRegistryRetention(requestContext context.Context) (*client.RegistryRetentionRun, error)
+	GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error)
 	GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error)
 	UpdateRegistryStorageAddon(requestContext context.Context, blocks int, expectedVersion string) (*client.RegistryStorageAddonUpdateResult, error)
 	GetApplicationRepositoryCredential(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
+	MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)
@@ -1428,6 +1452,7 @@ type APIClient interface {
 	ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error)
 	RebindAlertIngestCredential(credentialID string, request client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 	CreateAlertIngestCredential(request client.CreateAlertIngestCredentialRequest) (*client.CreatedAlertIngestCredential, error)
+	RotateAlertIngestCredential(credentialID string, overlapHours *int) (*client.RotatedAlertIngestCredential, error)
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)

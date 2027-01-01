@@ -112,6 +112,13 @@ type ApplicationImageRegistry struct {
 	ProjectPublic bool `json:"project_public,omitempty"`
 }
 
+// MoveApplicationRepositoryRequest mirrors the repository-move request body:
+// the repository's new owner and name.
+type MoveApplicationRepositoryRequest struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
 // SetApplicationRepositoryCredentialRequest mirrors the repository-credential
 // body: the GitHub credential the application's repository calls ride on.
 type SetApplicationRepositoryCredentialRequest struct {
@@ -258,8 +265,22 @@ func (client *Client) GetApplicationJobs(requestContext context.Context, applica
 	return client.applicationResourceRequest(requestContext, http.MethodGet, applicationPath(applicationID, "/jobs"), query, nil)
 }
 
-func (client *Client) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
-	return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, nil)
+// RetryApplicationRequest is what a setup retry may state about the
+// application. An empty field is left out and leaves what the platform has on
+// record as it is.
+type RetryApplicationRequest struct {
+	// DatabasePreference is who runs the application's database: "own" when it
+	// uses one its owner already has, "ankra" when Ankra creates it.
+	DatabasePreference string `json:"database_preference,omitempty"`
+}
+
+// RetryApplication runs the application's setup again. A retry that states
+// nothing sends no body, as every CLI before this field did.
+func (client *Client) RetryApplication(requestContext context.Context, applicationID string, retryRequest RetryApplicationRequest) (json.RawMessage, error) {
+	if retryRequest == (RetryApplicationRequest{}) {
+		return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, nil)
+	}
+	return client.applicationResourceRequest(requestContext, http.MethodPost, applicationPath(applicationID, "/retry"), nil, retryRequest)
 }
 
 func (client *Client) ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
@@ -449,6 +470,15 @@ func (client *Client) GetApplicationRepositoryCredential(requestContext context.
 
 func (client *Client) SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest SetApplicationRepositoryCredentialRequest) (json.RawMessage, error) {
 	return client.applicationResourceRequest(requestContext, http.MethodPut, applicationPath(applicationID, "/repository-credential"), nil, credentialRequest)
+}
+
+// --- repository move ---
+
+// MoveApplicationRepository points the application at its GitHub repository's
+// new owner and name. The platform refuses (409) unless GitHub answers that the
+// application's current repository now has that name.
+func (client *Client) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	return client.requestDocument(requestContext, http.MethodPost, applicationPath(applicationID, "/repository-move"), moveRequest)
 }
 
 // --- tracked branch ---

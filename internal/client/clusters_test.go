@@ -762,3 +762,71 @@ func TestCreateStackDrafts(t *testing.T) {
 		}
 	})
 }
+
+func TestRollToReportsRefusalWithoutPrintingIDs(t *testing.T) {
+	why := strings.Repeat("manifest 'config', ", 40) + "choose another version. Nothing was changed."
+	ids := RollbackDetails{Version: "hidden-version", ResourceIDs: []string{"hidden-id"}}
+	for _, test := range []struct {
+		status int
+		code   string
+	}{
+		{409, "ROLLBACK_NAME_TAKEN"}, {409, "ROLLBACK_PARKED_REMOVAL_REFUSED"}, {409, "ROLLBACK_ADDON_RELEASE_REFUSED"},
+		{422, "ROLLBACK_BACKUP_ARCHIVER_NOT_KEPT"}, {422, "ROLLBACK_GRAPH_UNRECORDED"}, {422, "ROLLBACK_INFRASTRUCTURE_REFUSED"},
+	} {
+		t.Run(test.code, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				body := map[string]any{"error_code": test.code}
+				if test.status == http.StatusConflict {
+					body["detail"], body["details"] = why, ids
+				} else {
+					body["detail"] = map[string]any{"message": why, "code": test.code, "details": ids}
+				}
+				jsonResponse(t, w, test.status, body)
+			})
+			_, err := c.RollToClusterResourceVersion(t.Context(), "cluster", ids.Version)
+			var refusal *UnexpectedResponseError
+			if !errors.As(err, &refusal) || refusal.StatusCode != test.status || refusal.ErrorCode != test.code ||
+				refusal.Error() != why || !reflect.DeepEqual(refusal.Rollback, &ids) {
+				t.Fatalf("unexpected restore error: %#v", err)
+			}
+			if printed := fmt.Sprintf("%+v", fmt.Errorf("rolling to version: %w", err)); printed != "rolling to version: "+why {
+				t.Fatalf("wrapped error included extra details: %s", printed)
+			}
+		})
+	}
+}
+
+func TestRollToRefusalHandlesLegacyAndUnexpectedResponses(t *testing.T) {
+	const code = "ROLLBACK_NAME_TAKEN"
+	legacy := rollbackRefusal(409, []byte(`{"error_code":"ROLLBACK_NAME_TAKEN","detail":"\u001b[31mbusy\u001b[0m\n\u009b1mwait\u009b0m"}`))
+	if legacy == nil || legacy.ErrorCode != code || legacy.Error() != "busy wait" || legacy.Rollback != nil {
+		t.Fatalf("legacy conflict = %#v", legacy)
+	}
+	for _, body := range []string{
+		`{"error_code":"ROLLBACK_NAME_TAKEN","detail":" "}`,
+		`{"error_code":"ROLLBACK_NAME_TAKEN","detail":true}`,
+		`{"error_code":"OTHER","detail":"unknown"}`,
+		`{"error_code":"ROLLBACK_BACKUP_ARCHIVER_NOT_KEPT","detail":{"code":"OTHER","message":"unknown"}}`,
+		`<html>bad gateway</html>`,
+	} {
+		if rollbackRefusal(409, []byte(body)) != nil || rollbackRefusal(422, []byte(body)) != nil {
+			t.Errorf("accepted unexpected body %s", body)
+		}
+	}
+}
+
+func TestRollToBoundsLongResourceListsAndPreservesTheRemedy(t *testing.T) {
+	body, err := json.Marshal(map[string]string{
+		"error_code": "ROLLBACK_NAME_TAKEN",
+		"detail":     "Restoring " + strings.Repeat("集", 8000) + ". Choose another version.",
+		"token":      "hidden-secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusal := rollbackRefusal(409, body)
+	if refusal == nil || len([]rune(refusal.Error())) != 4096 || !strings.HasPrefix(refusal.Error(), "Restoring ") ||
+		!strings.HasSuffix(refusal.Error(), "Choose another version.") || strings.Contains(refusal.Error(), "�") {
+		t.Fatalf("unexpected bounded refusal: %v", refusal)
+	}
+}

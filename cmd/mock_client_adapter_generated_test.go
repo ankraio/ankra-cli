@@ -5,6 +5,7 @@ import (
 	client "ankra/internal/client"
 	context "context"
 	json "encoding/json"
+	uuid "github.com/google/uuid"
 	io "io"
 	url "net/url"
 )
@@ -994,6 +995,14 @@ func (m mockClientAdapter) CreateBackupVaultImport(a0 string, a1 client.CreateBa
 	}
 	return baseMock{}.CreateBackupVaultImport(a0, a1)
 }
+func (m mockClientAdapter) CreateBox(a0 context.Context, a1 client.BoxCreate, a2 string) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		CreateBox(a0 context.Context, a1 client.BoxCreate, a2 string) (*client.BoxResponse, error)
+	}); ok {
+		return target.CreateBox(a0, a1, a2)
+	}
+	return baseMock{}.CreateBox(a0, a1, a2)
+}
 func (m mockClientAdapter) CreateCanvas(a0 context.Context, a1 client.CreateCanvasRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		CreateCanvas(a0 context.Context, a1 client.CreateCanvasRequest) (json.RawMessage, error)
@@ -1829,6 +1838,22 @@ func (m mockClientAdapter) DeleteBackupVaultImport(a0 string, a1 string) error {
 		return target.DeleteBackupVaultImport(a0, a1)
 	}
 	return baseMock{}.DeleteBackupVaultImport(a0, a1)
+}
+func (m mockClientAdapter) DeleteBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		DeleteBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error)
+	}); ok {
+		return target.DeleteBox(a0, a1)
+	}
+	return baseMock{}.DeleteBox(a0, a1)
+}
+func (m mockClientAdapter) DeleteBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID) (*client.BoxSnapshot, error) {
+	if target, ok := m.target.(interface {
+		DeleteBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID) (*client.BoxSnapshot, error)
+	}); ok {
+		return target.DeleteBoxSnapshot(a0, a1, a2)
+	}
+	return baseMock{}.DeleteBoxSnapshot(a0, a1, a2)
 }
 func (m mockClientAdapter) DeleteCanvas(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
@@ -2892,6 +2917,14 @@ func (m mockClientAdapter) FixApplicationDemo(a0 context.Context, a1 string, a2 
 	}
 	return baseMock{}.FixApplicationDemo(a0, a1, a2)
 }
+func (m mockClientAdapter) ForkBox(a0 context.Context, a1 uuid.UUID, a2 string, a3 int, a4 string) (*client.BoxFork, error) {
+	if target, ok := m.target.(interface {
+		ForkBox(a0 context.Context, a1 uuid.UUID, a2 string, a3 int, a4 string) (*client.BoxFork, error)
+	}); ok {
+		return target.ForkBox(a0, a1, a2, a3, a4)
+	}
+	return baseMock{}.ForkBox(a0, a1, a2, a3, a4)
+}
 func (m mockClientAdapter) GenerateAgentToken(a0 context.Context, a1 string) (*client.AgentToken, error) {
 	if target, ok := m.target.(interface {
 		GenerateAgentToken(a0 context.Context, a1 string) (*client.AgentToken, error)
@@ -3683,6 +3716,30 @@ func (m mockClientAdapter) GetBoardIdentity() (*client.BoardIdentity, error) {
 		return target.GetBoardIdentity()
 	}
 	return baseMock{}.GetBoardIdentity()
+}
+func (m mockClientAdapter) GetBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		GetBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error)
+	}); ok {
+		return target.GetBox(a0, a1)
+	}
+	return baseMock{}.GetBox(a0, a1)
+}
+func (m mockClientAdapter) GetBoxHistory(a0 context.Context, a1 uuid.UUID, a2 string, a3 int) (*client.BoxHistory, error) {
+	if target, ok := m.target.(interface {
+		GetBoxHistory(a0 context.Context, a1 uuid.UUID, a2 string, a3 int) (*client.BoxHistory, error)
+	}); ok {
+		return target.GetBoxHistory(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetBoxHistory(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) GetBoxUsage(a0 context.Context, a1 uuid.UUID) (*client.BoxUsage, error) {
+	if target, ok := m.target.(interface {
+		GetBoxUsage(a0 context.Context, a1 uuid.UUID) (*client.BoxUsage, error)
+	}); ok {
+		return target.GetBoxUsage(a0, a1)
+	}
+	return baseMock{}.GetBoxUsage(a0, a1)
 }
 func (m mockClientAdapter) GetCanvas(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -5196,6 +5253,14 @@ func (m mockClientAdapter) GetRegistryRetention(a0 context.Context) (*client.Reg
 	}
 	return baseMock{}.GetRegistryRetention(a0)
 }
+func (m mockClientAdapter) GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	if target, ok := m.target.(interface {
+		GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+	}); ok {
+		return target.GetRegistryRetentionRun(a0)
+	}
+	return baseMock{}.GetRegistryRetentionRun(a0)
+}
 func (m mockClientAdapter) GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error) {
 	if target, ok := m.target.(interface {
 		GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error)
@@ -5587,6 +5652,14 @@ func (m mockClientAdapter) GetStackHistory(a0 string, a1 string) (*client.GetSta
 		return target.GetStackHistory(a0, a1)
 	}
 	return baseMock{}.GetStackHistory(a0, a1)
+}
+func (m mockClientAdapter) GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error) {
+	if target, ok := m.target.(interface {
+		GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error)
+	}); ok {
+		return target.GetStackManifestView(a0, a1, a2)
+	}
+	return baseMock{}.GetStackManifestView(a0, a1, a2)
 }
 func (m mockClientAdapter) GetStackProfile(a0 string) (*client.StackProfileDetail, error) {
 	if target, ok := m.target.(interface {
@@ -6635,6 +6708,30 @@ func (m mockClientAdapter) ListBackupVaults() (*client.BackupVaultListResult, er
 		return target.ListBackupVaults()
 	}
 	return baseMock{}.ListBackupVaults()
+}
+func (m mockClientAdapter) ListBoxPorts(a0 context.Context, a1 uuid.UUID) (*client.BoxPortList, error) {
+	if target, ok := m.target.(interface {
+		ListBoxPorts(a0 context.Context, a1 uuid.UUID) (*client.BoxPortList, error)
+	}); ok {
+		return target.ListBoxPorts(a0, a1)
+	}
+	return baseMock{}.ListBoxPorts(a0, a1)
+}
+func (m mockClientAdapter) ListBoxSnapshots(a0 context.Context, a1 uuid.UUID) (*client.BoxSnapshotList, error) {
+	if target, ok := m.target.(interface {
+		ListBoxSnapshots(a0 context.Context, a1 uuid.UUID) (*client.BoxSnapshotList, error)
+	}); ok {
+		return target.ListBoxSnapshots(a0, a1)
+	}
+	return baseMock{}.ListBoxSnapshots(a0, a1)
+}
+func (m mockClientAdapter) ListBoxes(a0 context.Context, a1 client.BoxQuery) (*client.BoxList, error) {
+	if target, ok := m.target.(interface {
+		ListBoxes(a0 context.Context, a1 client.BoxQuery) (*client.BoxList, error)
+	}); ok {
+		return target.ListBoxes(a0, a1)
+	}
+	return baseMock{}.ListBoxes(a0, a1)
 }
 func (m mockClientAdapter) ListCanvasComments(a0 context.Context, a1 string, a2 string, a3 int, a4 bool) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -8452,6 +8549,14 @@ func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, 
 	}
 	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
 }
+func (m mockClientAdapter) MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+	}); ok {
+		return target.MoveApplicationRepository(a0, a1, a2)
+	}
+	return baseMock{}.MoveApplicationRepository(a0, a1, a2)
+}
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
 		MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
@@ -8545,6 +8650,14 @@ func (m mockClientAdapter) PauseApplicationAutonomy(a0 context.Context, a1 strin
 		return target.PauseApplicationAutonomy(a0, a1, a2)
 	}
 	return baseMock{}.PauseApplicationAutonomy(a0, a1, a2)
+}
+func (m mockClientAdapter) PauseBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		PauseBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error)
+	}); ok {
+		return target.PauseBox(a0, a1)
+	}
+	return baseMock{}.PauseBox(a0, a1)
 }
 func (m mockClientAdapter) PauseUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string) (*client.UpgradePlan, error) {
 	if target, ok := m.target.(interface {
@@ -8839,6 +8952,14 @@ func (m mockClientAdapter) PublishApplicationAddon(a0 context.Context, a1 string
 		return target.PublishApplicationAddon(a0, a1, a2)
 	}
 	return baseMock{}.PublishApplicationAddon(a0, a1, a2)
+}
+func (m mockClientAdapter) PublishBoxPort(a0 context.Context, a1 uuid.UUID, a2 int, a3 string) (*client.BoxPort, error) {
+	if target, ok := m.target.(interface {
+		PublishBoxPort(a0 context.Context, a1 uuid.UUID, a2 int, a3 string) (*client.BoxPort, error)
+	}); ok {
+		return target.PublishBoxPort(a0, a1, a2, a3)
+	}
+	return baseMock{}.PublishBoxPort(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) PublishCanvasPublication(a0 context.Context, a1 client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error) {
 	if target, ok := m.target.(interface {
@@ -9348,6 +9469,14 @@ func (m mockClientAdapter) ResetMetricsTabs(a0 context.Context, a1 client.Metric
 	}
 	return baseMock{}.ResetMetricsTabs(a0, a1, a2, a3)
 }
+func (m mockClientAdapter) ResizeBox(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		ResizeBox(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxResponse, error)
+	}); ok {
+		return target.ResizeBox(a0, a1, a2)
+	}
+	return baseMock{}.ResizeBox(a0, a1, a2)
+}
 func (m mockClientAdapter) ResizePlayground(a0 string, a1 string) (*client.ResizePlaygroundResult, error) {
 	if target, ok := m.target.(interface {
 		ResizePlayground(a0 string, a1 string) (*client.ResizePlaygroundResult, error)
@@ -9508,6 +9637,14 @@ func (m mockClientAdapter) RestoreBackupVaultImport(a0 string, a1 string, a2 cli
 	}
 	return baseMock{}.RestoreBackupVaultImport(a0, a1, a2)
 }
+func (m mockClientAdapter) RestoreBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		RestoreBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID) (*client.BoxResponse, error)
+	}); ok {
+		return target.RestoreBoxSnapshot(a0, a1, a2)
+	}
+	return baseMock{}.RestoreBoxSnapshot(a0, a1, a2)
+}
 func (m mockClientAdapter) RestoreStackRestorePoint(a0 string, a1 string, a2 string, a3 client.RestoreRestorePointRequest) (*client.RestoreRestorePointResult, error) {
 	if target, ok := m.target.(interface {
 		RestoreStackRestorePoint(a0 string, a1 string, a2 string, a3 client.RestoreRestorePointRequest) (*client.RestoreRestorePointResult, error)
@@ -9523,6 +9660,14 @@ func (m mockClientAdapter) ResumeApplicationAutonomy(a0 context.Context, a1 stri
 		return target.ResumeApplicationAutonomy(a0, a1)
 	}
 	return baseMock{}.ResumeApplicationAutonomy(a0, a1)
+}
+func (m mockClientAdapter) ResumeBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		ResumeBox(a0 context.Context, a1 uuid.UUID) (*client.BoxResponse, error)
+	}); ok {
+		return target.ResumeBox(a0, a1)
+	}
+	return baseMock{}.ResumeBox(a0, a1)
 }
 func (m mockClientAdapter) ResumeUpgradePlan(a0 context.Context, a1 string, a2 string, a3 string, a4 client.ResumeUpgradePlanRequest) (*client.UpgradePlan, error) {
 	if target, ok := m.target.(interface {
@@ -9612,13 +9757,13 @@ func (m mockClientAdapter) RetireAIPlaybook(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.RetireAIPlaybook(a0, a1, a2)
 }
-func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error) {
+func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
-		RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error)
+		RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
 	}); ok {
-		return target.RetryApplication(a0, a1)
+		return target.RetryApplication(a0, a1, a2)
 	}
-	return baseMock{}.RetryApplication(a0, a1)
+	return baseMock{}.RetryApplication(a0, a1, a2)
 }
 func (m mockClientAdapter) RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error) {
 	if target, ok := m.target.(interface {
@@ -9828,6 +9973,14 @@ func (m mockClientAdapter) RotateAPIToken(a0 string, a1 *int) (*client.RotateTok
 	}
 	return baseMock{}.RotateAPIToken(a0, a1)
 }
+func (m mockClientAdapter) RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error) {
+	if target, ok := m.target.(interface {
+		RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+	}); ok {
+		return target.RotateAlertIngestCredential(a0, a1)
+	}
+	return baseMock{}.RotateAlertIngestCredential(a0, a1)
+}
 func (m mockClientAdapter) RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error)
@@ -9907,6 +10060,14 @@ func (m mockClientAdapter) SaveApplicationOverviewLayoutVersion(a0 context.Conte
 		return target.SaveApplicationOverviewLayoutVersion(a0, a1, a2, a3)
 	}
 	return baseMock{}.SaveApplicationOverviewLayoutVersion(a0, a1, a2, a3)
+}
+func (m mockClientAdapter) SaveBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxSnapshot, error) {
+	if target, ok := m.target.(interface {
+		SaveBoxSnapshot(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxSnapshot, error)
+	}); ok {
+		return target.SaveBoxSnapshot(a0, a1, a2)
+	}
+	return baseMock{}.SaveBoxSnapshot(a0, a1, a2)
 }
 func (m mockClientAdapter) SaveOpenAICompatible(a0 string, a1 string, a2 string) (*client.AIOpenAICompatibleStatus, error) {
 	if target, ok := m.target.(interface {
@@ -11288,6 +11449,14 @@ func (m mockClientAdapter) UnprotectStack(a0 string, a1 string, a2 client.Unprot
 	}
 	return baseMock{}.UnprotectStack(a0, a1, a2)
 }
+func (m mockClientAdapter) UnpublishBoxPort(a0 context.Context, a1 uuid.UUID, a2 int) error {
+	if target, ok := m.target.(interface {
+		UnpublishBoxPort(a0 context.Context, a1 uuid.UUID, a2 int) error
+	}); ok {
+		return target.UnpublishBoxPort(a0, a1, a2)
+	}
+	return baseMock{}.UnpublishBoxPort(a0, a1, a2)
+}
 func (m mockClientAdapter) UnpublishCanvasPublication(a0 context.Context, a1 string) error {
 	if target, ok := m.target.(interface {
 		UnpublishCanvasPublication(a0 context.Context, a1 string) error
@@ -11575,6 +11744,14 @@ func (m mockClientAdapter) UpdateAwsNodeGroupTaints(a0 context.Context, a1 strin
 		return target.UpdateAwsNodeGroupTaints(a0, a1, a2, a3, a4)
 	}
 	return baseMock{}.UpdateAwsNodeGroupTaints(a0, a1, a2, a3, a4)
+}
+func (m mockClientAdapter) UpdateBox(a0 context.Context, a1 uuid.UUID, a2 client.BoxChange) (*client.BoxResponse, error) {
+	if target, ok := m.target.(interface {
+		UpdateBox(a0 context.Context, a1 uuid.UUID, a2 client.BoxChange) (*client.BoxResponse, error)
+	}); ok {
+		return target.UpdateBox(a0, a1, a2)
+	}
+	return baseMock{}.UpdateBox(a0, a1, a2)
 }
 func (m mockClientAdapter) UpdateCanvas(a0 context.Context, a1 string, a2 client.UpdateCanvasRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -12842,6 +13019,9 @@ var _ interface {
 	RebindAlertIngestCredential(a0 string, a1 client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 } = (*alertIngestCredentialsMock)(nil)
 var _ interface {
+	RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+} = (*alertIngestCredentialsMock)(nil)
+var _ interface {
 	CreateAlertmanagerSilence(a0 string, a1 client.CreateAlertmanagerSilenceRequest) (*client.AlertmanagerSilenceCreated, error)
 } = (*alertmanagerSilencesMock)(nil)
 var _ interface {
@@ -13103,6 +13283,9 @@ var _ interface {
 	RemoveApplicationDeployment(a0 context.Context, a1 string, a2 client.RemoveApplicationDeploymentRequest) (*client.RemoveApplicationDeploymentResult, error)
 } = (*applicationRemoveMock)(nil)
 var _ interface {
+	MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+} = (*applicationRepositoryMock)(nil)
+var _ interface {
 	DeleteApplication(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
 var _ interface {
@@ -13126,6 +13309,9 @@ var _ interface {
 var _ interface {
 	UpdateApplicationFiles(a0 context.Context, a1 string, a2 client.UpdateApplicationFilesRequest) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
+var _ interface {
+	RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
+} = (*applicationRetryMock)(nil)
 var _ interface {
 	GetApplicationRollbackTargets(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
 } = (*applicationRollbackMock)(nil)
@@ -14718,6 +14904,9 @@ var _ interface {
 	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
 } = (*managedTierMock)(nil)
 var _ interface {
+	GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
+} = (*manifestDraftLookup)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -15760,6 +15949,9 @@ var _ interface {
 	GetRegistryRetention(a0 context.Context) (*client.RegistryRetention, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
+	GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+} = (*registryStorageMock)(nil)
+var _ interface {
 	GetRegistryStorage(a0 context.Context) (*client.RegistryStorage, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
@@ -16168,6 +16360,9 @@ var _ interface {
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfile(a0 string) (*client.StackProfileDetail, error)
+} = (*stackProfileManageMock)(nil)
+var _ interface {
+	GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfileLogo(a0 context.Context, a1 string) (*client.StackProfileLogo, error)

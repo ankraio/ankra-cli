@@ -21,6 +21,7 @@ func alertsCommandTree() []*cobra.Command {
 		alertsIngestCredentialsCreateCmd,
 		alertsIngestCredentialsListCmd,
 		alertsIngestCredentialsRebindCmd,
+		alertsIngestCredentialsRotateCmd,
 		alertsIngestCredentialsDeleteCmd,
 		alertsDestinationsListCmd,
 		alertsDestinationsGetCmd,

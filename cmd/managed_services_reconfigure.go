@@ -36,11 +36,10 @@ func newServicesReconfigureCommand() *cobra.Command {
 		Long: `Change a running managed service: its size settings, the server parameters
 of a PostgreSQL service, or both in one review.
 
---size changes a size setting, by the name the service's package gives it:
-  PostgreSQL  instances, tier (0 Standard, 1 Production), storage_gib,
-              memory_mib, cpu_millicores
-  Valkey      replicas, memory_mib, cpu_millicores
-'ankra services get <service>' lists, on its Day 2 line, the settings a
+--size changes a size setting, by the name the service's package gives it,
+such as memory_mib, cpu_millicores, storage_gib, retention_days, replicas
+(Valkey) or instances and tier (PostgreSQL; tier 0 is Standard, 1 Production).
+'ankra services get <service>' lists, on its Day 2 line, every setting a
 resize of that service may change. Storage only grows.
 
 --postgresql-parameter sets a PostgreSQL server parameter, written as
@@ -83,12 +82,13 @@ while it restarts.`,
   ankra services reconfigure orders-db --postgresql-parameter work_mem=16MB --review-only
   ankra services reconfigure orders-db --postgresql-parameter shared_buffers=512MB --postgresql-parameter max_connections=200 --yes
   ankra services reconfigure orders-db --reset-postgresql-parameter random_page_cost
-  ankra services resize cache --size replicas=3 --cluster prod -o json --yes`,
+  ankra services resize cache --size replicas=2 --cluster prod -o json --yes
+  ankra services resize metrics --size retention_days=90 --size storage_gib=50`,
 		Args: cobra.ExactArgs(1),
 		RunE: runServicesReconfigure,
 	}
 	reconfigureCommand.Flags().StringArray("size", nil,
-		"A size setting to change, as name=value (instances, tier, storage_gib, memory_mib, cpu_millicores, replicas); repeat for more")
+		"A size setting to change, as name=value (memory_mib=2048); 'ankra services get' lists the ones the service has; repeat for more")
 	reconfigureCommand.Flags().StringArray("postgresql-parameter", nil,
 		"A PostgreSQL server parameter to set, as name=value (work_mem=16MB); repeat for more")
 	reconfigureCommand.Flags().StringArray("reset-postgresql-parameter", nil,

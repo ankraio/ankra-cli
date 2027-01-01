@@ -180,9 +180,12 @@ type rolloutOutcome struct {
 	OperationID string `json:"operation_id,omitempty"`
 	JobCount    int    `json:"job_count,omitempty"`
 	// Removes is, on a dry run, the members (kind/name) the version would
-	// remove from this stack; RemovesUnknown says why that could not be read.
-	Removes        []string `json:"removes,omitempty"`
-	RemovesUnknown string   `json:"removes_unknown,omitempty"`
+	// remove from this stack, and RemovesUnconfirmed those of them the write
+	// is refused over until each is confirmed; RemovesUnknown says why that
+	// could not be read.
+	Removes            []string `json:"removes,omitempty"`
+	RemovesUnconfirmed []string `json:"removes_unconfirmed,omitempty"`
+	RemovesUnknown     string   `json:"removes_unknown,omitempty"`
 }
 
 // rolloutFailureError summarises a rollout that had failures, naming the
@@ -323,10 +326,13 @@ platform does that without asking only for a member it can show this profile
 put there; any other removal (an add-on, manifest or application someone added
 to the stack) is refused, with nothing changed, unless you name it with
 --confirm-removal cluster:kind/name (a confirmation is for that cluster's
-stack only; with a single target the cluster may be left out). --dry-run lists, per stack, the members the
-version would remove, and writes nothing. A rollout to more than one stack
-asks first (--yes skips the question), and it stops at the first stack that
-fails (--continue-on-error keeps going).
+stack only; with a single target the cluster may be left out). --dry-run asks
+the platform, per stack, what the update would remove and which of it needs
+that confirmation, and writes nothing. Give it the inputs you would roll out
+with; it needs the same permission as the rollout, and it exits with an error
+when it could not be told for one of the stacks. A rollout to more than one
+stack asks first (--yes skips the question), and it stops at the first stack
+that fails (--continue-on-error keeps going).
 
 --via-apply uses the older path instead: the version is exported as
 ClusterInfrastructureAsCode and applied with the cluster apply lane. It
@@ -409,31 +415,6 @@ add-on deploys run in the background. Watch them with
 		if confirmError != nil {
 			return confirmError
 		}
-		// What each target would lose, read before anything is written: the
-		// dry run reports it, the question before a multi-stack write counts
-		// it, and the --via-apply lane refuses removals nobody confirmed.
-		plans := planRolloutRemovals(cmd.Context(), profileID, version, targets)
-
-		if dryRun {
-			outcomes := make([]rolloutOutcome, 0, len(targets))
-			for index, target := range targets {
-				outcome := rolloutOutcome{rolloutTarget: target, ToVersion: version, Status: "planned", Removes: plans[index].Removes}
-				if plans[index].ReadError != nil {
-					outcome.RemovesUnknown = plans[index].ReadError.Error()
-				}
-				outcomes = append(outcomes, outcome)
-			}
-			if format != outputDefault {
-				return encodeStructured(cmd.OutOrStdout(), format, map[string]any{"profile": detail.Profile.Name, "version": version, "dry_run": true, "targets": outcomes})
-			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Dry run: '%s' v%d would be rolled out to %d %s (nothing written):\n",
-				detail.Profile.Name, version, len(targets), pluralise(len(targets), "stack", "stacks"))
-			renderRolloutPlan(cmd.OutOrStdout(), outcomes, plans)
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\nA listed member is removed without asking only when the platform can show this profile put it there;")
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "any other removal is refused unless you name it with --confirm-removal cluster:kind/name.")
-			return nil
-		}
-
 		viaApply, _ := cmd.Flags().GetBool("via-apply")
 		setValues, _ := cmd.Flags().GetStringArray("set")
 		setFiles, _ := cmd.Flags().GetStringArray("set-file")
@@ -448,17 +429,70 @@ add-on deploys run in the background. Watch them with
 			return secretBindingsError
 		}
 		bindings = append(bindings, secretBindings...)
-		if !viaApply {
-			if waitRequested, _ := asyncWriteWaitFlag(cmd); waitRequested {
-				return withExitCode(exitUsage, errors.New("--wait applies to --via-apply only: the in-place update returns once the platform has accepted it, and the deploys it schedules are watched with 'ankra cluster operations list --cluster <name>'"))
+		if viaApply && len(bindings) > 0 {
+			return withExitCode(exitUsage, errors.New("--set, --set-file, --set-env and --set-secret bind inputs on the in-place lane; they cannot be combined with --via-apply"))
+		}
+		if waitRequested, _ := asyncWriteWaitFlag(cmd); waitRequested && !viaApply && !dryRun {
+			return withExitCode(exitUsage, errors.New("--wait applies to --via-apply only: the in-place update returns once the platform has accepted it, and the deploys it schedules are watched with 'ankra cluster operations list --cluster <name>'"))
+		}
+
+		// What each target would lose, read before anything is written: the
+		// dry run reports it, the question before a multi-stack write counts
+		// it, and the --via-apply lane refuses removals nobody confirmed. An
+		// in-place write nobody is asked about needs no plan: the platform
+		// judges the same removals when it carries the write out.
+		var plans []rolloutRemovalPlan
+		switch {
+		case viaApply:
+			plans = planRolloutRemovals(cmd.Context(), profileID, version, targets, confirmedRemovals)
+		case dryRun || asksBeforeRollout(targets, yes):
+			previews, previewError := previewRolloutRemovals(cmd.Context(), profileID, version, targets, bindings, confirmedRemovals)
+			if previewError != nil {
+				return previewError
 			}
+			plans = previews
+		}
+
+		if dryRun {
+			outcomes := make([]rolloutOutcome, 0, len(targets))
+			unknown := 0
+			for index, target := range targets {
+				outcome := rolloutOutcome{rolloutTarget: target, ToVersion: version, Status: "planned",
+					Message: strings.Join(plans[index].Notes, "; "), Removes: plans[index].Removes, RemovesUnconfirmed: plans[index].Unconfirmed}
+				if plans[index].ReadError != nil {
+					outcome.Status = "unknown"
+					outcome.RemovesUnknown = plans[index].ReadError.Error()
+					unknown++
+				}
+				outcomes = append(outcomes, outcome)
+			}
+			var unknownError error
+			if unknown > 0 {
+				unknownError = fmt.Errorf("what the rollout would do to %d of %d %s could not be told", unknown, len(targets), pluralise(len(targets), "stack", "stacks"))
+			}
+			if format != outputDefault {
+				if encodeError := encodeStructured(cmd.OutOrStdout(), format, map[string]any{"profile": detail.Profile.Name, "version": version, "dry_run": true, "targets": outcomes}); encodeError != nil {
+					return encodeError
+				}
+				return unknownError
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Dry run: '%s' v%d would be rolled out to %d %s (nothing written):\n",
+				detail.Profile.Name, version, len(targets), pluralise(len(targets), "stack", "stacks"))
+			renderRolloutPlan(cmd.OutOrStdout(), outcomes, plans)
+			for _, outcome := range outcomes {
+				if outcome.Message != "" {
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "\n%s / %s: %s\n", outcome.ClusterName, outcome.StackName, outcome.Message)
+				}
+			}
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\nA removal marked 'needs --confirm-removal' is refused, with nothing changed, unless you name it with --confirm-removal cluster:kind/name.")
+			return unknownError
+		}
+
+		if !viaApply {
 			if confirmationError := confirmMultiTargetRollout(cmd, detail.Profile.Name, version, targets, plans, yes); confirmationError != nil {
 				return confirmationError
 			}
 			return rolloutInPlace(cmd, format, profileID, detail.Profile.Name, version, targets, bindings, confirmedRemovals, continueOnError)
-		}
-		if len(bindings) > 0 {
-			return withExitCode(exitUsage, errors.New("--set, --set-file, --set-env and --set-secret bind inputs on the in-place lane; they cannot be combined with --via-apply"))
 		}
 
 		export, exportError := apiClient.ExportStackProfileIac(profileID, version)
@@ -518,7 +552,7 @@ add-on deploys run in the background. Watch them with
 			// tell whose a member is, so every removal must be named; a
 			// target that fails this check is reported like any other
 			// failure, and nothing is sent for it.
-			unconfirmed := unconfirmedRemovals(plans[index], confirmedRemovals.forTarget(target))
+			unconfirmed := plans[index].Unconfirmed
 			var response *client.ImportResponse
 			var submitted bool
 			var applyError error
@@ -652,6 +686,21 @@ func init() {
 	stackProfilesCmd.AddCommand(stackProfilesRolloutCmd)
 }
 
+// inPlaceUpgradeRequest is the in-place update of one target, the same for
+// the preview and for the write: the inputs the deployment was last applied
+// with, overridden by the ones given now, and the removals confirmed for it.
+func inPlaceUpgradeRequest(profileID string, version int, target rolloutTarget, bindings []client.ParameterBinding, confirmedRemovals rolloutConfirmations) client.InstantiateStackProfileRequest {
+	return client.InstantiateStackProfileRequest{
+		ProfileID:               profileID,
+		Version:                 &version,
+		NewStackName:            target.StackName,
+		Parameters:              mergeParameterBindings(target.recordedBindings, bindings),
+		Deploy:                  true,
+		UpgradeExisting:         true,
+		ConfirmedMemberRemovals: confirmedRemovals.forTarget(target),
+	}
+}
+
 // rolloutInPlace asks the platform to replace each deployed stack with the
 // version, through the profile's own lane, so the deployment is recorded at
 // the new version. The deployment's recorded bindings go first and the
@@ -677,17 +726,8 @@ func rolloutInPlace(cmd *cobra.Command, format outputFormat, profileID string, p
 			outcomes = append(outcomes, skippedAfterFailure(target, version))
 			continue
 		}
-		requestVersion := version
-		request := client.InstantiateStackProfileRequest{
-			ProfileID:               profileID,
-			Version:                 &requestVersion,
-			NewStackName:            target.StackName,
-			Parameters:              mergeParameterBindings(target.recordedBindings, bindings),
-			Deploy:                  true,
-			UpgradeExisting:         true,
-			ConfirmedMemberRemovals: confirmedRemovals.forTarget(target),
-		}
-		result, applyError := instantiateProfileOnCluster(target.ClusterID, request)
+		result, applyError := instantiateProfileOnCluster(target.ClusterID,
+			inPlaceUpgradeRequest(profileID, version, target, bindings, confirmedRemovals))
 		refusal, isRemovalRefusal := asMemberRemovalRefusal(applyError)
 		switch {
 		case isRemovalRefusal:

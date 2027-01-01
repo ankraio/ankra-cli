@@ -94,7 +94,7 @@ func TestListClusterStacksDecodesApplications(t *testing.T) {
 	if application.PlatformApplicationID != "app-1" || application.PlatformApplicationVersion != "v7" {
 		t.Errorf("application reference lost: %+v", application)
 	}
-	if application.State != "up" || application.Health != "healthy" {
+	if application.State != "up" || string(application.Health.RawMessage) != `"healthy"` {
 		t.Errorf("application status lost: %+v", application)
 	}
 	if len(application.Parents) != 1 || application.Parents[0].Name != "base" {
@@ -128,8 +128,8 @@ func TestListClusterStacksToleratesNullApplicationMembers(t *testing.T) {
 		t.Fatalf("nullable members broke the listing: %+v", stacks)
 	}
 	application := stacks[0].Applications[0]
-	if application.Namespace != "" || application.PlatformApplicationVersion != "" || application.Health != "" {
-		t.Errorf("null members should decode empty, got %+v", application)
+	if application.Namespace != "" || application.PlatformApplicationVersion != "" || string(application.Health.RawMessage) != "null" {
+		t.Errorf("unexpected nullable members, got %+v", application)
 	}
 }
 
@@ -341,6 +341,29 @@ func TestCloneStackToCluster(t *testing.T) {
 			}
 			if !tt.wantErr && got.DraftID != "draft-123" {
 				t.Errorf("CloneStackToCluster() got.DraftID = %v, want draft-123", got.DraftID)
+			}
+		})
+	}
+}
+
+func TestGetStackManifestViewEnvelope(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		wantError  bool
+		wantStack  bool
+	}{
+		{"missing", `{"deployed_stack":{"name":"shop"}}`, true, false},
+		{"wrong type", `{"stack":42}`, true, false},
+		{"null", `{"stack":null}`, false, false},
+		{"present", `{"stack":{"name":"shop"}}`, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				jsonResponse(t, w, http.StatusOK, json.RawMessage(test.body))
+			})
+			view, err := c.GetStackManifestView(context.Background(), "cluster-id", "shop")
+			if (err != nil) != test.wantError || (view != nil) != test.wantStack || (view != nil && view.Name != "shop") {
+				t.Fatalf("GetStackManifestView: got view %v, error %v", view, err)
 			}
 		})
 	}
