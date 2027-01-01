@@ -394,7 +394,7 @@ func TestSecurityPolicyMode_EnforceDeclineWritesNothing(t *testing.T) {
 }
 
 func TestSecurityPolicyMode_ExplainsExemptions(t *testing.T) {
-	for _, phrase := range []string{"pod_security_exempt_namespaces", "ankra-security-baseline", "exempt_namespaces", "cluster-wide"} {
+	for _, phrase := range []string{"pod_security_exempt_namespaces", "ankra-security-baseline", "data.exempt_namespaces", "cluster-wide", "empty or incomplete", "cache age"} {
 		if !strings.Contains(securityPolicyModeCmd.Long, phrase) {
 			t.Errorf("missing %q in policy-mode help", phrase)
 		}

@@ -694,6 +694,8 @@ prompt. The change is committed to the cluster's GitOps repository and
 rolled out by the platform.
 
 Before enforcing, run ankra security violations on the target cluster.
+Check the platform posture, cache age and number of workloads evaluated.
+An empty or incomplete result cannot tell you whether all pods will run.
 Node agents for metrics, logs and backups may need host access. Review
 pod_security_exempt_namespaces on the ankra-security-baseline profile.
 On an existing baseline, check data.exempt_namespaces in the
@@ -717,7 +719,7 @@ cluster-wide admission policies.`,
 		prompt := fmt.Sprintf("Set the pod-security policy mode to %s? [y/N]: ", mode)
 		if mode == "enforce" {
 			prompt = "Enforcement can block replacement pods for node agents that collect metrics, ship logs or run backups.\n" +
-				"Check ankra security violations and review pod_security_exempt_namespaces in the security baseline first.\n" +
+				"Check coverage in ankra security violations and review pod_security_exempt_namespaces in the security baseline first.\n" +
 				"Set the pod-security policy mode to enforce? Non-compliant workloads will be rejected at admission. [y/N]: "
 		}
 		if mode == "off" {
