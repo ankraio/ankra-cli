@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **`ankra org billing wallet` shows one balance: the credit you can spend.** Ankra Cloud usage reaches the credit wallet when its monthly invoice is finalised, so the balance alone could show credit Ankra Cloud had already used. Credit left takes that usage off, and the Balance and Net position rows are gone. The Ankra Cloud, not invoiced yet row shows how much was taken off, or says when Ankra Cloud has not reported it or its figure is old. Spend per day and Runs out say how long the credit lasts at the current spend, and Expires gives the days when the credit, or part of it, expires, with no amount. The State row reads the wallet as the Plan and billing page does, so `low` means the credit runs out within about a week, and `ankra org billing standing` says the same. `-o json` and `-o yaml` still print the platform's whole answer.
+
 ## v0.135.0 - 2027-01-01
 
 ### Added
