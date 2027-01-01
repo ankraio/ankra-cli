@@ -162,8 +162,8 @@ per-repository key; `ankra.repository.owner`/`.name` is the readable form. Funct
 not exist (a manual run, a schedule, a tag, a new branch). `paths:` and `if:` then run the stage; a value
 such as `env` ends the step `infra_error` unless it asks first:
 `${{ !event.changed_files_complete || event.changed_files.exists(f, f.startsWith('deploy/')) }}`.
-A reference to an
-undeclared step key interpolates to the empty string. `has()` is refused on the defaulting roots.
+A reference to an undeclared step key interpolates to the empty string. `has()` is refused on the
+defaulting roots.
 
 ## A pipeline that uses most of it
 
