@@ -187,7 +187,10 @@ type fakeServicesPlatform struct {
 	// platform from before a plan said it does. confirmBackupsMoved makes a
 	// confirm answer the platform's 422 for a review whose answer moved
 	// since it was prepared.
-	planBackups         map[string]any
+	planBackups map[string]any
+	// planPublicHostnames is what the prepared plan and the stored review say
+	// the setup publishes on the internet; nil when it publishes nothing.
+	planPublicHostnames map[string]any
 	confirmBackupsMoved bool
 	// connectConflict makes connecting an application answer the platform's
 	// 409 for a service that changed since it was read.
@@ -529,6 +532,9 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		if vault := platform.planBackupVault(prepared); vault != nil {
 			review["plan"].(map[string]any)["backup_vault"] = vault
 		}
+		if platform.planPublicHostnames != nil {
+			review["plan"].(map[string]any)["public_hostnames"] = platform.planPublicHostnames
+		}
 		if platform.planBackups != nil {
 			review["plan"].(map[string]any)["backups"] = platform.planBackups
 		}
@@ -551,6 +557,9 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		}
 		if platform.planBackups != nil {
 			summary["backups"] = platform.planBackups
+		}
+		if platform.planPublicHostnames != nil {
+			summary["public_hostnames"] = platform.planPublicHostnames
 		}
 		fakeServiceJSON(t, writer, http.StatusOK, summary)
 	case request.Method == http.MethodPost && path == admission+"/reviews/"+fakeServiceReviewID+"/confirm":

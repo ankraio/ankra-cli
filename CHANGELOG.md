@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services setup` shows the internet address a service gets before you confirm.** A service with a web application of its own is published under the cluster's public domain. The setup review now names the address and what publishing it means, and so do `ankra services reviews get` and `confirm`. `ankra services get <name>` shows the address and which Secret holds the first login; `-o json` carries both as `web_access`.
+
 ## v0.132.0 - 2027-01-01
 
 ### Added
