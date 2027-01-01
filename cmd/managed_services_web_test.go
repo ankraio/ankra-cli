@@ -59,10 +59,12 @@ func TestServicesReviewsSayThatTheServiceIsOnTheInternet(t *testing.T) {
 	if runError == nil {
 		t.Fatal("a confirmation answered no must not go through")
 	}
-	shown := stdout + stderr
-	address, question := strings.Index(shown, "  On internet:    https://uptime.cluster.org.ankra.cc\n"), strings.Index(shown, "as reviewed above?")
-	if address < 0 || question < address || !strings.Contains(shown, fakeServicePublishedStatement) {
-		t.Errorf("the address and its sentence must come before the question:\n%s", shown)
+	// The command stops at the no, so what it printed came before the question.
+	if !strings.Contains(stderr, "as reviewed above?") {
+		t.Fatalf("the confirmation must ask its question:\n%s", stderr)
+	}
+	if !strings.Contains(stdout, "  On internet:    https://uptime.cluster.org.ankra.cc\n") || !strings.Contains(stdout, fakeServicePublishedStatement) {
+		t.Errorf("the address and its sentence must be shown before the question is answered:\n%s", stdout)
 	}
 	if confirms := platform.requests(http.MethodPost, "/confirm"); len(confirms) != 0 {
 		t.Fatalf("nothing may be confirmed after a no, got %d confirms", len(confirms))
