@@ -278,6 +278,8 @@ func TestServicesUpgradeShowsARollbackAndWhatItCannotKnow(t *testing.T) {
 		plan["rollback"], plan["from"], plan["to"] = true, plan["to"], plan["from"]
 		plan["backups"] = map[string]any{"policy": "unreadable", "enabled": false, "vault": "", "schedule": ""}
 		plan["consumers"] = []any{}
+		plan["protection"] = map[string]any{"outcome": "unprotected", "reason": "no_vault", "vault": ""}
+		plan["disruption"] = map[string]any{"instances": 1, "tier": "standard", "restart": "unknown", "summary": "See the changes."}
 		upgrade["backup_observation"] = map[string]any{"state": "unknown", "reason": "The cluster did not answer.",
 			"last_complete_restore_point_at": nil, "stale": false, "not_capturing": false}
 	}
@@ -287,12 +289,13 @@ func TestServicesUpgradeShowsARollbackAndWhatItCannotKnow(t *testing.T) {
 		t.Fatalf("a rollback: %v\n%s", runError, stderr)
 	}
 	for _, phrase := range []string{"Rollback review", "1.1.0 -> 1.0.0", "Undoes:", "none connected", "could not be read",
-		"unknown: The cluster did not answer.", "The rollback of service"} {
+		"unknown: The cluster did not answer.", "NOT backed up: the organisation has no verified backup vault", "The rollback of service"} {
 		if !strings.Contains(stdout, phrase) {
 			t.Fatalf("the rollback does not show %q:\n%s", phrase, stdout)
 		}
 	}
-	if !strings.Contains(stderr, `Roll back service "orders-db" from 1.1.0 to 1.0.0`) {
+	if !strings.Contains(stderr, `Roll back service "orders-db" from 1.1.0 to 1.0.0`) ||
+		!strings.Contains(stderr, "cannot say whether it stays available") {
 		t.Fatalf("the question = %s", stderr)
 	}
 	var receipt strings.Builder
@@ -319,8 +322,21 @@ func TestServiceUpgradeBackupLines(t *testing.T) {
 	if got := serviceUpgradeRestorePoint(observation); got != "unprotected, no complete one yet, older than its schedule allows, not being taken now" {
 		t.Errorf("restore points read %q", got)
 	}
-	if got := serviceUpgradeRestorePoint(nil); got != "" {
+	if got := serviceUpgradeRestorePoint(nil); !strings.HasPrefix(got, "unknown: ") {
 		t.Errorf("no observation reads %q", got)
+	}
+	for want, protection := range map[string]*client.ServiceUpgradeProtection{
+		"":                              nil,
+		"backed up into vault eu-vault": {Outcome: "protected", Vault: "eu-vault"},
+		"NOT backed up: the service runs on a playground":                                                             {Outcome: "off_playground"},
+		"NOT backed up: backups are not enabled for the organisation":                                                 {Outcome: "backups_not_enabled"},
+		"NOT backed up: the organisation has more than one verified backup vault, and none is chosen for the service": {Outcome: "unprotected", Reason: "many_vaults"},
+		"NOT backed up": {Outcome: "unprotected"},
+		"paused later":  {Outcome: "paused", Reason: "later"},
+	} {
+		if got := serviceUpgradeProtection(protection); got != want {
+			t.Errorf("protection %+v reads %q, want %q", protection, got, want)
+		}
 	}
 	if got := serviceUpgradeMove("", "18.6"); got != "unknown -> 18.6" {
 		t.Errorf("an unknown side reads %q", got)

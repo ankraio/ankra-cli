@@ -85,8 +85,9 @@ type ServiceUpgradeBackups struct {
 	Schedule string `json:"schedule" yaml:"schedule"`
 }
 
-// ServiceUpgradeProtection says whether the service is backed up from the
-// update on, and into which vault.
+// ServiceUpgradeProtection is the backup decision of an upgrade that gives a
+// service backups it did not have: whether it is backed up from the update
+// on, and into which vault. Every other upgrade carries none.
 type ServiceUpgradeProtection struct {
 	Outcome string `json:"outcome" yaml:"outcome"`
 	Reason  string `json:"reason" yaml:"reason"`

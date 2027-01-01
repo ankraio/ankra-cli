@@ -42,8 +42,9 @@ refused here, in its words, and nothing changes. The review shows:
   Changes          what each version in between says it changed
   Applications     every connected application; each keeps its address and
                    credentials
-  Backups          the backup policy the service keeps, and the newest
-                   complete restore point
+  Backups          the backup policy the service keeps, whether it is
+                   backed up after the upgrade, and the newest complete
+                   restore point
   Effects          what happens to the running service, in the platform's
                    words
 
@@ -218,8 +219,12 @@ func confirmServiceUpgrade(command *cobra.Command, upgrade client.ServiceUpgrade
 		action = "Roll back"
 	}
 	prompt := fmt.Sprintf("\n%s service %q from %s to %s as reviewed above?", action, plan.Name, plan.From.PackageVersion, plan.To.PackageVersion)
-	if plan.Disruption.Restart == client.ServiceUpgradeRestartSingleInstance {
+	switch plan.Disruption.Restart {
+	case client.ServiceUpgradeRestartRolling:
+	case client.ServiceUpgradeRestartSingleInstance:
 		prompt += " It is unavailable while it restarts."
+	default:
+		prompt += " Ankra cannot say whether it stays available meanwhile."
 	}
 	if promptError := confirmPrompt(command.InOrStdin(), errOut, prompt+" [y/N]: ", false); promptError != nil {
 		if errors.Is(promptError, errCancelled) {
@@ -265,11 +270,40 @@ func serviceUpgradeBackupPolicy(backups client.ServiceUpgradeBackups) string {
 	return fmt.Sprintf("into vault %s, schedule %s", serviceUpgradeKnown(backups.Vault), serviceUpgradeKnown(backups.Schedule))
 }
 
+// serviceUpgradeProtection is whether the service is backed up from the
+// upgrade on, and where; for an unprotected one, why it has no vault. Empty
+// when the review carries no outcome: the platform sends one only when the
+// upgrade gives the service backups it did not have, and any other upgrade
+// keeps the policy the Backups line shows.
+func serviceUpgradeProtection(protection *client.ServiceUpgradeProtection) string {
+	if protection == nil {
+		return ""
+	}
+	switch protection.Outcome {
+	case "protected":
+		return "backed up into vault " + serviceUpgradeKnown(protection.Vault)
+	case "off_playground":
+		return "NOT backed up: the service runs on a playground"
+	case "backups_not_enabled":
+		return "NOT backed up: backups are not enabled for the organisation"
+	case "unprotected":
+		switch protection.Reason {
+		case "no_vault":
+			return "NOT backed up: the organisation has no verified backup vault"
+		case "many_vaults":
+			return "NOT backed up: the organisation has more than one verified backup vault, and none is chosen for the service"
+		}
+		return strings.TrimSuffix("NOT backed up: "+protection.Reason, ": ")
+	}
+	return strings.TrimSpace(serviceUpgradeKnown(protection.Outcome) + " " + protection.Reason)
+}
+
 // serviceUpgradeRestorePoint is what the platform last saw of the service's
-// backups; empty when the review carries no observation.
+// backups. A review without an observation says so: no answer is not "no
+// restore point".
 func serviceUpgradeRestorePoint(observation *client.ServiceUpgradeBackupObservation) string {
 	if observation == nil {
-		return ""
+		return "unknown: the platform sent no observation of the service's backups"
 	}
 	restorePoint := observation.State
 	if observation.LastCompleteRestorePointAt != nil {
@@ -332,6 +366,7 @@ func printServiceUpgradePlan(out io.Writer, names *serviceNames, upgrade client.
 		}
 	}
 	serviceReconfigurationLine(out, "Backups", serviceUpgradeBackupPolicy(plan.Backups))
+	serviceReconfigurationLine(out, "After upgrade", serviceUpgradeProtection(plan.Protection))
 	serviceReconfigurationLine(out, "Restore points", serviceUpgradeRestorePoint(upgrade.BackupObservation))
 	if len(plan.Effects) > 0 {
 		_, _ = fmt.Fprintln(out, "  Effects:")
