@@ -40,6 +40,7 @@ type cliParityMock struct {
 	deletedResources []client.DeleteResourceRequest
 	volumePhase      string
 	standing         *client.BillingStanding
+	wallet           *client.Wallet
 	walletError      error
 }
 
@@ -143,7 +144,7 @@ func (m *cliParityMock) GetBillingStanding() (*client.BillingStanding, error) {
 }
 
 func (m *cliParityMock) GetWallet() (*client.Wallet, error) {
-	return nil, m.walletError
+	return m.wallet, m.walletError
 }
 
 // runParityCommand runs the command at args through rootCmd with input on
@@ -690,5 +691,237 @@ func TestOrgBillingWalletWithoutThePermissionExitsSeven(t *testing.T) {
 	_, runError := runParityCommand(t, mock, "", "org", "billing", "wallet")
 	if exitCodeFor(runError) != exitForbidden {
 		t.Fatalf("exit code = %d (%v), want %d", exitCodeFor(runError), runError, exitForbidden)
+	}
+}
+
+// The wallet states one balance, Credit left, which has already taken off the
+// Ankra Cloud usage not invoiced yet. That usage is a row of its own, a cost and
+// not a second balance, and a figure that is old or missing is named, never
+// shown as no usage. The platform's note is printed only when it says more than
+// the rows: when Ankra Cloud usage is missing from a wallet that still holds
+// credit. The figures are made up: EUR 76.08 in the wallet, EUR 14.03 of Ankra
+// Cloud usage not invoiced yet, EUR 62.05 left.
+func TestOrgBillingWalletStatesOneBalance(t *testing.T) {
+	spendable := int64(62_050_000)
+	mock := &cliParityMock{wallet: &client.Wallet{
+		Present: true, State: "funded", BalanceMicros: 76_080_000, BalanceDisplay: "€76.08",
+		NetPositionMicros: 76_080_000, NetPositionDisplay: "€76.08",
+		SpendableMicros: &spendable, SpendableDisplay: "€62.05", LowCreditStage: "none",
+		SpendableNote: "Credit left after €14.03 of Ankra Cloud usage that is drawn from the wallet when its Ankra Cloud " +
+			"invoice is finalised.",
+		CloudUsage:         &client.WalletCloudUsage{Status: "current", HeldMicros: 14_030_000, HeldDisplay: "€14.03"},
+		SpendPerDayDisplay: "€4.10",
+		Runway:             &client.WalletRunway{State: "lasting", Hours: 363, RunsOutAt: strPtrCmd("2027-01-16T07:12:45.123456789Z")},
+		Lots:               []client.WalletLot{{RemainingMicros: 76_080_000}},
+	}}
+	output, runError := runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "€62.05")
+	for _, want := range []string{"Ankra Cloud, not invoiced yet", "€14.03, taken off Credit left", "€4.10",
+		"2027-01-16 07:12 UTC", "funded"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("wallet output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "drawn from the wallet") || strings.Contains(output, "07:12:45") {
+		t.Errorf("a current Ankra Cloud figure: no note that only repeats the rows, and Runs out to the minute:\n%s", output)
+	}
+
+	mock.wallet.CloudUsage = &client.WalletCloudUsage{Status: "stale", HeldMicros: 14_030_000, HeldDisplay: "€14.03"}
+	mock.wallet.SpendableNote = "Credit left after €14.03 of Ankra Cloud usage measured at 2027-01-01 09:00 UTC; " +
+		"Ankra Cloud usage since then is not counted yet, so the credit left can be lower."
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "€62.05")
+	for _, want := range []string{"€14.03 (not current), taken off Credit left", "the credit left can be lower"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("an old Ankra Cloud figure: wallet output lacks %q:\n%s", want, output)
+		}
+	}
+
+	unreported := int64(76_080_000)
+	mock.wallet.SpendableMicros, mock.wallet.SpendableDisplay = &unreported, "€76.08"
+	mock.wallet.CloudUsage = &client.WalletCloudUsage{Status: "unknown", HeldDisplay: "€0.00"}
+	mock.wallet.SpendableNote = "Ankra Cloud has not reported its usage yet, so Ankra Cloud usage not drawn from the " +
+		"wallet is not counted and the credit left can be lower."
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "€76.08")
+	for _, want := range []string{"not reported yet, not counted", "Ankra Cloud has not reported its usage yet"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("a missing Ankra Cloud figure: wallet output lacks %q:\n%s", want, output)
+		}
+	}
+
+	// A wallet no credit holds anything of cannot go lower: Ankra Cloud draws
+	// only what a credit can pay.
+	empty := int64(0)
+	mock.wallet.SpendableMicros, mock.wallet.SpendableDisplay = &empty, "€0.00"
+	mock.wallet.NetPositionMicros, mock.wallet.NetPositionDisplay = 0, "€0.00"
+	mock.wallet.Lots = []client.WalletLot{{RemainingMicros: 0}}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "€0.00")
+	if strings.Contains(output, "can be lower") {
+		t.Errorf("an empty wallet cannot go lower:\n%s", output)
+	}
+
+	mock.wallet = &client.Wallet{Present: true, State: "grace", BalanceDisplay: "€0.00",
+		NetPositionMicros: -3_200_000, NetPositionDisplay: "€-3.20"}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "-€3.20")
+	if strings.Contains(output, "Ankra Cloud") || strings.Contains(output, "Expires") || !strings.Contains(output, "grace") {
+		t.Errorf("a platform from before the spendable balance states its net position as the credit left:\n%s", output)
+	}
+}
+
+// assertOneWalletBalance fails when the wallet table states more than one
+// balance: every euro amount in the table must be Credit left (exactly once,
+// showing credit), Spend per day, or the Ankra Cloud usage Credit left has
+// already taken off. Any other row with an amount, whatever it is called, is a
+// second balance.
+func assertOneWalletBalance(t *testing.T, output, credit string) {
+	t.Helper()
+	creditRows := 0
+	for _, line := range strings.Split(output, "\n") {
+		cells := strings.Split(line, "│")
+		if len(cells) < 4 {
+			continue
+		}
+		label, value := strings.TrimSpace(cells[1]), strings.TrimSpace(cells[2])
+		switch label {
+		case "Credit left":
+			creditRows++
+			if value != credit {
+				t.Errorf("Credit left shows %q, want %q:\n%s", value, credit, output)
+			}
+		case "Spend per day", "Ankra Cloud, not invoiced yet":
+		default:
+			if strings.Contains(value, "€") {
+				t.Errorf("the row %q states an amount, %q, beside Credit left: a second balance:\n%s", label, value, output)
+			}
+		}
+	}
+	if creditRows != 1 {
+		t.Errorf("the wallet table should state Credit left once, and states it %d times:\n%s", creditRows, output)
+	}
+}
+
+// When the credit left expires is said in days, never as an amount, as the
+// Plan and billing page says it: the run-out time says when the credit ends by
+// expiring, credit the spend does not reach is named without an amount, and
+// credit Ankra Cloud usage has already used is not credit that can expire. The
+// State row follows the low-credit stage: EUR 59 that expires in two days is
+// low though it is well over EUR 5.
+func TestOrgBillingWalletNamesWhenTheCreditExpires(t *testing.T) {
+	spendable := int64(59_000_000)
+	mock := &cliParityMock{wallet: &client.Wallet{
+		Present: true, State: "funded", NetPositionMicros: 59_000_000, NetPositionDisplay: "€59.00",
+		SpendableMicros: &spendable, SpendableDisplay: "€59.00", SpendPerDayDisplay: "€0.50", LowCreditStage: "first",
+		Runway: &client.WalletRunway{State: "lasting", Hours: 48, RunsOutAt: strPtrCmd("2027-01-03T12:00:00Z"), EndsBy: strPtrCmd("expiry"),
+			LapsesMicros: 58_000_000, LapsesDisplay: "€58.00"},
+		Lots: []client.WalletLot{{RemainingMicros: 59_000_000, ExpiresAt: strPtrCmd("2027-01-03T12:00:00Z")}},
+	}}
+	output, runError := runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	assertOneWalletBalance(t, output, "€59.00")
+	for _, want := range []string{"2027-01-03 12:00 UTC (when the last of it expires)",
+		"2027-01-03; some of it expires unspent at this spend", "low"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("wallet output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "€58.00") || strings.Contains(output, "funded") {
+		t.Errorf("no amount that expires, and the State row follows the low-credit stage:\n%s", output)
+	}
+
+	parts := int64(60_000_000)
+	mock.wallet = &client.Wallet{Present: true, State: "funded", NetPositionMicros: 60_000_000, NetPositionDisplay: "€60.00",
+		SpendableMicros: &parts, SpendableDisplay: "€60.00", LowCreditStage: "none",
+		Lots: []client.WalletLot{{RemainingMicros: 30_000_000}, {RemainingMicros: 20_000_000, ExpiresAt: strPtrCmd("2027-02-10T00:00:00Z")},
+			{RemainingMicros: 10_000_000, ExpiresAt: strPtrCmd("2027-01-05T00:00:00")}}}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil || !strings.Contains(output, "some of it in parts, 2027-01-05 to 2027-02-10, soonest spent first") {
+		t.Errorf("credit that expires in parts (%v):\n%s", runError, output)
+	}
+
+	held := int64(48_000_000)
+	mock.wallet.SpendableMicros, mock.wallet.SpendableDisplay = &held, "€48.00"
+	mock.wallet.CloudUsage = &client.WalletCloudUsage{Status: "current", HeldMicros: 12_000_000, HeldDisplay: "€12.00"}
+	mock.wallet.Lots = []client.WalletLot{{RemainingMicros: 10_000_000, ExpiresAt: strPtrCmd("2027-01-05T00:00:00Z")},
+		{RemainingMicros: 50_000_000}}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil || strings.Contains(output, "Expires") {
+		t.Errorf("credit Ankra Cloud usage has used up does not expire (%v):\n%s", runError, output)
+	}
+
+	frozen := int64(20_000_000)
+	mock.wallet = &client.Wallet{Present: true, State: "frozen", NetPositionMicros: 20_000_000, NetPositionDisplay: "€20.00",
+		SpendableMicros: &frozen, SpendableDisplay: "€20.00", LowCreditStage: "none", FrozenReason: strPtrCmd("payment_dispute"),
+		Lots: []client.WalletLot{{RemainingMicros: 5_000_000, ExpiresAt: strPtrCmd("2027-01-05T00:00:00Z")}, {RemainingMicros: 15_000_000}}}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil || !strings.Contains(output, "2027-01-05, part of it ") || strings.Contains(output, "spent first") {
+		t.Errorf("frozen credit is not spent, so no part of it is spent first (%v):\n%s", runError, output)
+	}
+}
+
+// The State row reads the wallet as the Plan and billing page does
+// (ankra-frontend organisationWallet.ts shownState).
+func TestWalletShownStateFollowsThePlanAndBillingPage(t *testing.T) {
+	zero, below := int64(0), int64(-2_000_000)
+	for _, check := range []struct {
+		name   string
+		wallet client.Wallet
+		want   string
+	}{
+		{"a stage worked out while Ankra Cloud's usage is missing keeps the warning",
+			client.Wallet{State: "low", LowCreditStage: "none", CloudUsage: &client.WalletCloudUsage{Status: "unknown"}}, "low"},
+		{"an old Ankra Cloud figure keeps the platform's state",
+			client.Wallet{State: "funded", LowCreditStage: "none", CloudUsage: &client.WalletCloudUsage{Status: "stale"}}, "funded"},
+		{"a low net that lasts for weeks", client.Wallet{State: "low", LowCreditStage: "none"}, "funded"},
+		{"runs out within a week", client.Wallet{State: "funded", LowCreditStage: "first"}, "low"},
+		{"Ankra Cloud usage holds all of a prepaid organisation's credit",
+			client.Wallet{State: "funded", LowCreditStage: "final", SpendableMicros: &zero}, "cloud_held"},
+		{"Ankra Cloud usage holds all of an invoiced organisation's credit",
+			client.Wallet{State: "funded", LowCreditStage: "none", SpendableMicros: &below}, "none_left"},
+		{"a platform from before the stage", client.Wallet{State: "low", SpendableMicros: &zero}, "low"},
+		{"grace", client.Wallet{State: "grace", LowCreditStage: "none"}, "grace"},
+		{"frozen", client.Wallet{State: "frozen", LowCreditStage: "final"}, "frozen"},
+		{"uncredited", client.Wallet{State: "uncredited", LowCreditStage: "none"}, "uncredited"},
+	} {
+		if got := check.wallet.ShownState(); got != check.want {
+			t.Errorf("%s: ShownState = %s, want %s", check.name, got, check.want)
+		}
+	}
+}
+
+// `billing standing` says what `billing wallet` says about the wallet: the
+// platform's funded and low rungs go by a EUR 5 floor, so they are re-read
+// from the wallet, and the platform's state stays when the wallet cannot be
+// read.
+func TestOrgBillingStandingReadsTheWalletStateAsTheWalletDoes(t *testing.T) {
+	mock := &cliParityMock{standing: &client.BillingStanding{State: "ok", WalletState: "funded"},
+		wallet: &client.Wallet{Present: true, State: "funded", LowCreditStage: "first"}}
+	output, runError := runParityCommand(t, mock, "", "org", "billing", "standing")
+	if runError != nil || !strings.Contains(output, "│ Wallet     │ low") {
+		t.Errorf("standing should read low with the wallet (%v):\n%s", runError, output)
+	}
+	mock.wallet, mock.walletError = nil, &client.PermissionDeniedError{Permission: "billing.read"}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "standing")
+	if runError != nil || !strings.Contains(output, "funded") {
+		t.Errorf("standing keeps the platform's state without the wallet (%v):\n%s", runError, output)
 	}
 }

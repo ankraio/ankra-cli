@@ -517,7 +517,7 @@ func hostedLogsPauseRemedy(reason *string) string {
 	case client.HostedLogsPausedMonthlyLimitReached:
 		return "To keep sending this month, someone with billing.manage can raise the limit: 'ankra org hosted-logs set --limit <euros>'."
 	case client.HostedLogsPausedNoCredit:
-		return "Sending resumes once the prepaid credit is topped up on the Plan and billing page; 'ankra org billing wallet' shows the balance."
+		return "Sending resumes once the prepaid credit is topped up on the Plan and billing page; 'ankra org billing wallet' shows the credit left."
 	default:
 		return "Sending resumes when the month ends; 'ankra org hosted-logs show' says more."
 	}
