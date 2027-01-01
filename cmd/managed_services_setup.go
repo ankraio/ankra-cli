@@ -484,11 +484,13 @@ refused, and the refusal names that oldest version. So is a cluster whose Ankra
 agent is older than 2.1.1347 or has not reported its version: upgrade it with
 'ankra cluster agent upgrade'. A service that already runs is not changed.
 
---from creates a PostgreSQL service from the backups of another PostgreSQL
-service of the organisation, named by its name or id. The new service starts
-with the other's data as of --at (a time in RFC 3339, for example
-2026-11-18T09:30:00Z), or as of the newest point its backups reach when --at
-is left out. The moment must be inside the window Ankra can confirm from the
+--from creates a PostgreSQL or OneUptime service from the backups of another
+service of the same package in the organisation, named by its name or id. The
+new service starts with the other's data as of --at (a time in RFC 3339, for
+example 2026-11-18T09:30:00Z), or as of the newest point its backups reach
+when --at is left out. Only OneUptime's database is backed up, so a OneUptime
+service starts without the other's logs, metrics and traces, and while both
+run, both check the same monitors and both send notifications. The moment must be inside the window Ankra can confirm from the
 other service's backups: the platform refuses any other moment, and a window
 it could not read. The other service is not changed and may be retired or on
 a cluster that no longer exists, as long as its backups are still kept. A
@@ -517,6 +519,7 @@ Follow it with 'ankra services get <name>'.`,
   ankra services setup orders-db --package postgresql --consumer <id> --review-only
   ankra services setup orders-db --package postgresql --consumer <id> --yes -o json
   ankra services setup orders-db-copy --package postgresql --cluster prod --from orders-db --at 2026-11-18T09:30:00Z
+  ankra services setup uptime-restored --package oneuptime --cluster prod --from uptime
   ankra services setup orders-db --package postgresql --consumer <id> --backup-vault production-backups`,
 		Args: cobra.ExactArgs(1),
 		RunE: runServicesSetup,
@@ -529,7 +532,7 @@ Follow it with 'ankra services get <name>'.`,
 	setupCommand.Flags().String("data-boundary", "", "Data boundary (default: the cluster's placement policy)")
 	setupCommand.Flags().StringArray("param", nil, "Package parameter as name=value (repeatable)")
 	setupCommand.Flags().StringArray("secret-reference", nil, "Secret input as name=<credential grant id> (repeatable); values are never accepted")
-	setupCommand.Flags().String("from", "", "Create the service from the backups of this PostgreSQL service (name or id)")
+	setupCommand.Flags().String("from", "", "Create the service from the backups of this PostgreSQL or OneUptime service (name or id)")
 	setupCommand.Flags().String("at", "", "With --from: the moment to restore to, in RFC 3339 (default: the newest point the other service's backups reach)")
 	setupCommand.Flags().String("backup-vault", "", "Backup vault the service is backed up into (name; 'ankra backup vaults list'); needed when the organisation has more than one verified vault")
 	setupCommand.Flags().Bool("review-only", false, "Prepare and show the review, but do not confirm it")

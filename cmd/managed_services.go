@@ -63,10 +63,10 @@ application off a service that keeps running for the others, and deletes
 nothing. 'ankra services connect' adds one more application to a service
 that already runs.
 
-A PostgreSQL service can be created from the backups of another one: 'ankra
-services setup <name> --from <service>' starts the new service with the
-other's data, as of --at or as of the newest point its backups reach, and
-leaves the other unchanged.
+A PostgreSQL or OneUptime service can be created from the backups of another
+one: 'ankra services setup <name> --from <service>' starts the new service
+with the other's data, as of --at or as of the newest point its backups reach,
+and leaves the other unchanged.
 
 An application namespace on the service's own cluster receives the connection
 once the service is running: a <service>-connection Secret in its namespace,
