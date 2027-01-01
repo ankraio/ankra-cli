@@ -187,7 +187,10 @@ type fakeServicesPlatform struct {
 	// platform from before a plan said it does. confirmBackupsMoved makes a
 	// confirm answer the platform's 422 for a review whose answer moved
 	// since it was prepared.
-	planBackups         map[string]any
+	planBackups map[string]any
+	// planPublicHostnames is what the prepared plan and the stored review say
+	// the setup publishes on the internet; nil when it publishes nothing.
+	planPublicHostnames map[string]any
 	confirmBackupsMoved bool
 	// connectConflict makes connecting an application answer the platform's
 	// 409 for a service that changed since it was read.
@@ -529,6 +532,9 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		if vault := platform.planBackupVault(prepared); vault != nil {
 			review["plan"].(map[string]any)["backup_vault"] = vault
 		}
+		if platform.planPublicHostnames != nil {
+			review["plan"].(map[string]any)["public_hostnames"] = platform.planPublicHostnames
+		}
 		if platform.planBackups != nil {
 			review["plan"].(map[string]any)["backups"] = platform.planBackups
 		}
@@ -551,6 +557,9 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		}
 		if platform.planBackups != nil {
 			summary["backups"] = platform.planBackups
+		}
+		if platform.planPublicHostnames != nil {
+			summary["public_hostnames"] = platform.planPublicHostnames
 		}
 		fakeServiceJSON(t, writer, http.StatusOK, summary)
 	case request.Method == http.MethodPost && path == admission+"/reviews/"+fakeServiceReviewID+"/confirm":
@@ -1332,6 +1341,23 @@ func TestServiceUsedByNamesTheNamespaceWithoutAnEnvironment(t *testing.T) {
 	}
 	if got := serviceUsedBy(client.ServiceInstance{}, fakeServiceApplication); got != "-" {
 		t.Errorf("no consumer of the application reads -, got %q", got)
+	}
+}
+
+// A service whose shared user is off names its Secret without keys: get says
+// there is no shared login instead of printing the command that would show one
+// the server refuses.
+func TestServicesGetSaysWhenAServiceHasNoSharedLogin(t *testing.T) {
+	var out bytes.Buffer
+	printServiceInstance(&out, &serviceNames{clustersLoaded: true, packagesLoaded: true, applicationsLoaded: true}, client.ServiceInstance{Name: "events", Connection: &client.ServiceConnection{Namespace: "events",
+		Endpoints: []client.ServiceEndpoint{{Name: "client", Address: "nats://nats.events.svc.cluster.local:4222"}},
+		Secret:    client.ServiceSecretReference{Name: "nats-credentials", Keys: []string{}}}})
+	if !strings.Contains(out.String(), "Secret:    none to read: the service has no shared login") ||
+		!strings.Contains(out.String(), "nats://nats.events.svc.cluster.local:4222") {
+		t.Errorf("the output does not say the service has no shared login:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "--reveal") || strings.Contains(out.String(), "nats-credentials") {
+		t.Errorf("the output still points at the shared login:\n%s", out.String())
 	}
 }
 

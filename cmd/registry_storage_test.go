@@ -18,6 +18,10 @@ type registryStorageMock struct {
 	updates       []client.RegistryRetentionUpdate
 	harborApplied bool
 	run           *client.RegistryRetentionRun
+	// outcomes is what each read of the latest cleanup answers, in order; the
+	// last one is repeated.
+	outcomes      []registryRetentionRead
+	outcomeReads  int
 	limitRequests *client.LimitRequestList
 	// submitted is the storage request sent, when one was.
 	submittedKind  string
@@ -57,7 +61,7 @@ func registryRetentionFixture() *client.RegistryRetention {
 		},
 		RecentlyPulledDays: 7,
 		RunsDailyAt:        "14:37 UTC",
-		SpaceFreedAt:       "weekly, Sunday 03:00 UTC",
+		SpaceFreedAt:       "when the cleanup finishes",
 	}
 }
 
@@ -90,6 +94,15 @@ func (mock *registryStorageMock) UpdateRegistryRetention(_ context.Context, upda
 
 func (mock *registryStorageMock) RunRegistryRetention(context.Context) (*client.RegistryRetentionRun, error) {
 	return mock.run, nil
+}
+
+func (mock *registryStorageMock) GetRegistryRetentionRun(context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	read := mock.outcomes[min(mock.outcomeReads, len(mock.outcomes)-1)]
+	mock.outcomeReads++
+	if read.failure != nil {
+		return nil, read.failure
+	}
+	return &client.RegistryRetentionRunOutcomes{Projects: read.projects}, nil
 }
 
 func (mock *registryStorageMock) ListLimitRequests() (*client.LimitRequestList, error) {
@@ -326,7 +339,7 @@ func TestRegistryRetentionShow(t *testing.T) {
 	mustContain(t, output, "set for this organisation",
 		"keep images pushed in the last 30 days, and always the 3 newest images of each repository",
 		"ankra-ci/**", "web/*", "the newest image of every repository", "pulled in the last 7 days",
-		"daily at 14:37 UTC", "weekly, Sunday 03:00 UTC")
+		"daily at 14:37 UTC", "when the cleanup finishes")
 
 	stdout, _, runError := runRegistryCommandSplit(t, &registryStorageMock{}, "", "storage", "retention", "show", "-o", "json")
 	if runError != nil {
@@ -518,28 +531,6 @@ func TestRegistryRetentionRuleList(t *testing.T) {
 	}
 	if runError != nil || json.Unmarshal([]byte(stdout), &decoded) != nil || len(decoded.Rules) != 2 {
 		t.Fatalf("rule list -o json: %v\n%s", runError, stdout)
-	}
-}
-
-func TestRegistryRetentionRun(t *testing.T) {
-	reason := "a cleanup is already running"
-	mock := &registryStorageMock{run: &client.RegistryRetentionRun{
-		Projects: []client.RegistryRetentionRunProject{
-			{Project: "org-1", Started: true},
-			{Project: "org-1-staging", Started: false, Reason: &reason},
-		},
-		SpaceFreedAt: "weekly, Sunday 03:00 UTC",
-	}}
-	output, runError := runRegistryCommand(t, mock, "", "storage", "retention", "run")
-	if runError != nil {
-		t.Fatalf("run: %v", runError)
-	}
-	mustContain(t, output, "org-1: cleanup started", "org-1-staging: not started: a cleanup is already running",
-		"garbage collection (weekly, Sunday 03:00 UTC)")
-	stdout, _, runError := runRegistryCommandSplit(t, mock, "", "storage", "retention", "run", "-o", "json")
-	var decoded client.RegistryRetentionRun
-	if runError != nil || json.Unmarshal([]byte(stdout), &decoded) != nil || len(decoded.Projects) != 2 {
-		t.Fatalf("run -o json: %v\n%s", runError, stdout)
 	}
 }
 

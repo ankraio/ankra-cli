@@ -62,6 +62,17 @@ with the 95th percentile of how long its runs waited to start and ran ("not
 known" when no run in the window started) and what to look at first when its
 runs show a pattern.
 
+One pipeline's view also names the stage that decides how long its
+successful runs take, when one does: the stage on the critical path of at
+least half the runs it ran in, read over the newest 200 successful runs of
+the last 7 days whatever --window says, and at least 20 of them, with how
+much sooner those runs would end without it, what holds it back (waiting to
+start, its CPU limit, its memory limit, or its own work) and, where you can
+make one, the change to make in .ankra/pipeline.yaml. A wait on Ankra's side
+is said to be Ankra's, with no change asked of you, and a stage you cannot
+change there, such as a build on Ankra's builders, is named with no change.
+Nothing is printed when no single stage stands out or there are too few runs.
+
 -o json and -o yaml print the platform's answer as it sent it, with a bucket
 per 30 minutes, 3 hours or 12 hours.`,
 		Example: `  # Every repository over the last 24 hours
@@ -150,6 +161,25 @@ func printPipelineOutcomes(out io.Writer, history client.PipelineOutcomeHistory,
 			_, _ = fmt.Fprintf(out, "Hint: %s\n", hint)
 		}
 	}
+	if holdup := pipelineOutcomeHoldupLine(history.Holdup); holdup != "" {
+		_, _ = fmt.Fprintf(out, "Holdup: %s\n", holdup)
+	}
+}
+
+// pipelineOutcomeHoldupLine is the platform's finding and advice about the
+// stage that decides how long the runs take, and empty when the platform
+// named no stage: too few runs, no clear stage, a read that failed, or a
+// platform that predates the field. Each of those says nothing about the
+// runs, so none of them is printed as if it did.
+func pipelineOutcomeHoldupLine(holdup *client.PipelineOutcomeHoldup) string {
+	if holdup == nil || holdup.Standing != client.PipelineHoldupFound || holdup.Finding == nil {
+		return ""
+	}
+	line := strings.TrimSpace(*holdup.Finding)
+	if holdup.Advice != nil && strings.TrimSpace(*holdup.Advice) != "" {
+		line += " " + strings.TrimSpace(*holdup.Advice)
+	}
+	return line
 }
 
 // pipelineOutcomeSummary is "12 runs finished in the last 7 days: 9

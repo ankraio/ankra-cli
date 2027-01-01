@@ -83,9 +83,7 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 		newApplicationListCommand(),
 		newApplicationGetCommand(),
 		newApplicationJobsCommand(),
-		newApplicationSubresourceCommand("retry", "Re-trigger a failed application's setup", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
-			return apiClient.RetryApplication(command.Context(), applicationID)
-		}),
+		newApplicationRetryCommand(),
 		newApplicationSubresourceCommand("reconcile", "Request an application refresh", func(command *cobra.Command, applicationID string) (json.RawMessage, error) {
 			return apiClient.ReconcileApplication(command.Context(), applicationID)
 		}),
@@ -130,6 +128,7 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationDemoCommand())
 	applicationCommand.AddCommand(newApplicationRegistryCommand())
 	applicationCommand.AddCommand(newApplicationCredentialCommand())
+	applicationCommand.AddCommand(newApplicationRepositoryCommand())
 	applicationCommand.AddCommand(newApplicationTrackedBranchCommand())
 	applicationCommand.AddCommand(newApplicationAIConfigCommand())
 	applicationCommand.AddCommand(newApplicationOverviewLayoutCommand())
@@ -156,6 +155,60 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationBackupCommand())
 	applicationCommand.AddCommand(newApplicationPipelineCommand())
 	registerApplicationAutonomyCommands(applicationCommand)
+}
+
+// newApplicationRetryCommand runs an application's setup again, and is where
+// its owner says who runs the database: the platform records the answer and
+// makes the setup again with it.
+func newApplicationRetryCommand() *cobra.Command {
+	retryCommand := &cobra.Command{
+		Use:   "retry <application-id>",
+		Short: "Run an application's setup again, or say who runs its database",
+		Long: `Run an application's setup again.
+
+With --database, the setup is made again for a database you already have, or
+for one Ankra creates:
+
+  own    The application uses a database you already have, and the setup
+         creates none. Save its connection as a secret of the application, for
+         example DATABASE_URL. Ankra does not test it or back it up.
+  ankra  The setup creates a database beside the application when your code
+         uses PostgreSQL. Your data is not moved into it.
+
+"own" never deletes a database. When the next deploy would delete one that
+runs, Ankra refuses "own" and names the clusters. A database file that is
+already on your default branch stays there, and a deploy keeps running that
+database. Copy the data you need before you delete the file: the next deploy
+then deletes the database.`,
+		Example: `  ankra application retry <application-id>
+  ankra application retry <application-id> --database own`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
+				return formatError
+			}
+			var retryRequest client.RetryApplicationRequest
+			if command.Flags().Changed("database") {
+				database, _ := command.Flags().GetString("database")
+				if database != "own" && database != "ankra" {
+					return withExitCode(exitUsage, fmt.Errorf("--database is %q: use own for a database you already have, or ankra for one Ankra creates", database))
+				}
+				retryRequest.DatabasePreference = database
+			}
+			applicationID, resolveError := resolveApplicationArgument(command, arguments)
+			if resolveError != nil {
+				return resolveError
+			}
+			payload, retryError := apiClient.RetryApplication(command.Context(), applicationID, retryRequest)
+			if retryError != nil {
+				return retryError
+			}
+			return renderApplicationPayload(command, payload)
+		},
+	}
+	retryCommand.Flags().String("database", "", "Who runs the application's database: own (one you already have) or ankra (Ankra creates it)")
+	registerStructuredOutputFlags(retryCommand)
+	return retryCommand
 }
 
 func newApplicationDeleteCommand() *cobra.Command {

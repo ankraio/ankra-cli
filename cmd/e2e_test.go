@@ -716,7 +716,7 @@ func (m baseMock) GetApplicationJobs(requestContext context.Context, application
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+func (m baseMock) RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -1858,6 +1858,10 @@ func (m baseMock) ListClusterManifests(clusterID string) ([]client.ClusterManife
 }
 
 func (m baseMock) ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -4721,6 +4725,10 @@ func (m baseMock) CreateAlertIngestCredential(client.CreateAlertIngestCredential
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) RotateAlertIngestCredential(string, *int) (*client.RotatedAlertIngestCredential, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeleteAlertIngestCredential(string) (*client.DeleteAlertIngestCredentialResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -5698,6 +5706,7 @@ func (m *clusterStacksListMock) ListClusterStacks(clusterID string) ([]client.Cl
 }
 
 func TestClusterStacksListCommand(t *testing.T) {
+	t.Setenv("COLUMNS", "120") // Keep the full name and description on one line each.
 	writeSelectedClusterJSON(t)
 	mock := &clusterStacksListMock{
 		stacks: []client.ClusterStackListItem{
@@ -6718,6 +6727,10 @@ func (m baseMock) RunRegistryRetention(requestContext context.Context) (*client.
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error) {
 	return nil, errors.New("not implemented")
 }
@@ -6739,6 +6752,10 @@ func (m baseMock) GetApplicationRepositoryCredential(requestContext context.Cont
 }
 
 func (m baseMock) SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 

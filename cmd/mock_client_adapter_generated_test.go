@@ -5261,6 +5261,14 @@ func (m mockClientAdapter) GetRegistryRetention(a0 context.Context) (*client.Reg
 	}
 	return baseMock{}.GetRegistryRetention(a0)
 }
+func (m mockClientAdapter) GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	if target, ok := m.target.(interface {
+		GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+	}); ok {
+		return target.GetRegistryRetentionRun(a0)
+	}
+	return baseMock{}.GetRegistryRetentionRun(a0)
+}
 func (m mockClientAdapter) GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error) {
 	if target, ok := m.target.(interface {
 		GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error)
@@ -5652,6 +5660,14 @@ func (m mockClientAdapter) GetStackHistory(a0 string, a1 string) (*client.GetSta
 		return target.GetStackHistory(a0, a1)
 	}
 	return baseMock{}.GetStackHistory(a0, a1)
+}
+func (m mockClientAdapter) GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error) {
+	if target, ok := m.target.(interface {
+		GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error)
+	}); ok {
+		return target.GetStackManifestView(a0, a1, a2)
+	}
+	return baseMock{}.GetStackManifestView(a0, a1, a2)
 }
 func (m mockClientAdapter) GetStackProfile(a0 string) (*client.StackProfileDetail, error) {
 	if target, ok := m.target.(interface {
@@ -8541,6 +8557,14 @@ func (m mockClientAdapter) MergeApplicationSetupPullRequest(a0 context.Context, 
 	}
 	return baseMock{}.MergeApplicationSetupPullRequest(a0, a1)
 }
+func (m mockClientAdapter) MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
+	if target, ok := m.target.(interface {
+		MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+	}); ok {
+		return target.MoveApplicationRepository(a0, a1, a2)
+	}
+	return baseMock{}.MoveApplicationRepository(a0, a1, a2)
+}
 func (m mockClientAdapter) MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error) {
 	if target, ok := m.target.(interface {
 		MoveCluster(a0 context.Context, a1 string, a2 string) (*client.MoveClusterResult, error)
@@ -9741,13 +9765,13 @@ func (m mockClientAdapter) RetireAIPlaybook(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.RetireAIPlaybook(a0, a1, a2)
 }
-func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error) {
+func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
-		RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error)
+		RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
 	}); ok {
-		return target.RetryApplication(a0, a1)
+		return target.RetryApplication(a0, a1, a2)
 	}
-	return baseMock{}.RetryApplication(a0, a1)
+	return baseMock{}.RetryApplication(a0, a1, a2)
 }
 func (m mockClientAdapter) RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error) {
 	if target, ok := m.target.(interface {
@@ -9956,6 +9980,14 @@ func (m mockClientAdapter) RotateAPIToken(a0 string, a1 *int) (*client.RotateTok
 		return target.RotateAPIToken(a0, a1)
 	}
 	return baseMock{}.RotateAPIToken(a0, a1)
+}
+func (m mockClientAdapter) RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error) {
+	if target, ok := m.target.(interface {
+		RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+	}); ok {
+		return target.RotateAlertIngestCredential(a0, a1)
+	}
+	return baseMock{}.RotateAlertIngestCredential(a0, a1)
 }
 func (m mockClientAdapter) RotateApplicationDemoProtection(a0 context.Context, a1 string) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
@@ -12995,6 +13027,9 @@ var _ interface {
 	RebindAlertIngestCredential(a0 string, a1 client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 } = (*alertIngestCredentialsMock)(nil)
 var _ interface {
+	RotateAlertIngestCredential(a0 string, a1 *int) (*client.RotatedAlertIngestCredential, error)
+} = (*alertIngestCredentialsMock)(nil)
+var _ interface {
 	CreateAlertmanagerSilence(a0 string, a1 client.CreateAlertmanagerSilenceRequest) (*client.AlertmanagerSilenceCreated, error)
 } = (*alertmanagerSilencesMock)(nil)
 var _ interface {
@@ -13256,6 +13291,9 @@ var _ interface {
 	RemoveApplicationDeployment(a0 context.Context, a1 string, a2 client.RemoveApplicationDeploymentRequest) (*client.RemoveApplicationDeploymentResult, error)
 } = (*applicationRemoveMock)(nil)
 var _ interface {
+	MoveApplicationRepository(a0 context.Context, a1 string, a2 client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+} = (*applicationRepositoryMock)(nil)
+var _ interface {
 	DeleteApplication(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
 var _ interface {
@@ -13279,6 +13317,9 @@ var _ interface {
 var _ interface {
 	UpdateApplicationFiles(a0 context.Context, a1 string, a2 client.UpdateApplicationFilesRequest) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
+var _ interface {
+	RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
+} = (*applicationRetryMock)(nil)
 var _ interface {
 	GetApplicationRollbackTargets(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
 } = (*applicationRollbackMock)(nil)
@@ -14871,6 +14912,9 @@ var _ interface {
 	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
 } = (*managedTierMock)(nil)
 var _ interface {
+	GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
+} = (*manifestDraftLookup)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -15913,6 +15957,9 @@ var _ interface {
 	GetRegistryRetention(a0 context.Context) (*client.RegistryRetention, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
+	GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+} = (*registryStorageMock)(nil)
+var _ interface {
 	GetRegistryStorage(a0 context.Context) (*client.RegistryStorage, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
@@ -16324,6 +16371,9 @@ var _ interface {
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfile(a0 string) (*client.StackProfileDetail, error)
+} = (*stackProfileManageMock)(nil)
+var _ interface {
+	GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfileLogo(a0 context.Context, a1 string) (*client.StackProfileLogo, error)

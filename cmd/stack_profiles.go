@@ -526,8 +526,11 @@ which parameters a profile expects.`,
 	},
 }
 
+// instantiateProfileTimeout bounds one instantiation or one preview of it.
+const instantiateProfileTimeout = 180 * time.Second
+
 func instantiateProfileOnCluster(clusterID string, request client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), instantiateProfileTimeout)
 	defer cancel()
 	result, err := apiClient.InstantiateStackProfile(ctx, clusterID, request)
 	if err != nil {

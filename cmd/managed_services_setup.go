@@ -65,6 +65,9 @@ type serviceReviewPlanView struct {
 	// that says nothing carries none, and so does every plan of a platform
 	// from before a plan said it.
 	Backups *client.ServiceReviewBackups `json:"backups"`
+	// PublicHostnames is what the setup publishes on the internet. A plan
+	// that publishes nothing carries none.
+	PublicHostnames *client.ServiceReviewPublicHostnames `json:"public_hostnames"`
 }
 
 func parseServiceReviewPlan(plan map[string]any) (serviceReviewPlanView, error) {
@@ -125,6 +128,7 @@ func printServiceReviewPlan(out io.Writer, names *serviceNames, packageLabel str
 			_, _ = fmt.Fprintf(out, "  Secret inputs:  %s (credential references; no values)\n",
 				strings.Join(serviceSortedKeys(plan.SecretReferences), ", "))
 		}
+		printServiceReviewPublicHostnames(out, plan.PublicHostnames)
 		printServiceReviewSource(out, plan.Source)
 		printServiceReviewBackups(out, plan.Backups, plan.BackupVault)
 		if len(plan.Consumers) == 0 {
@@ -186,6 +190,7 @@ func printServiceReviewSummary(out io.Writer, names *serviceNames, review client
 	} else {
 		_, _ = fmt.Fprintf(out, "  Secret inputs:  %s\n", strings.Join(review.SecretInputs, ", "))
 	}
+	printServiceReviewPublicHostnames(out, review.PublicHostnames)
 	printServiceReviewSource(out, review.Source)
 	printServiceReviewBackups(out, review.Backups, review.BackupVault)
 	if len(review.Destinations) == 0 {
@@ -290,6 +295,22 @@ func printServiceReviewSource(out io.Writer, source *client.ServiceReviewSource)
 	_, _ = fmt.Fprintf(out, "  Created from:   service %s (%s), as of %s\n", source.InstanceName, source.InstanceID, asOf)
 	if source.Statement != "" {
 		_, _ = fmt.Fprintf(out, "                  %s\n", source.Statement)
+	}
+}
+
+// printServiceReviewPublicHostnames says where a reviewed setup opens the
+// service on the internet, one address per row, then the sentence the platform
+// asks the person to approve. It prints nothing for a plan that publishes
+// nothing.
+func printServiceReviewPublicHostnames(out io.Writer, published *client.ServiceReviewPublicHostnames) {
+	if published == nil {
+		return
+	}
+	for _, hostname := range published.Hostnames {
+		_, _ = fmt.Fprintf(out, "  On internet:    https://%s\n", hostname)
+	}
+	if published.Statement != "" {
+		_, _ = fmt.Fprintf(out, "                  %s\n", published.Statement)
 	}
 }
 
@@ -483,6 +504,10 @@ it, because the platform does not choose between them. A service created with
 --from is always backed up into the vault that holds the other service's
 backups, so there --backup-vault is accepted only when it names that vault.
 The review names the vault before anything is set up.
+
+A service with a web application of its own, such as OneUptime, is published on
+the internet under the cluster's public domain. The review names the address
+before anything is set up.
 
 Confirming starts the deployment; it is not proof that the service is ready.
 Follow it with 'ankra services get <name>'.`,
