@@ -35,7 +35,9 @@ The answer comes from Ankra's copy of the cluster, judged with the upstream
 autoscaler's rules and the flags its Deployment runs with, so it needs no
 access to the cluster and no autoscaler log. Each node is:
 
-  kept           a rule keeps it; every rule is listed
+  kept           a rule keeps it. Each pod that keeps it is listed with the
+                 first rule it meets, so clearing one can show another. Up to
+                 25 reasons are listed, and the rest are counted
   none found     no rule Ankra can check keeps it. The autoscaler still waits
                  for the node to stay unneeded for --scale-down-unneeded-time
                  and checks its pods fit on other nodes, neither of which
