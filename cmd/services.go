@@ -1536,7 +1536,7 @@ type APIClient interface {
 	CreateWorkspaceBundle(ctx context.Context, workspaceID string, sha256Hex string, sizeBytes int64) (*client.WorkspaceBundleUpload, error)
 	StartWorkspaceRun(ctx context.Context, workspaceID string, request client.WorkspaceRunRequest) (*client.WorkspaceRunStarted, error)
 	GetWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
-	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error
+	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
 	CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error)
 	StreamWorkspaceRun(ctx context.Context, workspaceID string, runID string, offsets client.WorkspaceRunOffsets) (<-chan client.WorkspaceRunEvent, error)
 	UploadPresigned(ctx context.Context, uploadURL string, body io.Reader, size int64) error

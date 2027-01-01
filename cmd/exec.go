@@ -41,7 +41,13 @@ const (
 	// execExitNeedsFull is a run that never started because the workspace
 	// lacks history the thin bundle builds on: resend it whole, once.
 	execExitNeedsFull = 197
-	// execExitInterrupted is Ctrl-C.
+	// execExitSyncFailed and execExitSetupFailed are runs that never started
+	// because the workspace could not bring their files over, or its profile's
+	// setup failed.
+	execExitSyncFailed  = 75
+	execExitSetupFailed = 78
+	// execExitInterrupted is Ctrl-C, and a run that was cancelled before it
+	// started.
 	execExitInterrupted = 130
 	// execLargeBundleBytes is the size above which the first sync is announced.
 	execLargeBundleBytes = 50_000_000
@@ -50,13 +56,19 @@ const (
 	// execDefaultRetries is how many times a run that could not be started
 	// is retried (ANKRA_EXEC_RETRIES): the API restarts in about that.
 	execDefaultRetries = 3
-	// execStreamFailureBudget is how many consecutive stream connections may
-	// fail without delivering anything before the run's state is read
-	// instead.
-	execStreamFailureBudget = 6
-	// execReconnectBudget bounds consecutive server-asked reconnects that
-	// deliver nothing.
-	execReconnectBudget = 30
+	// execOutageBudget is how long a run that exists is asked about while the
+	// platform cannot answer: its output, its state, what it left behind. It
+	// outlasts a failover or an upgrade of a minute or two: the command runs
+	// on meanwhile, and giving up loses its result.
+	execOutageBudget = 5 * time.Minute
+	// execStreamAnsweredAfter is how long a stream connection that delivered
+	// nothing must have lasted to count as an answer: the command was silent,
+	// not the platform, which sends a keepalive every 15 seconds.
+	execStreamAnsweredAfter = 20 * time.Second
+	// execOutageLongestDelay is the longest pause between two of those asks.
+	execOutageLongestDelay = 8 * time.Second
+	// execOutageNoticeInterval is how often a lasting outage is said again.
+	execOutageNoticeInterval = time.Minute
 	// execDefaultWaitTimeout bounds the wait for a provisioning workspace
 	// (ANKRA_EXEC_WAIT_TIMEOUT).
 	execDefaultWaitTimeout = 15 * time.Minute
@@ -92,6 +104,12 @@ var execSleep = func(ctx context.Context, delay time.Duration) bool {
 
 // execNow is the clock; tests replace it.
 var execNow = time.Now
+
+// execStream opens a run's output stream; tests replace it.
+var execStream = func(ctx context.Context, workspaceID string, runID string,
+	offsets client.WorkspaceRunOffsets) (<-chan client.WorkspaceRunEvent, error) {
+	return apiClient.StreamWorkspaceRun(ctx, workspaceID, runID, offsets)
+}
 
 var execCmd = &cobra.Command{
 	Use:   "exec [flags] [--] <command> [args...]",
@@ -294,6 +312,40 @@ func isTransientWorkspaceError(err error) bool {
 	// Anything else never reached a platform answer: a connection refused,
 	// reset or timed out.
 	return true
+}
+
+// isPassingReadError reports whether an ask about a run that changes nothing,
+// or nothing more when repeated (a cancel), is worth repeating. On top of what
+// any call retries that is every 5xx: a 500 says nothing about the run. A start
+// that got a 500 may have been carried out, so isTransientWorkspaceError leaves
+// it out.
+func isPassingReadError(readError error) bool {
+	var workspaceError *client.WorkspaceAPIError
+	if errors.As(readError, &workspaceError) && workspaceError.StatusCode >= http.StatusInternalServerError {
+		return true
+	}
+	return isTransientWorkspaceError(readError)
+}
+
+// isPassingExportError reports whether packing what a run left behind is worth
+// asking for again: nothing was packed, and the platform may answer in a
+// moment. The workspace's own refusal to pack stays what it is, and a pack that
+// was not answered in time may still be running, so neither starts a second
+// one.
+func isPassingExportError(exportError error) bool {
+	var workspaceError *client.WorkspaceAPIError
+	if !errors.As(exportError, &workspaceError) {
+		return false
+	}
+	switch workspaceError.StatusCode {
+	case http.StatusInternalServerError:
+		return true
+	case http.StatusBadGateway:
+		return !workspaceError.IsPlatformAnswer
+	case http.StatusServiceUnavailable:
+		return workspaceError.Code != "AGENT_TIMEOUT"
+	}
+	return false
 }
 
 // execRetries is ANKRA_EXEC_RETRIES, default execDefaultRetries.
@@ -601,35 +653,125 @@ func (runner *execRunner) failedBeforeStart(ctx context.Context, what string, er
 	return attempt
 }
 
+// execOutage is the time since the platform last answered about a run: how
+// often it was asked in vain, how long that has gone on (the pauses and what
+// each ask took), and when the next notice is due.
+type execOutage struct {
+	failures   int
+	waited     time.Duration
+	nextNotice time.Duration
+}
+
+// next counts one more failure and answers the pause before the next ask,
+// or false when that pause would outlast execOutageBudget.
+func (outage *execOutage) next() (time.Duration, bool) {
+	delay := min(500*time.Millisecond<<min(outage.failures, 10), execOutageLongestDelay)
+	if outage.waited+delay > execOutageBudget {
+		return 0, false
+	}
+	outage.failures++
+	outage.waited += delay
+	return delay, true
+}
+
+// minutesLeft is what is left of execOutageBudget, in started minutes.
+func (outage *execOutage) minutesLeft() int {
+	return int((execOutageBudget - outage.waited + time.Minute - 1) / time.Minute)
+}
+
+// isNoticeDue reports whether this failure is worth a line: the first one
+// when isFirstWorthALine, and then one per execOutageNoticeInterval.
+func (outage *execOutage) isNoticeDue(isFirstWorthALine bool) bool {
+	if outage.nextNotice == 0 {
+		outage.nextNotice = execOutageNoticeInterval
+		return isFirstWorthALine
+	}
+	if outage.waited < outage.nextNotice {
+		return false
+	}
+	outage.nextNotice = outage.waited + execOutageNoticeInterval
+	return true
+}
+
+// askThrough repeats an ask that is safe to repeat while isPassing says its
+// failure passes, within what is left of execOutageBudget, and answers the last
+// error. what names the ask in the line it prints once a minute.
+func (runner *execRunner) askThrough(ctx context.Context, outage *execOutage, what string,
+	isPassing func(error) bool, attempt func() error) error {
+	for {
+		askedAt := execNow()
+		attemptError := attempt()
+		if attemptError == nil || ctx.Err() != nil || !isPassing(attemptError) {
+			return attemptError
+		}
+		outage.waited += execNow().Sub(askedAt)
+		delay, isWithinBudget := outage.next()
+		if !isWithinBudget {
+			return attemptError
+		}
+		if outage.isNoticeDue(false) {
+			runner.say("%s: no answer yet (%v), asking for up to %d min more", what, attemptError, outage.minutesLeft())
+		}
+		if !execSleep(ctx, delay) {
+			return attemptError
+		}
+	}
+}
+
+// readRun reads a run's recorded state, through an outage.
+func (runner *execRunner) readRun(ctx context.Context, runID string, outage *execOutage) (*client.WorkspaceRun, error) {
+	var run *client.WorkspaceRun
+	readError := runner.askThrough(ctx, outage, "reading how run "+runID+" ended", isPassingReadError, func() error {
+		read, attemptError := apiClient.GetWorkspaceRun(ctx, runner.workspace.ID, runID)
+		run = read
+		return attemptError
+	})
+	return run, readError
+}
+
+// dropRun asks the workspace to stop a run or never to start it, through an
+// outage, and answers the run as it was found.
+func (runner *execRunner) dropRun(ctx context.Context, runID string, outage *execOutage) (*client.WorkspaceRun, error) {
+	var run *client.WorkspaceRun
+	cancelError := runner.askThrough(ctx, outage, "dropping run "+runID, isPassingReadError, func() error {
+		cancelContext, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cancelled, attemptError := apiClient.CancelWorkspaceRun(cancelContext, runner.workspace.ID, runID)
+		run = cancelled
+		return attemptError
+	})
+	return run, cancelError
+}
+
 // follow streams a run's output from where it got to, reconnecting whenever
 // the connection drops or the platform asks, until the run's exit arrives.
 func (runner *execRunner) follow(ctx context.Context, runID string) execAttempt {
 	workspaceID := runner.workspace.ID
 	var offsets client.WorkspaceRunOffsets
 	hasOutput := false
-	failures := 0
-	idleReconnects := 0
+	outage := execOutage{}
 	lastProblem := ""
 	for {
 		if ctx.Err() != nil {
 			return runner.interrupt(runID)
 		}
-		events, streamError := apiClient.StreamWorkspaceRun(ctx, workspaceID, runID, offsets)
-		progressed := false
-		askedToReconnect := false
+		askedAt := execNow()
+		events, streamError := execStream(ctx, workspaceID, runID, offsets)
+		isAnswered := false
+		isAskedToReconnect := false
 		if streamError != nil {
 			if ctx.Err() != nil {
 				return runner.interrupt(runID)
 			}
 			lastProblem = streamError.Error()
-			var workspaceError *client.WorkspaceAPIError
-			if isRefusedBeforeSending(streamError) ||
-				(errors.As(streamError, &workspaceError) && !workspaceError.IsRetryable()) {
+			if !isPassingReadError(streamError) {
 				// The stream itself was refused (the run or the workspace is
-				// gone): the run's state is the answer.
-				return runner.settle(ctx, runID, hasOutput, lastProblem)
+				// gone, or the token is): the run's state is the answer.
+				return runner.settle(ctx, runID, hasOutput, lastProblem, &outage)
 			}
 		} else {
+			openedAt := execNow()
+			hasGoneSilent := false
 			for event := range events {
 				switch event.Type {
 				case client.WorkspaceRunEventStdout:
@@ -637,50 +779,56 @@ func (runner *execRunner) follow(ctx context.Context, runID string) execAttempt 
 						runner.say("writing the output: %v", writeError)
 					}
 					offsets.Stdout += int64(len(event.Data))
-					hasOutput, progressed = true, true
+					hasOutput, isAnswered = true, true
 				case client.WorkspaceRunEventStderr:
 					if _, writeError := runner.stderr.Write(event.Data); writeError != nil {
 						runner.say("writing the output: %v", writeError)
 					}
 					offsets.Stderr += int64(len(event.Data))
-					hasOutput, progressed = true, true
+					hasOutput, isAnswered = true, true
 				case client.WorkspaceRunEventExit:
-					return execAttempt{isStarted: event.Started, ExitCode: event.ExitCode, RunID: runID,
-						isTransient: !event.Started && event.ExitCode != execExitNeedsFull,
-						reason:      notStartedReason(event.ExitCode)}
+					if event.IsStartUnknown && !hasOutput {
+						return runner.endedUnsaid(ctx, runID, event.ExitCode)
+					}
+					return endedAttempt(runID, event.ExitCode, event.Started)
 				case client.WorkspaceRunEventReconnect:
-					askedToReconnect = true
+					isAskedToReconnect = true
+					lastProblem = "the platform asked for a new connection"
 				case client.WorkspaceRunEventError:
 					lastProblem = event.Message
+					hasGoneSilent = event.IsSilence
 					if !event.IsDrop {
 						// The platform says the run can no longer be followed
 						// (its files are gone): its recorded state is the answer.
-						return runner.settle(ctx, runID, hasOutput, lastProblem)
+						return runner.settle(ctx, runID, hasOutput, lastProblem, &outage)
 					}
 				}
+			}
+			if !hasGoneSilent && execNow().Sub(openedAt) >= execStreamAnsweredAfter {
+				isAnswered = true
 			}
 		}
 		if ctx.Err() != nil {
 			return runner.interrupt(runID)
 		}
-		if progressed {
-			failures, idleReconnects = 0, 0
-		}
-		if askedToReconnect {
-			idleReconnects++
-			if idleReconnects <= execReconnectBudget {
+		if isAnswered {
+			outage = execOutage{}
+			if isAskedToReconnect {
 				continue
 			}
-			idleReconnects = 0
+		} else {
+			outage.waited += execNow().Sub(askedAt)
 		}
-		failures++
-		if failures > execStreamFailureBudget {
-			return runner.settle(ctx, runID, hasOutput, lastProblem)
+		delay, isWithinBudget := outage.next()
+		if !isWithinBudget {
+			return runner.settle(ctx, runID, hasOutput, lastProblem, &outage)
 		}
-		delay := time.Duration(1<<min(failures-1, 4)) * 500 * time.Millisecond
-		if hasOutput {
-			runner.say("the output stream dropped (%s); the command keeps running, re-attaching (attempt %d)",
-				lastProblem, failures)
+		// A run that has printed nothing may still wait for its turn, so a
+		// short drop there is not mentioned, nor is a move the platform asked
+		// for.
+		if outage.isNoticeDue(hasOutput && !isAskedToReconnect) {
+			runner.say("the output stream of run %s dropped (%s); the run goes on, re-attaching for up to %d min more",
+				runID, lastProblem, outage.minutesLeft())
 		}
 		if !execSleep(ctx, delay) {
 			return runner.interrupt(runID)
@@ -688,59 +836,112 @@ func (runner *execRunner) follow(ctx context.Context, runID string) execAttempt 
 	}
 }
 
+// isNeverStartedCode reports whether a run that never started can end with
+// code.
+func isNeverStartedCode(code int) bool {
+	switch code {
+	case execExitNeedsFull, execExitSyncFailed, execExitSetupFailed, execExitInterrupted:
+		return true
+	}
+	return false
+}
+
 // notStartedReason explains a run that ended before its command started.
 func notStartedReason(code int) string {
 	switch code {
 	case execExitNeedsFull:
 		return "the workspace lacks history the bundle builds on"
-	case 75:
+	case execExitSyncFailed:
 		return "the workspace could not download the bundle"
 	default:
 		return fmt.Sprintf("the workspace did not start the command (exit %d)", code)
 	}
 }
 
-// settle answers a run whose stream could not be followed to its end, from
-// the run's recorded state.
-func (runner *execRunner) settle(ctx context.Context, runID string, hasOutput bool, problem string) execAttempt {
-	run, readError := apiClient.GetWorkspaceRun(ctx, runner.workspace.ID, runID)
+// endedAttempt answers a run that ended with code: the command's own code, or
+// why it never started.
+func endedAttempt(runID string, code int, isStarted bool) execAttempt {
+	return execAttempt{isStarted: isStarted, ExitCode: code, RunID: runID,
+		isTransient: !isStarted && code != execExitNeedsFull, reason: notStartedReason(code)}
+}
+
+// endedUnsaid answers a run that ended with code and printed nothing, when its
+// stream did not say whether the command had started.
+func (runner *execRunner) endedUnsaid(ctx context.Context, runID string, code int) execAttempt {
+	run, readError := runner.readRun(ctx, runID, &execOutage{})
 	if ctx.Err() != nil {
 		return runner.interrupt(runID)
 	}
-	if readError == nil && run.IsTerminal() && run.ExitCode != nil {
-		if run.IsStarted() {
-			runner.say("lost the output stream (%s); run %s ended with exit %d, some output may be missing",
-				problem, runID, *run.ExitCode)
-			return execAttempt{isStarted: true, ExitCode: *run.ExitCode, RunID: runID}
-		}
-		if run.Started != nil {
-			code := *run.ExitCode
-			return execAttempt{ExitCode: code, RunID: runID, isTransient: code != execExitNeedsFull,
-				reason: notStartedReason(code)}
-		}
+	if readError == nil {
+		return endedAttempt(runID, code, !run.IsNeverStarted())
 	}
-	if readError == nil && run.IsTerminal() && run.IsStarted() {
-		runner.say("lost the output stream (%s); run %s ended (%s) without a recorded exit code, "+
-			"some output may be missing", problem, runID, run.State)
-		if message := strings.TrimSpace(run.ErrorMessage); message != "" {
-			runner.say("%s", message)
-		}
-		return execAttempt{isStarted: true, ExitCode: 1, RunID: runID}
+	if isNeverStartedCode(code) {
+		runner.say("run %s ended with exit %d, and whether its command had started could not be read (%v)",
+			runID, code, readError)
+		code = 1
 	}
-	if readError == nil && run.IsStarted() {
-		hasOutput = true
+	return endedAttempt(runID, code, true)
+}
+
+// settle answers a run whose stream could not be followed to its end, from
+// the run's recorded state. outage is what following it has already cost. Only
+// a command that never started may run elsewhere.
+func (runner *execRunner) settle(ctx context.Context, runID string, hasOutput bool, problem string,
+	outage *execOutage) execAttempt {
+	run, readError := runner.readRun(ctx, runID, outage)
+	switch {
+	case ctx.Err() != nil:
+		return runner.interrupt(runID)
+	case readError != nil:
+		runner.say("could not read how run %s ended (%v)", runID, readError)
+		return runner.stillRunning(runID, problem)
+	case run.IsTerminal():
+		return runner.endedUnseen(*run, runID, problem)
+	case hasOutput || run.IsStarted():
+		return runner.stillRunning(runID, problem)
 	}
-	if !hasOutput {
-		// Nothing proves the command started, so it may run elsewhere - once
-		// the workspace is told not to start it after all.
-		cancelContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if cancelError := apiClient.CancelWorkspaceRun(cancelContext, runner.workspace.ID, runID); cancelError != nil {
-			runner.say("could not tell the workspace to drop run %s (%v); if it starts after all, "+
-				"it runs there as well as here", runID, cancelError)
-		}
-		cancel()
+	dropped, dropError := runner.dropRun(ctx, runID, outage)
+	switch {
+	case ctx.Err() != nil:
+		return runner.interrupt(runID)
+	case dropError != nil:
+		runner.say("could not tell the workspace to drop run %s (%v)", runID, dropError)
+		return runner.stillRunning(runID, problem)
+	case dropped.IsNeverStarted():
 		return execAttempt{reason: "lost the workspace before the command started: " + problem}
+	case dropped.IsTerminal():
+		return runner.endedUnseen(*dropped, runID, problem)
+	case dropped.IsStarted():
+		runner.say("lost the output stream of run %s (%s); its command had started and was told to stop", runID, problem)
+		return execAttempt{isStarted: true, ExitCode: 1, RunID: runID}
+	default:
+		return runner.stillRunning(runID, problem)
 	}
+}
+
+// endedUnseen answers a run that ended while its output could not be followed.
+func (runner *execRunner) endedUnseen(run client.WorkspaceRun, runID string, problem string) execAttempt {
+	if run.IsNeverStarted() {
+		if run.ExitCode == nil {
+			return execAttempt{reason: "the run ended before the command started: " + problem}
+		}
+		return endedAttempt(runID, *run.ExitCode, false)
+	}
+	if run.ExitCode != nil {
+		runner.say("lost the output stream (%s); run %s ended with exit %d, some output may be missing",
+			problem, runID, *run.ExitCode)
+		return endedAttempt(runID, *run.ExitCode, true)
+	}
+	runner.say("lost the output stream (%s); run %s ended (%s) without a recorded exit code, "+
+		"some output may be missing", problem, runID, run.State)
+	if message := strings.TrimSpace(run.ErrorMessage); message != "" {
+		runner.say("%s", message)
+	}
+	return execAttempt{isStarted: true, ExitCode: 1, RunID: runID}
+}
+
+// stillRunning answers a run that is not known to be over.
+func (runner *execRunner) stillRunning(runID string, problem string) execAttempt {
 	runner.say("lost the output stream of run %s (%s); it may still be running in the workspace", runID, problem)
 	return execAttempt{isStarted: true, ExitCode: 1, RunID: runID}
 }
@@ -750,7 +951,7 @@ func (runner *execRunner) interrupt(runID string) execAttempt {
 	runner.say("interrupted; stopping the remote command")
 	cancelContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if cancelError := apiClient.CancelWorkspaceRun(cancelContext, runner.workspace.ID, runID); cancelError != nil {
+	if _, cancelError := apiClient.CancelWorkspaceRun(cancelContext, runner.workspace.ID, runID); cancelError != nil {
 		runner.say("could not stop run %s: %v", runID, cancelError)
 	}
 	return execAttempt{isInterrupted: true, RunID: runID}
