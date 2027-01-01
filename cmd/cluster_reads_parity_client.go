@@ -7,11 +7,13 @@ import (
 )
 
 // clusterReadsParityAPIClient is the part of APIClient behind the cluster
-// overview and architecture map, the metrics and log source commands, the log
-// viewer link and the GitHub credential commands.
+// overview and architecture map, the autoscaler scale-down explanation, the
+// metrics and log source commands, the log viewer link and the GitHub
+// credential commands.
 type clusterReadsParityAPIClient interface {
 	GetClusterOverview(ctx context.Context, clusterID string) (*client.ClusterOverview, error)
 	GetClusterArchitecture(ctx context.Context, clusterID string, applicationID string, environmentID string) (*client.ClusterArchitecture, error)
+	GetAutoscalerScaleDown(ctx context.Context, clusterID string, groupName string, nodeName string) (*client.AutoscalerScaleDown, error)
 
 	TestClusterMetricsSource(ctx context.Context, clusterID string, test client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error)
 	RemoveClusterMetricsSource(ctx context.Context, clusterID string) (*client.ObservabilityRemoval, error)

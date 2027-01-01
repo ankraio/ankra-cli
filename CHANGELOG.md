@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra cluster node-group autoscaling why` shows what keeps an autoscaled node from being removed.** For each node of the autoscaled node groups or managed node pools it lists what keeps it: pods that cannot be moved, with the volume or PodDisruptionBudget involved, CPU or memory requests above the threshold, the group's minimum or a recent scale-up. A pod is listed with the first rule it meets, so clearing that one can show another. It says so when Ankra cannot tell. `--group` and `--node` narrow the answer.
+
 ## v0.133.1 - 2027-01-01
 
 ### Fixed
