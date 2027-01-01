@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`ankra exec` keeps following a command while Ankra cannot answer.** A server error on the output stream ended it with exit 1, although the command was still running in the workspace. It now re-attaches for up to five minutes, prints everything it missed, and brings `--apply` and `--fetch` results back the same way. When it has to give up on a command it was following, it answers 196 (did not run) only if that command never started in the workspace, so a shim that falls back to your machine does not run it a second time. A slow start no longer fails after 30 seconds.
+
 ## v0.133.0 - 2027-01-01
 
 ### Added

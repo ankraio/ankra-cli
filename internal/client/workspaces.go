@@ -98,6 +98,10 @@ type WorkspaceAPIError struct {
 	Code              string
 	Detail            string
 	RetryAfterSeconds int
+	// IsPlatformAnswer says the refusal carried the platform's own detail or
+	// code. One without came from something in front of it, and says nothing
+	// about the run or the workspace that was asked about.
+	IsPlatformAnswer bool
 }
 
 func (workspaceError *WorkspaceAPIError) Error() string {
@@ -161,6 +165,7 @@ func workspaceErrorFromResponse(statusCode int, body []byte, retryAfterHeader st
 			workspaceError.RetryAfterSeconds = *envelope.RetryAfter
 		}
 	}
+	workspaceError.IsPlatformAnswer = workspaceError.Code != "" || workspaceError.Detail != ""
 	if workspaceError.Detail == "" && len(bytes.TrimSpace(body)) > 0 {
 		workspaceError.Detail = fmt.Sprintf("status %d: %s", statusCode, redactedBodyForError(body, 300))
 	}
@@ -175,6 +180,13 @@ func workspaceErrorFromResponse(statusCode int, body []byte, retryAfterHeader st
 // doWorkspaceRequest sends one JSON request on the token lane and decodes a
 // 2xx answer into target, returning the status code.
 func (c *Client) doWorkspaceRequest(ctx context.Context, method string, endpoint string,
+	payload any, target any) (int, error) {
+	return c.doWorkspaceRequestWith(ctx, c.HTTP, method, endpoint, payload, target)
+}
+
+// doWorkspaceRequestWith is doWorkspaceRequest over another HTTP client, for a
+// call the shared one's 30 seconds are too short for.
+func (c *Client) doWorkspaceRequestWith(ctx context.Context, httpClient *http.Client, method string, endpoint string,
 	payload any, target any) (int, error) {
 	var bodyReader *bytes.Reader
 	if payload != nil {
@@ -194,7 +206,7 @@ func (c *Client) doWorkspaceRequest(ctx context.Context, method string, endpoint
 		request.Header.Set("Content-Type", "application/json")
 	}
 	request.Header.Set("Authorization", "Bearer "+c.Token)
-	response, doError := c.HTTP.Do(request)
+	response, doError := httpClient.Do(request)
 	if doError != nil {
 		return 0, fmt.Errorf("request failed: %w", doError)
 	}

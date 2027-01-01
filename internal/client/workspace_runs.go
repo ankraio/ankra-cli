@@ -120,6 +120,15 @@ func (run WorkspaceRun) IsStarted() bool {
 	return false
 }
 
+// IsNeverStarted reports whether the platform says the run's command did not
+// start: the run ended before it, or was cancelled and never will.
+func (run WorkspaceRun) IsNeverStarted() bool {
+	if run.Started != nil {
+		return !*run.Started && (run.IsTerminal() || run.State == WorkspaceRunStateCancelled)
+	}
+	return run.State == WorkspaceRunStateNotStarted
+}
+
 // IsTerminal reports whether the run has ended and nothing will change it.
 func (run WorkspaceRun) IsTerminal() bool {
 	if run.FinishedAt != nil {
@@ -172,6 +181,9 @@ type WorkspaceRunEvent struct {
 	// or why it never started when Started is false.
 	ExitCode int
 	Started  bool
+	// IsStartUnknown says the platform could not tell whether the command of
+	// an exit frame had started; Started is then true.
+	IsStartUnknown bool
 	// Message is an error frame's text.
 	Message string
 	// IsDrop marks an error this client synthesised for a connection that
@@ -179,6 +191,9 @@ type WorkspaceRunEvent struct {
 	// platform's own error frame, which says the run can no longer be
 	// followed.
 	IsDrop bool
+	// IsSilence marks the drop of a connection on which nothing arrived for
+	// workspaceStreamIdleTimeout, not even a keepalive.
+	IsSilence bool
 }
 
 // WorkspaceRunOffsets is where in a run's stdout and stderr a stream
@@ -220,12 +235,14 @@ func (c *Client) CreateWorkspaceBundle(ctx context.Context, workspaceID string, 
 	return &upload, nil
 }
 
-// StartWorkspaceRun starts a run (POST .../runs).
+// StartWorkspaceRun starts a run (POST .../runs). Bringing the files over and
+// starting the command may take longer than the shared client waits for an
+// answer.
 func (c *Client) StartWorkspaceRun(ctx context.Context, workspaceID string,
 	request WorkspaceRunRequest) (*WorkspaceRunStarted, error) {
 	var started WorkspaceRunStarted
-	if _, requestError := c.doWorkspaceRequest(ctx, http.MethodPost, c.workspaceEndpoint(workspaceID, "runs"),
-		request, &started); requestError != nil {
+	if _, requestError := c.doWorkspaceRequestWith(ctx, c.httpClientForSlowWrite(), http.MethodPost,
+		c.workspaceEndpoint(workspaceID, "runs"), request, &started); requestError != nil {
 		return nil, requestError
 	}
 	if started.RunID == "" {
@@ -244,11 +261,16 @@ func (c *Client) GetWorkspaceRun(ctx context.Context, workspaceID string, runID 
 	return &run, nil
 }
 
-// CancelWorkspaceRun stops a run (POST .../runs/{run_id}/cancel).
-func (c *Client) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error {
-	_, requestError := c.doWorkspaceRequest(ctx, http.MethodPost,
-		c.workspaceEndpoint(workspaceID, "runs", runID, "cancel"), map[string]any{}, nil)
-	return requestError
+// CancelWorkspaceRun stops a run (POST .../runs/{run_id}/cancel) and answers it
+// as it is then: a run that had ended keeps its answer, and one whose command
+// runs is only told to stop.
+func (c *Client) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*WorkspaceRun, error) {
+	var run WorkspaceRun
+	if _, requestError := c.doWorkspaceRequest(ctx, http.MethodPost,
+		c.workspaceEndpoint(workspaceID, "runs", runID, "cancel"), map[string]any{}, &run); requestError != nil {
+		return nil, requestError
+	}
+	return &run, nil
 }
 
 // CreateWorkspaceRunExport asks for what a run left behind
@@ -323,7 +345,8 @@ var workspaceStreamIdleTimeout = 90 * time.Second
 // the offsets it has), and the retry warnings would land in the run's stderr.
 func (c *Client) workspaceStreamHTTP() *http.Client {
 	return &http.Client{Transport: &scopeOverrideTransport{
-		base:      &http.Transport{ResponseHeaderTimeout: 30 * time.Second},
+		base: &http.Transport{TLSHandshakeTimeout: 10 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second},
 		orgID:     &c.orgOverride,
 		projectID: &c.projectOverride,
 		baseURL:   &c.BaseURL,
@@ -419,12 +442,15 @@ func (c *Client) StreamWorkspaceRun(ctx context.Context, workspaceID string, run
 			if readError != nil {
 				if ctx.Err() == nil {
 					message := readError.Error()
+					isSilence := false
 					if readError == io.EOF {
 						message = "the stream ended without the run's exit"
 					} else if connectionContext.Err() != nil {
 						message = "the stream went silent"
+						isSilence = true
 					}
-					emit(WorkspaceRunEvent{Type: WorkspaceRunEventError, Message: message, IsDrop: true})
+					emit(WorkspaceRunEvent{Type: WorkspaceRunEventError, Message: message, IsDrop: true,
+						IsSilence: isSilence})
 				}
 				return
 			}
@@ -505,7 +531,7 @@ func decodeWorkspaceRunFrame(eventType string, eventID string, data string) (Wor
 			started = *frame.Started
 		}
 		return WorkspaceRunEvent{Type: WorkspaceRunEventExit, ExitCode: *frame.Code, Started: started,
-			ID: eventID}, true
+			IsStartUnknown: frame.Started == nil, ID: eventID}, true
 	case WorkspaceRunEventReconnect:
 		return WorkspaceRunEvent{Type: WorkspaceRunEventReconnect, ID: eventID}, true
 	case WorkspaceRunEventError:

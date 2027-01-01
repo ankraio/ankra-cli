@@ -98,7 +98,7 @@ func TestStreamWorkspaceRunEndsOnReconnectAndOnDrop(t *testing.T) {
 	}
 	events, _ = testClient.StreamWorkspaceRun(context.Background(), "ws", "run", WorkspaceRunOffsets{Stdout: 1})
 	collected = collectRunEvents(t, events)
-	if len(collected) != 2 || collected[1].Type != WorkspaceRunEventError ||
+	if len(collected) != 2 || collected[1].Type != WorkspaceRunEventError || collected[1].IsSilence ||
 		!strings.Contains(collected[1].Message, "without the run's exit") {
 		t.Fatalf("events = %+v, want output then the drop as an error", collected)
 	}
@@ -121,8 +121,8 @@ func TestStreamWorkspaceRunGivesUpOnASilentConnection(t *testing.T) {
 		t.Fatalf("StreamWorkspaceRun() error = %v", streamError)
 	}
 	collected := collectRunEvents(t, events)
-	if len(collected) != 1 || collected[0].Type != WorkspaceRunEventError {
-		t.Fatalf("events = %+v, want one error for the silent connection", collected)
+	if len(collected) != 1 || collected[0].Type != WorkspaceRunEventError || !collected[0].IsSilence {
+		t.Fatalf("events = %+v, want one error that names the silence", collected)
 	}
 }
 
@@ -164,6 +164,98 @@ func TestWorkspaceErrorEnvelopes(t *testing.T) {
 	var permissionDenied *PermissionDeniedError
 	if !errors.As(deniedError, &permissionDenied) || permissionDenied.Permission != "workspaces.use" {
 		t.Errorf("denied = %#v", deniedError)
+	}
+}
+
+// An error without the platform's own detail or code came from something in
+// front of it.
+func TestWorkspaceErrorNamesWhoAnswered(t *testing.T) {
+	for body, isPlatformAnswer := range map[string]bool{
+		`{"detail":"Workspace run not found."}`:                       true,
+		`{"error_code":"NO_AGENT","detail":null}`:                     true,
+		`{"detail":[{"msg":"field required","loc":["body","argv"]}]}`: true,
+		`<html><body>404 Not Found</body></html>`:                     false,
+		`{"message":"no route"}`:                                      false,
+		``:                                                            false,
+	} {
+		testClient := newTestClient(t, func(writer http.ResponseWriter, _ *http.Request) {
+			writer.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(writer, body)
+		})
+		_, readError := testClient.GetWorkspaceRun(context.Background(), "ws", "run")
+		var workspaceError *WorkspaceAPIError
+		if !errors.As(readError, &workspaceError) || workspaceError.IsPlatformAnswer != isPlatformAnswer {
+			t.Errorf("%q: %#v, want IsPlatformAnswer %v", body, readError, isPlatformAnswer)
+		}
+	}
+}
+
+// Starting a command may take the platform longer than the shared client waits
+// for an answer.
+func TestStartWorkspaceRunOutlastsTheSharedClient(t *testing.T) {
+	testClient := newTestClient(t, func(writer http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		_, _ = io.WriteString(writer, `{"run_id":"run-1"}`)
+	})
+	testClient.HTTP = &http.Client{Timeout: 20 * time.Millisecond}
+	started, startError := testClient.StartWorkspaceRun(context.Background(), "ws", WorkspaceRunRequest{})
+	if startError != nil || started.RunID != "run-1" {
+		t.Fatalf("started = %+v, error %v, want the run the slow answer names", started, startError)
+	}
+}
+
+// A cancel is answered with the run as it was found, which may have ended or be
+// about to.
+func TestCancelWorkspaceRunAnswersTheRun(t *testing.T) {
+	answer := ""
+	testClient := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/org/workspaces/ws/runs/run/cancel" {
+			t.Errorf("request = %s %s", request.Method, request.URL.Path)
+		}
+		_, _ = io.WriteString(writer, answer)
+	})
+	for body, want := range map[string]struct{ isNeverStarted, isStarted, isTerminal bool }{
+		`{"state":"cancelled","started":false}`:                                       {isNeverStarted: true},
+		`{"state":"cancelled","started":false,"finished_at":"2026-10-10T12:00:00Z"}`:  {isNeverStarted: true, isTerminal: true},
+		`{"state":"cancelled","started":true}`:                                        {isStarted: true},
+		`{"state":"finished","started":true,"finished_at":"2026-10-10T12:00:00Z"}`:    {isStarted: true, isTerminal: true},
+		`{"state":"not_started","started":null,"finished_at":"2026-10-10T12:00:00Z"}`: {isNeverStarted: true, isTerminal: true},
+		`{"state":"accepted","started":false}`:                                        {},
+		`{"state":"lost","started":null,"finished_at":"2026-10-10T12:00:00Z"}`:        {isTerminal: true},
+		`{}`: {},
+	} {
+		answer = body
+		run, cancelError := testClient.CancelWorkspaceRun(context.Background(), "ws", "run")
+		if cancelError != nil {
+			t.Fatalf("%s: %v", body, cancelError)
+		}
+		if run.IsNeverStarted() != want.isNeverStarted || run.IsStarted() != want.isStarted || run.IsTerminal() != want.isTerminal {
+			t.Errorf("%s: never started %v started %v terminal %v, want %+v", body, run.IsNeverStarted(), run.IsStarted(),
+				run.IsTerminal(), want)
+		}
+	}
+}
+
+// An exit frame that does not say whether the command started is read as one
+// that did, and says that nobody knows.
+func TestStreamWorkspaceRunSaysWhenTheStartIsUnknown(t *testing.T) {
+	for frame, isStartUnknown := range map[string]bool{
+		`{"code":75,"started":null}`: true,
+		`{"code":75}`:                true,
+		`{"code":75,"started":true}`: false,
+	} {
+		testClient := newTestClient(t, func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "text/event-stream")
+			workspaceSSEFrame(writer, "exit", "0:0", frame)
+		})
+		events, streamError := testClient.StreamWorkspaceRun(context.Background(), "ws", "run", WorkspaceRunOffsets{})
+		if streamError != nil {
+			t.Fatal(streamError)
+		}
+		collected := collectRunEvents(t, events)
+		if len(collected) != 1 || !collected[0].Started || collected[0].IsStartUnknown != isStartUnknown {
+			t.Errorf("%s: events = %+v, want one that is started and unknown %v", frame, collected, isStartUnknown)
+		}
 	}
 }
 
