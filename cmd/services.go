@@ -603,6 +603,7 @@ type APIClient interface {
 	GetApplicationRepositoryCredential(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
 	MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
+	RenameApplicationImage(requestContext context.Context, applicationID string, renameRequest client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)

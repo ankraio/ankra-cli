@@ -9381,6 +9381,14 @@ func (m mockClientAdapter) RemoveUserFromOrganisation(a0 client.RemoveUserReques
 	}
 	return baseMock{}.RemoveUserFromOrganisation(a0)
 }
+func (m mockClientAdapter) RenameApplicationImage(a0 context.Context, a1 string, a2 client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error) {
+	if target, ok := m.target.(interface {
+		RenameApplicationImage(a0 context.Context, a1 string, a2 client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error)
+	}); ok {
+		return target.RenameApplicationImage(a0, a1, a2)
+	}
+	return baseMock{}.RenameApplicationImage(a0, a1, a2)
+}
 func (m mockClientAdapter) RenameCluster(a0 context.Context, a1 string, a2 string) (*client.ClusterRenameResult, error) {
 	if target, ok := m.target.(interface {
 		RenameCluster(a0 context.Context, a1 string, a2 string) (*client.ClusterRenameResult, error)
@@ -14814,6 +14822,9 @@ var _ interface {
 var _ interface {
 	ListClusters(a0 int, a1 int) (*client.ClusterListResponse, error)
 } = (*imageReadsMock)(nil)
+var _ interface {
+	RenameApplicationImage(a0 context.Context, a1 string, a2 client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error)
+} = (*imageRenameByNameMock)(nil)
 var _ interface {
 	ImportStackProfile(a0 client.ImportStackProfileRequest) (*client.CreateStackProfileResult, error)
 } = (*importRecordingMock)(nil)

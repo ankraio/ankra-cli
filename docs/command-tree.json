@@ -175,6 +175,7 @@
     "ankra application environments set",
     "ankra application files",
     "ankra application get",
+    "ankra application image rename",
     "ankra application import claude-design",
     "ankra application import github",
     "ankra application installations",
