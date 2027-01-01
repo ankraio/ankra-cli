@@ -107,7 +107,12 @@ credit lot.`,
 			writer := table.NewWriter()
 			writer.SetOutputMirror(out)
 			writer.SetStyle(table.StyleRounded)
-			writer.AppendRow(table.Row{"Credit left", creditWallet.CreditLeftDisplay()})
+			shownState := creditWallet.ShownState()
+			creditLabel := "Credit left"
+			if shownState == "frozen" {
+				creditLabel = "Credit, frozen and not usable"
+			}
+			writer.AppendRow(table.Row{creditLabel, creditWallet.CreditLeftDisplay()})
 			if usage := creditWallet.CloudUsage; usage != nil && usage.Status != "" && usage.Status != "none" {
 				writer.AppendRow(table.Row{"Ankra Cloud, not invoiced yet", walletCloudUsageCell(*usage)})
 			}
@@ -124,8 +129,7 @@ credit lot.`,
 				}
 				writer.AppendRow(table.Row{"Runs out", runsOut})
 			}
-			shownState := creditWallet.ShownState()
-			if expiry := creditWallet.Expiry(); expiry != nil {
+			if expiry := creditWallet.Expiry(); expiry != nil && !creditWallet.InOverdraft() {
 				writer.AppendRow(table.Row{"Expires", walletExpiryCell(*expiry, shownState != "frozen", creditWallet.Runway)})
 			}
 			writer.AppendRow(table.Row{"State", walletStateCell(shownState)})

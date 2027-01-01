@@ -788,8 +788,8 @@ func TestOrgBillingWalletStatesOneBalance(t *testing.T) {
 
 // assertOneWalletBalance fails when the wallet table states more than one
 // balance: every euro amount in the table must be Credit left (exactly once,
-// showing credit), Spend per day, or the Ankra Cloud usage Credit left has
-// already taken off. Any other row with an amount, whatever it is called, is a
+// showing credit, and labelled as frozen when it is), Spend per day, or the
+// Ankra Cloud usage Credit left has already taken off. Any other row with an amount, whatever it is called, is a
 // second balance.
 func assertOneWalletBalance(t *testing.T, output, credit string) {
 	t.Helper()
@@ -801,10 +801,10 @@ func assertOneWalletBalance(t *testing.T, output, credit string) {
 		}
 		label, value := strings.TrimSpace(cells[1]), strings.TrimSpace(cells[2])
 		switch label {
-		case "Credit left":
+		case "Credit left", "Credit, frozen and not usable":
 			creditRows++
 			if value != credit {
-				t.Errorf("Credit left shows %q, want %q:\n%s", value, credit, output)
+				t.Errorf("%s shows %q, want %q:\n%s", label, value, credit, output)
 			}
 		case "Spend per day", "Ankra Cloud, not invoiced yet":
 		default:
@@ -875,6 +875,19 @@ func TestOrgBillingWalletNamesWhenTheCreditExpires(t *testing.T) {
 	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
 	if runError != nil || !strings.Contains(output, "2027-01-05, part of it ") || strings.Contains(output, "spent first") {
 		t.Errorf("frozen credit is not spent, so no part of it is spent first (%v):\n%s", runError, output)
+	}
+	assertOneWalletBalance(t, output, "€20.00")
+	if !strings.Contains(output, "Credit, frozen and not usable") || strings.Contains(output, "Credit left") {
+		t.Errorf("frozen credit is not credit the organisation can spend:\n%s", output)
+	}
+
+	overdrawn := int64(4_000_000)
+	mock.wallet = &client.Wallet{Present: true, State: "grace", NetPositionMicros: 4_000_000, NetPositionDisplay: "€4.00",
+		SpendableMicros: &overdrawn, SpendableDisplay: "€4.00", OverdraftMicros: 1_000_000, LowCreditStage: "none",
+		Lots: []client.WalletLot{{RemainingMicros: 5_000_000, ExpiresAt: strPtrCmd("2027-01-05T00:00:00Z")}}}
+	output, runError = runParityCommand(t, mock, "", "org", "billing", "wallet")
+	if runError != nil || strings.Contains(output, "Expires") {
+		t.Errorf("a wallet past zero says nothing of when a credit expires, as the page does (%v):\n%s", runError, output)
 	}
 }
 

@@ -166,6 +166,13 @@ type WalletExpiry struct {
 	All   bool
 }
 
+// InOverdraft says whether the wallet is past zero, as the Plan and billing
+// page reads it: usage beyond the credit is taken from the next credit added,
+// so when a credit expires is not worth saying.
+func (w Wallet) InOverdraft() bool {
+	return w.OverdraftMicros > 0 || w.NetPositionMicros < 0
+}
+
 // Expiry is when the credit left expires, read as the Plan and billing page
 // reads it (ankra-frontend organisationWallet.ts expiryOf): the credits that
 // still hold something, soonest to expire first and credit that never expires
