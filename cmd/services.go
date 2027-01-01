@@ -7,6 +7,8 @@ import (
 	"net/url"
 
 	"ankra/internal/client"
+
+	"github.com/google/uuid"
 )
 
 type APIClient interface {
@@ -16,6 +18,25 @@ type APIClient interface {
 	ProjectOverride() string
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
+
+	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
+	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
+	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	PauseBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResumeBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
+	ResizeBox(ctx context.Context, id uuid.UUID, size string) (*client.BoxResponse, error)
+	UpdateBox(ctx context.Context, id uuid.UUID, change client.BoxChange) (*client.BoxResponse, error)
+	ForkBox(ctx context.Context, id uuid.UUID, name string, count int, key string) (*client.BoxFork, error)
+	ListBoxPorts(ctx context.Context, id uuid.UUID) (*client.BoxPortList, error)
+	PublishBoxPort(ctx context.Context, id uuid.UUID, port int, access string) (*client.BoxPort, error)
+	UnpublishBoxPort(ctx context.Context, id uuid.UUID, port int) error
+	ListBoxSnapshots(ctx context.Context, id uuid.UUID) (*client.BoxSnapshotList, error)
+	SaveBoxSnapshot(ctx context.Context, id uuid.UUID, name string) (*client.BoxSnapshot, error)
+	DeleteBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxSnapshot, error)
+	RestoreBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxResponse, error)
+	GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error)
+	GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error)
 
 	ListProjects() ([]client.ProjectSummary, error)
 	GetCurrentProject() (*client.ProjectSummary, error)
@@ -48,6 +69,7 @@ type APIClient interface {
 	GetZoneMove(ctx context.Context, sourceClusterID string) (*client.ZoneMove, error)
 	AdvanceZoneMove(ctx context.Context, sourceClusterID string, action client.ZoneMoveAction) (*client.ZoneMove, error)
 	SetClusterEnvironment(ctx context.Context, clusterID string, environment string, criticality string, reason string) (*client.ClusterEnvironmentResult, error)
+	clusterSettingsParityAPIClient
 	RenameCluster(ctx context.Context, clusterID string, newName string) (*client.ClusterRenameResult, error)
 	SetClusterDescription(ctx context.Context, clusterID string, description string) (*client.ClusterDescriptionResult, error)
 	RollToClusterResourceVersion(ctx context.Context, clusterID, versionID string) (*client.RollToClusterResourceVersionResult, error)
@@ -58,6 +80,7 @@ type APIClient interface {
 	ListClusterAccessGrants(ctx context.Context, clusterID string) (*client.ListClusterAccessGrantsResponse, error)
 	CreateClusterAccessGrant(ctx context.Context, clusterID string, request client.CreateClusterAccessGrantRequest) (*client.CreateClusterAccessGrantResponse, error)
 	DeleteClusterAccessGrant(ctx context.Context, clusterID string, grantID string) (*client.DeleteClusterAccessGrantResponse, error)
+	clusterAccessParityAPIClient
 	ElevateClusterAccess(ctx context.Context, clusterID string, request client.ElevateClusterAccessRequest) (*client.CreateClusterAccessGrantResponse, error)
 	GetClusterAccessPolicy(ctx context.Context) (*client.ClusterAccessPolicyRead, error)
 	ProposeClusterAccessPolicy(ctx context.Context, request client.ProposeClusterAccessPolicyRequest) (*client.ClusterAccessPolicyProposal, error)
@@ -318,6 +341,7 @@ type APIClient interface {
 	DeleteOrganisationDnsRecord(ctx context.Context, recordID string) error
 
 	operationParityAPIClient
+	applicationPageSettingsAPIClient
 	PublishCanvasPublication(ctx context.Context, request client.CanvasPublicationRequest) (*client.CanvasPublicationResult, error)
 	ListCanvasPublications(ctx context.Context, cursor string, limit int) (*client.CanvasPublicationsListResult, error)
 	UnpublishCanvasPublication(ctx context.Context, publicationID string) error
@@ -425,6 +449,7 @@ type APIClient interface {
 	UploadSupportAttachment(ctx context.Context, ticketID, filePath string) (*client.SupportTicket, error)
 
 	ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error)
+	GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error)
 	ListClusterStackDocuments(clusterID string) ([]client.ClusterStackDocument, error)
 	DeployClusterStackDraft(ctx context.Context, clusterID string, document client.ClusterStackDocument) (*client.StackWriteResult, error)
 	GetClusterStackDraft(ctx context.Context, clusterID string, draftID string) (client.ClusterStackDocument, error)
@@ -513,7 +538,7 @@ type APIClient interface {
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
-	RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error)
 	ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeleteApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeployApplication(requestContext context.Context, applicationID string, deployRequest client.DeployApplicationRequest) (json.RawMessage, error)
@@ -572,10 +597,12 @@ type APIClient interface {
 	GetRegistryRetention(requestContext context.Context) (*client.RegistryRetention, error)
 	UpdateRegistryRetention(requestContext context.Context, update client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error)
 	RunRegistryRetention(requestContext context.Context) (*client.RegistryRetentionRun, error)
+	GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error)
 	GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error)
 	UpdateRegistryStorageAddon(requestContext context.Context, blocks int, expectedVersion string) (*client.RegistryStorageAddonUpdateResult, error)
 	GetApplicationRepositoryCredential(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error)
+	MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error)
 	SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error)
 	GetApplicationEnvironments(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	TakeOverApplicationCustomDomainDNS(requestContext context.Context, applicationID string, dnsID string, confirmation string) (json.RawMessage, error)
@@ -695,6 +722,7 @@ type APIClient interface {
 	GetSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
 	StartSecurityRemediations(ctx context.Context, findingID string) (json.RawMessage, error)
 	CancelSecurityRemediation(ctx context.Context, runID string) (json.RawMessage, error)
+	reviewAndRuleHistoryAPIClient
 	GetSecurityFindingRebuildPlan(ctx context.Context, findingID string) (json.RawMessage, error)
 	RebuildSecurityFinding(ctx context.Context, findingID string) (json.RawMessage, error)
 	ListSecurityCodeDispositions(ctx context.Context, options client.SecurityCodeDispositionsOptions) (json.RawMessage, error)
@@ -854,6 +882,7 @@ type APIClient interface {
 	GenerateAgentToken(ctx context.Context, clusterID string) (*client.AgentToken, error)
 	UpgradeClusterAgent(ctx context.Context, clusterID string, request client.AgentUpgradeRequest) (*client.UpgradeAgentResult, error)
 	SetClusterAgentAutoUpgrade(ctx context.Context, clusterID string, enabled bool, reason string) (*client.AgentSettingsResult, error)
+	clusterUpgradesParityAPIClient
 	GetAgentCISettings(ctx context.Context, clusterID string) (*client.AgentCISettings, error)
 	UpdateAgentCISettings(ctx context.Context, clusterID string, update client.AgentCISettingsUpdate) (*client.AgentCISettings, error)
 	ListAgentCINodes(ctx context.Context, clusterID string) (*client.AgentCINodeList, error)
@@ -873,6 +902,7 @@ type APIClient interface {
 	GetClusterBaseline(ctx context.Context, clusterID string) (*client.ClusterBaseline, error)
 	TakeHeldPlatformUpdate(ctx context.Context, clusterID string, notificationID string, fingerprint string) (*client.HeldPlatformUpdateTake, error)
 	GetClusterMetricsSource(ctx context.Context, clusterID string) (*client.ClusterMetricsSource, error)
+	clusterReadsParityAPIClient
 	GetClusterDNSTokenRotation(ctx context.Context, clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RotateClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
 	RevokePreviousClusterDNSToken(clusterID string) (*client.ClusterDNSTokenRotation, error)
@@ -1392,6 +1422,7 @@ type APIClient interface {
 	DeleteAlertRule(alertID string) (*client.AlertRuleDeleteResult, error)
 	TestAlertRule(ctx context.Context, alertID string) (*client.AlertRuleTestResult, error)
 	GetAlertRuleLastTest(alertID string) (*client.AlertRuleLastTest, error)
+	alertSettingsAPIClient
 	SetAlertRuleEnabled(alertID string, enabled bool) (*client.AlertRule, error)
 	AcknowledgeAlertTrigger(alertID string, triggerID string, notes string) (map[string]any, error)
 	SnoozeAlertTrigger(alertID string, triggerID string, durationMinutes int, notes string) (map[string]any, error)
@@ -1421,6 +1452,7 @@ type APIClient interface {
 	ListAlertIngestCredentials() (*client.AlertIngestCredentialList, error)
 	RebindAlertIngestCredential(credentialID string, request client.RebindAlertIngestCredentialRequest) (*client.AlertIngestCredential, error)
 	CreateAlertIngestCredential(request client.CreateAlertIngestCredentialRequest) (*client.CreatedAlertIngestCredential, error)
+	RotateAlertIngestCredential(credentialID string, overlapHours *int) (*client.RotatedAlertIngestCredential, error)
 	DeleteAlertIngestCredential(credentialID string) (*client.DeleteAlertIngestCredentialResult, error)
 	GetAISpendCap() (*client.AISpendCap, error)
 	UpdateAISpendCap(update client.AISpendCapUpdate) (*client.AISpendCap, error)
@@ -1504,7 +1536,7 @@ type APIClient interface {
 	CreateWorkspaceBundle(ctx context.Context, workspaceID string, sha256Hex string, sizeBytes int64) (*client.WorkspaceBundleUpload, error)
 	StartWorkspaceRun(ctx context.Context, workspaceID string, request client.WorkspaceRunRequest) (*client.WorkspaceRunStarted, error)
 	GetWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
-	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error
+	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
 	CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error)
 	StreamWorkspaceRun(ctx context.Context, workspaceID string, runID string, offsets client.WorkspaceRunOffsets) (<-chan client.WorkspaceRunEvent, error)
 	UploadPresigned(ctx context.Context, uploadURL string, body io.Reader, size int64) error
@@ -1551,4 +1583,5 @@ type APIClient interface {
 	PrepareServiceReconfiguration(ctx context.Context, instanceID string, request client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
 	ConfirmServiceReconfiguration(ctx context.Context, instanceID string, reconfigurationID string, digest string) (*client.ServiceReconfiguration, error)
 	GetServicePostgreSQLParameters(ctx context.Context, instanceID string) (*client.ServicePostgreSQLParameters, error)
+	GetServiceSettings(ctx context.Context, instanceID string) (*client.ServiceSettings, error)
 }

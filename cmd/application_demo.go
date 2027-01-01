@@ -272,8 +272,9 @@ type demoConfigDocument struct {
 	// as generated_password.
 	Protected *bool `json:"protected,omitempty"`
 	// Access is who may open a preview: open (anyone with the link) or
-	// organisation (Ankra sign-in, members only). A platform that predates
-	// the field answers none, and none is sent back.
+	// organisation (Ankra sign-in, members only). It is sent only when
+	// --access was given: the platform keeps what is saved for a body without
+	// it, and takes a body with it as somebody's choice.
 	Access *string `json:"access,omitempty"`
 }
 
@@ -343,7 +344,9 @@ func newApplicationDemoConfigSetCommand() *cobra.Command {
 		Short: "Update the saved demo defaults, preserving everything you do not name",
 		Long: `Update the application's saved demo defaults. The command fetches the
 current configuration first and applies only the flags you set: --env
-entries override by name, everything else is carried forward.
+entries override by name, everything else is carried forward. An entry that
+is saved as a secret stays one when you give it a new value; remove it first
+to save it as an ordinary entry.
 
 --access organisation puts every preview behind the organisation sign-in:
 visitors sign in with Ankra and must belong to the organisation, and to the
@@ -397,7 +400,6 @@ It cannot be combined with the password protection (--protected): choose one.`,
 				for _, existing := range document.Env {
 					if existingName, _ := existing["name"].(string); existingName == name {
 						existing["value"] = value
-						existing["secret"] = false
 						replaced = true
 					}
 				}
@@ -437,6 +439,9 @@ It cannot be combined with the password protection (--protected): choose one.`,
 			}
 			if conflictError := demoAccessProtectionConflict(document, access != ""); conflictError != nil {
 				return conflictError
+			}
+			if access == "" {
+				document.Access = nil
 			}
 
 			body, marshalError := json.Marshal(document)

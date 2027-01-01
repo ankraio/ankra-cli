@@ -87,6 +87,24 @@ func TestServicesSetupFromWithoutAMomentRestoresToTheEndOfTheArchive(t *testing.
 	}
 }
 
+func TestServicesSetupStartsWithoutAnApplicationInCustomerMode(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	stdout, _, runError := runServicesCommand(t, platform, "",
+		"setup", "orders-db", "--package", "postgresql", "--cluster", fakeServiceClusterID, "--yes")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	prepared := preparedServiceReview(t, platform)
+	consumers, isList := prepared["consumer_ids"].([]any)
+	if prepared["mode"] != "customer" || !isList || len(consumers) != 0 || prepared["source_instance_id"] != nil {
+		t.Fatalf("expected a fresh customer setup with an empty consumer list, got %v", prepared)
+	}
+	if !strings.Contains(stdout, "Consumers:      none") || !strings.Contains(stdout, "ankra services connect orders-db") ||
+		strings.Contains(stdout, "delivers the connection") {
+		t.Errorf("expected a review and receipt with no applications:\n%s", stdout)
+	}
+}
+
 // A setup that names no source sends none of the optional fields, so the
 // request is what it was before they existed.
 func TestServicesSetupWithoutASourceSendsNoSourceFields(t *testing.T) {
@@ -115,6 +133,9 @@ func TestServicesSetupFromRefusesBeforePreparing(t *testing.T) {
 		exitCode  int
 		message   string
 	}{
+		{"empty source", []string{"--from", "  "}, exitUsage, "--from needs a service"},
+		{"empty binding", []string{"--consumer="}, exitUsage, "--consumer needs a binding"},
+		{"blank binding", []string{"--consumer", "  "}, exitUsage, "--consumer needs a binding"},
 		{"with a consumer", []string{"--from", "orders-db", "--consumer", fakeServiceConsumerID}, exitUsage, "--consumer cannot be used with --from"},
 		{"a moment without a source", []string{"--consumer", fakeServiceConsumerID, "--at", "2026-11-18T09:30:00Z"}, exitUsage, "--at needs --from"},
 		{"a moment without a zone", []string{"--from", "orders-db", "--at", "2026-11-18T09:30:00"}, exitUsage, "RFC 3339"},
@@ -543,9 +564,23 @@ func TestServicesConnectSaysWhichCredentialTheApplicationGot(t *testing.T) {
 		t.Fatalf("a connect without --credential must name none, got %+v", connects)
 	}
 	for _, expected := range []string{"Credential: Logs in as ankra_0b7c4d195f6a_41c2, a role of its own",
-		"Ankra is still creating the role; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
+		"Ankra is still creating this login; the connection is delivered once it is ready.", "Waiting for: the operator creating the role"} {
 		if !strings.Contains(stdout, expected) {
 			t.Errorf("connect output lacks %q:\n%s", expected, stdout)
+		}
+	}
+
+	// Another engine's own login is said the same way, a mode this client
+	// has no name for included.
+	for _, mode := range []string{"nats_user", "a_later_engine"} {
+		platform = newFakeServicesPlatform(t)
+		platform.consumerCredential = map[string]any{"mode": mode, "state": "provisioning", "role_name": "ankra_0b7c4d195f6a_41c2",
+			"description": "Connects as ankra_0b7c4d195f6a_41c2, a user of its own.", "waiting": "the server loading its users"}
+		stdout, _, runError = runServicesCommand(t, platform, "", "connect", "orders-db", "--consumer", fakeServiceConsumerID)
+		want := "Credential: Connects as ankra_0b7c4d195f6a_41c2, a user of its own. Ankra is still creating this login; the connection is delivered " +
+			"once it is ready. Waiting for: the server loading its users"
+		if runError != nil || !strings.Contains(stdout, want) {
+			t.Fatalf("connect with a %s still being created: %v\n%s", mode, runError, stdout)
 		}
 	}
 
@@ -593,6 +628,44 @@ func TestServicesConnectCredentialFlag(t *testing.T) {
 	}
 }
 
+// --account and --manages-streams are sent only when they are given, so a
+// repeat connect that names neither changes neither, and an account the
+// platform does not know is refused before a request is sent.
+func TestServicesConnectNATSChoices(t *testing.T) {
+	for _, testCase := range []struct {
+		flags []string
+		sent  string
+	}{
+		{nil, ``},
+		{[]string{"--account", "own"}, `,"account":"own"`},
+		{[]string{"--account", "shared"}, `,"account":"shared"`},
+		{[]string{"--manages-streams=false"}, `,"manages_streams":false`},
+		{[]string{"--manages-streams"}, `,"manages_streams":true`},
+		{[]string{"--account", "own", "--manages-streams=false"}, `,"account":"own","manages_streams":false`},
+	} {
+		platform := newFakeServicesPlatform(t)
+		arguments := append([]string{"connect", "orders-db", "--consumer", fakeServiceConsumerID}, testCase.flags...)
+		if _, _, runError := runServicesCommand(t, platform, "", arguments...); runError != nil {
+			t.Fatalf("connect %v: %v", testCase.flags, runError)
+		}
+		connects := platform.requests(http.MethodPost, "/instances/"+fakeServiceInstanceID+"/consumers")
+		want := `{"consumer_id":"` + fakeServiceConsumerID + `","expected_generation":2` + testCase.sent + `}`
+		if len(connects) != 1 || connects[0].body != want {
+			t.Fatalf("connect %v sent %+v, want %s", testCase.flags, connects, want)
+		}
+	}
+	for _, account := range []string{"", "Own", "private"} {
+		platform := newFakeServicesPlatform(t)
+		_, _, runError := runServicesCommand(t, platform, "", "connect", "orders-db", "--consumer", fakeServiceConsumerID, "--account", account)
+		if runError == nil || exitCodeFor(runError) != exitUsage || !strings.Contains(runError.Error(), "expected shared or own") {
+			t.Fatalf("--account %q: expected a usage refusal, got %v (exit %d)", account, runError, exitCodeFor(runError))
+		}
+		if calls := platform.requests(http.MethodPost, "/consumers"); len(calls) != 0 {
+			t.Errorf("--account %q: a refused connect was sent", account)
+		}
+	}
+}
+
 // services get says which credential each consumer connects with.
 func TestServicesGetSaysWhichCredentialEachConsumerUses(t *testing.T) {
 	platform := newFakeServicesPlatform(t)
@@ -621,7 +694,7 @@ func TestServicesDisconnectHelpSaysTheCredentialDependsOnTheConnection(t *testin
 			t.Errorf("disconnect help still says %q", stale)
 		}
 	}
-	for _, expected := range []string{"which depends on the connection", "A database role of its own (PostgreSQL): Ankra stops it logging in and removes it",
+	for _, expected := range []string{"which depends on the connection", "A login of its own (a database role on PostgreSQL, a user on NATS): Ankra switches it off and removes it",
 		"A credential it shares with the service's other applications: it is not revoked"} {
 		if !strings.Contains(help, expected) {
 			t.Errorf("disconnect help lacks %q:\n%s", expected, help)

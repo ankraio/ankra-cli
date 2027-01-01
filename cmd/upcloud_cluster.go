@@ -139,6 +139,7 @@ and the server plans with their monthly price in a zone with
 				return apiClient.PreflightUpcloudCluster(req)
 			})
 		}
+		printCreationEstimate(cmd, req)
 		result, err := apiClient.CreateUpcloudCluster(req)
 		if err != nil {
 			return fmt.Errorf("creating UpCloud cluster: %w", err)

@@ -11,19 +11,44 @@ import (
 // stored as an organisation alert with one rule, so it also shows under
 // `ankra alerts rules`; these routes are the ones that may change it.
 
-// ApplicationAlertCondition is the one condition an application alert has:
-// it fires when Metric reads above Threshold for HoldMinutes in a row.
+// ApplicationAlertCondition is the one condition an application alert has.
+//
+// An app_metric condition fires when Metric reads above Threshold for HoldMinutes in a row.
 // Metric is failed_share_pct (the share of requests that failed, in
 // percent), p95_ms (the 95th percentile response time, in milliseconds) or
 // restarts (container restarts in the last 15 minutes). Operator is gt, the
 // only one the platform takes; an empty one is left out of the body and
 // reads as gt.
+//
+// An app_log condition counts the lines Search matches in the last
+// WindowMinutes and fires when there are more than Threshold. Its Metric is
+// log_lines and its HoldMinutes is 0. An app_metric condition has neither
+// WindowMinutes nor Search.
 type ApplicationAlertCondition struct {
-	ConditionType string  `json:"condition_type" yaml:"condition_type"`
-	Metric        string  `json:"metric" yaml:"metric"`
-	Operator      string  `json:"operator,omitempty" yaml:"operator,omitempty"`
-	Threshold     float64 `json:"threshold" yaml:"threshold"`
-	HoldMinutes   int     `json:"hold_minutes" yaml:"hold_minutes"`
+	ConditionType string                     `json:"condition_type" yaml:"condition_type"`
+	Metric        string                     `json:"metric" yaml:"metric"`
+	Operator      string                     `json:"operator,omitempty" yaml:"operator,omitempty"`
+	Threshold     float64                    `json:"threshold" yaml:"threshold"`
+	HoldMinutes   int                        `json:"hold_minutes" yaml:"hold_minutes"`
+	WindowMinutes *int                       `json:"window_minutes,omitempty" yaml:"window_minutes,omitempty"`
+	Search        *ApplicationAlertLogSearch `json:"search,omitempty" yaml:"search,omitempty"`
+}
+
+// ApplicationAlertLogSearch is the search an app_log condition counts: the
+// words a line must hold (empty for any line), the levels it keeps (empty
+// for every level), what it leaves out, and the log store it reads,
+// ankra_hosted or connected.
+type ApplicationAlertLogSearch struct {
+	Words   string                       `json:"words" yaml:"words"`
+	Levels  []string                     `json:"levels" yaml:"levels"`
+	Exclude ApplicationAlertLogExclusion `json:"exclude" yaml:"exclude"`
+	Source  string                       `json:"source" yaml:"source"`
+}
+
+// ApplicationAlertLogExclusion is what a log alert's search leaves out.
+type ApplicationAlertLogExclusion struct {
+	Levels []string `json:"levels" yaml:"levels"`
+	Words  []string `json:"words" yaml:"words"`
 }
 
 // ApplicationAlertDestination is one place an alert sends to: one of the

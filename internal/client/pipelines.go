@@ -669,6 +669,15 @@ type PipelineDefinitionApproval struct {
 	ApprovedHash  string  `json:"approved_hash"`
 	ApprovedAt    *string `json:"approved_at"`
 	ApprovedBy    string  `json:"approved_by"`
+	// RerunRuns are the ids of the runs an approval started again: the newest
+	// run of each open pull request and branch that waited for it. RerunSummary
+	// says so in sentences, with the runs it left alone and why, and
+	// RerunsNotStarted reports that the waiting runs could not be read, so none
+	// was started. All three are empty on a read, and from a platform older
+	// than them.
+	RerunRuns        []string `json:"reran_runs,omitempty"`
+	RerunSummary     string   `json:"rerun_summary,omitempty"`
+	RerunsNotStarted bool     `json:"reruns_not_started,omitempty"`
 }
 
 // PipelinePlannedStep is one node of a dry-run DAG.
@@ -806,8 +815,54 @@ type PipelineSchedule struct {
 }
 
 // PipelineScheduleList is the GET …/pipeline/schedules body.
+//
+// NotRunning is the pipeline file's on.schedule entries that no schedule
+// starts. It is nil when the server did not read the file (Definition.State
+// says why) or is too old to answer it: which entries nothing starts is then
+// unknown, and not "none".
 type PipelineScheduleList struct {
-	Schedules []PipelineSchedule `json:"schedules"`
+	Schedules  []PipelineScheduleListItem  `json:"schedules"`
+	NotRunning []PipelineUnfiredSchedule   `json:"not_running"`
+	Definition *PipelineScheduleDefinition `json:"definition,omitempty"`
+}
+
+// PipelineScheduleListItem is one schedule of the list with what a firing of
+// it does. Runs is "yes", "no" or "unknown", and empty from a server too old
+// to answer it. RunsReason says why a schedule does not run. Declared is the
+// pipeline file's entry a firing runs, nil when the file has none or was not
+// read.
+type PipelineScheduleListItem struct {
+	PipelineSchedule `yaml:",inline"`
+	LastReason       *string                   `json:"last_reason"`
+	Runs             string                    `json:"runs,omitempty"`
+	RunsReason       *string                   `json:"runs_reason"`
+	Declared         *PipelineDeclaredSchedule `json:"declared"`
+}
+
+// PipelineDeclaredSchedule is one on.schedule entry as the pipeline file has
+// it. Branch is nil when the entry names none; Stages is empty when it runs
+// the whole pipeline.
+type PipelineDeclaredSchedule struct {
+	Cron   string   `json:"cron"`
+	Branch *string  `json:"branch"`
+	Stages []string `json:"stages"`
+}
+
+// PipelineUnfiredSchedule is one on.schedule entry of the pipeline file that no
+// schedule fires. Reachable is whether a schedule with its cron on its branch
+// (the default branch when Branch is nil) would start it: false when an entry
+// above it takes that firing, and nil from a server too old to answer it.
+type PipelineUnfiredSchedule struct {
+	PipelineDeclaredSchedule `yaml:",inline"`
+	Reachable                *bool `json:"reachable,omitempty"`
+}
+
+// PipelineScheduleDefinition is what the server's read of the pipeline file
+// found: State is "read", "absent", "unreadable", "unavailable" or
+// "workspaces_only".
+type PipelineScheduleDefinition struct {
+	State    string  `json:"state"`
+	SpecHash *string `json:"spec_hash"`
 }
 
 // CreatePipelineScheduleRequest is the POST …/pipeline/schedules body.

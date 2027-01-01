@@ -97,6 +97,10 @@ first with 'ankra pipeline definitions get <id>' if you have not, since this
 command prints only the protected-sections hash, not their content. Confirms
 before approving; --yes skips the prompt for scripted use.
 
+The approval starts the newest run that waited for it again, on each branch
+and open pull request, and the output says which. There is no need to push or
+run the pipeline by hand afterwards unless it says a run did not start.
+
 Only the repository's CURRENT default-branch definition can be approved, and
 only once: approving a definition the default branch has since moved past,
 or one already approved, answers a 409 this command prints verbatim rather
@@ -135,6 +139,9 @@ func runPipelineDefinitionsApprove(command *cobra.Command, definitionID string) 
 	}
 	_, _ = fmt.Fprintf(command.OutOrStdout(), "Approved pipeline definition %s at protected hash %s.\n",
 		approval.DefinitionID, approval.ProtectedHash)
+	if approval.RerunSummary != "" {
+		_, _ = fmt.Fprintln(command.OutOrStdout(), approval.RerunSummary)
+	}
 	return nil
 }
 

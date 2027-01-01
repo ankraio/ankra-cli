@@ -379,12 +379,25 @@ func TestSecurityPolicyMode_RefusesUnknownMode(t *testing.T) {
 
 func TestSecurityPolicyMode_EnforceDeclineWritesNothing(t *testing.T) {
 	mock := &securityComplianceMock{policyMode: &client.SecurityPolicyModeResult{Mode: "enforce", Valid: true}}
-	_, _, err := runSecurityCommandWithInput(t, mock, "n\n", "security", "policy-mode", "enforce", "--cluster", securityTestClusterID)
+	_, prompt, err := runSecurityCommandWithInput(t, mock, "n\n", "security", "policy-mode", "enforce", "--cluster", securityTestClusterID)
+	for _, phrase := range []string{"ankra security violations", "pod_security_exempt_namespaces", "node agents"} {
+		if !strings.Contains(prompt, phrase) || strings.Index(prompt, phrase) >= strings.Index(prompt, "[y/N]") {
+			t.Errorf("expected %q before confirmation, got %q", phrase, prompt)
+		}
+	}
 	if !errors.Is(err, errCancelled) {
 		t.Fatalf("expected errCancelled, got %v", err)
 	}
 	if mock.policyModeSet != "" {
 		t.Fatalf("expected no write after a decline, got %q", mock.policyModeSet)
+	}
+}
+
+func TestSecurityPolicyMode_ExplainsExemptions(t *testing.T) {
+	for _, phrase := range []string{"pod_security_exempt_namespaces", "ankra-security-baseline", "data.exempt_namespaces", "cluster-wide", "empty or incomplete", "cache age"} {
+		if !strings.Contains(securityPolicyModeCmd.Long, phrase) {
+			t.Errorf("missing %q in policy-mode help", phrase)
+		}
 	}
 }
 

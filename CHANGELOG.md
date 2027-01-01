@@ -2,21 +2,175 @@
 
 ## Unreleased
 
+### Changed
+
+- `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.
+
+## v0.136.0 - 2027-01-01
+
+### Changed
+
+- **`ankra org billing wallet` shows one balance: the credit you can spend.** Ankra Cloud usage reaches the credit wallet when its monthly invoice is finalised, so the balance alone could show credit Ankra Cloud had already used. Credit left takes that usage off, and the Balance and Net position rows are gone. The Ankra Cloud, not invoiced yet row shows how much was taken off, or says when Ankra Cloud has not reported it or its figure is old. Spend per day and Runs out say how long the credit lasts at the current spend, and Expires gives the days when the credit, or part of it, expires, with no amount. The State row reads the wallet as the Plan and billing page does, so `low` means the credit runs out within about a week, and `ankra org billing standing` says the same. `-o json` and `-o yaml` still print the platform's whole answer.
+
+## v0.135.0 - 2027-01-01
+
 ### Added
 
+- **`ankra services settings <service>` lists the engine's own settings a managed service can change.** NATS, Valkey, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics have them, such as when NATS writes messages to the disk. Each shows its value, its default and what it takes, and naming one shows what each value means. Change them with `ankra services reconfigure <service> --setting name=value`, and go back to the default with `--reset-setting name`. Both show the same review as a resize, can be combined with `--size`, and restart each of the service's pods once. A service on an older version of its package says to update it first.
+
+## v0.134.0 - 2027-01-01
+
+### Added
+
+- **`ankra cluster node-group autoscaling why` shows what keeps an autoscaled node from being removed.** For each node of the autoscaled node groups or managed node pools it lists what keeps it: pods that cannot be moved, with the volume or PodDisruptionBudget involved, CPU or memory requests above the threshold, the group's minimum or a recent scale-up. A pod is listed with the first rule it meets, so clearing that one can show another. It says so when Ankra cannot tell. `--group` and `--node` narrow the answer.
+
+## v0.133.1 - 2027-01-01
+
+### Fixed
+
+- **`ankra exec` keeps following a command while Ankra cannot answer.** A server error on the output stream ended it with exit 1, although the command was still running in the workspace. It now re-attaches for up to five minutes, prints everything it missed, and brings `--apply` and `--fetch` results back the same way. When it has to give up on a command it was following, it answers 196 (did not run) only if that command never started in the workspace, so a shim that falls back to your machine does not run it a second time. A slow start no longer fails after 30 seconds.
+
+## v0.133.0 - 2027-01-01
+
+### Added
+
+- **`ankra services setup` shows the internet address a service gets before you confirm.** A service with a web application of its own is published under the cluster's public domain. The setup review now names the address and what publishing it means, and so do `ankra services reviews get` and `confirm`. `ankra services get <name>` shows the address and which Secret holds the first login; `-o json` carries both as `web_access`.
+
+## v0.132.0 - 2027-01-01
+
+### Added
+
+- **`ankra pipeline outcomes --repository` names the stage that decides how long a repository's runs take.** A `Holdup:` line, read over the last 7 days whatever `--window` says, says which stage held up most of the runs it ran in, how much sooner they would end without it, and the change to make where you can make one: raise its CPU in `.ankra/pipeline.yaml`, give it more memory, or split a `run` stage with a matrix. A wait for capacity, or a build on Ankra's builders, is named with no change asked of you. It is left out when there are too few runs or no stage clearly decides. `-o json` carries it as `holdup`.
+
+### Fixed
+
+- **`ankra cluster roll-to` shows why a restore was refused.** The reason and the suggested next step now appear together, even when the response includes a long list of resource IDs.
+- **The `ankra-ship` skill knows `event.changed_files_complete`.** An expression in a pipeline file can ask whether the list of changed files is the whole change, and the skill says what to write when it is not.
+- **`ankra pipeline train add --help` no longer names `stale_against_main`.** The merge train no longer starts a second run of a pull request before its car, so no pull request leaves it for that reason any more.
+
+## v0.131.0 - 2026-12-31
+
+### Added
+
+- **`ankra registry storage buy` works for an organisation on prepaid credit.** The monthly price of the extra storage is taken from the credit hour by hour, and the confirmation says so. If the credit runs out and not enough is added within 48 hours to bring it above zero, the extra storage is paused: image pushes above the included limit are refused and no images are deleted. A hold on the credit pauses it the same way, and adding credit does not lift the hold. `ankra registry storage` says when storage is about to be paused, why it is paused and what brings it back, and `ankra registry storage buy --blocks 0` gives it up. `-o json` carries `paid_from`, `paused_blocks`, `unpaid_reason` and `pauses_at`.
+- **`ankra application retry --database own` sets an application up with a database you already have.** The setup then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates. Neither moves your data. `own` is refused when the next deploy would delete a database that runs now, and a database file already on your default branch stays until you delete it.
+
+## v0.130.0 - 2026-12-31
+
+### Added
+
+- **See how many images a registry cleanup removed and kept.** `ankra registry storage retention run --wait` follows the cleanup to its end and prints both numbers. `ankra registry storage retention status` shows the latest cleanup of each registry project, the daily one included. When a cleanup removed nothing it says how many images the policy keeps, and a cleanup that could not be read is shown as not known, never as nothing removed.
+
+### Fixed
+
+- **`ankra registry storage retention` no longer says that space comes back at a weekly garbage collection.** Deleted images stop counting against your storage limit when the cleanup finishes.
+- **Rebasing a Stack profile checks for a concurrent save.** Use `ankra stack-profiles drafts rebase <draft-id> --expected-version 4` to rebase the draft revision you reviewed. Without the option, the command reads the current draft first and stops if the read fails. Platforms that support version checks reject a rebase if another editor saved a newer revision.
+- **See what each manifest declares in `ankra cluster stacks get <name>` and `ankra cluster stacks list <name>`.** Both commands now show the kind and declared namespace when available, including for stacks that exist only as drafts. A dash means the CLI could not determine the value. JSON and YAML omit empty manifest bodies, and looking up these details adds no bodies to the output.
+
+## v0.129.0 - 2026-12-31
+
+### Added
+
+- **`ankra cluster agent ci set --step-scratch storage-class` keeps pipeline scratch off your CI nodes' disks.** An image build's layers, a scanner's database, a service's data and the temporary files of Ankra's own helpers go to a volume of the cluster's CI storage class, one per step pod, deleted with the pod. Use it when your CI nodes have small disks. `node`, the default, keeps them where they are today. The storage class must create network volumes and delete them with their claim; one that cannot is refused. `ankra cluster agent ci get` prints the setting, whether the cluster's agent supports it, and why steps would not run when the class cannot hold it.
+- **Move an application when you rename or transfer its GitHub repository.** `ankra application repository move <application> <owner/name>` points the application at the new name, so pushes and pull requests reach it again. It keeps its id, deployments, history and image paths, and the move only goes through when GitHub confirms that the repository has that name now; a refusal changes nothing and exits 8. After a transfer, the Ankra GitHub App has to be installed on the new owner too. The other applications you can see in the same repository are listed, because each needs its own move.
+
+## v0.128.0 - 2026-12-30
+
+### Added
+
+- **See which stacks need attention.** `ankra cluster stacks list` shows when the last deploy started, how it ended and how many parts need attention. Use `ankra cluster stacks get <name>` or `ankra cluster stacks list <name>` to check each part's job and health. An open draft shows its own wave and can hide deployed state. Missing reports are marked as such, and a superseded failure no longer counts against a part. In JSON and YAML, an application's missing or null health now stays absent or null.
+
+### Fixed
+
+- **`ankra application demo config set` leaves preview access alone unless you give `--access`.** It used to send the access it had just read back to the platform, which counted as your choice of who can open the previews. Saved access does not change.
+- **`ankra application demo config set --env` keeps an entry secret when you give it a new value.** It used to save the entry as an ordinary one. Remove the entry first if you want it to be ordinary.
+- **`ankra stack-profiles rollout --dry-run` reports what the platform would do.** It compared member names, so it said that a stack launched beside another one of the same profile would lose every member the launch had renamed, and that a managed service would lose its backup policy. Neither happens. The dry run now asks the platform, with the `--set` and `--confirm-removal` values you give it, and marks each removal that needs a confirmation (`removes_unconfirmed` in `-o json`). It needs the same permission as the rollout. A stack it could not be told for has the status `unknown`, and the command then exits with an error. The question before a rollout to several stacks counts the same answer. `--via-apply` still compares names, because that is what it does when it writes.
+- **`ankra services get` no longer points at a login a NATS server refuses.** On NATS package 1.4.0 the server stops accepting the shared user once nothing uses it any more. The output now says so instead of naming the shared Secret and the command to read it.
+- **`ankra services reconfigure --help` no longer reads as if only PostgreSQL and Valkey could be resized.** It named the size settings of those two alone, although NATS, OpenSearch, VictoriaLogs and VictoriaMetrics services resize too. It now points to `ankra services get`, which lists the settings your service has, and its Valkey example asks for two replicas, the most the platform accepts.
+- **`ankra pipeline schedules list` names the `on.schedule` entries of your pipeline file that have no schedule.** An entry decides which stages a scheduled run has, and starts nothing until you create a schedule with the same cron. The list only showed the schedules that exist, so an entry without one looked fine and never ran. It now names each of them with the command that starts it, or says why that command would not, and says for every schedule whether it runs and why not. `-o json` has the same in `not_running`, `runs` and `runs_reason`. The `ankra-cicd` and `ankra-ship` skills say it too.
+- **Looking up a missing stack exits 3 even on an empty cluster.** `ankra cluster stacks list <name>` now reports a missing stack consistently. A plain `stacks list` still succeeds and returns `[]` in JSON.
+
+## v0.127.0 - 2026-12-30
+
+### Added
+
+- **`ankra alerts ingest-credentials rotate` replaces the token of a credential your Alertmanager or log monitor delivers with.** The webhook URL, the alerts and their settings stay. The old token is accepted for 24 hours more, or for what `--overlap-hours` says, so no alert is lost while you change it. `--token-file` writes the new token to a private file instead of printing it.
+
+## v0.126.0 - 2026-12-30
+
+### Added
+
+- **Set up a managed service before you have an application.** In customer mode, leave out `--consumer` when you run `ankra services setup`. You can connect an application later with `ankra services connect`. Existing mode still requires a consumer.
+
+- **`ankra box` manages Linux development boxes in projects where Boxes is enabled.** Create a box from a template or snapshot, publish a port for your organisation or everyone, and pause or resume the box. You can also change the idle timer, resize, fork, restore snapshots and inspect history and usage. Deleting a box asks first and states how many snapshots will be deleted with it.
+- **`ankra services connect` takes the two choices of a managed NATS service.** On package 1.4.0 or later, `--account own` gives the application an account no other application reaches, and `--manages-streams=false` lets it create and use streams but not update, delete or purge one, or delete a consumer. Connecting an application again changes the choices you name and keeps the others.
+
+### Fixed
+
+- **`ankra cluster agent ci set --in-place-cpu-resize` describes what a full node does to a step.** With the setting on, a step whose node has no room for its full CPU request keeps running and gets it once other pods there have ended. The help used to say that such a step ends as an infrastructure failure.
+- **The `ankra-cicd` skill no longer says that a playground cannot run pipelines, and its example fits on one.** Playgrounds have run pipelines for a while. The example asked for 2 CPU and 4Gi beside a database, more than a small node has free, so a pipeline copied from it never started its test step. The example is now 500m and 1536Mi, and a new **Size** note says how a step and its services add up and how to read what your nodes have.
+
+- **You can take time to confirm a Box change.** Deleting a box or snapshot, restoring files and removing a published port each get a fresh request timeout after you confirm. If the snapshot count changes while you decide, the CLI stops before deleting the box.
+- **`ankra services connect` and `ankra services get` say when an application's own login is still being created, on every engine.** An application connected to a managed NATS service gets a user of its own, and until it was ready the output said nothing about it. It now says so and what it waits for, as it did for a PostgreSQL role.
+
+## v0.125.1 - 2026-12-28
+
+### Fixed
+
+- **Deprovisioning an Ankra Cloud cluster says that the snapshots of its volumes are deleted too.** The warning, the prompt and the refusal without `--accept-volume-data-loss` now name them. A cluster whose retention policy is `retain`, the default, keeps its volumes and their snapshots.
+- **The `ankra-cicd` skill says where a pipeline step can write.** A step's `/tmp` holds 256 MiB, and Yarn 2 and later unpack every package there, so an install failed with `ENOSPC: no space left on device`. The skill now has the line that prevents it, and its Node.js and Rust examples keep their caches in the workspace and no longer run `corepack enable`, which fails in a step.
+- **`ankra cluster manifests delete` now warns that Kubernetes objects stay in place.** Disconnecting a manifest can leave a public endpoint reachable or a load balancer incurring charges. The help, dry run, confirmation and result explain how to remove the objects separately or request removal through the stack before disconnecting.
+
+## v0.125.0 - 2026-12-27
+
+### Added
+
+- **`ankra application env-values` manages the plain environment values an application's workloads read.** `list` shows them, shared or for one environment, `set` stores one from `--value` or stdin, `delete` removes a shared value or turns a key off in one environment, and `inherit` makes an environment use the shared value again. A value that looks like a secret is refused unless you pass `--confirm-plain`. A change reaches what is running when you apply it with `ankra application env-secrets apply`.
+- **`ankra application metrics-tabs` and `ankra cluster metrics tabs` arrange the tabs of a Metrics page.** `get` shows them, `set` and `reset` change the order for everyone, `set-own` adds dashboards only you see, and `set-last` chooses the tab your page opens on.
+- **See a cluster at a glance, and what connects to what in it.** `ankra cluster overview` prints a cluster's health, agent, GitOps connection, nodes, pods, add-ons and latest operation, and what stopped its setup when something did. `ankra cluster architecture` lists who owns each namespace, the parts in it and the connections between them that a Kubernetes object declares or Ankra has on record; `--application` expands one application's namespaces.
+- **Test, connect and remove the metrics and log sources of a cluster.** `ankra cluster metrics source` gains `test`, `remove` and `delete-credential`. The new `ankra cluster log-source` has the same three, plus `show`, `detected` for the log store Ankra found on the cluster and `connect-detected` to use it. A password or token to test with is read from stdin or a hidden prompt and is not stored. `ankra cluster log-viewer show`, `set` and `remove` manage the link to the log viewer your team already uses.
+- **Check a GitHub credential before you replace or delete it.** `ankra credentials github usages` lists the clusters and applications that depend on a credential, `activity` the GitHub App events Ankra received for it, `verify` checks that the installation still answers, `sync` lists its repositories again, and `replacement-plan` shows which clusters could move to another credential. `delete` asks first, and `--replacement` moves the clusters' GitOps connections before it deletes.
+- **`ankra application log-pattern-marks` marks a log pattern of one environment resolved or ignored**, lists the marks and takes them off again.
+- **`ankra application alerts` takes alerts on log lines, and shows what is firing.** `create` and `update` take `--metric log_lines` with the search in `--log-words`, `--log-level`, `--log-exclude`, `--log-exclude-level` and `--log-source`; `preview` says how often such an alert would have fired in the last 7 days; `firing` lists the alerts about the application that are firing now.
+- **`ankra application decisions` shows and answers what an application's setup waits for you to decide**, such as a risk to accept or a value only you know. A value is read from a masked prompt or `--value-stdin` and is never printed.
+- **`ankra org ai-review reviews` shows the AI code reviews of your pull requests.** `list` narrows them by repository, verdict and period, `get` shows a review's findings and what came of each one, and `summary` counts how many findings were addressed.
+- **`ankra ai rules history` lists every change to the organisation's AI rules**, newest first: what changed, from what to what, and why. Who made it is shown to members with the `ai.manage` permission.
+- **`ankra security finding remediation-plan` shows what clears a finding, image by image**: the add-on upgrade, the rebuild of your application or the newer image, where the image runs, and the stack or file that names it today.
+- **`ankra helm addon-catalog certifications` shows which add-ons Ankra has certified** and what each one still lacks or has not been checked for yet.
+- **`ankra cluster applications list` lists the applications deployed on a cluster**, with the namespace and environment of each.
+- **`ankra cluster label list|set|rm` shows and changes a cluster's labels.** `ankra cluster label set tier=gold team=payments` adds labels or changes their values and leaves the others alone; `rm` takes keys. Dynamic cluster groups select clusters by label, so a change can move the cluster into or out of a group. Needs `clusters.write` for the whole organisation.
+- **`ankra cluster archive` and `ankra cluster unarchive` take a cluster out of the default cluster lists and bring it back.** Nothing running on the cluster changes, but until you unarchive it its scheduled backups and the notices about missed backups stop, old restore points are not cleaned up, alerts on the state of the cluster stop, and service storage no longer grows by itself. `archive` says so and asks first, naming the cluster and its organisation; `--yes` skips the question. A cluster that is being created or deprovisioned is refused.
+- **`ankra cluster argocd preflight` shows what keeps a cluster on ArgoCD, and `ankra cluster argocd decommission` moves its add-ons to Ankra's deployment engine.** `decommission` scans the cluster for ArgoCD applications Ankra did not create, waits for the scan and prints the preflight. A blocker, or a warning you have not accepted with `--allow-warnings`, exits 8 with nothing changed; otherwise it asks before it starts, and `--yes` skips the question. There is no command that moves the add-ons back, and ArgoCD itself stays installed. `scan` runs the scan alone and `set-default-engine` chooses the engine new add-ons deploy with. The preflight needs a personal token without scopes that is not limited to a project.
+- **`ankra cluster ai-insights list` lists a cluster's AI insights, and `ankra cluster ai-insights set` turns them on or off or pauses them.** Filter the list with `--status`, `--severity`, `--namespace` and `--search`. `set` takes `--enabled`, `--pause-for 4h` or `--pause-until` (90 days at most) and `--resume`; `--settle-open` also dismisses the open insights, and asks first.
+- **`ankra cluster context-repos list|add|update|remove` chooses the repositories Ankra AI reads for a cluster.** `add acme/payments --note "the checkout service"` lets it read a GitHub repository next to the cluster's own GitOps repository. `list` needs a personal token without scopes that is not limited to a project.
 - **`ankra alerts rules test <alert-id> --last` reads the last test of an alert that Ankra has on record**, without sending anything: when it was sent, who sent it and what each place answered. It says so when no test is on record, and says so differently when the platform does not keep alert tests yet. `-o json` prints the platform's answer. Needs `alerts.read`.
 - **`ankra alerts rules test <alert-id>` sends a test of one alert to every place the alert sends to, and says what each place answered.** These are real messages, so it asks first; `--yes` skips the question in a script. Each place gets a line: accepted or not with the HTTP status, no answer with the reason, or not sent because it is switched off. "Accepted" means the place took the message, not that a person saw it. The command exits non-zero when a place did not accept the test or the alert has nowhere to send to, and `-o json` prints the platform's answer. The test is requested once; when the platform's answer does not come, the command says the test may or may not have been sent. Needs `alerts.manage`.
+- **`ankra alerts stop-setting` chooses what happens to an alert's ticket once the alert stops firing.** `set --on-stop close --quiet-minutes 30` closes it after a quiet period, `set --on-stop keep-open` leaves it for a person, for the whole organisation, one `--environment` or one `--cluster`. `get` shows what applies and where it comes from, and `unset` takes an environment's or a cluster's own setting away.
+- **`ankra services alerts` lists, creates, changes and deletes the alerts of one managed service**: when it stops answering, a copy is not ready, a disk fills up or a backup fails. Where alerts on managed services are not open to your organisation yet, the commands say so.
 - **`ankra application import github <repository-or-account-url>` imports applications from public GitHub repositories your GitHub connection does not own.** Give it one repository (`https://github.com/acme/api`, `acme/api`) or an account (`https://github.com/acme`). It previews the source first, one row per repository with its state, whether it is recommended (it carries a container recipe or an application entry point) and the next step: the fork link when the connected account has no fork yet, the GitHub App settings link when the app was not given the repository, or the application once it is registered. With no selection it imports the repository named, or the account's recommended repositories, after asking; `--yes` skips the question, and without a terminal it only previews. `--repository <name>[=<application-name>]` (repeatable) and `--all-recommended` select explicitly. `--wait-for-forks` asks again every 10 seconds until every selected repository is imported or `--timeout` (30 minutes by default) passes. `--credential` picks the GitHub credential when the organisation has more than one. `-o json` and `-o yaml` print the platform's answer. It exits 9 while a repository waits on a fork or a grant, 5 when `--wait-for-forks` timed out, 1 when a repository could not be imported, and 3, saying so, when the `github_import` feature flag is off for the organisation.
 - **`ankra pages domains primary` chooses the custom domain a site's visitors land at.** `ankra pages domains primary <site> <hostname>` sends the visitors of the site's other addresses to the same path at that hostname while it serves the site; without a hostname it shows the choice, and `--clear` takes it away. A hostname that does not serve the site yet is refused with exit 9. Custom domains are not open on Ankra yet, and choosing one is refused until they are.
 - **`ankra pipeline get` says when a step was handed back because its pod stalled.** When a step's pod waits for a node, or sits on a node without starting, for a few minutes, the agent hands the step back and Ankra queues it again without spending a retry, avoiding the node it stalled on. Each hand-back is a line under "Queueing", such as `go-lint: handed back after 3m: no node had 10Gi memory free; re-queued (hand-back 1)`, and `-o json` carries the step's `hand_backs`. Needs a platform and an agent that hand steps back; older ones print what they always did.
 - **`ankra pipeline validate` explains `changes: auto`.** Under the new pipeline setting `changes: auto`, a run stage with no path filter of its own runs only for the changes that reach what its script reads, inferred by the run's checkout. With `--changed-file`, inside a checkout, validate runs the same inference locally and shows why each stage runs or is skipped, on the step line and in the table (`skip: no change under frontend/console/, Makefile (auto)`), and lists the stages auto does not infer with the reason (a build, a stage a gate requires). `-o json` carries `auto_changes` and `local_reasons`. Needs a platform that knows `changes:`; an older one plans every stage as before.
 - **`ankra pages domains list` and `verify` say where a hostname stands.** A hostname waits for DNS, points elsewhere, is used by another site, is getting a certificate, has none yet or is serving, with why and when Ankra looks again by itself. `verify` shows what it found where each record belongs, and exits 9 until the hostname serves the site, also with `-o json`.
+- **Upgrade Kubernetes over several minor versions with one plan.** `ankra cluster upgrade plan create <cluster> <version>` shows the steps, one per minor, and asks before it starts. `--at` starts it at a time, `--in-window` keeps every step inside the cluster's upgrade window and `--pause-between-steps` stops after each one. `preview`, `list`, `get`, `pause`, `resume` and `cancel` complete the group; `resume` asks first when the plan paused on a step that failed or was rolled back. `ankra cluster upgrade policy get` and `set` show and change that window, and turn automatic patch upgrades on or off. Turning them on asks first, because Ankra then drains nodes in the window without asking; `--yes` skips the question.
+- **See what restoring a cluster's state would lose before anyone restores it.** `ankra cluster state-snapshots restore-plan <snapshot_id>` says from when on changes are lost, the expected downtime and the volumes that would lose their claim. `ankra cluster state-snapshots restore-status <restore_id>` shows how a restore went. A restore of a running cluster cannot be started with an API token, so the CLI has no command for it.
+- **Tighten the SSH settings of a bastion.** `ankra cluster <provider> bastion harden` on Hetzner, UpCloud, DigitalOcean, Ankra Cloud and AWS applies the whole set or only the actions you name with `--action`, and `--action revert_hardening` takes it back. It asks first, because turning password login off locks out anyone without a working key.
+- **Turn what runs in a namespace into stack profiles.** `ankra cluster stacks map` shows what belongs together in the namespaces you name and why. `ankra cluster stacks create-profiles` writes a stack profile draft for each Stack of the plan, with every secret value left out and asked for at launch. `--parameter`, there and on `ankra cluster stacks plan`, turns a value such as a hostname into an input.
 - **`ankra cluster agent ci nodes` shows which CI nodes the platform kept pipeline runs off, and `ankra cluster agent ci node undegrade <node>` lifts the mark.** A CI node carrying the `ankra.io/ci-degraded` label has new runs kept off it while the runs already there finish. The platform sets it when a node's host withholds its CPU or the node lost workspace layers, and lifts its own mark only once the node reads recovered, which an idle node on a busy host may never show; a mark an operator set it never lifts. `nodes` lists the cluster's CI pool with each node's reason, who set the mark (`platform` or `operator`), when, the evidence the platform read, and any hold-off still running; `-o json` and `-o yaml` print the platform's answer. `undegrade` lifts one node's mark, whoever set it, and leaves a hold-off, `--hold-off` long (2h by default, whole minutes, 24h at most, 0 for none), before which the platform does not mark the node again; after it the platform watches the node as before. It needs an organisation administrator who may operate pipelines, and the platform records who lifted which mark in the audit log. A node that is not marked, or whose mark changed while the command ran, exits with code 8 and nothing changes; a node outside the CI pool exits with code 2. Needs the platform's CI node routes; an older platform answers not found.
+- **`ankra org cluster-groups` manages the groups of clusters that roles are assigned to.** `create` makes a static group, or with `--selector environment=production` a dynamic one that holds every cluster with those labels. `list` and `clusters` show them, `set-clusters` replaces the clusters of a static group, `set-selector` changes what a group selects, and `delete` removes a group with the roles assigned to it. The three that change what members can reach ask first; `--yes` skips the question. Needs `members.manage`; `clusters` needs a personal token without scopes that is not limited to a project.
+- **`ankra cluster access revoke-all` ends everyone's kubectl access to a cluster at once.** It ends every token already handed out and deletes every grant made by hand, yours included, after a question that names the cluster and its organisation (`--yes` skips it, declining exits 4). A cluster of another organisation than the one the command is scoped to is refused, with the `--org` to pass. Grants that come from an organisation role are kept, and the command says how many and why. Needs an organisation admin.
+- **`ankra cluster held-updates list` shows the platform add-on updates that wait on a cluster**, with the id and fingerprint that `ankra cluster held-updates take` asks for, and for each add-on the version that runs, the version Ankra has and why it waits. Notifications you dismissed or muted are left out. The help of both commands now says which updates a take applies and which stay as they are.
+- **Creating a self-managed cluster says how long setup usually takes.** `ankra cluster <provider> create` prints one line first, such as `Setup time: usually about 9 minutes, up to 15 minutes when it is slow.`, from your organisation's own clusters of the same shape, or that there is no history yet. The line goes to stderr. The create waits at most two seconds for it, and goes ahead without it.
 
 ### Changed
 
+- **`ankra pipeline definitions approve` says which run the approval started again.** Approving starts the newest run that waited for it on each branch and open pull request, and the command now prints which, or that one did not start; `-o json` carries them in `reran_runs`. The bundled skills no longer tell an assistant to push or run the pipeline by hand after an approval, and describe the message a run gives while it waits for one.
 - **The CLI no longer runs a plugin that every user of the machine can replace.** When an `ankra-<command>` executable, or the directory it is found in or links to, is writable by everyone, `ankra <command>` names the path and the `chmod` that fixes it and exits 1, and `ankra plugins` warns about it. Windows is not checked.
 - **`~/.ankra` is created readable by you alone.** Some commands created it, and the selected organisation in `organisation.json`, readable by other users of the machine when they ran first. Tokens were already in files only you can read. `organisation.json` is tightened the next time you select an organisation; a directory that already exists keeps its mode, and `chmod 700 ~/.ankra` tightens it.
+
+### Fixed
+
+- **`ankra application alerts update` changes an alert on log lines without breaking it.** It used to send the alert back as a metric alert without its search.
 
 ## v0.124.1 - 2026-12-25
 

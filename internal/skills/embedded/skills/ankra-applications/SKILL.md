@@ -109,6 +109,7 @@ ankra application branch-files <application-id>      # what is tracked on the se
 ankra application files <application-id> \
   --file Dockerfile=./Dockerfile --message "Pin the base image"
 ankra application retry <application-id>             # re-run a failed setup
+ankra application retry <application-id> --database own  # use a database the owner already has: the setup creates none, and one already on the default branch stays
 ```
 
 Things worth checking before merging: the base image and its tag, the exposed port, the health
@@ -222,12 +223,13 @@ defaults to 0, so a freshly imported cluster produces zero runs and no error. Ch
 `ankra cluster agent ci get --cluster <cluster>`, raise it with
 `ankra cluster agent ci set --workers 2 --cluster <cluster>`, and dispatch with
 `ankra pipeline run --application <application>` (add `--sha <full-sha>` to build a specific
-commit). A run that concluded `skipped` with "at least one fatal violation", or a build refused
-over `registry_auth`, is the unapproved default-branch definition: a human admin runs
-`ankra pipeline definitions approve <definition-id>` once (`ankra pipeline get <run-id>
---application <application-id>` prints the id). Do not answer an empty run list by hand-writing a
-GitHub Actions workflow — that forks the deploy contract away from the scans, chart publish and
-managed registry auth this application already has. `ankra-cicd` §8 is the full troubleshooting table.
+commit). A run that concluded `skipped` because something "is waiting for an administrator to
+approve", or a build refused over `registry_auth`, is the unapproved default-branch definition: a
+human admin runs `ankra pipeline definitions approve <definition-id>` once (the run's reason ends
+with that command, and `ankra pipeline get <run-id> --application <application-id>` prints the id),
+and that starts the run again. Do not answer an empty run list by hand-writing a GitHub Actions
+workflow — that forks the deploy contract away from the scans, chart publish and managed registry
+auth this application already has. `ankra-cicd` §8 is the full troubleshooting table.
 
 ## 5b. Building without the repository's CI
 
@@ -263,6 +265,23 @@ configuration. `push_failed`, `timeout` and `capacity` are Ankra's, and Ankra ca
 The routes answer **404 while the `platform_builds` flag is off**. It is on for every organisation
 unless Ankra has switched it off for yours (`ankra org ci-settings get` prints `Platform builds
 enabled`). A 404 on an application you can otherwise read means the flag, not the application.
+
+## 5c. When the repository is renamed or transferred on GitHub
+
+Ankra knows a repository by its owner and name, so after a rename or a transfer no push reaches
+the application until it is moved to the new name:
+
+```bash
+ankra application repository move <application-id> acme/webshop
+```
+
+Rename on GitHub first, then run this at once. After a transfer, the Ankra GitHub App has to be
+installed on the new owner too, or its pushes do not reach Ankra. The move goes through only when
+GitHub says the application's repository has that name now, and it is refused while a job for the
+application is running, such as its setup: a refusal changes nothing, says why and exits 8. The
+application keeps its id, deployments, history and image paths, and its pipeline repository moves
+with it. The other applications you can see in the same repository are listed; move each one too.
+Never delete and re-add an application to follow a rename.
 
 ## 6. Security scanning
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,6 +60,39 @@ type fakeWorkspaceAPI struct {
 	profilesStatus int
 	profilesBody   string
 	profileReads   int
+
+	// The statuses the next reads of a run, cancels and exports are refused
+	// with, in order; once they are used up the call is answered.
+	runReadRefusals []int
+	cancelRefusals  []int
+	exportRefusals  []int
+	runReads        int
+	// cancelAnswer is the run a cancel answers; empty is one that had not
+	// started and never will.
+	cancelAnswer string
+}
+
+// neverStartedRun is what a cancel answers for a run that waited for its turn.
+const neverStartedRun = `{"run_id":"run-1","state":"cancelled","started":false,"exit_code":130,` +
+	`"finished_at":"2026-10-10T12:00:00Z"}`
+
+// refuse answers the request with the next of the scripted refusals, and
+// false when none is left.
+func (api *fakeWorkspaceAPI) refuse(writer http.ResponseWriter, refusals *[]int) bool {
+	api.mutex.Lock()
+	defer api.mutex.Unlock()
+	if len(*refusals) == 0 {
+		return false
+	}
+	status := (*refusals)[0]
+	writer.WriteHeader(status)
+	if status == http.StatusNotFound {
+		_, _ = io.WriteString(writer, `{"detail":"Workspace run not found."}`)
+	} else {
+		_, _ = io.WriteString(writer, "refused")
+	}
+	*refusals = (*refusals)[1:]
+	return true
 }
 
 func newFakeWorkspaceAPI(t *testing.T) *fakeWorkspaceAPI {
@@ -210,6 +244,12 @@ func (api *fakeWorkspaceAPI) serve(writer http.ResponseWriter, request *http.Req
 	case request.Method == http.MethodGet && strings.Contains(path, "/runs/"):
 		runID := path[strings.LastIndex(path, "/")+1:]
 		api.mutex.Lock()
+		api.runReads++
+		api.mutex.Unlock()
+		if api.refuse(writer, &api.runReadRefusals) {
+			return
+		}
+		api.mutex.Lock()
 		state := api.runStates[runID]
 		message := api.runMessages[runID]
 		api.mutex.Unlock()
@@ -229,7 +269,14 @@ func (api *fakeWorkspaceAPI) serve(writer http.ResponseWriter, request *http.Req
 		api.mutex.Lock()
 		api.cancels++
 		api.mutex.Unlock()
-		_, _ = io.WriteString(writer, `{}`)
+		if api.refuse(writer, &api.cancelRefusals) {
+			return
+		}
+		answer := api.cancelAnswer
+		if answer == "" {
+			answer = neverStartedRun
+		}
+		_, _ = io.WriteString(writer, answer)
 	case request.Method == http.MethodPost && strings.HasSuffix(path, "/exports"):
 		var body client.WorkspaceRunExportRequest
 		_ = json.NewDecoder(request.Body).Decode(&body)
@@ -237,6 +284,9 @@ func (api *fakeWorkspaceAPI) serve(writer http.ResponseWriter, request *http.Req
 		api.exportRequests = append(api.exportRequests, body)
 		payload, hasPayload := api.exportBodies[body.Kind]
 		api.mutex.Unlock()
+		if api.refuse(writer, &api.exportRefusals) {
+			return
+		}
 		if !hasPayload {
 			_, _ = io.WriteString(writer, `{"empty":true}`)
 			return
@@ -473,6 +523,458 @@ func TestExecResumesTheStreamFromItsOffsets(t *testing.T) {
 	}
 	if strings.Join(environment.api.streamQueries, "|") != strings.Join(want, "|") {
 		t.Fatalf("stream connections = %q, want %q", environment.api.streamQueries, want)
+	}
+}
+
+// streamRefusals answers count stream connections with the status of a platform
+// that cannot answer.
+func streamRefusals(status int, count int) []func(http.ResponseWriter, *http.Request) {
+	refusals := make([]func(http.ResponseWriter, *http.Request), count)
+	for index := range refusals {
+		refusals[index] = func(writer http.ResponseWriter, _ *http.Request) {
+			writer.WriteHeader(status)
+			_, _ = io.WriteString(writer, "Internal Server Error")
+		}
+	}
+	return refusals
+}
+
+// repeatedStatus is a list of count refusals with one status.
+func repeatedStatus(status int, count int) []int {
+	statuses := make([]int, count)
+	for index := range statuses {
+		statuses[index] = status
+	}
+	return statuses
+}
+
+// tickExecClock makes every look at the clock find it step later.
+func tickExecClock(t *testing.T, step time.Duration) {
+	t.Helper()
+	originalNow := execNow
+	t.Cleanup(func() { execNow = originalNow })
+	now := originalNow()
+	execNow = func() time.Time {
+		now = now.Add(step)
+		return now
+	}
+}
+
+// A minute in which the platform answers 500 takes more asks than the old
+// budget had. The command runs on meanwhile, so its output and its exit code
+// have to arrive, and it must not run a second time here.
+func TestExecFollowsARunThroughAPlatformOutage(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		printedBefore string
+		resumesFrom   string
+		notices       int
+	}{
+		"after output":      {"abc", "last=3:0", 1},
+		"before any output": {"", "last=0:0", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			environment.api.addStreams(streamOutput(testCase.printedBefore, "", nil, true))
+			environment.api.addStreams(streamRefusals(http.StatusInternalServerError, 9)...)
+			environment.api.addStreams(streamOutput("def\n", "", exitCode(3), true))
+			stdout, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+			if code != 3 || stdout != testCase.printedBefore+"def\n" {
+				t.Fatalf("exit = %d stdout %q, want 3 and every byte once; stderr:\n%s", code, stdout, stderr)
+			}
+			if environment.notRunMarked() || environment.api.cancels != 0 || len(environment.api.runRequests) != 1 {
+				t.Fatalf("marked %v cancels %d runs %d, want one run that is left alone", environment.notRunMarked(),
+					environment.api.cancels, len(environment.api.runRequests))
+			}
+			connections := environment.api.streamQueries
+			if len(connections) != 11 || !strings.HasSuffix(connections[10], testCase.resumesFrom) {
+				t.Fatalf("stream connections = %q, want 11 and the last to ask from where the output stopped (%s)",
+					connections, testCase.resumesFrom)
+			}
+			if notices := strings.Count(stderr, "re-attaching for up to"); notices != testCase.notices {
+				t.Fatalf("notices = %d, want %d; stderr:\n%s", notices, testCase.notices, stderr)
+			}
+		})
+	}
+}
+
+func TestExecGivesUpOnAnOutageThatOutlastsItsBudget(t *testing.T) {
+	environment := newExecTestEnv(t)
+	tickExecClock(t, 0)
+	environment.api.addStreams(streamOutput("abc", "", nil, true))
+	environment.api.addStreams(streamRefusals(http.StatusInternalServerError, 200)...)
+	environment.api.runReadRefusals = repeatedStatus(http.StatusInternalServerError, 200)
+	var waited time.Duration
+	execSleep = func(ctx context.Context, delay time.Duration) bool {
+		waited += delay
+		return ctx.Err() == nil
+	}
+	stdout, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+	if code != 1 || stdout != "abc" || !strings.Contains(stderr, "may still be running in the workspace") {
+		t.Fatalf("exit = %d stdout %q; stderr:\n%s", code, stdout, stderr)
+	}
+	if waited > execOutageBudget || waited <= execOutageBudget-execOutageLongestDelay {
+		t.Fatalf("waited %s, want the whole of %s and no more", waited, execOutageBudget)
+	}
+	if environment.api.runReads != 1 || environment.api.cancels != 0 {
+		t.Fatalf("state reads = %d cancels = %d, want one read within a spent budget and a started run left alone",
+			environment.api.runReads, environment.api.cancels)
+	}
+	// One line when it starts and one a minute, not one per ask, each with
+	// what is left.
+	var notices []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if _, left, isNotice := strings.Cut(line, "the run goes on, re-attaching for up to "); isNotice {
+			notices = append(notices, left)
+		}
+	}
+	if strings.Join(notices, ",") != "5 min more,4 min more,3 min more,2 min more,1 min more" {
+		t.Fatalf("notices = %q; stderr:\n%s", notices, stderr)
+	}
+}
+
+// A platform that takes half a minute to refuse each ask spends the budget on
+// the asks, not only on the pauses between them.
+func TestExecCountsTheTimeAFailedAskTook(t *testing.T) {
+	environment := newExecTestEnv(t)
+	environment.api.addStreams(streamOutput("abc", "", nil, true))
+	environment.api.addStreams(streamRefusals(http.StatusInternalServerError, 200)...)
+	tickExecClock(t, 30*time.Second)
+	_, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+	if connections := len(environment.api.streamQueries); code != 1 || connections < 8 || connections > 11 {
+		t.Fatalf("exit = %d after %d connections of half a minute each, want about ten in five minutes; stderr:\n%s",
+			code, connections, stderr)
+	}
+}
+
+// An outage that ends gives the next one its whole budget again.
+func TestExecCountsEachOutageOnItsOwn(t *testing.T) {
+	environment := newExecTestEnv(t)
+	for range 3 {
+		environment.api.addStreams(streamOutput("a", "", nil, true))
+		environment.api.addStreams(streamRefusals(http.StatusInternalServerError, 30)...)
+	}
+	environment.api.addStreams(streamOutput("z", "", exitCode(0), true))
+	stdout, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+	if code != 0 || stdout != "aaaz" {
+		t.Fatalf("exit = %d stdout %q; stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+// silenceStream makes the silentFrom-th stream connection one that the client's
+// own watchdog gave up on.
+func silenceStream(t *testing.T, silentFrom int) {
+	t.Helper()
+	originalStream := execStream
+	t.Cleanup(func() { execStream = originalStream })
+	connections := 0
+	execStream = func(ctx context.Context, workspaceID string, runID string,
+		offsets client.WorkspaceRunOffsets) (<-chan client.WorkspaceRunEvent, error) {
+		if connections++; connections != silentFrom {
+			return originalStream(ctx, workspaceID, runID, offsets)
+		}
+		events := make(chan client.WorkspaceRunEvent, 1)
+		events <- client.WorkspaceRunEvent{Type: client.WorkspaceRunEventError, Message: "the stream went silent",
+			IsDrop: true, IsSilence: true}
+		close(events)
+		return events, nil
+	}
+}
+
+// A command can print nothing for an hour. A connection that stayed open shows
+// that the platform answers, so the outage before it is over; one that broke
+// at once, or on which not even a keepalive came, shows nothing.
+func TestExecKnowsASilentCommandFromASilentPlatform(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		lastedFor       time.Duration
+		refusals        int
+		isSilentConnect bool
+		isFollowed      bool
+	}{
+		"the connection stayed open":     {lastedFor: 25 * time.Second, refusals: 8, isFollowed: true},
+		"the connection broke at once":   {lastedFor: 10 * time.Second, refusals: 12},
+		"no keepalive came on it either": {lastedFor: 25 * time.Second, refusals: 8, isSilentConnect: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			environment.api.addStreams(streamOutput("abc", "", nil, true))
+			environment.api.addStreams(streamRefusals(http.StatusInternalServerError, testCase.refusals)...)
+			if testCase.isSilentConnect {
+				silenceStream(t, testCase.refusals+2)
+			} else {
+				environment.api.addStreams(streamOutput("", "", nil, true))
+			}
+			environment.api.addStreams(streamRefusals(http.StatusInternalServerError, testCase.refusals)...)
+			environment.api.addStreams(streamOutput("def", "", exitCode(0), true))
+			tickExecClock(t, testCase.lastedFor)
+			stdout, stderr, code := runExecCommand(t, context.Background(), "golangci-lint", "run")
+			if isFollowed := code == 0 && stdout == "abcdef"; isFollowed != testCase.isFollowed {
+				t.Fatalf("exit = %d stdout %q, want followed to its end = %v; stderr:\n%s", code, stdout,
+					testCase.isFollowed, stderr)
+			}
+		})
+	}
+}
+
+// A platform that hands the stream back as soon as it is opened is asked again
+// with the same pauses as one that refuses it.
+func TestExecPacesAPlatformThatKeepsAskingForANewConnection(t *testing.T) {
+	environment := newExecTestEnv(t)
+	tickExecClock(t, 0)
+	handBack := func(writer http.ResponseWriter, _ *http.Request) {
+		sseTestFrame(writer, "reconnect", "{}")
+	}
+	environment.api.addStreams(streamOutput("abc", "", nil, true))
+	for range 200 {
+		environment.api.addStreams(handBack)
+	}
+	_, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+	if connections := len(environment.api.streamQueries); code != 1 || connections < 30 || connections > 45 {
+		t.Fatalf("exit = %d after %d connections, want about forty in five minutes; stderr:\n%s", code, connections, stderr)
+	}
+}
+
+// Whatever keeps the answer away, a command may run here only when the platform
+// says that it never started there. A cancel that arrived does not say so by
+// itself: it is also answered for a command that runs or has ended.
+func TestExecRunsACommandElsewhereOnlyWhenItNeverStartedThere(t *testing.T) {
+	const internalError = http.StatusInternalServerError
+	for name, testCase := range map[string]struct {
+		state          string
+		readRefusals   []int
+		cancelRefusals []int
+		cancelAnswer   string
+		askTakes       time.Duration
+		cancels        int
+		isNotRun       bool
+		code           int
+		says           string
+	}{
+		"nothing is known":                     {readRefusals: repeatedStatus(internalError, 200), says: "may still be running"},
+		"the run is gone":                      {readRefusals: []int{http.StatusNotFound}, says: "Workspace run not found"},
+		"it never started":                     {state: "not_started", isNotRun: true},
+		"it runs":                              {state: "running", says: "may still be running"},
+		"it was lost":                          {state: "lost", says: "ended (lost)"},
+		"a late read finds":                    {state: "finished", readRefusals: repeatedStatus(internalError, 3), says: "ended"},
+		"it waits for its turn and is dropped": {state: "accepted", cancels: 1, isNotRun: true},
+		"it waits for its turn and the drop is only recorded": {state: "accepted", cancels: 1, isNotRun: true,
+			cancelAnswer: `{"run_id":"run-1","state":"cancelled","started":false,"exit_code":null}`},
+		"it waits for its turn and the cancel arrives late": {state: "accepted",
+			cancelRefusals: repeatedStatus(internalError, 3), cancels: 4, isNotRun: true},
+		"it waits for its turn and the cancel fails": {state: "accepted",
+			cancelRefusals: repeatedStatus(internalError, 200), cancels: 41, says: "asking for up to 4 min more"},
+		"each cancel takes half a minute to fail": {state: "accepted", askTakes: 30 * time.Second,
+			cancelRefusals: repeatedStatus(internalError, 200), cancels: 9, says: "could not tell the workspace to drop"},
+		"the cancel is refused": {state: "accepted", cancelRefusals: []int{http.StatusForbidden}, cancels: 1,
+			says: "could not tell the workspace to drop"},
+		"the workspace is gone when it is cancelled": {state: "accepted", cancelRefusals: []int{http.StatusNotFound},
+			cancels: 1, says: "Workspace run not found"},
+		"it started while the cancel was on its way": {state: "accepted", cancels: 1,
+			cancelAnswer: `{"run_id":"run-1","state":"cancelled","started":true,"exit_code":null}`,
+			says:         "had started and was told to stop"},
+		"it ended while the cancel was on its way": {state: "accepted", cancels: 1,
+			cancelAnswer: `{"run_id":"run-1","state":"finished","started":true,"exit_code":3}`, code: 3,
+			says: "ended with exit 3"},
+		"it was lost while the cancel was on its way": {state: "accepted", cancels: 1,
+			cancelAnswer: `{"run_id":"run-1","state":"lost","started":null,"exit_code":null}`, says: "ended (lost)"},
+		"the cancel's answer says nothing": {state: "accepted", cancels: 1, cancelAnswer: `{}`,
+			says: "may still be running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			tickExecClock(t, testCase.askTakes)
+			environment.api.runStates["run-1"] = testCase.state
+			environment.api.addStreams(func(writer http.ResponseWriter, _ *http.Request) {
+				sseTestFrame(writer, "error", `{"message":"The run can no longer be followed."}`)
+			})
+			environment.api.runReadRefusals = testCase.readRefusals
+			environment.api.cancelRefusals = testCase.cancelRefusals
+			environment.api.cancelAnswer = testCase.cancelAnswer
+			_, stderr, code := runExecCommand(t, context.Background(), "golangci-lint", "run")
+			wantCode := max(testCase.code, 1)
+			if testCase.isNotRun {
+				wantCode = execExitNotRun
+			}
+			if code != wantCode || environment.notRunMarked() != testCase.isNotRun || !strings.Contains(stderr, testCase.says) {
+				t.Fatalf("exit = %d marked %v, want %d and marked %v, and %q said; stderr:\n%s", code,
+					environment.notRunMarked(), wantCode, testCase.isNotRun, testCase.says, stderr)
+			}
+			if environment.api.cancels != testCase.cancels {
+				t.Fatalf("cancels = %d, want %d; stderr:\n%s", environment.api.cancels, testCase.cancels, stderr)
+			}
+			if starts := len(environment.api.runRequests); starts != 1 && testCase.state != "not_started" {
+				t.Fatalf("the command was started %d times", starts)
+			}
+		})
+	}
+}
+
+// The platform ends a stream without saying whether the command had started
+// when it cannot tell at that moment.
+func TestExecAsksWhetherACommandStartedWhenTheStreamDoesNotSay(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		state         string
+		ends          int
+		printedBefore string
+		readRefusals  []int
+		isInterrupted bool
+		starts        int
+		code          int
+	}{
+		"it never started, so it is sent again": {state: "not_started", ends: 75, readRefusals: repeatedStatus(500, 3),
+			starts: 2},
+		"it ran":               {state: "finished", ends: 75, starts: 1, code: 75},
+		"it was lost":          {state: "lost", ends: 2, starts: 1, code: 2},
+		"it printed something": {state: "not_started", ends: 75, printedBefore: "abc", starts: 1, code: 75},
+		"nobody can say, and it may never have started": {ends: 75, readRefusals: repeatedStatus(500, 200), starts: 1,
+			code: 1},
+		"nobody can say, and it passed": {ends: 0, readRefusals: repeatedStatus(500, 200), starts: 1},
+		"nobody can say, and it failed": {ends: 2, readRefusals: repeatedStatus(500, 200), starts: 1, code: 2},
+		"interrupted while asking": {ends: 75, readRefusals: repeatedStatus(500, 200), isInterrupted: true, starts: 1,
+			code: 130},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			environment.api.runStates["run-1"] = testCase.state
+			environment.api.runReadRefusals = testCase.readRefusals
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if testCase.printedBefore != "" {
+				environment.api.addStreams(streamOutput(testCase.printedBefore, "", nil, true))
+			}
+			environment.api.addStreams(func(writer http.ResponseWriter, _ *http.Request) {
+				sseTestFrame(writer, "exit", fmt.Sprintf(`{"code":%d,"started":null}`, testCase.ends))
+			}, streamOutput("", "", exitCode(0), true))
+			if testCase.isInterrupted {
+				execSleep = func(context.Context, time.Duration) bool {
+					cancel()
+					return false
+				}
+			}
+			_, stderr, code := runExecCommand(t, ctx, "go", "test")
+			if starts := len(environment.api.runRequests); code != testCase.code || starts != testCase.starts {
+				t.Fatalf("exit = %d after %d starts, want %d after %d; stderr:\n%s", code, starts, testCase.code,
+					testCase.starts, stderr)
+			}
+		})
+	}
+}
+
+// Ctrl-C while the platform cannot answer stops the wait and the command,
+// whatever is being asked.
+func TestExecInterruptDuringAnOutage(t *testing.T) {
+	const internalError = http.StatusInternalServerError
+	isOver := func(writer http.ResponseWriter, _ *http.Request) {
+		sseTestFrame(writer, "error", `{"message":"The run can no longer be followed."}`)
+	}
+	for name, testCase := range map[string]struct {
+		streams     []func(http.ResponseWriter, *http.Request)
+		connections int
+	}{
+		"the stream is refused":       {streamRefusals(internalError, 200), 5},
+		"the run's state is not read": {[]func(http.ResponseWriter, *http.Request){isOver}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			environment.api.addStreams(streamOutput("abc", "", nil, true))
+			environment.api.addStreams(testCase.streams...)
+			environment.api.runReadRefusals = repeatedStatus(internalError, 200)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			pauses := 0
+			execSleep = func(ctx context.Context, _ time.Duration) bool {
+				if pauses++; pauses == 5 {
+					cancel()
+				}
+				return ctx.Err() == nil
+			}
+			_, stderr, code := runExecCommand(t, ctx, "go", "test")
+			if code != execExitInterrupted || environment.api.cancels != 1 || environment.notRunMarked() {
+				t.Fatalf("exit = %d cancels = %d marked %v, want one cancel and 130; stderr:\n%s", code,
+					environment.api.cancels, environment.notRunMarked(), stderr)
+			}
+			if connections := len(environment.api.streamQueries); connections != testCase.connections {
+				t.Fatalf("stream connections = %d, want none after the interrupt", connections)
+			}
+		})
+	}
+}
+
+// What a finished run left behind is still there when the platform answers
+// again.
+func TestExecBringsResultsBackThroughAnOutage(t *testing.T) {
+	environment := newExecTestEnv(t)
+	top := environment.repository.top
+	writeTestFile(t, filepath.Join(top, "pkg", "a.go"), "package pkg\n\n// formatted\n")
+	patch := gitTestOutput(t, top, "diff", "--binary") + "\n"
+	gitTestOutput(t, top, "checkout", "--", "pkg/a.go")
+	environment.api.exportBodies["patch"] = []byte(patch)
+	environment.api.exportRefusals = repeatedStatus(http.StatusInternalServerError, 3)
+	environment.api.addStreams(streamOutput("", "", exitCode(0), true))
+	_, stderr, code := runExecCommand(t, context.Background(), "--apply", "--", "gofmt", "-w", "pkg")
+	contents, _ := os.ReadFile(filepath.Join(top, "pkg", "a.go"))
+	if code != 0 || !strings.Contains(string(contents), "// formatted") || len(environment.api.exportRequests) != 4 {
+		t.Fatalf("exit = %d after %d asks, a.go = %q; stderr:\n%s", code, len(environment.api.exportRequests),
+			contents, stderr)
+	}
+}
+
+// A start that got a 500 may have been carried out, so it is not sent again.
+func TestExecSendsAStartThatGotA500Once(t *testing.T) {
+	environment := newExecTestEnv(t)
+	environment.api.startFailStatus = http.StatusInternalServerError
+	_, stderr, _ := runExecCommand(t, context.Background(), "go", "test")
+	if starts := len(environment.api.runRequests); starts != 1 {
+		t.Fatalf("the command was started %d times; stderr:\n%s", starts, stderr)
+	}
+}
+
+func TestExecAsksOnceForAStreamThatIsRefused(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusBadRequest, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			environment := newExecTestEnv(t)
+			environment.api.runStates["run-1"] = "finished"
+			environment.api.addStreams(streamOutput("abc", "", nil, true))
+			environment.api.addStreams(streamRefusals(status, 20)...)
+			_, stderr, code := runExecCommand(t, context.Background(), "go", "test")
+			if code != 1 || len(environment.api.streamQueries) != 2 {
+				t.Fatalf("exit = %d after %d connections, want 1 after 2; stderr:\n%s", code,
+					len(environment.api.streamQueries), stderr)
+			}
+		})
+	}
+}
+
+// What is asked for again depends on what asking twice can do: nothing for a
+// read or a cancel, a second pack for an export, a second run for a start.
+func TestWhatIsAskedAgainDependsOnWhatItDoes(t *testing.T) {
+	refusal := func(status int, code string) error {
+		return &client.WorkspaceAPIError{StatusCode: status, Code: code, IsPlatformAnswer: code != ""}
+	}
+	type answers struct{ read, export, anyCall bool }
+	for name, testCase := range map[string]struct {
+		refusal error
+		isAsked answers
+	}{
+		"internal error":      {refusal(http.StatusInternalServerError, ""), answers{read: true, export: true}},
+		"bad gateway":         {refusal(http.StatusBadGateway, ""), answers{true, true, true}},
+		"workspace refused":   {refusal(http.StatusBadGateway, "its own detail"), answers{read: true, anyCall: true}},
+		"cluster offline":     {refusal(http.StatusServiceUnavailable, "CLUSTER_OFFLINE"), answers{true, true, true}},
+		"agent out of time":   {refusal(http.StatusServiceUnavailable, "AGENT_TIMEOUT"), answers{read: true, anyCall: true}},
+		"unavailable":         {refusal(http.StatusServiceUnavailable, ""), answers{true, true, true}},
+		"gateway out of time": {refusal(http.StatusGatewayTimeout, ""), answers{read: true, anyCall: true}},
+		"not ready":           {refusal(http.StatusConflict, "WORKSPACE_NOT_READY"), answers{read: true, anyCall: true}},
+		"not found":           {refusal(http.StatusNotFound, ""), answers{}},
+		"bad request":         {refusal(http.StatusBadRequest, ""), answers{}},
+		"token refused":       {client.ErrUnauthorized, answers{}},
+		"permission refused":  {&client.PermissionDeniedError{}, answers{}},
+		"interrupted":         {context.Canceled, answers{}},
+		"connection dropped":  {errors.New("connection reset by peer"), answers{read: true, anyCall: true}},
+	} {
+		isAsked := answers{read: isPassingReadError(testCase.refusal), export: isPassingExportError(testCase.refusal),
+			anyCall: isTransientWorkspaceError(testCase.refusal)}
+		if isAsked != testCase.isAsked {
+			t.Errorf("%s: asked again = %+v, want %+v", name, isAsked, testCase.isAsked)
+		}
 	}
 }
 

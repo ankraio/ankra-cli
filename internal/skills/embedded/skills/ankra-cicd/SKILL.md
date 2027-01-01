@@ -66,11 +66,12 @@ ankra pipeline repositories list                     # is it already connected? 
 Three things must be true before the first run, and none of them errors when false: the
 organisation names a CI cluster (`ankra org ci-settings set --cluster <cluster>`), that cluster's
 agent runs pipeline workers (`ankra cluster agent ci set --workers 2 --cluster <cluster>`), and the
-Git credential reaches the repository. A playground cluster has no StorageClass and cannot host CI
-steps. More CI capacity than one cluster's quota: list more clusters in the organisation's CI pool
-(`ankra org ci-settings pool add <cluster>`); runs are spread to the least-loaded member and never
-move once started. To fill one cluster before another, give it a higher `--priority`. An `unknown
-command` is a CLI older than this skill, never an absent feature: ask the user to update it
+Git credential reaches the repository. A playground hosts CI steps too, on one small node, so keep
+its steps small (**Size** in section 3). More CI capacity than one cluster's quota: list more
+clusters in the organisation's CI pool (`ankra org ci-settings pool add <cluster>`); runs are spread
+to the least-loaded member and never move once started. To fill one cluster before another, give it
+a higher `--priority`. An `unknown command` is a CLI older than this skill, never an absent feature:
+ask the user to update it
 (https://docs.ankra.ai/integrations/ankra-cli#upgrading-the-cli).
 
 ## 2. A bare repository: connect it
@@ -161,7 +162,7 @@ stages:
     test_results: [{ format: "go-test", path: "test-results.json" }]   # junit | go-test | pytest | playwright
     matrix: { go: ["1.25", "1.26"] }  # cross product of axes (+ include/exclude), GitHub Actions semantics, max 64 legs
     timeout: "20m"
-    resources: { cpu: "2", memory: "4Gi" }
+    resources: { cpu: "500m", memory: "1536Mi" }   # must fit one node together with its services; see Size below
     runs_on: { node_selector: { "kubernetes.io/arch": "amd64" } }     # placement: cluster, node_selector, tolerations, runtime_class, arch
     affected: { go: ["./..."] }      # run only when a changed file is in this stage's import graph (Go packages or pnpm: ["@acme/web"]); skipped stages are satisfied for what needs them
     when: { events: ["push", "pull_request"], branches: ["main"] }    # first-class event filter
@@ -186,6 +187,21 @@ Facts that decide whether the first run works:
   protected section. `services` is the tier a stage needs to reach a sidecar, and it **is**
   protected (§5). `egress-https` reaches public addresses only; a private host needs
   `ankra org ci-settings set --egress-allowed-cidr 10.0.0.0/8` first.
+- **Where a step can write.** It runs as a non-root user on a read-only root filesystem, so `apt-get
+  install` and `corepack enable` fail; call `corepack pnpm` and `corepack yarn` instead. Two places
+  take files: `/workspace`, on disk and shared by the run's stages, and `/tmp`, which is 256 MiB in
+  memory and is also `HOME`. Point every cache at `/workspace` (`GOCACHE`, `CARGO_HOME`,
+  `npm_config_cache`, `--store-dir`). **Yarn 2 and later unpack every package in the temporary
+  directory**, so an ordinary web project's install fails with `ENOSPC: no space left on device`
+  unless its script starts with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`. `HOME` and
+  `TMPDIR` are refused in a stage's `env`; export them in the script.
+- **Size.** A step and its `services` run as one pod on one node, so their CPU and memory add up: a
+  stage that asks for nothing gets 500m and 1Gi, and each service adds 500m and 1Gi unless it says
+  otherwise. A pod larger than any node fails the run as `never_schedulable`, and one no node has
+  room for in time as `never_scheduled`. Before you raise `resources`, read what the nodes have
+  (`ankra cluster get nodes`, `ankra cluster top`). A playground's node has about 1.2 CPU and 2.6Gi
+  free, which is a step of 500m and 1536Mi beside one database. Start small: a step killed for
+  memory is run once more with more, and `ankra pipeline get <run-id>` shows each step's peak.
 - **Images.** Name the toolchain image per stage (`rust:1.85`, `golang:1.26`, `node:22`); Ankra
   runs whatever the organisation's image allow-list permits. Do not pin `build.platforms` — builds
   run natively and a fabricated `linux/amd64` fails on an arm64 cluster.
@@ -321,9 +337,12 @@ How it plays out on a brand-new repository, and what the agent must say **up fro
    `network: services` is enough) lands unapproved. It is **not refused**: the run is planned under
    the last approved authority — which for a new repository is *none*. The protected sections are
    replaced with the trusted (empty) ones.
-2. A stage that names `services: [postgres]` while the trusted `services` catalog is empty is now
-   a **fatal validation violation**, so the run concludes **`skipped`** with
-   *"This pipeline definition has at least one fatal violation, so no run can be planned from it."*
+2. A stage that names `services: [postgres]` cannot run without that service, so the whole run
+   concludes **`skipped`** and its reason says what waits and for whom: *"Service "postgres" is
+   waiting for an administrator to approve the protected section services, and stage "test" uses it,
+   so no run can start until then. An organisation admin approves it with: ankra pipeline definitions
+   approve <definition-id>"*. The file is valid; do not edit it. On GitHub a push's check stays open
+   with an **Approve authority** button until someone decides.
    A pipeline with only secrets declared fails differently: the step runs and dies with
    `step_refused` ("declares a secret binding the platform sent no value for") — for an
    application's build that reads `(registry_auth)`. Same cause, same fix.
@@ -349,9 +368,10 @@ ankra pipeline workspace-profiles get --application <name>   # what `ankra dev` 
 Facts: only the repository's **current default-branch** definition can be approved, and only once —
 a definition the default branch has moved past, or one already approved, answers 409 (the CLI prints
 it verbatim). The run's `authority_definition_id` is the one it *executed under* (normally already
-approved) — inspect it, do not try to approve it. An approval applies to runs planned after it; a
-run keeps the authority it was planned under, so **push a commit or `ankra pipeline run` after the
-approval** — nothing re-plans the skipped run. A pull request that widens authority shows
+approved) — inspect it, do not try to approve it. A run keeps the authority it was planned under, so
+the approval **starts the newest waiting run again**, one per branch and open pull request, and
+`approve` prints which (`reran_runs` with `-o json`). Follow that run; do not push or `ankra pipeline
+run` as well, unless it says a run did not start. A pull request that widens authority shows
 `changed_on_head`: it runs under the default branch's authority and the change is reported, not
 honoured, until it merges and is approved. A definition that declares **no** protected section
 (plain `run` stages, `egress-https`, no `secrets`, no `permissions` block, no `fork_policy` — the
@@ -374,12 +394,11 @@ ankra pipeline validate .ankra/pipeline.yaml --repository <repository-id>       
 ankra pipeline definition put --repository <repository-id> .ankra/pipeline.yaml   # the definition the PR's run plans against
 # 2. open the PR: adds .ankra/pipeline.yaml, removes/disables the old workflow, repoints branch protection at "Ankra pipeline"
 #    the PR gets a run (pull_request trigger) from the branch's file, under the approved authority - none yet - so a
-#    stage that names a service makes the WHOLE run skip (a fatal violation, §5), not only that stage, until approved
+#    stage that names a service makes the WHOLE run skip (it waits for the approval, §5), not only that stage
 # 3. merge; the default-branch push plans a run from the committed file, which becomes the definition of record
 ankra pipeline get --repository <repository-id> --branch main --latest                # Authority: unapproved → approve_definition_id
-ankra pipeline definitions approve <definition-id>                                    # the HUMAN runs this
-ankra pipeline run --repository <repository-id> --ref main --wait                     # first run under the approved authority
-ankra pipeline get <run-id> --repository <repository-id> --wait --exit-code           # 0 success, 1 otherwise, 5 timeout
+ankra pipeline definitions approve <definition-id>                                    # the HUMAN runs this; starts the waiting run again and names it
+ankra pipeline get --repository <repository-id> --branch main --latest --wait --exit-code   # that run: 0 success, 1 otherwise, 5 timeout
 ankra pipeline logs <run-id> --repository <repository-id> --step test --follow
 ankra pipeline list --repository <repository-id> --latest-per-branch                  # where every branch stands
 ```
@@ -432,7 +451,7 @@ Pick the filter by what stands behind the stage:
 | The same list on many stages | top-level `path_sets:` and `{set: <name>}` in any path filter |
 | A merge publishes the image its pull request already tested | `publish: { promote_from: pull_request }` |
 | Each pull request tested on top of the latest main | the merge train |
-| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite |
+| A slow suite nightly | `on.schedule` with `stages:`, and `when.events: [schedule]` on the suite, **and** `ankra pipeline schedules create --cron <the same cron> --ref <branch>`: an entry in the file starts nothing by itself. `ankra pipeline schedules list` names the entries nothing starts |
 
 **Build once and re-tag.** With `promote_from: pull_request` on `publish`, a push whose commit has
 the **same git tree** as a pull request run that passed every stage `publish` needs - same approved
@@ -528,7 +547,7 @@ environments".
 
 | Symptom | Cause | Do |
 |---|---|---|
-| Run concluded **`skipped`**: "This pipeline definition has at least one fatal violation, so no run can be planned from it" — the file validates fine locally | **Authority.** The default-branch definition is unapproved, so protected sections (the `services` catalog, `network: services`…) were replaced with the trusted empty ones and a stage now names an undeclared service | §5: `ankra pipeline get <run-id> --repository <repository-id>` → `approve_definition_id`; a **human admin** runs `ankra pipeline definitions approve <definition-id>`; then push or `ankra pipeline run` |
+| Run concluded **`skipped`**: "… is waiting for an administrator to approve …, so no run can start until then" (on an older run: "This pipeline definition has at least one fatal violation", with a file that validates fine) | **Authority.** The default-branch definition is unapproved, so protected sections (the `services` catalog, `network: services`…) were replaced with the trusted empty ones and a stage now names an undeclared service | §5: `ankra pipeline get <run-id> --repository <repository-id>` → `approve_definition_id`; a **human admin** runs `ankra pipeline definitions approve <definition-id>`, which starts the run again |
 | Step `step_refused … declares a secret binding the platform sent no value for (registry_auth)` | same — unapproved definition, secrets stripped | same |
 | `ankra pipeline definitions approve` → 403 "requires a human actor" | you are on a service or agent token | stop; hand the command to a human organisation admin |
 | `approve` → 409 | not the current default-branch definition, or already approved | `ankra pipeline get --repository <repository-id> --branch main --latest` for the current id |
@@ -546,6 +565,7 @@ environments".
 | Step "running" for minutes with no output | pod Pending: CPU quota, no StorageClass, disk | `ankra pipeline get <run-id>` Queueing says where the wait went ("Pending 5m in the cluster (scheduling 4m30s, volumes 8s, image pull 19s)"); then `ankra cluster events -n ankra-ci --type Warning --cluster <cluster>` |
 | Test cannot reach a private host | `egress-https` is public-only | `ankra org ci-settings set --egress-allowed-cidr <cidr>` |
 | `npm ci`/`pip install`/`cargo`/`go mod`/`pnpm install` cannot resolve or fetch the registry | `run` stages default to `network: none` | `defaults: { network: egress-https }` (not protected) |
+| `No space left on device` / `ENOSPC` within seconds of an install, a link or a test run | the step filled `/tmp` (256 MiB in memory), not the workspace; raising `workspace.size` changes nothing | start the script with `export TMPDIR=/workspace/.tmp && mkdir -p "$TMPDIR"`; raise `workspace.size` only when the log names a file under `/workspace` |
 | Stages run in parallel and a checkout fails: `untracked working tree files would be overwritten by checkout` | several checkout stages or matrix legs share the default shared workspace | one checkout stage, and `workspace: { mode: per_step }` so each step has a workspace of its own (as the platform's own pipeline does) |
 | Build exits ~30 s: `[rootlesskit:child] … failed to share mount point: /: permission denied` | the node runtime (containerd AppArmor, kubelet `seccompDefault`) confines the rootless builder | **do not widen the node**; when containerd AppArmor confines it, `ankra cluster agent ci set --build-apparmor-profile ankra-managed --cluster <cluster>` lets the agent ship and load Ankra's profile on the nodes and keep builds where it is loaded (needs `Managed AppArmor: advertised` on `ankra cluster agent ci get`, which also shows `Profile loaded on: M of N nodes` and why a node lacks it; `''` turns it off; any other name is a profile you installed on every node yourself); otherwise `ankra org ci-settings set --build-fallback platform_builders` (needs `Platform builds enabled: yes` on `ci-settings get`, Ankra's grant) or build on a cluster that does not confine |
 | Step log: `UNAUTHORIZED: project <name> not found`, or a 401 on a manifest lookup, from a Harbor registry whose credential is known good | **the project does not exist.** Harbor answers a missing project as unauthorized to a robot that cannot see it; this is not a credential or scope fault, so rotating the robot changes nothing | a hand-written copy or push stage is aiming at a project nobody created: delete the stage and deploy the `image_ref` that `publish` wrote (§3), or declare the registry with `ankra application registry set … --admin-credential …`, which creates the project or refuses |

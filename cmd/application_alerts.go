@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -33,9 +34,11 @@ application's charts draw for the environment:
 
 --send-to takes 1 to 5 alert destination ids, comma-separated or repeated.
 'ankra alerts destinations list' shows them. --severity is critical, warning
-or info.`
+or info.
 
-// applicationAlertConditionType is the one condition type the platform takes.
+` + applicationLogAlertHelp
+
+// applicationAlertConditionType is the condition type of a metric alert.
 const applicationAlertConditionType = "app_metric"
 
 func newApplicationAlertsCommand() *cobra.Command {
@@ -46,16 +49,19 @@ func newApplicationAlertsCommand() *cobra.Command {
 		Long: `List, create, change and delete the alerts of one application.
 
 An application alert watches one environment of the application and has one
-condition on the application's own metrics. It also shows under 'ankra alerts
+condition on the application's own metrics or log lines. It also shows under 'ankra alerts
 rules', where you can turn it off and on. An organisation alert rule that
 watches one of the environment's clusters is listed here too, but it is
 changed under 'ankra alerts rules'.`,
 		Example: `  ankra application alerts list shop
   ankra application alerts create shop --name "Errors" --environment production \
-    --metric failed_share_pct --threshold 5 --hold-minutes 10 --send-to <destination-id>`,
+    --metric failed_share_pct --threshold 5 --hold-minutes 10 --send-to <destination-id>
+  ankra application alerts firing shop`,
 	}
 	alertsCommand.AddCommand(
 		newApplicationAlertsListCommand(),
+		newApplicationAlertsFiringCommand(),
+		newApplicationAlertsPreviewCommand(),
 		newApplicationAlertsCreateCommand(),
 		newApplicationAlertsUpdateCommand(),
 		newApplicationAlertsDeleteCommand(),
@@ -131,7 +137,10 @@ yet, or when the application already has 50 alerts.
 ` + applicationAlertConditionHelp,
 		Example: `  ankra application alerts create shop --name "Errors" --environment production \
     --metric failed_share_pct --threshold 5 --hold-minutes 10 \
-    --send-to 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --severity critical`,
+    --send-to 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e --severity critical
+  ankra application alerts create shop --name "Timeouts" --environment production \
+    --metric log_lines --threshold 20 --log-words timeout --log-level error \
+    --send-to 0b7c4d01-5f6a-4b8c-9d0e-1f2a3b4c5d6e`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			format, formatError := structuredFormatFromFlags(command)
@@ -141,11 +150,12 @@ yet, or when the application already has 50 alerts.
 			flags := command.Flags()
 			name, _ := flags.GetString("name")
 			environmentReference, _ := flags.GetString("environment")
-			metric, _ := flags.GetString("metric")
-			threshold, _ := flags.GetFloat64("threshold")
-			holdMinutes, _ := flags.GetInt("hold-minutes")
 			sendTo, _ := flags.GetStringSlice("send-to")
 			severity, _ := flags.GetString("severity")
+			condition, conditionError := applicationAlertConditionFromFlags(flags, client.ApplicationAlertCondition{})
+			if conditionError != nil {
+				return conditionError
+			}
 
 			applicationID, resolveError := resolveApplicationArgument(command, arguments)
 			if resolveError != nil {
@@ -158,14 +168,9 @@ yet, or when the application already has 50 alerts.
 			created, createError := apiClient.CreateApplicationAlert(command.Context(), applicationID, client.ApplicationAlertRequest{
 				Name:          name,
 				EnvironmentID: environmentID,
-				Condition: client.ApplicationAlertCondition{
-					ConditionType: applicationAlertConditionType,
-					Metric:        strings.TrimSpace(metric),
-					Threshold:     threshold,
-					HoldMinutes:   holdMinutes,
-				},
-				SendTo:   trimmedValues(sendTo),
-				Severity: strings.TrimSpace(severity),
+				Condition:     condition,
+				SendTo:        trimmedValues(sendTo),
+				Severity:      strings.TrimSpace(severity),
 			})
 			if createError != nil {
 				return fmt.Errorf("creating the alert: %w", createError)
@@ -181,14 +186,15 @@ yet, or when the application already has 50 alerts.
 	flags := createCommand.Flags()
 	flags.String("name", "", "The alert's name on the application page (1 to 100 characters)")
 	flags.String("environment", "", "The environment it watches, by name or id")
-	flags.String("metric", "", "failed_share_pct, p95_ms or restarts")
+	flags.String("metric", "", "failed_share_pct, p95_ms, restarts or log_lines")
 	flags.Float64("threshold", 0, "It fires when the metric reads above this")
-	flags.Int("hold-minutes", 0, "How many minutes in a row the reading stays above the threshold before it fires (1 to 60)")
+	flags.Int("hold-minutes", 0, "How many minutes in a row the reading stays above the threshold before it fires (1 to 60); not for log_lines")
 	flags.StringSlice("send-to", nil, "Alert destination ids to send to (1 to 5)")
 	flags.String("severity", "", "critical, warning or info (the platform stores warning when left out)")
-	for _, required := range []string{"name", "environment", "metric", "threshold", "hold-minutes", "send-to"} {
+	for _, required := range []string{"name", "environment", "metric", "threshold", "send-to"} {
 		_ = createCommand.MarkFlagRequired(required)
 	}
+	registerApplicationLogAlertFlags(flags)
 	registerStructuredOutputFlags(createCommand)
 	return createCommand
 }
@@ -216,13 +222,13 @@ so is turning an alert off or on.
 				return formatError
 			}
 			flags := command.Flags()
-			changed := false
+			changed := slices.ContainsFunc(applicationLogAlertFlagNames, flags.Changed)
 			for _, name := range []string{"name", "environment", "metric", "threshold", "hold-minutes", "send-to", "severity"} {
 				changed = changed || flags.Changed(name)
 			}
 			if !changed {
 				return withExitCode(exitUsage, errors.New(
-					"nothing to change: pass --name, --environment, --metric, --threshold, --hold-minutes, --send-to or --severity"))
+					"nothing to change: pass --name, --environment, --metric, --threshold, --hold-minutes, --send-to, --severity or a --log-* flag"))
 			}
 			alertID := strings.TrimSpace(arguments[1])
 			applicationID, resolveError := resolveApplicationArgument(command, arguments)
@@ -242,10 +248,15 @@ so is turning an alert off or on.
 			if current.EnvironmentID != nil {
 				alertRequest.EnvironmentID = *current.EnvironmentID
 			}
+			currentCondition := client.ApplicationAlertCondition{}
 			if current.Condition != nil {
-				alertRequest.Condition = *current.Condition
+				currentCondition = *current.Condition
 			}
-			alertRequest.Condition.ConditionType = applicationAlertConditionType
+			condition, conditionError := applicationAlertConditionFromFlags(flags, currentCondition)
+			if conditionError != nil {
+				return conditionError
+			}
+			alertRequest.Condition = condition
 			for _, destination := range current.SendTo {
 				alertRequest.SendTo = append(alertRequest.SendTo, destination.IntegrationID)
 			}
@@ -259,16 +270,6 @@ so is turning an alert off or on.
 					return environmentError
 				}
 				alertRequest.EnvironmentID = environmentID
-			}
-			if flags.Changed("metric") {
-				metric, _ := flags.GetString("metric")
-				alertRequest.Condition.Metric = strings.TrimSpace(metric)
-			}
-			if flags.Changed("threshold") {
-				alertRequest.Condition.Threshold, _ = flags.GetFloat64("threshold")
-			}
-			if flags.Changed("hold-minutes") {
-				alertRequest.Condition.HoldMinutes, _ = flags.GetInt("hold-minutes")
 			}
 			if flags.Changed("send-to") {
 				sendTo, _ := flags.GetStringSlice("send-to")
@@ -294,11 +295,12 @@ so is turning an alert off or on.
 	flags := updateCommand.Flags()
 	flags.String("name", "", "A new name (1 to 100 characters)")
 	flags.String("environment", "", "Another environment to watch, by name or id")
-	flags.String("metric", "", "failed_share_pct, p95_ms or restarts")
+	flags.String("metric", "", "failed_share_pct, p95_ms, restarts or log_lines")
 	flags.Float64("threshold", 0, "It fires when the metric reads above this")
 	flags.Int("hold-minutes", 0, "How many minutes in a row the reading stays above the threshold before it fires (1 to 60)")
 	flags.StringSlice("send-to", nil, "Alert destination ids to send to (1 to 5); replaces the list")
 	flags.String("severity", "", "critical, warning or info")
+	registerApplicationLogAlertFlags(flags)
 	registerStructuredOutputFlags(updateCommand)
 	return updateCommand
 }

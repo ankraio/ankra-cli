@@ -34,7 +34,7 @@ func (platform *fakeServicesPlatform) servePrepareReconfiguration(writer http.Re
 	t := platform.t
 	var body client.ServiceReconfigurationRequest
 	if decodeError := json.Unmarshal(bodyBytes, &body); decodeError != nil || body.ExpectedGeneration < 1 ||
-		(len(body.Parameters) == 0 && len(body.PostgreSQLParameters) == 0) {
+		(len(body.Parameters) == 0 && len(body.Settings) == 0 && len(body.PostgreSQLParameters) == 0) {
 		fakeServiceJSON(t, writer, http.StatusUnprocessableEntity, map[string]any{"detail": "Invalid service admission request"})
 		return
 	}
@@ -59,6 +59,10 @@ func (platform *fakeServicesPlatform) servePrepareReconfiguration(writer http.Re
 		"stack_name": "orders-db", "current": map[string]any{"memory_mib": 1024}, "target": map[string]any{"memory_mib": 2048},
 		"changes": changes, "variables": []any{map[string]any{"name": "memory", "from": "1Gi", "to": "2Gi"}}, "storage_classes": []any{},
 		"effects": effects, "expires_at": "2026-12-12T10:10:00Z"}
+	if len(body.Settings) > 0 {
+		plan["settings"] = fakeServiceSettingsChange(body.Settings)
+		plan["effects"] = append(effects, fakeSettingsEffect)
+	}
 	if len(body.PostgreSQLParameters) > 0 {
 		parameterChanges := []any{}
 		for name, value := range body.PostgreSQLParameters {
@@ -284,6 +288,11 @@ func TestServicesReconfigureRefusesFlagsBeforePreparing(t *testing.T) {
 		{[]string{"--postgresql-parameter", "work_mem="}, "--reset-postgresql-parameter work_mem"},
 		{[]string{"--postgresql-parameter", "work_mem=16MB", "--reset-postgresql-parameter", "work_mem"}, "named twice"},
 		{[]string{"--reset-postgresql-parameter", "work_mem=1"}, "takes a parameter name"},
+		{[]string{"--setting", "sync_interval"}, "takes name=value, such as sync_interval=always"},
+		{[]string{"--setting", "sync_interval="}, "to return it to its default, use --reset-setting sync_interval"},
+		{[]string{"--setting", "sync_interval=always", "--reset-setting", "sync_interval"}, "the setting sync_interval is named twice"},
+		{[]string{"--setting", "sync_interval=always", "--setting", "sync_interval=30s"}, "the setting sync_interval is named twice"},
+		{[]string{"--reset-setting", "sync_interval=always"}, "takes a setting name"},
 		{[]string{"--size", "memory_mib=1", "--review-only", "--yes"}, "cannot be combined with --yes"},
 	} {
 		_, _, runError := runServicesCommand(t, platform, "", append([]string{"reconfigure", "orders-db"}, testCase.arguments...)...)
