@@ -645,6 +645,10 @@ type ServiceConnection struct {
 type ServiceWebAccess struct {
 	URL    string                 `json:"url" yaml:"url"`
 	Secret ServiceSecretReference `json:"secret" yaml:"secret"`
+	// RestoredFrom names the service this one was created from the backups of,
+	// whose accounts and passwords it has. Nil for one that started empty, and
+	// from a platform that does not say.
+	RestoredFrom *string `json:"restored_from,omitempty" yaml:"restored_from,omitempty"`
 }
 
 // ServiceHealth is what the platform last observed of the instance from the

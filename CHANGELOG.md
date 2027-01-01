@@ -5,7 +5,7 @@
 ### Added
 
 - **`ankra services settings <service>` lists the engine's own settings a managed service can change.** NATS, Valkey, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics have them, such as when NATS writes messages to the disk. Each shows its value, its default and what it takes, and naming one shows what each value means. Change them with `ankra services reconfigure <service> --setting name=value`, and go back to the default with `--reset-setting name`. Both show the same review as a resize, can be combined with `--size`, and restart each of the service's pods once. A service on an older version of its package says to update it first.
-- **`ankra services setup <name> --package oneuptime --from <service>` creates a OneUptime service from another one's backups.** The new service has the accounts, monitors, on-call schedules and status pages the other had at the moment you choose. It starts without logs, metrics and traces, which are not backed up. The command itself is unchanged, so an earlier version can do this too: the help now says so.
+- **`ankra services setup <name> --package oneuptime --from <service>` creates a OneUptime service from another one's backups.** The new service has the accounts, monitors, on-call schedules and status pages the other had at the moment you choose. It starts without logs, metrics and traces, which are not backed up. It takes the permission `kubernetes.secrets_reveal` on the other service's cluster, because the new one gets a copy of its encryption key. `ankra services get` says which service a restored one came from, whose logins it has; `-o json` has it as `web_access.restored_from`.
 
 ## v0.134.0 - 2027-01-01
 

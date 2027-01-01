@@ -876,6 +876,10 @@ func printServiceWebAccess(out io.Writer, names *serviceNames, instance client.S
 	}
 	_, _ = fmt.Fprintf(out, "    Login:     Secret %s (keys: %s), as the service was set up\n",
 		web.Secret.Name, strings.Join(web.Secret.Keys, ", "))
+	if web.RestoredFrom != nil {
+		_, _ = fmt.Fprintf(out, "               It was restored from %s, so everyone signs in as they did there.\n", *web.RestoredFrom)
+		_, _ = fmt.Fprintln(out, "               The Secret has no password if it was changed there.")
+	}
 	// The service's name is its namespace; its connection says so as well.
 	namespace := instance.Name
 	if instance.Connection != nil {

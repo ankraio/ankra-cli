@@ -490,7 +490,10 @@ new service starts with the other's data as of --at (a time in RFC 3339, for
 example 2026-11-18T09:30:00Z), or as of the newest point its backups reach
 when --at is left out. Only OneUptime's database is backed up, so a OneUptime
 service starts without the other's logs, metrics and traces, and while both
-run, both check the same monitors and both send notifications. The moment must be inside the window Ankra can confirm from the
+run, both check the same monitors and both send notifications. It also gets a
+copy of the other's encryption key, so creating one takes the permission
+kubernetes.secrets_reveal on the other's cluster. The moment must be inside
+the window Ankra can confirm from the
 other service's backups: the platform refuses any other moment, and a window
 it could not read. The other service is not changed and may be retired or on
 a cluster that no longer exists, as long as its backups are still kept. A
