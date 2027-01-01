@@ -747,6 +747,8 @@ Day 2 lists what Ankra serves for the service after setup:
   owner credential rotation     Ankra rotates the shared owner credential
   backups                       its profile version is backed up; whether it
                                 is now is what its setup decided
+  restore into a new service    a new service can be set up from its backups
+                                (setup --from)
 It comes from the engine, the mode the service was set up in and the versions
 it runs, not from its state: another review that is open still refuses an
 action. A service being retired shows none, and a retired service, like a
@@ -806,6 +808,9 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 	}
 	for _, name := range slices.Sorted(maps.Keys(capabilities.Other)) {
 		if action, isServed := unknownCapabilityAction(name, capabilities.Other[name]); isServed {
+			if action == restoreCapability {
+				action = "restore into a new service"
+			}
 			actions = append(actions, action)
 		}
 	}
@@ -814,6 +819,11 @@ func serviceCapabilitiesSummary(capabilities client.ServiceInstanceCapabilities)
 	}
 	return strings.Join(actions, ", ")
 }
+
+// restoreCapability says a new service can be set up from the service's
+// backups. A platform from before it leaves it out, which is not a no, so it
+// stays among the members as sent and is only named here.
+const restoreCapability = "restore"
 
 // unknownCapabilityAction names a capability member a newer platform sent
 // that this CLI does not know: served when it is true, a non-empty list (named

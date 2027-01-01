@@ -488,14 +488,14 @@ agent is older than 2.1.1347 or has not reported its version: upgrade it with
 service of the same package in the organisation, named by its name or id. The
 new service starts with the other's data as of --at (a time in RFC 3339, for
 example 2026-11-18T09:30:00Z), or as of the newest point its backups reach
-when --at is left out. Only OneUptime's database is backed up, so a OneUptime
-service starts without the other's logs, metrics and traces, and while both
-run, both check the same monitors and both send notifications. It also gets a
-copy of the other's encryption key, so creating one takes the permission
-kubernetes.secrets_reveal on the other's cluster. The moment must be inside
-the window Ankra can confirm from the
-other service's backups: the platform refuses any other moment, and a window
-it could not read. The other service is not changed and may be retired or on
+when --at is left out. Only the database of a OneUptime service is backed up,
+so the new one starts without the other's logs, metrics and traces, and while
+both run, both check the same monitors and both send notifications. It also
+gets a copy of the other's encryption key, so creating one takes the
+permission kubernetes.secrets_reveal on the other's cluster, and a service
+whose key Ankra does not keep is refused. The moment must be inside the
+window Ankra can confirm from the other service's backups: the platform
+refuses any other moment, and a window it could not read. The other service is not changed and may be retired or on
 a cluster that no longer exists, as long as its backups are still kept. A
 name that an active and a retired service share, or two of either, is refused
 with the id of each: pass the id of the one you mean. The review names the
