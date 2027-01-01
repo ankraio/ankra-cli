@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.
+
 ## v0.136.0 - 2027-01-01
 
 ### Changed
