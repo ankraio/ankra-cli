@@ -7195,6 +7195,14 @@ func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PrepareServiceUpgrade(context.Context, string, client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceUpgrade(context.Context, string, string, string) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*client.ServicePostgreSQLParameters, error) {
 	return nil, errors.New("not implemented")
 }
