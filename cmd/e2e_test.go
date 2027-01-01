@@ -5086,8 +5086,8 @@ func (m baseMock) GetWorkspaceRun(ctx context.Context, workspaceID string, runID
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error {
-	return errors.New("not implemented")
+func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error) {

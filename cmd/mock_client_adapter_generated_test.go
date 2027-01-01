@@ -429,9 +429,9 @@ func (m mockClientAdapter) CancelUpgradeRehearsal(a0 string, a1 string) (*client
 	}
 	return baseMock{}.CancelUpgradeRehearsal(a0, a1)
 }
-func (m mockClientAdapter) CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error {
+func (m mockClientAdapter) CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) (*client.WorkspaceRun, error) {
 	if target, ok := m.target.(interface {
-		CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error
+		CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) (*client.WorkspaceRun, error)
 	}); ok {
 		return target.CancelWorkspaceRun(a0, a1, a2)
 	}
