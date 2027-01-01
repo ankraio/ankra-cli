@@ -729,7 +729,8 @@ The connection names the Secret and its keys only. Credential values are never
 shown here; they stay in the cluster.
 
 A service with a web application of its own, such as OneUptime, shows its
-address under Web page, and the Secret with the login it was set up with. A
+address under Web page, and the Secret with the login it was set up with. Both
+come from the reviewed setup, so they are listed before the service is ready. A
 password changed in the application is not written back to that Secret.
 
 Day 2 lists what Ankra serves for the service after setup:
@@ -871,10 +872,13 @@ func printServiceWebAccess(out io.Writer, names *serviceNames, instance client.S
 	}
 	_, _ = fmt.Fprintf(out, "    Login:     Secret %s (keys: %s), as the service was set up\n",
 		web.Secret.Name, strings.Join(web.Secret.Keys, ", "))
+	// The service's name is its namespace; its connection says so as well.
+	namespace := instance.Name
 	if instance.Connection != nil {
-		_, _ = fmt.Fprintf(out, "               To read it: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
-			web.Secret.Name, instance.Connection.Namespace, names.cluster(instance.ClusterID))
+		namespace = instance.Connection.Namespace
 	}
+	_, _ = fmt.Fprintf(out, "               To read it: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
+		web.Secret.Name, namespace, names.cluster(instance.ClusterID))
 }
 
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {

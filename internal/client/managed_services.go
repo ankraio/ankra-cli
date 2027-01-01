@@ -457,6 +457,10 @@ type ServiceReviewSummary struct {
 	// keeps no backups, an organisation whose backups are not enabled, and
 	// a platform that does not report it.
 	Backups *ServiceReviewBackups `json:"backups,omitempty" yaml:"backups,omitempty"`
+	// PublicHostnames is what the reviewed setup publishes on the internet.
+	// Absent when the plan publishes nothing, and on a platform that does
+	// not report it.
+	PublicHostnames *ServiceReviewPublicHostnames `json:"public_hostnames,omitempty" yaml:"public_hostnames,omitempty"`
 }
 
 // The states a reviewed plan gives a service's backups.

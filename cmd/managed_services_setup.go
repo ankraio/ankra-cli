@@ -190,6 +190,7 @@ func printServiceReviewSummary(out io.Writer, names *serviceNames, review client
 	} else {
 		_, _ = fmt.Fprintf(out, "  Secret inputs:  %s\n", strings.Join(review.SecretInputs, ", "))
 	}
+	printServiceReviewPublicHostnames(out, review.PublicHostnames)
 	printServiceReviewSource(out, review.Source)
 	printServiceReviewBackups(out, review.Backups, review.BackupVault)
 	if len(review.Destinations) == 0 {

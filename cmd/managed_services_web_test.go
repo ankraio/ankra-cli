@@ -41,6 +41,46 @@ func TestServicesSetupSaysBeforeConfirmingThatTheServiceIsOnTheInternet(t *testi
 	}
 }
 
+// A review another person confirms names the address too, before its question,
+// and -o json carries the block; a review that publishes nothing shows none.
+func TestServicesReviewsSayThatTheServiceIsOnTheInternet(t *testing.T) {
+	platform := newFakeServicesPlatform(t)
+	stdout, _, runError := runServicesCommand(t, platform, "", "reviews", "get", fakeServiceReviewID)
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	if strings.Contains(stdout, "On internet:") {
+		t.Errorf("a review that publishes nothing must not show an address:\n%s", stdout)
+	}
+
+	platform.planPublicHostnames = map[string]any{
+		"hostnames": []string{"uptime.cluster.org.ankra.cc"}, "statement": fakeServicePublishedStatement}
+	stdout, stderr, runError := runServicesCommand(t, platform, "n\n", "reviews", "confirm", fakeServiceReviewID, "--digest", fakeServiceReviewDigest)
+	if runError == nil {
+		t.Fatal("a confirmation answered no must not go through")
+	}
+	shown := stdout + stderr
+	address, question := strings.Index(shown, "  On internet:    https://uptime.cluster.org.ankra.cc\n"), strings.Index(shown, "as reviewed above?")
+	if address < 0 || question < address || !strings.Contains(shown, fakeServicePublishedStatement) {
+		t.Errorf("the address and its sentence must come before the question:\n%s", shown)
+	}
+	if confirms := platform.requests(http.MethodPost, "/confirm"); len(confirms) != 0 {
+		t.Fatalf("nothing may be confirmed after a no, got %d confirms", len(confirms))
+	}
+
+	stdout, _, runError = runServicesCommand(t, platform, "", "reviews", "get", fakeServiceReviewID, "-o", "json")
+	if runError != nil {
+		t.Fatal(runError)
+	}
+	var summary client.ServiceReviewSummary
+	if decodeError := json.Unmarshal([]byte(stdout), &summary); decodeError != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", decodeError, stdout)
+	}
+	if summary.PublicHostnames == nil || len(summary.PublicHostnames.Hostnames) != 1 || summary.PublicHostnames.Statement != fakeServicePublishedStatement {
+		t.Errorf("-o json must carry the review's public_hostnames block, got %+v", summary.PublicHostnames)
+	}
+}
+
 // A plan that publishes nothing says nothing about the internet, and one with
 // several names shows each.
 func TestServicesSetupShowsEveryPublishedAddressAndNothingForAPrivateService(t *testing.T) {
@@ -90,6 +130,13 @@ func TestServicesGetShowsTheWebPageAndItsLogin(t *testing.T) {
 	}
 	if want := `"web_access":{"url":"https://uptime.cluster.org.ankra.cc","secret":{"name":"oneuptime-admin","keys":["email","password"]}}`; !strings.Contains(string(encoded), want) {
 		t.Errorf("JSON output lacks %s: %s", want, encoded)
+	}
+
+	instance.Connection = nil
+	out.Reset()
+	printServiceInstance(&out, names, instance)
+	if !strings.Contains(out.String(), "ankra cluster get secrets oneuptime-admin -n uptime --cluster prod --reveal\n") {
+		t.Errorf("without a connection the login is read from the service's own namespace:\n%s", out.String())
 	}
 
 	instance.WebAccess = nil

@@ -188,8 +188,8 @@ type fakeServicesPlatform struct {
 	// confirm answer the platform's 422 for a review whose answer moved
 	// since it was prepared.
 	planBackups map[string]any
-	// planPublicHostnames is what the prepared plan says the setup publishes
-	// on the internet; nil for a plan that publishes nothing.
+	// planPublicHostnames is what the prepared plan and the stored review say
+	// the setup publishes on the internet; nil when it publishes nothing.
 	planPublicHostnames map[string]any
 	confirmBackupsMoved bool
 	// connectConflict makes connecting an application answer the platform's
@@ -557,6 +557,9 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		}
 		if platform.planBackups != nil {
 			summary["backups"] = platform.planBackups
+		}
+		if platform.planPublicHostnames != nil {
+			summary["public_hostnames"] = platform.planPublicHostnames
 		}
 		fakeServiceJSON(t, writer, http.StatusOK, summary)
 	case request.Method == http.MethodPost && path == admission+"/reviews/"+fakeServiceReviewID+"/confirm":
