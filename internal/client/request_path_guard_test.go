@@ -356,8 +356,8 @@ func TestNodeBuildersKeepTheNodeIDOneSegment(t *testing.T) {
 
 // apiClientLanes is every *http.Client the package builds to talk to the
 // API, keyed by the file and function that build it (the key the source
-// scan below uses). The terminal's websocket handshake is the one more API
-// lane, checked through OpenPodTerminal itself.
+// scan below uses). Both terminal upgrades share the remaining lane.
+// Exercise the actual pod and Box handshakes below.
 func apiClientLanes(c *Client) map[string][]*http.Client {
 	return map[string][]*http.Client{
 		"client.go:New":                          {c.HTTP, c.StreamingHTTP},
@@ -372,7 +372,7 @@ func apiClientLanes(c *Client) map[string][]*http.Client {
 	}
 }
 
-const terminalLane = "terminal.go:OpenPodTerminal"
+const terminalLane = "terminal.go:dialTerminal"
 
 // Every lane to the API refuses a path the edge would rewrite, before the
 // request leaves: a builder that uses any of them cannot skip the check.

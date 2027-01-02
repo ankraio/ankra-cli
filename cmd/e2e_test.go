@@ -74,6 +74,10 @@ func (m baseMock) CreateBox(ctx context.Context, input client.BoxCreate, key str
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) OpenBoxSSH(ctx context.Context, id uuid.UUID, publicKey string) (*client.BoxSSH, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
 	return nil, errors.New("not implemented")
 }

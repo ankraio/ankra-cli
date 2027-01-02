@@ -103,6 +103,15 @@ const (
 
 const podTerminalReadLimitBytes = 4 << 20
 
+// Both authenticated terminal upgrades use one path-checked handshake.
+// The Box proxy also forbids redirects for its one-use public key.
+func dialTerminal(ctx context.Context, endpoint string, headers http.Header, transport *requestPathGuardTransport, redirect func(*http.Request, []*http.Request) error) (*websocket.Conn, *http.Response, error) {
+	return websocket.Dial(ctx, endpoint, &websocket.DialOptions{
+		HTTPHeader: headers,
+		HTTPClient: &http.Client{Transport: transport, CheckRedirect: redirect},
+	})
+}
+
 // OpenPodTerminal opens a websocket terminal on the named container through
 // the platform relay (the bearer twin of the portal's terminal route).
 // Every session is recorded and audited by the platform. The returned
@@ -155,10 +164,7 @@ func (c *Client) OpenPodTerminal(ctx context.Context, clusterID string, request 
 	if c.projectOverride != "" {
 		headers.Set(projectOverrideHeader, c.projectOverride)
 	}
-	connection, response, dialError := websocket.Dial(ctx, endpoint.String(), &websocket.DialOptions{
-		HTTPHeader: headers,
-		HTTPClient: &http.Client{Transport: guardedDefaultTransport()},
-	})
+	connection, response, dialError := dialTerminal(ctx, endpoint.String(), headers, guardedDefaultTransport(), nil)
 	if dialError != nil {
 		if response != nil {
 			return nil, &UnexpectedResponseError{
