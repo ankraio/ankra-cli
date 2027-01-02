@@ -129,6 +129,7 @@ func registerApplicationResourceCommands(applicationCommand *cobra.Command) {
 	applicationCommand.AddCommand(newApplicationRegistryCommand())
 	applicationCommand.AddCommand(newApplicationCredentialCommand())
 	applicationCommand.AddCommand(newApplicationRepositoryCommand())
+	applicationCommand.AddCommand(newApplicationImageCommand())
 	applicationCommand.AddCommand(newApplicationTrackedBranchCommand())
 	applicationCommand.AddCommand(newApplicationAIConfigCommand())
 	applicationCommand.AddCommand(newApplicationOverviewLayoutCommand())

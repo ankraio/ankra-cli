@@ -6,6 +6,7 @@
 
 - **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
 - **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
+- **`ankra application image rename <application> <new-name>` gives an application's image a new name without losing an image.** Ankra copies every image the application published to the path of the new name first, and switches the application once all of them are there; its id, deployments, rollback targets and security history stay. The command says what will happen, asks (skip with `--yes`), and shows how many images are copied while it repeats the request. It stops when the copy stands still or on Ctrl-C, with nothing renamed yet, and running the same command again continues the copy. It prints what to rename in the repository afterwards.
 
 ### Changed
 

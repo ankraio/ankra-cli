@@ -6771,6 +6771,10 @@ func (m baseMock) MoveApplicationRepository(requestContext context.Context, appl
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) RenameApplicationImage(requestContext context.Context, applicationID string, renameRequest client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) SetApplicationTrackedBranch(requestContext context.Context, applicationID string, branchRequest client.SetApplicationTrackedBranchRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
