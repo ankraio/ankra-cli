@@ -14,6 +14,10 @@ func (m baseMock) GetClusterArchitecture(ctx context.Context, clusterID string, 
 	return nil, nil
 }
 
+func (m baseMock) GetAutoscalerScaleDown(ctx context.Context, clusterID string, groupName string, nodeName string) (*client.AutoscalerScaleDown, error) {
+	return nil, nil
+}
+
 func (m baseMock) TestClusterMetricsSource(ctx context.Context, clusterID string, test client.ObservabilitySourceTest) (*client.ObservabilitySourceProbe, error) {
 	return nil, nil
 }

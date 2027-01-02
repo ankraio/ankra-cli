@@ -5,6 +5,79 @@
 ### Added
 
 - **`ankra ai keys` takes an OpenAI API key.** Add a project key (`sk-...`) and put it first in your order to run your chats and the reviews of your pull requests on OpenAI's GPT models, billed to your own OpenAI organisation. That includes API credits a ChatGPT plan gives it. An older key that starts with `sk-` alone needs `--provider openai`, because other providers use that prefix too. OpenAI admin keys are refused before anything is sent.
+- **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
+- **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
+
+### Changed
+
+- `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.
+
+## v0.136.0 - 2027-01-01
+
+### Changed
+
+- **`ankra org billing wallet` shows one balance: the credit you can spend.** Ankra Cloud usage reaches the credit wallet when its monthly invoice is finalised, so the balance alone could show credit Ankra Cloud had already used. Credit left takes that usage off, and the Balance and Net position rows are gone. The Ankra Cloud, not invoiced yet row shows how much was taken off, or says when Ankra Cloud has not reported it or its figure is old. Spend per day and Runs out say how long the credit lasts at the current spend, and Expires gives the days when the credit, or part of it, expires, with no amount. The State row reads the wallet as the Plan and billing page does, so `low` means the credit runs out within about a week, and `ankra org billing standing` says the same. `-o json` and `-o yaml` still print the platform's whole answer.
+
+## v0.135.0 - 2027-01-01
+
+### Added
+
+- **`ankra services settings <service>` lists the engine's own settings a managed service can change.** NATS, Valkey, OpenSearch, SeaweedFS, VictoriaLogs and VictoriaMetrics have them, such as when NATS writes messages to the disk. Each shows its value, its default and what it takes, and naming one shows what each value means. Change them with `ankra services reconfigure <service> --setting name=value`, and go back to the default with `--reset-setting name`. Both show the same review as a resize, can be combined with `--size`, and restart each of the service's pods once. A service on an older version of its package says to update it first.
+
+## v0.134.0 - 2027-01-01
+
+### Added
+
+- **`ankra cluster node-group autoscaling why` shows what keeps an autoscaled node from being removed.** For each node of the autoscaled node groups or managed node pools it lists what keeps it: pods that cannot be moved, with the volume or PodDisruptionBudget involved, CPU or memory requests above the threshold, the group's minimum or a recent scale-up. A pod is listed with the first rule it meets, so clearing that one can show another. It says so when Ankra cannot tell. `--group` and `--node` narrow the answer.
+
+## v0.133.1 - 2027-01-01
+
+### Fixed
+
+- **`ankra exec` keeps following a command while Ankra cannot answer.** A server error on the output stream ended it with exit 1, although the command was still running in the workspace. It now re-attaches for up to five minutes, prints everything it missed, and brings `--apply` and `--fetch` results back the same way. When it has to give up on a command it was following, it answers 196 (did not run) only if that command never started in the workspace, so a shim that falls back to your machine does not run it a second time. A slow start no longer fails after 30 seconds.
+
+## v0.133.0 - 2027-01-01
+
+### Added
+
+- **`ankra services setup` shows the internet address a service gets before you confirm.** A service with a web application of its own is published under the cluster's public domain. The setup review now names the address and what publishing it means, and so do `ankra services reviews get` and `confirm`. `ankra services get <name>` shows the address and which Secret holds the first login; `-o json` carries both as `web_access`.
+
+## v0.132.0 - 2027-01-01
+
+### Added
+
+- **`ankra pipeline outcomes --repository` names the stage that decides how long a repository's runs take.** A `Holdup:` line, read over the last 7 days whatever `--window` says, says which stage held up most of the runs it ran in, how much sooner they would end without it, and the change to make where you can make one: raise its CPU in `.ankra/pipeline.yaml`, give it more memory, or split a `run` stage with a matrix. A wait for capacity, or a build on Ankra's builders, is named with no change asked of you. It is left out when there are too few runs or no stage clearly decides. `-o json` carries it as `holdup`.
+
+### Fixed
+
+- **`ankra cluster roll-to` shows why a restore was refused.** The reason and the suggested next step now appear together, even when the response includes a long list of resource IDs.
+- **The `ankra-ship` skill knows `event.changed_files_complete`.** An expression in a pipeline file can ask whether the list of changed files is the whole change, and the skill says what to write when it is not.
+- **`ankra pipeline train add --help` no longer names `stale_against_main`.** The merge train no longer starts a second run of a pull request before its car, so no pull request leaves it for that reason any more.
+
+## v0.131.0 - 2026-12-31
+
+### Added
+
+- **`ankra registry storage buy` works for an organisation on prepaid credit.** The monthly price of the extra storage is taken from the credit hour by hour, and the confirmation says so. If the credit runs out and not enough is added within 48 hours to bring it above zero, the extra storage is paused: image pushes above the included limit are refused and no images are deleted. A hold on the credit pauses it the same way, and adding credit does not lift the hold. `ankra registry storage` says when storage is about to be paused, why it is paused and what brings it back, and `ankra registry storage buy --blocks 0` gives it up. `-o json` carries `paid_from`, `paused_blocks`, `unpaid_reason` and `pauses_at`.
+- **`ankra application retry --database own` sets an application up with a database you already have.** The setup then creates none. Save the connection your code reads, such as `DATABASE_URL`, as a secret of the application. `--database ankra` goes back to one Ankra creates. Neither moves your data. `own` is refused when the next deploy would delete a database that runs now, and a database file already on your default branch stays until you delete it.
+
+## v0.130.0 - 2026-12-31
+
+### Added
+
+- **See how many images a registry cleanup removed and kept.** `ankra registry storage retention run --wait` follows the cleanup to its end and prints both numbers. `ankra registry storage retention status` shows the latest cleanup of each registry project, the daily one included. When a cleanup removed nothing it says how many images the policy keeps, and a cleanup that could not be read is shown as not known, never as nothing removed.
+
+### Fixed
+
+- **`ankra registry storage retention` no longer says that space comes back at a weekly garbage collection.** Deleted images stop counting against your storage limit when the cleanup finishes.
+- **Rebasing a Stack profile checks for a concurrent save.** Use `ankra stack-profiles drafts rebase <draft-id> --expected-version 4` to rebase the draft revision you reviewed. Without the option, the command reads the current draft first and stops if the read fails. Platforms that support version checks reject a rebase if another editor saved a newer revision.
+- **See what each manifest declares in `ankra cluster stacks get <name>` and `ankra cluster stacks list <name>`.** Both commands now show the kind and declared namespace when available, including for stacks that exist only as drafts. A dash means the CLI could not determine the value. JSON and YAML omit empty manifest bodies, and looking up these details adds no bodies to the output.
+
+## v0.129.0 - 2026-12-31
+
+### Added
+
+- **`ankra cluster agent ci set --step-scratch storage-class` keeps pipeline scratch off your CI nodes' disks.** An image build's layers, a scanner's database, a service's data and the temporary files of Ankra's own helpers go to a volume of the cluster's CI storage class, one per step pod, deleted with the pod. Use it when your CI nodes have small disks. `node`, the default, keeps them where they are today. The storage class must create network volumes and delete them with their claim; one that cannot is refused. `ankra cluster agent ci get` prints the setting, whether the cluster's agent supports it, and why steps would not run when the class cannot hold it.
 - **Move an application when you rename or transfer its GitHub repository.** `ankra application repository move <application> <owner/name>` points the application at the new name, so pushes and pull requests reach it again. It keeps its id, deployments, history and image paths, and the move only goes through when GitHub confirms that the repository has that name now; a refusal changes nothing and exits 8. After a transfer, the Ankra GitHub App has to be installed on the new owner too. The other applications you can see in the same repository are listed, because each needs its own move.
 
 ## v0.128.0 - 2026-12-30

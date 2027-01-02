@@ -17,11 +17,12 @@ import (
 	"ankra/internal/client"
 )
 
-// Changing a running managed service (cluster ankra-otrxtu.46.3 and
-// ankra-otrxtu.49): its size settings, a PostgreSQL service's server
-// parameters, or both in one review. Like a rotation it is two steps on the
-// platform: prepare a reconfiguration review (the platform checks every value
-// against the package's bounds and, for PostgreSQL parameters, against the
+// Changing a running managed service (cluster ankra-otrxtu.46.3,
+// ankra-otrxtu.49 and ankra-otrxtu.53): its size settings, its engine's own
+// settings, a PostgreSQL service's server parameters, or several of them in
+// one review. Like a rotation it is two steps on the platform: prepare a
+// reconfiguration review (the platform checks every value against the
+// package's bounds and, for PostgreSQL parameters, against the
 // catalogue of the major version the service runs and its memory, and stores
 // the plan with a digest; nothing changes), show it in the platform's own
 // words, and confirm it by that digest only after a yes at the prompt or
@@ -32,15 +33,22 @@ func newServicesReconfigureCommand() *cobra.Command {
 	reconfigureCommand := &cobra.Command{
 		Use:     "reconfigure <service>",
 		Aliases: []string{"resize"},
-		Short:   "Change a running service's size or PostgreSQL parameters: review what it does, then confirm",
-		Long: `Change a running managed service: its size settings, the server parameters
-of a PostgreSQL service, or both in one review.
+		Short:   "Change a running service's size, settings or PostgreSQL parameters: review what it does, then confirm",
+		Long: `Change a running managed service: its size, its engine's own settings, the
+server parameters of a PostgreSQL service, or several of them in one review.
 
 --size changes a size setting, by the name the service's package gives it,
 such as memory_mib, cpu_millicores, storage_gib, retention_days, replicas
 (Valkey) or instances and tier (PostgreSQL; tier 0 is Standard, 1 Production).
 'ankra services get <service>' lists, on its Day 2 line, every setting a
 resize of that service may change. Storage only grows.
+
+--setting changes one of the engine's own settings, such as when NATS writes
+messages to the disk (sync_interval=always). --reset-setting returns one to
+the default of the version the service runs. A setting left out keeps its
+value. 'ankra services settings <service>' lists every setting the service
+can change, with its value, its default and what it takes. Changing any of
+them restarts each of the service's pods once.
 
 --postgresql-parameter sets a PostgreSQL server parameter, written as
 PostgreSQL writes it (256MB, 5min, on, 0.05). --reset-postgresql-parameter
@@ -57,6 +65,7 @@ digest for ten minutes. Preparing changes nothing. A value the platform
 refuses is refused here, in its words, and nothing changes. The review shows:
 
   Size            each setting that moves, from and to
+  Settings        each of the engine's own settings that moves, from and to
   PostgreSQL      each parameter that moves, from and to ("default" where
                   the service runs PostgreSQL's default), and whether the
                   change restarts every instance or only reloads PostgreSQL's
@@ -79,6 +88,8 @@ A change that restarts instances restarts them one at a time where the
 service has more than one, so a service with a single instance is unavailable
 while it restarts.`,
 		Example: `  ankra services reconfigure orders-db --size memory_mib=2048 --size instances=3
+  ankra services reconfigure events --setting sync_interval=always --review-only
+  ankra services reconfigure events --reset-setting sync_interval --yes
   ankra services reconfigure orders-db --postgresql-parameter work_mem=16MB --review-only
   ankra services reconfigure orders-db --postgresql-parameter shared_buffers=512MB --postgresql-parameter max_connections=200 --yes
   ankra services reconfigure orders-db --reset-postgresql-parameter random_page_cost
@@ -89,6 +100,10 @@ while it restarts.`,
 	}
 	reconfigureCommand.Flags().StringArray("size", nil,
 		"A size setting to change, as name=value (memory_mib=2048); 'ankra services get' lists the ones the service has; repeat for more")
+	reconfigureCommand.Flags().StringArray("setting", nil,
+		"One of the engine's own settings to change, as name=value (sync_interval=always); 'ankra services settings' lists them; repeat for more")
+	reconfigureCommand.Flags().StringArray("reset-setting", nil,
+		"One of the engine's own settings to return to its default; repeat for more")
 	reconfigureCommand.Flags().StringArray("postgresql-parameter", nil,
 		"A PostgreSQL server parameter to set, as name=value (work_mem=16MB); repeat for more")
 	reconfigureCommand.Flags().StringArray("reset-postgresql-parameter", nil,
@@ -130,44 +145,17 @@ func serviceReconfigurationRequestFromFlags(command *cobra.Command) (client.Serv
 		}
 		request.Parameters[name] = amount
 	}
-	setParameters, _ := command.Flags().GetStringArray("postgresql-parameter")
-	resetParameters, _ := command.Flags().GetStringArray("reset-postgresql-parameter")
-	addParameter := func(name string, value *string) error {
-		if _, isNamed := request.PostgreSQLParameters[name]; isNamed {
-			return withExitCode(exitUsage, fmt.Errorf("the PostgreSQL parameter %s is named twice", name))
-		}
-		if request.PostgreSQLParameters == nil {
-			request.PostgreSQLParameters = map[string]*string{}
-		}
-		request.PostgreSQLParameters[name] = value
-		return nil
+	var changesError error
+	if request.Settings, changesError = serviceChangesFromFlags(command, serviceSettingFlags); changesError != nil {
+		return request, changesError
 	}
-	for _, pair := range setParameters {
-		name, value, isPair := strings.Cut(pair, "=")
-		name = strings.TrimSpace(name)
-		switch {
-		case !isPair || name == "" || strings.ContainsAny(name, " \t"):
-			return request, withExitCode(exitUsage, fmt.Errorf("--postgresql-parameter takes name=value, such as work_mem=16MB; %q is not", pair))
-		case strings.TrimSpace(value) == "":
-			return request, withExitCode(exitUsage, fmt.Errorf(
-				"--postgresql-parameter %s gives no value; to stop setting it so its default applies again, use --reset-postgresql-parameter %s", name, name))
-		}
-		if addError := addParameter(name, &value); addError != nil {
-			return request, addError
-		}
+	if request.PostgreSQLParameters, changesError = serviceChangesFromFlags(command, servicePostgreSQLParameterFlags); changesError != nil {
+		return request, changesError
 	}
-	for _, name := range resetParameters {
-		name = strings.TrimSpace(name)
-		if name == "" || strings.ContainsAny(name, " \t=") {
-			return request, withExitCode(exitUsage, fmt.Errorf("--reset-postgresql-parameter takes a parameter name, such as work_mem; %q is not", name))
-		}
-		if addError := addParameter(name, nil); addError != nil {
-			return request, addError
-		}
-	}
-	if len(request.Parameters) == 0 && len(request.PostgreSQLParameters) == 0 {
+	if len(request.Parameters) == 0 && len(request.Settings) == 0 && len(request.PostgreSQLParameters) == 0 {
 		return request, withExitCode(exitUsage, errors.New(
-			"name at least one change: --size name=value, --postgresql-parameter name=value or --reset-postgresql-parameter name"))
+			"name at least one change: --size name=value, --setting name=value, --reset-setting name, "+
+				"--postgresql-parameter name=value or --reset-postgresql-parameter name"))
 	}
 	return request, nil
 }
@@ -279,6 +267,9 @@ func confirmServiceReconfiguration(command *cobra.Command, reconfiguration clien
 	if postgresql := reconfiguration.Plan.PostgreSQL; postgresql != nil && postgresql.Restart {
 		prompt += " Its PostgreSQL instances restart."
 	}
+	if settings := reconfiguration.Plan.Settings; settings != nil && len(settings.Changes) > 0 {
+		prompt += " Each of its pods restarts once."
+	}
 	if promptError := confirmPrompt(command.InOrStdin(), errOut, prompt+" [y/N]: ", false); promptError != nil {
 		if errors.Is(promptError, errCancelled) {
 			_, _ = fmt.Fprintln(errOut, "Nothing changed: the service stays as it is.")
@@ -346,6 +337,9 @@ func printServiceReconfigurationPlan(out io.Writer, names *serviceNames, reconfi
 			_, _ = fmt.Fprintf(out, "    %-16s %s -> %s\n", change.Parameter, serviceSizeValue(change.Parameter, change.From, change.Unit),
 				serviceSizeValue(change.Parameter, change.To, change.Unit))
 		}
+	}
+	if plan.Settings != nil && len(plan.Settings.Changes) > 0 {
+		printServiceSettingsChange(out, *plan.Settings)
 	}
 	if postgresql := plan.PostgreSQL; postgresql != nil {
 		printServicePostgreSQLParametersChange(out, *postgresql)

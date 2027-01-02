@@ -84,10 +84,12 @@ generated credentials, for every engine) and connection: its endpoints, the
 Secret holding its credentials, and how each consumer receives them.
 Credential values are never shown; they stay in the cluster.
 
-'ankra services reconfigure <name>' changes a running service's size, or the
-server parameters of a PostgreSQL service, through a review you confirm;
-'ankra services postgresql-parameters <name>' lists the parameters it may
-set.`,
+'ankra services reconfigure <name>' changes a running service's size, its
+engine's own settings or the server parameters of a PostgreSQL service,
+through a review you confirm. 'ankra services settings <name>' lists the
+settings it can change, and 'ankra services postgresql-parameters <name>' the
+parameters a PostgreSQL service may set. 'ankra services upgrade <name>' moves
+a running service to a newer version of its package, through a review too.`,
 		Example: `  ankra services packages list
   ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-...
   ankra services list
@@ -96,6 +98,9 @@ set.`,
   ankra services disconnect orders-db --application storefront
   ankra services rotate-credential orders-db
   ankra services reconfigure orders-db --size memory_mib=2048 --postgresql-parameter work_mem=16MB
+  ankra services upgrade orders-db
+  ankra services settings events
+  ankra services reconfigure events --setting sync_interval=always
   ankra services delete orders-db --acknowledge-data-loss`,
 	}
 	servicesCommand.AddCommand(newServicesListCommand())
@@ -106,6 +111,8 @@ set.`,
 	servicesCommand.AddCommand(newServicesDisconnectCommand())
 	servicesCommand.AddCommand(newServicesRotateCredentialCommand())
 	servicesCommand.AddCommand(newServicesReconfigureCommand())
+	servicesCommand.AddCommand(newServicesUpgradeCommand())
+	servicesCommand.AddCommand(newServicesSettingsCommand())
 	servicesCommand.AddCommand(newServicesPostgreSQLParametersCommand())
 	servicesCommand.AddCommand(newServicesPackagesCommand())
 	servicesCommand.AddCommand(newServicesPolicyCommand())
@@ -728,6 +735,11 @@ A phase not listed here comes from a newer platform and is shown as sent.
 The connection names the Secret and its keys only. Credential values are never
 shown here; they stay in the cluster.
 
+A service with a web application of its own, such as OneUptime, shows its
+address under Web page, and the Secret with the login it was set up with. Both
+come from the reviewed setup, so they are listed before the service is ready. A
+password changed in the application is not written back to that Secret.
+
 Day 2 lists what Ankra serves for the service after setup:
   resize (...)                  the settings a resize review may change
   storage growth                storage may grow in place; it never shrinks
@@ -852,6 +864,30 @@ func compactCapabilityValue(raw json.RawMessage) string {
 	return compacted.String()
 }
 
+// printServiceWebAccess says where the service's own web application opens and
+// which Secret holds the login it was set up with, and how to read it. It
+// prints nothing for a service without one.
+func printServiceWebAccess(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
+	web := instance.WebAccess
+	if web == nil {
+		return
+	}
+	_, _ = fmt.Fprintln(out, "  Web page:")
+	_, _ = fmt.Fprintf(out, "    Address:   %s\n", web.URL)
+	if web.Secret.Name == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "    Login:     Secret %s (keys: %s), as the service was set up\n",
+		web.Secret.Name, strings.Join(web.Secret.Keys, ", "))
+	// The service's name is its namespace; its connection says so as well.
+	namespace := instance.Name
+	if instance.Connection != nil {
+		namespace = instance.Connection.Namespace
+	}
+	_, _ = fmt.Fprintf(out, "               To read it: ankra cluster get secrets %s -n %s --cluster %s --reveal\n",
+		web.Secret.Name, namespace, names.cluster(instance.ClusterID))
+}
+
 func printServiceInstance(out io.Writer, names *serviceNames, instance client.ServiceInstance) {
 	_, _ = fmt.Fprintf(out, "Service %q\n", instance.Name)
 	_, _ = fmt.Fprintf(out, "  ID:          %s\n", instance.ID)
@@ -935,6 +971,8 @@ func printServiceInstance(out io.Writer, names *serviceNames, instance client.Se
 				connection.Secret.Name, connection.Namespace, names.cluster(instance.ClusterID))
 		}
 	}
+
+	printServiceWebAccess(out, names, instance)
 
 	if len(instance.Consumers) == 0 {
 		_, _ = fmt.Fprintln(out, "  Consumers:   none")

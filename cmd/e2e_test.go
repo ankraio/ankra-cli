@@ -54,6 +54,18 @@ func (m baseMock) SetCostProjectScope(string) {}
 
 func (m baseMock) SetSecurityProjectScope(string) {}
 
+func (m baseMock) StartBoxCommand(ctx context.Context, box uuid.UUID, command client.BoxCommand) (uuid.UUID, error) {
+	return uuid.Nil, errors.New("not implemented")
+}
+
+func (m baseMock) ControlBoxCommand(ctx context.Context, box, run uuid.UUID, control client.BoxCommandControl) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) StreamBoxCommand(ctx context.Context, box, run uuid.UUID, offsets client.WorkspaceRunOffsets, attached func(), consume func(client.WorkspaceRunEvent) error) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error) {
 	return nil, errors.New("not implemented")
 }
@@ -716,7 +728,7 @@ func (m baseMock) GetApplicationJobs(requestContext context.Context, application
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+func (m baseMock) RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -1858,6 +1870,10 @@ func (m baseMock) ListClusterManifests(clusterID string) ([]client.ClusterManife
 }
 
 func (m baseMock) ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -5082,8 +5098,8 @@ func (m baseMock) GetWorkspaceRun(ctx context.Context, workspaceID string, runID
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error {
-	return errors.New("not implemented")
+func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error) {
@@ -6723,6 +6739,10 @@ func (m baseMock) RunRegistryRetention(requestContext context.Context) (*client.
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error) {
 	return nil, errors.New("not implemented")
 }
@@ -7187,7 +7207,19 @@ func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PrepareServiceUpgrade(context.Context, string, client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceUpgrade(context.Context, string, string, string) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*client.ServicePostgreSQLParameters, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetServiceSettings(context.Context, string) (*client.ServiceSettings, error) {
 	return nil, errors.New("not implemented")
 }
 

@@ -19,6 +19,9 @@ type APIClient interface {
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
 
+	StartBoxCommand(ctx context.Context, box uuid.UUID, command client.BoxCommand) (uuid.UUID, error)
+	ControlBoxCommand(ctx context.Context, box, run uuid.UUID, control client.BoxCommandControl) error
+	StreamBoxCommand(ctx context.Context, box, run uuid.UUID, offsets client.WorkspaceRunOffsets, attached func(), consume func(client.WorkspaceRunEvent) error) error
 	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
 	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
 	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
@@ -449,6 +452,7 @@ type APIClient interface {
 	UploadSupportAttachment(ctx context.Context, ticketID, filePath string) (*client.SupportTicket, error)
 
 	ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error)
+	GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error)
 	ListClusterStackDocuments(clusterID string) ([]client.ClusterStackDocument, error)
 	DeployClusterStackDraft(ctx context.Context, clusterID string, document client.ClusterStackDocument) (*client.StackWriteResult, error)
 	GetClusterStackDraft(ctx context.Context, clusterID string, draftID string) (client.ClusterStackDocument, error)
@@ -537,7 +541,7 @@ type APIClient interface {
 	GetApplicationRaw(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationOnboardingStop(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	GetApplicationJobs(requestContext context.Context, applicationID string, page int, pageSize int) (json.RawMessage, error)
-	RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
+	RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error)
 	ReconcileApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeleteApplication(requestContext context.Context, applicationID string) (json.RawMessage, error)
 	DeployApplication(requestContext context.Context, applicationID string, deployRequest client.DeployApplicationRequest) (json.RawMessage, error)
@@ -596,6 +600,7 @@ type APIClient interface {
 	GetRegistryRetention(requestContext context.Context) (*client.RegistryRetention, error)
 	UpdateRegistryRetention(requestContext context.Context, update client.RegistryRetentionUpdate) (*client.RegistryRetentionUpdateResult, error)
 	RunRegistryRetention(requestContext context.Context) (*client.RegistryRetentionRun, error)
+	GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error)
 	GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error)
 	UpdateRegistryStorageAddon(requestContext context.Context, blocks int, expectedVersion string) (*client.RegistryStorageAddonUpdateResult, error)
 	GetApplicationRepositoryCredential(requestContext context.Context, applicationID string) (json.RawMessage, error)
@@ -1534,7 +1539,7 @@ type APIClient interface {
 	CreateWorkspaceBundle(ctx context.Context, workspaceID string, sha256Hex string, sizeBytes int64) (*client.WorkspaceBundleUpload, error)
 	StartWorkspaceRun(ctx context.Context, workspaceID string, request client.WorkspaceRunRequest) (*client.WorkspaceRunStarted, error)
 	GetWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
-	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error
+	CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error)
 	CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error)
 	StreamWorkspaceRun(ctx context.Context, workspaceID string, runID string, offsets client.WorkspaceRunOffsets) (<-chan client.WorkspaceRunEvent, error)
 	UploadPresigned(ctx context.Context, uploadURL string, body io.Reader, size int64) error
@@ -1580,5 +1585,8 @@ type APIClient interface {
 	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
 	PrepareServiceReconfiguration(ctx context.Context, instanceID string, request client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
 	ConfirmServiceReconfiguration(ctx context.Context, instanceID string, reconfigurationID string, digest string) (*client.ServiceReconfiguration, error)
+	PrepareServiceUpgrade(ctx context.Context, instanceID string, request client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error)
+	ConfirmServiceUpgrade(ctx context.Context, instanceID string, upgradeID string, digest string) (*client.ServiceUpgrade, error)
 	GetServicePostgreSQLParameters(ctx context.Context, instanceID string) (*client.ServicePostgreSQLParameters, error)
+	GetServiceSettings(ctx context.Context, instanceID string) (*client.ServiceSettings, error)
 }

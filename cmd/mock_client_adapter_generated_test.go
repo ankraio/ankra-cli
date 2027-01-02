@@ -429,9 +429,9 @@ func (m mockClientAdapter) CancelUpgradeRehearsal(a0 string, a1 string) (*client
 	}
 	return baseMock{}.CancelUpgradeRehearsal(a0, a1)
 }
-func (m mockClientAdapter) CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error {
+func (m mockClientAdapter) CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) (*client.WorkspaceRun, error) {
 	if target, ok := m.target.(interface {
-		CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) error
+		CancelWorkspaceRun(a0 context.Context, a1 string, a2 string) (*client.WorkspaceRun, error)
 	}); ok {
 		return target.CancelWorkspaceRun(a0, a1, a2)
 	}
@@ -747,6 +747,14 @@ func (m mockClientAdapter) ConfirmServiceReview(a0 context.Context, a1 string, a
 	}
 	return baseMock{}.ConfirmServiceReview(a0, a1, a2)
 }
+func (m mockClientAdapter) ConfirmServiceUpgrade(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceUpgrade, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceUpgrade(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceUpgrade, error)
+	}); ok {
+		return target.ConfirmServiceUpgrade(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceUpgrade(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConnectCloudflareCredential(a0 context.Context, a1 string, a2 string, a3 string) (*client.CloudflareVerification, error) {
 	if target, ok := m.target.(interface {
 		ConnectCloudflareCredential(a0 context.Context, a1 string, a2 string, a3 string) (*client.CloudflareVerification, error)
@@ -794,6 +802,14 @@ func (m mockClientAdapter) ControlAITask(a0 context.Context, a1 string, a2 strin
 		return target.ControlAITask(a0, a1, a2)
 	}
 	return baseMock{}.ControlAITask(a0, a1, a2)
+}
+func (m mockClientAdapter) ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error {
+	if target, ok := m.target.(interface {
+		ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error
+	}); ok {
+		return target.ControlBoxCommand(a0, a1, a2, a3)
+	}
+	return baseMock{}.ControlBoxCommand(a0, a1, a2, a3)
 }
 func (m mockClientAdapter) ConvergeHetznerExternalCloudProvider(a0 context.Context, a1 string) (*client.HetznerExternalCloudProviderConvergence, error) {
 	if target, ok := m.target.(interface {
@@ -3597,6 +3613,14 @@ func (m mockClientAdapter) GetArgocdPreflight(a0 context.Context, a1 string) (*c
 	}
 	return baseMock{}.GetArgocdPreflight(a0, a1)
 }
+func (m mockClientAdapter) GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error) {
+	if target, ok := m.target.(interface {
+		GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error)
+	}); ok {
+		return target.GetAutoscalerScaleDown(a0, a1, a2, a3)
+	}
+	return baseMock{}.GetAutoscalerScaleDown(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error) {
 	if target, ok := m.target.(interface {
 		GetAwsAccessInfo(a0 string) (*client.AwsAccessInfo, error)
@@ -5253,6 +5277,14 @@ func (m mockClientAdapter) GetRegistryRetention(a0 context.Context) (*client.Reg
 	}
 	return baseMock{}.GetRegistryRetention(a0)
 }
+func (m mockClientAdapter) GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	if target, ok := m.target.(interface {
+		GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+	}); ok {
+		return target.GetRegistryRetentionRun(a0)
+	}
+	return baseMock{}.GetRegistryRetentionRun(a0)
+}
 func (m mockClientAdapter) GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error) {
 	if target, ok := m.target.(interface {
 		GetRegistryRobot(a0 context.Context, a1 string) (*client.RegistryRobot, error)
@@ -5597,6 +5629,14 @@ func (m mockClientAdapter) GetServiceReview(a0 context.Context, a1 string) (*cli
 	}
 	return baseMock{}.GetServiceReview(a0, a1)
 }
+func (m mockClientAdapter) GetServiceSettings(a0 context.Context, a1 string) (*client.ServiceSettings, error) {
+	if target, ok := m.target.(interface {
+		GetServiceSettings(a0 context.Context, a1 string) (*client.ServiceSettings, error)
+	}); ok {
+		return target.GetServiceSettings(a0, a1)
+	}
+	return baseMock{}.GetServiceSettings(a0, a1)
+}
 func (m mockClientAdapter) GetSlackInstallURL(a0 context.Context) (*client.SlackInstallURL, error) {
 	if target, ok := m.target.(interface {
 		GetSlackInstallURL(a0 context.Context) (*client.SlackInstallURL, error)
@@ -5644,6 +5684,14 @@ func (m mockClientAdapter) GetStackHistory(a0 string, a1 string) (*client.GetSta
 		return target.GetStackHistory(a0, a1)
 	}
 	return baseMock{}.GetStackHistory(a0, a1)
+}
+func (m mockClientAdapter) GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error) {
+	if target, ok := m.target.(interface {
+		GetStackManifestView(a0 context.Context, a1 string, a2 string) (*client.ClusterStackListItem, error)
+	}); ok {
+		return target.GetStackManifestView(a0, a1, a2)
+	}
+	return baseMock{}.GetStackManifestView(a0, a1, a2)
 }
 func (m mockClientAdapter) GetStackProfile(a0 string) (*client.StackProfileDetail, error) {
 	if target, ok := m.target.(interface {
@@ -8787,6 +8835,14 @@ func (m mockClientAdapter) PrepareServiceReview(a0 context.Context, a1 client.Se
 	}
 	return baseMock{}.PrepareServiceReview(a0, a1)
 }
+func (m mockClientAdapter) PrepareServiceUpgrade(a0 context.Context, a1 string, a2 client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceUpgrade(a0 context.Context, a1 string, a2 client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error)
+	}); ok {
+		return target.PrepareServiceUpgrade(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceUpgrade(a0, a1, a2)
+}
 func (m mockClientAdapter) PreviewApplicationAlert(a0 context.Context, a1 string, a2 string, a3 client.ApplicationAlertCondition) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
 		PreviewApplicationAlert(a0 context.Context, a1 string, a2 string, a3 client.ApplicationAlertCondition) (json.RawMessage, error)
@@ -9741,13 +9797,13 @@ func (m mockClientAdapter) RetireAIPlaybook(a0 context.Context, a1 string, a2 st
 	}
 	return baseMock{}.RetireAIPlaybook(a0, a1, a2)
 }
-func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error) {
+func (m mockClientAdapter) RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {
-		RetryApplication(a0 context.Context, a1 string) (json.RawMessage, error)
+		RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
 	}); ok {
-		return target.RetryApplication(a0, a1)
+		return target.RetryApplication(a0, a1, a2)
 	}
-	return baseMock{}.RetryApplication(a0, a1)
+	return baseMock{}.RetryApplication(a0, a1, a2)
 }
 func (m mockClientAdapter) RetryExecution(a0 context.Context, a1 string) (*client.ExecutionSummary, error) {
 	if target, ok := m.target.(interface {
@@ -10945,6 +11001,14 @@ func (m mockClientAdapter) StartAwsCluster(a0 string, a1 client.StartClusterOpti
 	}
 	return baseMock{}.StartAwsCluster(a0, a1)
 }
+func (m mockClientAdapter) StartBoxCommand(a0 context.Context, a1 uuid.UUID, a2 client.BoxCommand) (uuid.UUID, error) {
+	if target, ok := m.target.(interface {
+		StartBoxCommand(a0 context.Context, a1 uuid.UUID, a2 client.BoxCommand) (uuid.UUID, error)
+	}); ok {
+		return target.StartBoxCommand(a0, a1, a2)
+	}
+	return baseMock{}.StartBoxCommand(a0, a1, a2)
+}
 func (m mockClientAdapter) StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error) {
 	if target, ok := m.target.(interface {
 		StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
@@ -11152,6 +11216,14 @@ func (m mockClientAdapter) StopUpcloudCluster(a0 string, a1 client.StopClusterOp
 		return target.StopUpcloudCluster(a0, a1)
 	}
 	return baseMock{}.StopUpcloudCluster(a0, a1)
+}
+func (m mockClientAdapter) StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error {
+	if target, ok := m.target.(interface {
+		StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error
+	}); ok {
+		return target.StreamBoxCommand(a0, a1, a2, a3, a4, a5)
+	}
+	return baseMock{}.StreamBoxCommand(a0, a1, a2, a3, a4, a5)
 }
 func (m mockClientAdapter) StreamChat(a0 *string, a1 client.ChatRequest) (<-chan client.ChatStreamEvent, error) {
 	if target, ok := m.target.(interface {
@@ -13294,6 +13366,9 @@ var _ interface {
 	UpdateApplicationFiles(a0 context.Context, a1 string, a2 client.UpdateApplicationFilesRequest) (json.RawMessage, error)
 } = (*applicationResourceMock)(nil)
 var _ interface {
+	RetryApplication(a0 context.Context, a1 string, a2 client.RetryApplicationRequest) (json.RawMessage, error)
+} = (*applicationRetryMock)(nil)
+var _ interface {
 	GetApplicationRollbackTargets(a0 context.Context, a1 string, a2 string) (json.RawMessage, error)
 } = (*applicationRollbackMock)(nil)
 var _ interface {
@@ -13599,6 +13674,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 } = (*bastionResizeMock)(nil)
+var _ interface {
+	ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error
+} = (*boxCommandFixture)(nil)
+var _ interface {
+	StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error
+} = (*boxCommandFixture)(nil)
 var _ interface {
 	CreateObjectStorageBucket(a0 client.CreateObjectStorageBucketRequest) (*client.ObjectStorageBucket, error)
 } = (*bucketsMock)(nil)
@@ -14885,6 +14966,9 @@ var _ interface {
 	GetManagedOptions(a0 client.ManagedK8sProvider, a1 string, a2 string) (*client.ManagedOptionsResponse, error)
 } = (*managedTierMock)(nil)
 var _ interface {
+	GetClusterStackDraft(a0 context.Context, a1 string, a2 string) (client.ClusterStackDocument, error)
+} = (*manifestDraftLookup)(nil)
+var _ interface {
 	CreateAPIToken(a0 client.CreateAPITokenRequest) (*client.CreateAPITokenResponse, error)
 } = (*mcpConnectMock)(nil)
 var _ interface {
@@ -15927,6 +16011,9 @@ var _ interface {
 	GetRegistryRetention(a0 context.Context) (*client.RegistryRetention, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
+	GetRegistryRetentionRun(a0 context.Context) (*client.RegistryRetentionRunOutcomes, error)
+} = (*registryStorageMock)(nil)
+var _ interface {
 	GetRegistryStorage(a0 context.Context) (*client.RegistryStorage, error)
 } = (*registryStorageMock)(nil)
 var _ interface {
@@ -16022,6 +16109,9 @@ var _ interface {
 var _ interface {
 	ScaleHetznerNodeGroup(a0 context.Context, a1 string, a2 string, a3 int, a4 client.DrainOptions, a5 bool) (*client.ScaleNodeGroupResult, bool, error)
 } = (*scaleBoundsMock)(nil)
+var _ interface {
+	GetAutoscalerScaleDown(a0 context.Context, a1 string, a2 string, a3 string) (*client.AutoscalerScaleDown, error)
+} = (*scaleDownMock)(nil)
 var _ interface {
 	DiagnoseScalewayBastion(a0 context.Context, a1 string) (*client.BastionDiagnoseResult, error)
 } = (*scalewayBastionMock)(nil)
@@ -16335,6 +16425,9 @@ var _ interface {
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfile(a0 string) (*client.StackProfileDetail, error)
+} = (*stackProfileManageMock)(nil)
+var _ interface {
+	GetStackProfileDraft(a0 string) (*client.StackProfileDraft, error)
 } = (*stackProfileManageMock)(nil)
 var _ interface {
 	GetStackProfileLogo(a0 context.Context, a1 string) (*client.StackProfileLogo, error)

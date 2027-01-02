@@ -55,7 +55,8 @@ project.
   ankra registry storage retention            the image retention policy
   ankra registry storage retention set ...    keep fewer or more images
   ankra registry storage retention run        clean up now instead of at the daily run
-  ankra registry storage buy --blocks <n>     buy more storage, billed monthly
+  ankra registry storage retention status     what the latest cleanup removed and kept
+  ankra registry storage buy --blocks <n>     buy more storage, priced per month
   ankra registry storage request ...          ask Ankra for a bigger limit`,
 		Example: "  ankra registry storage\n  ankra registry storage -o json",
 		Args:    cobra.NoArgs,
@@ -531,7 +532,7 @@ func newRegistryRetentionCommand() *cobra.Command {
 An image is kept when it was pushed within the policy's days, or is among the
 newest images of its repository; everything else is deleted when retention
 runs (daily). The newest image of every repository is never deleted. Deleted
-images free their space at the registry's next garbage collection (weekly).
+images stop counting against the storage limit when the cleanup finishes.
 
 The organisation policy governs every repository. A rule replaces it for the
 repositories its pattern matches - for example a shorter one for CI images:
@@ -557,6 +558,7 @@ so write one rule per pattern.`,
 	retentionCommand.AddCommand(newRegistryRetentionSetCommand())
 	retentionCommand.AddCommand(newRegistryRetentionRuleCommand())
 	retentionCommand.AddCommand(newRegistryRetentionRunCommand())
+	retentionCommand.AddCommand(newRegistryRetentionStatusCommand())
 	return retentionCommand
 }
 
@@ -631,9 +633,10 @@ func renderRegistryRetention(out io.Writer, retention *client.RegistryRetention)
 	_, _ = fmt.Fprintln(out)
 	if retention.RunsDailyAt != "" {
 		_, _ = fmt.Fprintf(out, "Retention runs daily at %s (start it now: ankra registry storage retention run).\n", retention.RunsDailyAt)
+		_, _ = fmt.Fprintf(out, "See what the latest cleanup removed: %s\n", registryRetentionStatusHint)
 	}
 	if retention.SpaceFreedAt != "" {
-		_, _ = fmt.Fprintf(out, "Deleted images free their space at the registry's garbage collection: %s.\n", retention.SpaceFreedAt)
+		_, _ = fmt.Fprintf(out, "Deleted images stop counting against the storage limit %s.\n", retention.SpaceFreedAt)
 	}
 }
 
@@ -1108,57 +1111,6 @@ did, it asks first; --yes skips the prompt.`,
 	removeCommand.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt when the organisation policy keeps fewer images")
 	registerStructuredOutputFlags(removeCommand)
 	return removeCommand
-}
-
-func newRegistryRetentionRunCommand() *cobra.Command {
-	runCommand := &cobra.Command{
-		Use:   "run",
-		Short: "Clean up now instead of at the daily run",
-		Long: `Start the retention cleanup now instead of at its daily time: images the policy
-does not keep are deleted. The space they held is freed at the registry's next
-garbage collection (weekly), not at once.`,
-		Example: "  ankra registry storage retention run",
-		Args:    cobra.NoArgs,
-		RunE: func(command *cobra.Command, _ []string) error {
-			if _, formatError := structuredFormatFromFlags(command); formatError != nil {
-				return formatError
-			}
-			run, runError := apiClient.RunRegistryRetention(command.Context())
-			if runError != nil {
-				return registryStorageRouteError(runError)
-			}
-			if run.Projects == nil {
-				run.Projects = []client.RegistryRetentionRunProject{}
-			}
-			if rendered, renderError := renderStructured(command, run); rendered || renderError != nil {
-				return renderError
-			}
-			out := command.OutOrStdout()
-			if len(run.Projects) == 0 {
-				_, _ = fmt.Fprintln(out, "No registry project to clean up.")
-				return nil
-			}
-			for _, project := range run.Projects {
-				if project.Started {
-					_, _ = fmt.Fprintf(out, "  %s: cleanup started\n", project.Project)
-					continue
-				}
-				reason := "not started"
-				if project.Reason != nil && strings.TrimSpace(*project.Reason) != "" {
-					reason += ": " + strings.TrimSpace(*project.Reason)
-				}
-				_, _ = fmt.Fprintf(out, "  %s: %s\n", project.Project, reason)
-			}
-			freed := "at the registry's next garbage collection"
-			if run.SpaceFreedAt != "" {
-				freed += " (" + run.SpaceFreedAt + ")"
-			}
-			_, _ = fmt.Fprintf(out, "Deleted images free their space %s.\n", freed)
-			return nil
-		},
-	}
-	registerStructuredOutputFlags(runCommand)
-	return runCommand
 }
 
 func newRegistryStorageRequestCommand() *cobra.Command {

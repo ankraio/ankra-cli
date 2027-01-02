@@ -595,6 +595,7 @@ var httpClientParameters = map[string]string{
 	"helpers.go:sendJSONThrough":                "called only with the package's own lanes (c.HTTP, httpClientForSlowWrite)",
 	"helpers.go:sendAuthenticated":              "called only by sendJSONThrough and getAccepting, with the package's own lanes",
 	"helpers.go:exchangeAuthenticated":          "called only by sendAuthenticated and TakeOverNamespaceStacks, with the package's own lanes",
+	"workspaces.go:doWorkspaceRequestWith":      "called only with the package's own lanes (c.HTTP, httpClientForSlowWrite)",
 	"backup_vault_imports.go:putPresigned":      "presigned vault URLs on the storage host",
 	"backup_vault_imports.go:uploadMultipart":   "presigned vault URLs on the storage host",
 	"backup_vault_imports.go:completeMultipart": "presigned vault URLs on the storage host",

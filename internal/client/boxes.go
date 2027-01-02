@@ -165,7 +165,7 @@ func boxRequest[T any](ctx context.Context, c *Client, method, path string, payl
 // Both are HTTP 422, but only one can be fixed by changing the invocation.
 var ErrBoxKeyReused = errors.New("use a new idempotency key for a different request")
 
-// Create and fork are the only operations that accept an idempotency key.
+// Create and fork accept an idempotency key. Command launches use a separate run receipt.
 func boxCreateRequest[T any](ctx context.Context, c *Client, path string, payload any, key string) (*T, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {

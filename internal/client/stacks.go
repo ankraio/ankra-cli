@@ -69,13 +69,25 @@ type ClusterStackListItem struct {
 type StackManifest struct {
 	StackPartReport   `yaml:",inline"`
 	Name              string   `json:"name"`
-	ManifestBase64    string   `json:"manifest_base64"`
+	Kind              string   `json:"kind,omitempty" yaml:"kind,omitempty"`
+	ManifestBase64    string   `json:"manifest_base64,omitempty" yaml:",omitempty"`
 	Namespace         string   `json:"namespace"`
 	Parents           []Parent `json:"parents"`
 	DeletePermanently bool     `json:"delete_permanently"`
 	State             string   `json:"state"`
 	// PortalURL opens the stack editor on this manifest.
 	PortalURL string `json:"portal_url,omitempty" yaml:"portal_url,omitempty"`
+	// ResourceID matches two reads of one manifest. Keep it out of the
+	// listing's public output, like ResponsePage.
+	ResourceID string `json:"-" yaml:"-"`
+}
+
+func (m *StackManifest) UnmarshalJSON(data []byte) error {
+	type fields StackManifest
+	return json.Unmarshal(data, &struct {
+		*fields
+		ResourceID *string `json:"resource_id"`
+	}{(*fields)(m), &m.ResourceID})
 }
 
 type StackAddon struct {
@@ -192,6 +204,28 @@ func (c *Client) ListClusterStacks(clusterID string) ([]ClusterStackListItem, er
 		}
 	}
 	return stacks, nil
+}
+
+// GetStackManifestView reads the named stack with its manifest bodies. Only
+// stack has the same draft overlay as the listing. Ignore deployed_stack.
+func (c *Client) GetStackManifestView(ctx context.Context, clusterID, stackName string) (*ClusterStackListItem, error) {
+	url := fmt.Sprintf("%s/api/v1/org/clusters/imported/%s/stacks/%s",
+		c.BaseURL, neturl.PathEscape(clusterID), neturl.PathEscape(stackName))
+	var response struct {
+		Stack json.RawMessage `json:"stack"`
+	}
+	if err := c.sendJSONContext(ctx, http.MethodGet, url, nil, &response); err != nil {
+		return nil, fmt.Errorf("reading stack manifests: %w", err)
+	}
+	// An explicit null means no view. A missing key is an incomplete reply.
+	if len(response.Stack) == 0 {
+		return nil, fmt.Errorf("reading stack manifests: missing stack field")
+	}
+	var view *ClusterStackListItem
+	if err := json.Unmarshal(response.Stack, &view); err != nil {
+		return nil, fmt.Errorf("reading stack manifests: %w", err)
+	}
+	return view, nil
 }
 
 func (c *Client) GetStackHistory(clusterID, stackName string) (*GetStackHistoryResponse, error) {
