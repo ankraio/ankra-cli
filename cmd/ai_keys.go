@@ -30,9 +30,9 @@ const personalAIKeyReferenceHelp = `<key> is the key's id or its label, as 'ankr
 var aiKeysCmd = &cobra.Command{
 	Use:   "keys",
 	Short: "Run the chats and pull request reviews you start on your own AI keys",
-	Long: `Add your own Anthropic or OpenRouter API keys to your profile. The chats you
-send and the reviews of your GitHub and Bitbucket Cloud pull requests then run
-on your keys, in the order you choose, and your provider bills your account
+	Long: `Add your own Anthropic, OpenRouter or OpenAI API keys to your profile. The
+chats you send and the reviews of your GitHub and Bitbucket Cloud pull requests
+then run on your keys, in the order you choose, and your provider bills your account
 instead of your organisation's. GitLab reviews, background work, scheduled runs
 and alert analysis keep running on the organisation's AI.
 
@@ -41,13 +41,18 @@ you add a key Ankra only ever shows its last four characters. You can keep up
 to 10 keys.
 
 Only API keys are accepted: a Claude Console API key (it starts with
-sk-ant-) or an OpenRouter key (it starts with sk-or-). Claude subscription
-tokens (sk-ant-oat...) and Anthropic admin keys are refused, because
-Anthropic does not allow other services to store them.
+sk-ant-), an OpenRouter key (it starts with sk-or-) or an OpenAI project key
+(it starts with sk-). Claude subscription tokens (sk-ant-oat...) are refused,
+because Anthropic does not allow other services to store them, and so are
+Anthropic and OpenAI admin keys.
 
-Ankra tries your keys from the top. A key that runs out of credit is tried
-again an hour later; a key the provider rejects is not used until
-'ankra ai keys test' passes.
+Ankra tries your keys from the top, and the first one that works decides which
+models answer: an OpenAI key runs OpenAI's GPT models. When a chat message
+starts on an OpenAI key, only your other OpenAI keys can take it over. When it
+starts on another key, your OpenAI keys are left out of it.
+
+A key that runs out of credit is tried again an hour later; a key the provider
+rejects is not used until 'ankra ai keys test' passes.
 
 An organisation administrator can turn members' own keys off for the
 organisation ('ankra ai keys policy disable'). Your keys then stay on your
@@ -97,9 +102,9 @@ by its provider (not used until 'ankra ai keys test' passes).`,
 
 var aiKeysAddCmd = &cobra.Command{
 	Use:   "add",
-	Short: "Add an Anthropic or OpenRouter API key to your profile",
-	Long: `Add an Anthropic or OpenRouter API key to your profile. Ankra checks the key
-with the provider before saving it, so a mistyped or revoked key is refused
+	Short: "Add an Anthropic, OpenRouter or OpenAI API key to your profile",
+	Long: `Add an Anthropic, OpenRouter or OpenAI API key to your profile. Ankra checks
+the key with the provider before saving it, so a mistyped or revoked key is refused
 straight away, and adds it to the end of your order.
 
 The key is never a flag: a flag value lands in your shell history and in the
@@ -107,10 +112,11 @@ process list. Run the command in a terminal and paste the key when asked (the
 input is hidden), or pipe it in with --key-stdin.
 
 The provider is worked out from the key: a Claude Console API key (it starts
-with sk-ant-) is Anthropic and sk-or-... is OpenRouter. --provider is only
-needed to check that the key is the kind you meant. A Claude subscription
-token (sk-ant-oat...) or an Anthropic admin key is refused before anything is
-sent.
+with sk-ant-) is Anthropic, sk-or-... is OpenRouter and sk-proj-... or
+sk-svcacct-... is OpenAI. An OpenAI key that starts with sk- alone needs
+--provider openai, because other providers use that prefix too.
+A Claude subscription token (sk-ant-oat...) or an admin key is refused before
+anything is sent.
 
 Only the key's masked preview is ever printed.`,
 	Example: `  # Paste the key when asked; the input is hidden.
@@ -474,7 +480,7 @@ func readPersonalAIKey(cmd *cobra.Command) (string, error) {
 		apiKey = line
 	case isTerminal:
 		line, promptError := readHiddenPersonalAIKey(descriptor, cmd.ErrOrStderr(),
-			"Paste a Claude Console API key (it starts with sk-ant-) or an OpenRouter API key (it starts with sk-or-)")
+			"Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI project key (it starts with sk-proj-)")
 		if promptError != nil {
 			if errors.Is(promptError, errCancelled) {
 				return "", errCancelled
@@ -543,10 +549,10 @@ func readHiddenTerminalLine(descriptor int, prompt io.Writer, label string) (str
 func personalAIKeyProviderFlag(cmd *cobra.Command) (string, error) {
 	provider := strings.ToLower(mustFlagString(cmd, "provider"))
 	switch provider {
-	case "", "anthropic", "openrouter":
+	case "", "anthropic", "openrouter", "openai":
 		return provider, nil
 	default:
-		return "", withExitCode(exitUsage, fmt.Errorf("--provider %q is not one Ankra takes: use anthropic or openrouter", provider))
+		return "", withExitCode(exitUsage, fmt.Errorf("--provider %q is not one Ankra takes: use anthropic, openrouter or openai", provider))
 	}
 }
 
@@ -560,8 +566,8 @@ func checkPersonalAIKeyLabel(label string) error {
 
 // personalAIKeyProvider works out the key's provider from its prefix and
 // refuses what Ankra will never store before anything is sent: a Claude
-// subscription token, an Anthropic admin key, or something that is not an
-// API key of either provider. Messages name the prefix, never the key.
+// subscription token, an admin key, or something that is not an API key of any
+// of the three providers. Messages name the prefix, never the key.
 func personalAIKeyProvider(apiKey string, requested string) (string, error) {
 	for _, subscriptionPrefix := range []string{"sk-ant-oat", "sk-ant-ort"} {
 		if strings.HasPrefix(apiKey, subscriptionPrefix) {
@@ -578,6 +584,11 @@ func personalAIKeyProvider(apiKey string, requested string) (string, error) {
 			"that is an Anthropic admin key (it starts with sk-ant-admin), which manages an organisation rather than "+
 				"running models. Create an API key in the Claude Console (https://platform.claude.com) and add that instead. "+
 				"Nothing was sent"))
+	case strings.HasPrefix(apiKey, "sk-admin-"):
+		return "", withExitCode(exitUsage, errors.New(
+			"that is an OpenAI admin key (it starts with sk-admin-), which manages an organisation rather than "+
+				"running models. Create a project API key at https://platform.openai.com and add that instead. "+
+				"Nothing was sent"))
 	}
 	detected := ""
 	switch {
@@ -585,11 +596,22 @@ func personalAIKeyProvider(apiKey string, requested string) (string, error) {
 		detected = "anthropic"
 	case strings.HasPrefix(apiKey, "sk-or-"):
 		detected = "openrouter"
+	case strings.HasPrefix(apiKey, "sk-proj-"), strings.HasPrefix(apiKey, "sk-svcacct-"):
+		detected = "openai"
+	case strings.HasPrefix(apiKey, "sk-") && requested == "openai":
+		// OpenAI's older keys start with sk- alone, and so do other vendors'
+		// keys, so only the person can say whose this one is.
+		detected = "openai"
 	}
 	switch {
+	case detected == "" && requested == "" && strings.HasPrefix(apiKey, "sk-"):
+		return "", withExitCode(exitUsage, errors.New(
+			"that key starts with sk-, which OpenAI and other providers both use. "+
+				"If it is an OpenAI key, add --provider openai. Nothing was sent"))
 	case detected == "" && requested == "":
 		return "", withExitCode(exitUsage, errors.New(
-			"that does not look like a Claude Console API key (it starts with sk-ant-) or an OpenRouter key (it starts with sk-or-); "+
+			"that does not look like a Claude Console API key (it starts with sk-ant-), an OpenRouter key (it starts with sk-or-) "+
+				"or an OpenAI key (it starts with sk-); "+
 				"check you copied the whole key. Nothing was sent"))
 	case detected == "":
 		return "", withExitCode(exitUsage, fmt.Errorf(
@@ -604,10 +626,14 @@ func personalAIKeyProvider(apiKey string, requested string) (string, error) {
 }
 
 func personalAIKeyPrefix(provider string) string {
-	if provider == "openrouter" {
+	switch provider {
+	case "openrouter":
 		return "sk-or-"
+	case "openai":
+		return "sk-"
+	default:
+		return "sk-ant-"
 	}
-	return "sk-ant-"
 }
 
 func personalAIKeyProviderName(provider string) string {
@@ -616,6 +642,8 @@ func personalAIKeyProviderName(provider string) string {
 		return "Anthropic"
 	case "openrouter":
 		return "OpenRouter"
+	case "openai":
+		return "OpenAI"
 	default:
 		return provider
 	}
@@ -787,7 +815,7 @@ func renderPersonalAIKeys(out io.Writer, keys []client.PersonalAIKey, policy str
 }
 
 func init() {
-	aiKeysAddCmd.Flags().String("provider", "", "anthropic or openrouter; worked out from the key when left out")
+	aiKeysAddCmd.Flags().String("provider", "", "anthropic, openrouter or openai; worked out from the key when left out, except for a key that starts with sk- alone")
 	aiKeysAddCmd.Flags().String("label", "", "Your name for the key, shown beside it (at most 100 characters)")
 	aiKeysAddCmd.Flags().Bool("key-stdin", false,
 		"Read the API key from stdin instead of asking for it (the key is never taken as a flag)")

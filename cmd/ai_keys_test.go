@@ -324,8 +324,8 @@ func TestAIKeysAddAsksForTheKeyWithHiddenInputOnATerminal(t *testing.T) {
 	if prompts != 1 || mock.added == nil || mock.added.APIKey != rawKey {
 		t.Errorf("prompts = %d, added = %+v; want one hidden prompt and its key sent", prompts, mock.added)
 	}
-	if !strings.Contains(output, "Paste a Claude Console API key (it starts with sk-ant-) or an OpenRouter API key (it starts with sk-or-)") {
-		t.Errorf("the prompt should name both kinds of key by their prefix, got:\n%s", output)
+	if !strings.Contains(output, "Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI project key (it starts with sk-proj-)") {
+		t.Errorf("the prompt should name every kind of key by their prefix, got:\n%s", output)
 	}
 	if strings.Contains(output, rawKey) {
 		t.Errorf("the key must never be printed, got:\n%s", output)
@@ -353,6 +353,34 @@ func TestAIKeysAddTakesEveryClaudeConsoleAPIKeyAsAnthropic(t *testing.T) {
 				t.Errorf("the key must never be printed, got:\n%s", output)
 			}
 		})
+	}
+}
+
+// OpenAI's project and service account keys name themselves. Its older keys
+// start with sk- alone, as other vendors' keys do, so those need --provider.
+func TestAIKeysAddTakesEveryOpenAIAPIKeyAsOpenAI(t *testing.T) {
+	withProvider := []string{"--provider", "openai"}
+	for rawKey, flagSets := range map[string][][]string{
+		"sk-proj-PROJECT-SECRET":    {nil, withProvider},
+		"sk-svcacct-SERVICE-SECRET": {nil, withProvider},
+		"sk-LEGACY-SECRET":          {withProvider},
+	} {
+		for _, flags := range flagSets {
+			resetAIKeysCommandState(t)
+			mock := &aiKeysMock{}
+			setMockClient(t, mock)
+
+			output, executeError := runAIKeys(t, rawKey+"\n", append([]string{"add", "--key-stdin"}, flags...)...)
+			if executeError != nil {
+				t.Fatalf("unexpected error with flags %v: %v\n%s", flags, executeError, output)
+			}
+			if mock.added == nil || mock.added.Provider != "openai" || mock.added.APIKey != rawKey {
+				t.Errorf("AddPersonalAIKey(%+v) with flags %v, want the key sent as an OpenAI key", mock.added, flags)
+			}
+			if strings.Contains(output, rawKey) {
+				t.Errorf("the key must never be printed, got:\n%s", output)
+			}
+		}
 	}
 }
 
@@ -401,7 +429,13 @@ func TestAIKeysAddRefusesWhatIsNotAnAPIKeyBeforeSending(t *testing.T) {
 		{"admin key", "sk-ant-admin01-ADMIN-SECRET", nil, "admin key"},
 		{"no known provider", "AKIA-NOT-A-MODEL-SECRET", nil, "does not look like a Claude Console API key (it starts with sk-ant-)"},
 		{"provider that does not match", "sk-or-v1-MISMATCH-SECRET", []string{"--provider", "anthropic"}, "is an OpenRouter key"},
-		{"unknown provider flag", "sk-ant-api03-FLAG-SECRET", []string{"--provider", "openai"}, "anthropic or openrouter"},
+		{"unknown provider flag", "sk-ant-api03-FLAG-SECRET", []string{"--provider", "groq"}, "anthropic, openrouter or openai"},
+		{"openai admin key", "sk-admin-ADMIN-SECRET", nil, "OpenAI admin key"},
+		{"openai key under another provider", "sk-proj-MISMATCH-SECRET", []string{"--provider", "openrouter"}, "is an OpenAI key"},
+		{"anthropic key offered as openai", "sk-ant-api03-MISMATCH-SECRET", []string{"--provider", "openai"}, "is an Anthropic key"},
+		{"not an openai key", "eyJ-NOT-A-KEY-SECRET", []string{"--provider", "openai"}, "does not look like an OpenAI API key, which starts with sk-;"},
+		{"a key several providers could have made", "sk-ANYONES-SECRET", nil, "add --provider openai"},
+		{"another vendor's key offered as anthropic", "sk-ANYONES-SECRET", []string{"--provider", "anthropic"}, "does not look like an Anthropic API key, which starts with sk-ant-;"},
 		{"two words", "sk-ant-api03-ONE SECOND-SECRET", nil, "holds a space"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
