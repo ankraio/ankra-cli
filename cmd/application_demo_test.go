@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -501,5 +503,246 @@ func TestApplicationDemoConfigGetStructuredOutputStaysJSON(t *testing.T) {
 	}
 	if document["access"] != "open" {
 		t.Errorf("access = %v, want open", document["access"])
+	}
+}
+
+// demoEnvironmentValues reads the written document's env entries by name.
+func demoEnvironmentValues(t *testing.T, document map[string]any) map[string]string {
+	t.Helper()
+	values := map[string]string{}
+	entries, _ := document["env"].([]any)
+	for _, entry := range entries {
+		fields, _ := entry.(map[string]any)
+		name, _ := fields["name"].(string)
+		value, _ := fields["value"].(string)
+		values[name] = value
+	}
+	return values
+}
+
+const demoEnvironmentFileText = `# what the demo needs
+API_TOKEN=token-from-the-file
+export GREETING="hello there"
+
+MODE='review'
+EMPTY=
+`
+
+func TestApplicationDemoConfigSetReadsEnvEntriesFromStdin(t *testing.T) {
+	mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+	if _, executeError := runApplicationCommandWithInput(t, mockClient, demoEnvironmentFileText,
+		"demo", "config", "set", testApplicationID, "--env-file", "-"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	values := demoEnvironmentValues(t, mockClient.writtenDocument(t))
+	want := map[string]string{"API_TOKEN": "token-from-the-file", "GREETING": "hello there", "MODE": "review", "EMPTY": ""}
+	if len(values) != len(want) {
+		t.Fatalf("env = %v, want %v", values, want)
+	}
+	for name, value := range want {
+		if stored, isStored := values[name]; !isStored || stored != value {
+			t.Errorf("env %s = %q (stored %v), want %q", name, stored, isStored, value)
+		}
+	}
+}
+
+func TestApplicationDemoConfigSetReadsEnvEntriesFromAFileAndAFlagWins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "demo.env")
+	if writeError := os.WriteFile(path, []byte(demoEnvironmentFileText), 0o600); writeError != nil {
+		t.Fatal(writeError)
+	}
+	mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--env-file", path, "--env", "MODE=flag"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	values := demoEnvironmentValues(t, mockClient.writtenDocument(t))
+	if values["API_TOKEN"] != "token-from-the-file" || values["MODE"] != "flag" {
+		t.Errorf("env = %v, want the file's token and the flag's MODE", values)
+	}
+}
+
+func TestApplicationDemoConfigSetRefusesAnUnusableEnvFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.env")
+	for name, testCase := range map[string]struct {
+		input     string
+		arguments []string
+		want      string
+	}{
+		"nothing piped":          {"", []string{"--env-file", "-"}, "no NAME=VALUE entry was read from stdin"},
+		"only comments":          {"# nothing here\n\n", []string{"--env-file", "-"}, "no NAME=VALUE entry was read from stdin"},
+		"a line with no equals":  {"A=1\ntoken-with-no-name\n", []string{"--env-file", "-"}, "line 2 of stdin is not NAME=VALUE"},
+		"a line with no name":    {"=token-value\n", []string{"--env-file", "-"}, "line 1 of stdin is not NAME=VALUE"},
+		"a file that is missing": {"", []string{"--env-file", missing}, "--env-file:"},
+		"an empty flag":          {"", []string{"--env-file", ""}, "--env-file is empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &applicationDemoConfigMock{saved: savedDemoConfig}
+			_, executeError := runApplicationCommandWithInput(t, mockClient, testCase.input,
+				append([]string{"demo", "config", "set", testApplicationID}, testCase.arguments...)...)
+			if executeError == nil || exitCodeFor(executeError) != exitUsage {
+				t.Fatalf("error = %v, want a usage error", executeError)
+			}
+			if !strings.Contains(executeError.Error(), testCase.want) {
+				t.Errorf("error = %v, want it to say %q", executeError, testCase.want)
+			}
+			if strings.Contains(executeError.Error(), "token-") {
+				t.Errorf("the error quotes a line of the file: %v", executeError)
+			}
+			if len(mockClient.written) != 0 {
+				t.Errorf("wrote %d configurations, want none", len(mockClient.written))
+			}
+		})
+	}
+}
+
+const (
+	demoSecretSlotID    = "7d2f0c1e-3333-4333-8333-333333333333"
+	demoSecretName      = "demo-api-token"
+	demoSecretReference = "${SECRET_SLOT:" + demoSecretSlotID + "}"
+	// demoSecretValue is what the organisation secret holds. No command here
+	// is given it, and none may print or send it.
+	demoSecretValue = "credential-kept-in-the-secret"
+)
+
+// applicationDemoSecretMock serves a saved demo configuration and the
+// organisation's secrets, and records what `demo config set` writes.
+type applicationDemoSecretMock struct {
+	saved   string
+	written []json.RawMessage
+}
+
+func (mock *applicationDemoSecretMock) GetApplicationDemoConfig(context.Context, string) (json.RawMessage, error) {
+	if len(mock.written) > 0 {
+		return mock.written[len(mock.written)-1], nil
+	}
+	return json.RawMessage(mock.saved), nil
+}
+
+func (mock *applicationDemoSecretMock) UpdateApplicationDemoConfig(_ context.Context, _ string,
+	configuration json.RawMessage) (json.RawMessage, error) {
+	mock.written = append(mock.written, configuration)
+	return configuration, nil
+}
+
+func (mock *applicationDemoSecretMock) ListSecretSlots(context.Context) (*client.SecretSlotListResult, error) {
+	return &client.SecretSlotListResult{Slots: []client.SecretSlot{{
+		SlotID: demoSecretSlotID, Label: demoSecretName, Sentinel: demoSecretReference,
+	}}}, nil
+}
+
+// demoEnvironmentEntryFields reads one env entry of a demo configuration.
+func demoEnvironmentEntryFields(t *testing.T, configuration json.RawMessage, name string) map[string]any {
+	t.Helper()
+	var document struct {
+		Env []map[string]any `json:"env"`
+	}
+	if unmarshalError := json.Unmarshal(configuration, &document); unmarshalError != nil {
+		t.Fatalf("the configuration is not JSON: %v", unmarshalError)
+	}
+	for _, entry := range document.Env {
+		if entry["name"] == name {
+			return entry
+		}
+	}
+	t.Fatalf("no env entry %s in %s", name, configuration)
+	return nil
+}
+
+func TestApplicationDemoConfigSetSecretEnvSendsTheReferenceAndNeverAValue(t *testing.T) {
+	for name, reference := range map[string]string{
+		"by name":     demoSecretName,
+		"by id":       demoSecretSlotID,
+		"by sentinel": demoSecretReference,
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &applicationDemoSecretMock{saved: savedDemoConfig}
+			var setOutput, getOutput string
+			var setError, getError error
+			printed := captureStdout(t, func() {
+				setOutput, setError = runApplicationCommand(t, mockClient,
+					"demo", "config", "set", testApplicationID, "--secret-env", "API_TOKEN="+reference)
+				getOutput, getError = runApplicationCommand(t, mockClient, "demo", "config", "get", testApplicationID)
+			})
+			if setError != nil || getError != nil {
+				t.Fatalf("set error = %v, get error = %v", setError, getError)
+			}
+			if len(mockClient.written) != 1 {
+				t.Fatalf("wrote %d configurations, want 1", len(mockClient.written))
+			}
+			entry := demoEnvironmentEntryFields(t, mockClient.written[0], "API_TOKEN")
+			if entry["secret"] != true || entry["value"] != demoSecretReference {
+				t.Errorf("API_TOKEN = %v, want secret true and the reference %s", entry, demoSecretReference)
+			}
+			if kept := demoEnvironmentEntryFields(t, mockClient.written[0], "MODE"); kept["secret"] != false || kept["value"] != "demo" {
+				t.Errorf("MODE = %v, want the saved plain entry kept as it was", kept)
+			}
+			everything := string(mockClient.written[0]) + setOutput + getOutput + printed
+			if strings.Contains(everything, demoSecretValue) {
+				t.Errorf("the secret's value was sent or printed:\n%s", everything)
+			}
+			if !strings.Contains(getOutput+printed, demoSecretReference) {
+				t.Errorf("demo config get does not show the reference:\n%s%s", getOutput, printed)
+			}
+		})
+	}
+}
+
+// A reference replaces a plain value of the same name. A plain --env of a name
+// that holds a reference replaces the value, and the entry stays a secret one.
+func TestApplicationDemoConfigSetSecretEnvReplacesAPlainEntryOfTheSameName(t *testing.T) {
+	mockClient := &applicationDemoSecretMock{saved: savedDemoConfig}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--secret-env", "MODE="+demoSecretName); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	if entry := demoEnvironmentEntryFields(t, mockClient.written[0], "MODE"); entry["secret"] != true || entry["value"] != demoSecretReference {
+		t.Errorf("MODE = %v, want the reference", entry)
+	}
+	if _, executeError := runApplicationCommand(t, mockClient,
+		"demo", "config", "set", testApplicationID, "--env", "MODE=review"); executeError != nil {
+		t.Fatalf("demo config set error = %v", executeError)
+	}
+	if entry := demoEnvironmentEntryFields(t, mockClient.written[1], "MODE"); entry["secret"] != true || entry["value"] != "review" {
+		t.Errorf("MODE = %v, want the new value in an entry that stays secret", entry)
+	}
+}
+
+func TestApplicationDemoConfigSetSecretEnvRefusalsSendNothingAndRepeatNoValue(t *testing.T) {
+	const typedValue = "token-typed-where-the-name-belongs"
+	for name, testCase := range map[string]struct {
+		arguments []string
+		exitCode  int
+		want      string
+	}{
+		"a secret that does not exist":   {[]string{"--secret-env", "API_TOKEN=" + typedValue}, exitNotFound, "--secret-env API_TOKEN: no secret with the given name or id"},
+		"no secret named":                {[]string{"--secret-env", "API_TOKEN="}, exitUsage, "--secret-env entry 1 must be NAME=<secret name or id>"},
+		"no equals sign":                 {[]string{"--secret-env", typedValue}, exitUsage, "--secret-env entry 1 must be NAME=<secret name or id>"},
+		"the same name twice":            {[]string{"--secret-env", "API_TOKEN=" + demoSecretName, "--secret-env", "API_TOKEN=" + typedValue}, exitUsage, "--secret-env sets API_TOKEN more than once"},
+		"a name --env sets as well":      {[]string{"--secret-env", "API_TOKEN=" + demoSecretName, "--env", "API_TOKEN=" + typedValue}, exitUsage, "API_TOKEN is set both by --secret-env and by --env or --env-file"},
+		"a name --env-file sets as well": {[]string{"--secret-env", "API_TOKEN=" + demoSecretName, "--env-file", "-"}, exitUsage, "API_TOKEN is set both by --secret-env and by --env or --env-file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockClient := &applicationDemoSecretMock{saved: savedDemoConfig}
+			var output string
+			var executeError error
+			printed := captureStdout(t, func() {
+				output, executeError = runApplicationCommandWithInput(t, mockClient, "API_TOKEN="+typedValue+"\n",
+					append([]string{"demo", "config", "set", testApplicationID}, testCase.arguments...)...)
+			})
+			if executeError == nil || exitCodeFor(executeError) != testCase.exitCode {
+				t.Fatalf("error = %v (exit %d), want exit %d", executeError, exitCodeFor(executeError), testCase.exitCode)
+			}
+			if !strings.Contains(executeError.Error(), testCase.want) {
+				t.Errorf("error = %v, want it to say %q", executeError, testCase.want)
+			}
+			everything := executeError.Error() + output + printed
+			if strings.Contains(everything, typedValue) || strings.Contains(everything, demoSecretValue) {
+				t.Errorf("the refusal repeats a value:\n%s", everything)
+			}
+			if len(mockClient.written) != 0 {
+				t.Errorf("wrote %d configurations, want none", len(mockClient.written))
+			}
+		})
 	}
 }

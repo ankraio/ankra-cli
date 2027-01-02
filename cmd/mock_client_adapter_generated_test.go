@@ -12895,6 +12895,12 @@ var _ interface {
 	ListAgentRuns(a0 string, a1 []string, a2 int) (*client.AgentRunListResponse, error)
 } = (*agentRunsMock)(nil)
 var _ interface {
+	GetAgentToken(a0 string) (*client.AgentToken, error)
+} = (*agentTokenReadMock)(nil)
+var _ interface {
+	GetCluster(a0 string) (client.ClusterListItem, error)
+} = (*agentTokenReadMock)(nil)
+var _ interface {
 	GetAgentTolerations(a0 context.Context, a1 string) (*client.AgentTolerations, error)
 } = (*agentTolerationsMock)(nil)
 var _ interface {
@@ -12971,6 +12977,18 @@ var _ interface {
 var _ interface {
 	GetAIRemediationPolicy() (*client.AIRemediationPolicy, error)
 } = (*aiRemediationMock)(nil)
+var _ interface {
+	ListAIEndpoints() ([]client.AIEndpoint, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	SaveAnthropicKey(a0 string) (*client.AIAnthropicStatus, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	SaveOpenAICompatible(a0 string, a1 string, a2 string) (*client.AIOpenAICompatibleStatus, error)
+} = (*aiSecretInputMock)(nil)
+var _ interface {
+	UpdateAIEndpoint(a0 string, a1 string, a2 string, a3 string) (*client.AIEndpoint, error)
+} = (*aiSecretInputMock)(nil)
 var _ interface {
 	CreateAIModel(a0 client.AIModelRequest) (*client.AICatalogModel, error)
 } = (*aiSettingsMock)(nil)
@@ -13210,6 +13228,15 @@ var _ interface {
 	GetApplicationDemos(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationDemoMock)(nil)
 var _ interface {
+	GetApplicationDemoConfig(a0 context.Context, a1 string) (json.RawMessage, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
+	ListSecretSlots(a0 context.Context) (*client.SecretSlotListResult, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
+	UpdateApplicationDemoConfig(a0 context.Context, a1 string, a2 json.RawMessage) (json.RawMessage, error)
+} = (*applicationDemoSecretMock)(nil)
+var _ interface {
 	GetApplicationEnvironments(a0 context.Context, a1 string) (json.RawMessage, error)
 } = (*applicationDomainsMock)(nil)
 var _ interface {
@@ -13425,6 +13452,9 @@ var _ interface {
 var _ interface {
 	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
 } = (*applyGitPushMock)(nil)
+var _ interface {
+	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
+} = (*applyNewClusterMock)(nil)
 var _ interface {
 	ApplyCluster(a0 context.Context, a1 client.CreateImportClusterRequest, a2 bool) (*client.ImportResponse, bool, error)
 } = (*applyOverrideMock)(nil)

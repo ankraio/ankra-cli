@@ -236,7 +236,8 @@ object storage.
 Hetzner's Cloud API cannot mint Object Storage keys. Store the key pair on the
 Hetzner credential once and every bucket after that needs nothing more, or
 pass --access-key-id here: the secret key is then prompted for, hidden, so it
-stays out of your shell history. --secret-access-key exists for automation;
+stays out of your shell history. In a script, pipe the secret key on stdin
+with --secret-access-key-stdin. --secret-access-key still takes it as a flag;
 a value passed that way is recorded wherever the command line is.
 
 Examples:
@@ -249,7 +250,10 @@ Examples:
 		region, _ := cmd.Flags().GetString("region")
 		bucketName, _ := cmd.Flags().GetString("bucket")
 		accessKeyID, _ := cmd.Flags().GetString("access-key-id")
-		secretAccessKey, _ := cmd.Flags().GetString("secret-access-key")
+		secretAccessKey, secretKeyError := objectStorageSecretKey(cmd)
+		if secretKeyError != nil {
+			return secretKeyError
+		}
 
 		credential, resolveError := selectBucketCredential(credentialReference)
 		if resolveError != nil {
@@ -400,7 +404,9 @@ func init() {
 		"Hetzner Object Storage access key (Hetzner only; omit to use the pair stored on the credential)")
 	bucketCreateCmd.Flags().String("secret-access-key", "",
 		"Hetzner Object Storage secret key (Hetzner only). Prefer the hidden prompt you get by passing only "+
-			"--access-key-id: a flag value lands in your shell history and process list. Use the flag for automation")
+			"--access-key-id, or --secret-access-key-stdin in a script: a flag value lands in your shell history and process list")
+	bucketCreateCmd.Flags().Bool("secret-access-key-stdin", false,
+		"Read the Hetzner Object Storage secret key from stdin (Hetzner only; needs --access-key-id)")
 	registerAsyncWriteFlagsWithTimeout(bucketCreateCmd, bucketProvisionWaitTimeout)
 
 	bucketDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")

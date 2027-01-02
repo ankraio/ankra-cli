@@ -143,7 +143,8 @@ Exit codes: the remote command's own when it ran; 196 when it did not run
 remotely (and $ANKRA_EXEC_NOTRUN_FILE is created when set, which is what the
 routing shims fall back on); 130 after Ctrl-C, which stops the remote command;
 2 for a usage error. Each run appends a line to ~/.claude/logs/ankra-exec.log
-(ANKRA_EXEC_LOG).`,
+(ANKRA_EXEC_LOG), a file only you can read: the repository, the workspace, the
+exit code, the timings and the name of the program, never its arguments.`,
 	Example: `  ankra exec -- go test ./internal/...
   ankra exec pnpm typecheck
   ankra exec --apply -- gofmt -w ./cmd
@@ -980,7 +981,8 @@ func (runner *execRunner) finishNotRun(reason string) int {
 }
 
 // logRun appends the run's line to the phase 0 log, in the bash client's
-// tab-separated format.
+// tab-separated format. The log is the user's alone (appendPrivateFile), and
+// a run that cannot be logged is still a run.
 func (runner *execRunner) logRun(code int, mode string) {
 	logPath := os.Getenv("ANKRA_EXEC_LOG")
 	if logPath == "" {
@@ -992,15 +994,7 @@ func (runner *execRunner) logRun(code int, mode string) {
 	}
 	line := formatExecLogLine(execNow(), runner.checkout.Remote.FullName(), runner.workspaceLabel(), code,
 		mode+"/api", runner.bundleBytes, execNow().Sub(runner.startedAt), runner.argv)
-	if mkdirError := os.MkdirAll(filepath.Dir(logPath), 0o755); mkdirError != nil {
-		return
-	}
-	file, openError := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if openError != nil {
-		return
-	}
-	_, _ = file.WriteString(line)
-	_ = file.Close()
+	_ = appendPrivateFile(logPath, []byte(line))
 }
 
 func (runner *execRunner) workspaceLabel() string {
@@ -1011,20 +1005,33 @@ func (runner *execRunner) workspaceLabel() string {
 }
 
 // formatExecLogLine renders one log line:
-// <utc time>\trepo=\tpod=\trc=\tmode=\tbundle_bytes=\twall_ms=\tcmd=<argv, 200 chars>.
+// <utc time>\trepo=\tpod=\trc=\tmode=\tbundle_bytes=\twall_ms=\tcmd=<program name>.
 func formatExecLogLine(now time.Time, repository string, workspace string, code int, mode string,
 	bundleBytes int64, wall time.Duration, argv []string) string {
-	var command strings.Builder
-	for _, argument := range argv {
-		command.WriteString(argument)
-		command.WriteByte(' ')
-	}
-	commandText := command.String()
-	if utf8.RuneCountInString(commandText) > 200 {
-		commandText = string([]rune(commandText)[:200])
-	}
-	commandText = strings.NewReplacer("\t", " ", "\n", " ").Replace(commandText)
 	return fmt.Sprintf("%s\trepo=%s\tpod=%s\trc=%d\tmode=%s\tbundle_bytes=%d\twall_ms=%d\tcmd=%s\n",
 		now.UTC().Format("2006-01-02T15:04:05Z"), repository, workspace, code, mode, bundleBytes,
-		wall.Milliseconds(), commandText)
+		wall.Milliseconds(), execLogProgramName(argv))
+}
+
+// execLogProgramNameLimit caps the program name a log line carries.
+const execLogProgramNameLimit = 64
+
+// execLogProgramName is what the log records of the command: the name of the
+// program it runs and nothing after it. Arguments can carry tokens, passwords
+// and connection strings, and the log outlives the run, so none of them are
+// written. A first word that is a NAME=value assignment is left out for the
+// same reason, and a path is cut to its last element.
+func execLogProgramName(argv []string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	words := strings.Fields(argv[0])
+	if len(words) == 0 || strings.Contains(words[0], "=") {
+		return ""
+	}
+	name := filepath.Base(words[0])
+	if utf8.RuneCountInString(name) > execLogProgramNameLimit {
+		name = string([]rune(name)[:execLogProgramNameLimit])
+	}
+	return name
 }

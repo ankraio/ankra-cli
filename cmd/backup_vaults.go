@@ -239,17 +239,44 @@ var backupVaultsGetCmd = &cobra.Command{
 	},
 }
 
+// objectStorageSecretKey is the secret half of an object-storage key pair as
+// the flags give it: the value of --secret-access-key, or with
+// --secret-access-key-stdin the value piped into the command, read as
+// readSecretFromStdin reads every secret. It is empty when neither is given,
+// and the caller then asks for it or goes without. While stdin carries the
+// secret half the public half cannot be asked for, so it has to be on
+// --access-key-id.
+func objectStorageSecretKey(cmd *cobra.Command) (string, error) {
+	secretAccessKey, _ := cmd.Flags().GetString("secret-access-key")
+	isFromStdin, _ := cmd.Flags().GetBool("secret-access-key-stdin")
+	if !isFromStdin {
+		return secretAccessKey, nil
+	}
+	if secretAccessKey != "" {
+		return "", withExitCode(exitUsage, errors.New("--secret-access-key and --secret-access-key-stdin both carry the secret key: pass one"))
+	}
+	if accessKeyID, _ := cmd.Flags().GetString("access-key-id"); accessKeyID == "" {
+		return "", withExitCode(exitUsage, errors.New(
+			"--secret-access-key-stdin needs --access-key-id: stdin carries the secret key, so the access key cannot be asked for"))
+	}
+	return readSecretFromStdin(cmd, "secret-access-key-stdin", "secret access key")
+}
+
 var backupVaultsCreateCmd = &cobra.Command{
 	Use:   "create <name>",
 	Short: "Create a backup vault backed by an S3-compatible bucket",
 	Long: `Create a backup vault: an S3-compatible bucket cluster backups are written to.
 
 The access keys are prompted for interactively when not passed as flags, so
-they never have to appear in your shell history. The platform verifies the
-keys against the bucket immediately and the command reports the outcome.
+they never have to appear in your shell history. In a script, pass
+--access-key-id and pipe the secret access key on stdin with
+--secret-access-key-stdin. The platform verifies the keys against the bucket
+immediately and the command reports the outcome.
 
 Example:
-  ankra backup vaults create offsite --endpoint https://s3.example.com --bucket cluster-backups`,
+  ankra backup vaults create offsite --endpoint https://s3.example.com --bucket cluster-backups
+  printf '%s' "$S3_SECRET_KEY" | ankra backup vaults create offsite --endpoint https://s3.example.com \
+    --bucket cluster-backups --access-key-id "$S3_ACCESS_KEY_ID" --secret-access-key-stdin`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -259,7 +286,10 @@ Example:
 		region, _ := cmd.Flags().GetString("region")
 		pathStyle, _ := cmd.Flags().GetBool("path-style")
 		accessKeyID, _ := cmd.Flags().GetString("access-key-id")
-		secretAccessKey, _ := cmd.Flags().GetString("secret-access-key")
+		secretAccessKey, secretKeyError := objectStorageSecretKey(cmd)
+		if secretKeyError != nil {
+			return secretKeyError
+		}
 
 		if accessKeyID == "" {
 			prompt := promptui.Prompt{
@@ -492,7 +522,10 @@ Examples:
 		region, _ := cmd.Flags().GetString("region")
 		bucket, _ := cmd.Flags().GetString("bucket")
 		accessKeyID, _ := cmd.Flags().GetString("access-key-id")
-		secretAccessKey, _ := cmd.Flags().GetString("secret-access-key")
+		secretAccessKey, secretKeyError := objectStorageSecretKey(cmd)
+		if secretKeyError != nil {
+			return secretKeyError
+		}
 
 		credential, resolveError := selectProvisionCredential(credentialReference)
 		if resolveError != nil {
@@ -692,7 +725,8 @@ func init() {
 	backupVaultsCreateCmd.Flags().String("region", "", "Bucket region (leave empty when the endpoint implies it)")
 	backupVaultsCreateCmd.Flags().Bool("path-style", true, "Address the bucket path-style (https://endpoint/bucket) instead of virtual-hosted-style")
 	backupVaultsCreateCmd.Flags().String("access-key-id", "", "Access key ID (prompted for when omitted)")
-	backupVaultsCreateCmd.Flags().String("secret-access-key", "", "Secret access key (prompted for hidden when omitted; prefer the prompt so the key stays out of your shell history)")
+	backupVaultsCreateCmd.Flags().String("secret-access-key", "", "Secret access key (prompted for hidden when omitted; less safe as a flag: it stays in the shell history; prefer the prompt or --secret-access-key-stdin)")
+	backupVaultsCreateCmd.Flags().Bool("secret-access-key-stdin", false, "Read the secret access key from stdin (needs --access-key-id)")
 	_ = backupVaultsCreateCmd.MarkFlagRequired("endpoint")
 	_ = backupVaultsCreateCmd.MarkFlagRequired("bucket")
 
@@ -702,7 +736,8 @@ func init() {
 		"Provider region for the bucket; the zone for Ankra Cloud (default: that provider's usual one - fsn1, europe-1, fra1, fr-par, se-sto1)")
 	backupVaultsProvisionCmd.Flags().String("bucket", "", "Bucket name (default: a unique name derived from the vault name)")
 	backupVaultsProvisionCmd.Flags().String("access-key-id", "", "Hetzner Object Storage access key (Hetzner only; prompted for when omitted)")
-	backupVaultsProvisionCmd.Flags().String("secret-access-key", "", "Hetzner Object Storage secret key (Hetzner only; prompted for hidden when omitted)")
+	backupVaultsProvisionCmd.Flags().String("secret-access-key", "", "Hetzner Object Storage secret key (Hetzner only; prompted for hidden when omitted; less safe as a flag: it stays in the shell history)")
+	backupVaultsProvisionCmd.Flags().Bool("secret-access-key-stdin", false, "Read the Hetzner Object Storage secret key from stdin (Hetzner only; needs --access-key-id)")
 	registerAsyncWriteFlagsWithTimeout(backupVaultsProvisionCmd, backupVaultProvisionWaitTimeout)
 
 	backupVaultsDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")

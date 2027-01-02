@@ -384,7 +384,13 @@ var aiEndpointsUpdateCmd = &cobra.Command{
 	Use:   "update <endpoint_id>",
 	Short: "Update an OpenAI-compatible endpoint",
 	Long: `Update an endpoint's name, base URL, and optionally rotate its key.
-Omit --api-key to keep the stored key.`,
+
+To rotate the key, pipe the new one on stdin with --api-key-stdin; on a
+terminal the same flag asks for it with the input hidden. --api-key still
+takes the key as an argument, where it stays in the shell history and shows
+in the process list. Omit both to keep the stored key.`,
+	Example: `  ankra ai endpoints update <endpoint_id> --name staging
+  printf '%s' "$ENDPOINT_API_KEY" | ankra ai endpoints update <endpoint_id> --api-key-stdin`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		endpointID := args[0]
@@ -405,7 +411,11 @@ Omit --api-key to keep the stored key.`,
 		if cmd.Flags().Changed("base-url") {
 			baseURL = mustFlagString(cmd, "base-url")
 		}
-		endpoint, err := apiClient.UpdateAIEndpoint(endpointID, name, baseURL, mustFlagString(cmd, "api-key"))
+		apiKey, secretError := rotatedEndpointAPIKey(cmd)
+		if secretError != nil {
+			return secretError
+		}
+		endpoint, err := apiClient.UpdateAIEndpoint(endpointID, name, baseURL, apiKey)
 		if err != nil {
 			return fmt.Errorf("updating AI endpoint: %w", err)
 		}
@@ -415,6 +425,24 @@ Omit --api-key to keep the stored key.`,
 		fmt.Printf("Endpoint %s updated.\n", text.FgGreen.Sprint(endpoint.Name))
 		return nil
 	},
+}
+
+// rotatedEndpointAPIKey is the new key an endpoint update carries, and empty
+// when the stored key is kept. --api-key-stdin reads it piped, or asks for it
+// with the input hidden on a terminal; --api-key takes it as an argument. An
+// update that names neither rotates nothing, so stdin is read only when asked.
+func rotatedEndpointAPIKey(cmd *cobra.Command) (string, error) {
+	isFromStdin, _ := cmd.Flags().GetBool("api-key-stdin")
+	if !isFromStdin {
+		return mustFlagString(cmd, "api-key"), nil
+	}
+	if cmd.Flags().Changed("api-key") {
+		return "", withExitCode(exitUsage, errors.New("--api-key and --api-key-stdin both carry the new key: pass one"))
+	}
+	if promptIsInteractive(cmd.InOrStdin()) {
+		return maskedSecretPrompt("new endpoint API key")
+	}
+	return readSecretFromStdin(cmd, "api-key-stdin", "new endpoint API key")
 }
 
 var aiEndpointsDeleteCmd = &cobra.Command{
@@ -471,9 +499,20 @@ var aiAnthropicCmd = &cobra.Command{
 var aiAnthropicSetCmd = &cobra.Command{
 	Use:   "set",
 	Short: "Store a custom Anthropic API key",
-	Long:  "Store and validate a custom Anthropic API key (must start with sk-ant-).",
+	Long: `Store and validate a custom Anthropic API key (must start with sk-ant-).
+
+Pipe the key on stdin, or run the command in a terminal to be asked for it
+with the input hidden. --api-key still takes the key as an argument, where it
+stays in the shell history and shows in the process list. The key is never
+echoed or logged.`,
+	Example: `  printf '%s' "$ANTHROPIC_API_KEY" | ankra ai anthropic set
+  ankra ai anthropic set`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		status, err := apiClient.SaveAnthropicKey(mustFlagString(cmd, "api-key"))
+		apiKey, secretError := resolveSecretInput(cmd, "api-key", "Anthropic API key")
+		if secretError != nil {
+			return secretError
+		}
+		status, err := apiClient.SaveAnthropicKey(apiKey)
 		if err != nil {
 			return fmt.Errorf("saving Anthropic key: %w", err)
 		}
@@ -651,10 +690,22 @@ For multiple endpoints and per-model routing prefer 'ankra ai endpoints' and
 var aiOpenAISetCmd = &cobra.Command{
 	Use:   "set",
 	Short: "Store the legacy OpenAI-compatible endpoint",
+	Long: `Store the legacy single OpenAI-compatible endpoint: its base URL, its model
+and its API key.
+
+Pipe the key on stdin, or run the command in a terminal to be asked for it
+with the input hidden. --api-key still takes the key as an argument, where it
+stays in the shell history and shows in the process list. The key is never
+echoed or logged.`,
+	Example: `  printf '%s' "$ENDPOINT_API_KEY" | ankra ai openai set --base-url https://llm.example.com/v1 --model gpt-4o`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		apiKey, secretError := resolveSecretInput(cmd, "api-key", "Endpoint API key")
+		if secretError != nil {
+			return secretError
+		}
 		status, err := apiClient.SaveOpenAICompatible(
 			mustFlagString(cmd, "base-url"),
-			mustFlagString(cmd, "api-key"),
+			apiKey,
 			mustFlagString(cmd, "model"),
 		)
 		if err != nil {
@@ -786,21 +837,20 @@ func init() {
 	_ = aiEndpointsCreateCmd.MarkFlagRequired("base-url")
 	aiEndpointsUpdateCmd.Flags().String("name", "", "Endpoint name")
 	aiEndpointsUpdateCmd.Flags().String("base-url", "", "OpenAI-compatible base URL")
-	aiEndpointsUpdateCmd.Flags().String("api-key", "", "New API key (omit to keep the stored key)")
+	aiEndpointsUpdateCmd.Flags().String("api-key", "", "New API key as an argument (less safe: it stays in the shell history; prefer --api-key-stdin). Omit both to keep the stored key")
+	aiEndpointsUpdateCmd.Flags().Bool("api-key-stdin", false, "Rotate the key: read the new one from stdin, or be asked for it with the input hidden on a terminal")
 	aiEndpointsDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 
-	aiAnthropicSetCmd.Flags().String("api-key", "", "Anthropic API key (starts with sk-ant-)")
-	_ = aiAnthropicSetCmd.MarkFlagRequired("api-key")
+	aiAnthropicSetCmd.Flags().String("api-key", "", "Anthropic API key, starting with sk-ant- (less safe: it stays in the shell history; omit to read stdin or be prompted)")
 	aiAnthropicDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 
 	aiOpenRouterSetCmd.Flags().String("api-key", "", "OpenRouter API key (starts with sk-or-; omit to read stdin or be prompted)")
 	aiOpenRouterRemoveCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 
 	aiOpenAISetCmd.Flags().String("base-url", "", "OpenAI-compatible base URL")
-	aiOpenAISetCmd.Flags().String("api-key", "", "API key for the endpoint")
+	aiOpenAISetCmd.Flags().String("api-key", "", "API key for the endpoint (less safe: it stays in the shell history; omit to read stdin or be prompted)")
 	aiOpenAISetCmd.Flags().String("model", "", "Model id to use")
 	_ = aiOpenAISetCmd.MarkFlagRequired("base-url")
-	_ = aiOpenAISetCmd.MarkFlagRequired("api-key")
 	_ = aiOpenAISetCmd.MarkFlagRequired("model")
 	aiOpenAIDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 

@@ -161,7 +161,13 @@ ImportCluster YAML and apply it instead (`ankra-import-cluster`):
 ankra cluster validate -f cluster.yaml
 ankra cluster draft    -f cluster.yaml      # stage as reviewable drafts
 ankra cluster apply    -f cluster.yaml
+ankra cluster agent token --cluster prod    # after the first apply of a new cluster: prints the agent install command
 ```
+
+The first apply of a new cluster prints the agent install command only with `--wait` on a
+terminal, because it carries the cluster's agent token. Anywhere else, `ankra cluster agent token
+--cluster <name>` is the step that prints it: run it where the agent is installed, then run the
+command it prints against the cluster.
 
 For a *managed* cluster at a provider, Ankra can adopt it without you running anything against it:
 
