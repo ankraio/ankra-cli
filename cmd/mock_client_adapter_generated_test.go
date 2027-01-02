@@ -14826,6 +14826,9 @@ var _ interface {
 	RenameApplicationImage(a0 context.Context, a1 string, a2 client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error)
 } = (*imageRenameByNameMock)(nil)
 var _ interface {
+	RenameApplicationImage(a0 context.Context, a1 string, a2 client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error)
+} = (*imageRenameInterruptedMock)(nil)
+var _ interface {
 	ImportStackProfile(a0 client.ImportStackProfileRequest) (*client.CreateStackProfileResult, error)
 } = (*importRecordingMock)(nil)
 var _ interface {

@@ -78,7 +78,8 @@ func (fake *imageRenameServer) requests(t *testing.T, name string) int {
 }
 
 // runImageRename runs `application image rename` against client, with
-// stdout and stderr apart and the command's context ctx.
+// stdout and stderr apart and the command's context ctx. Like the root
+// command, it prints no usage text after an error.
 func runImageRename(t *testing.T, ctx context.Context, apiClientUnderTest any, input string, arguments ...string) (string, string, error) {
 	t.Helper()
 	previousClient := apiClient
@@ -86,6 +87,7 @@ func runImageRename(t *testing.T, ctx context.Context, apiClientUnderTest any, i
 	t.Cleanup(func() { apiClient = previousClient })
 
 	applicationCommand := newApplicationCommand()
+	applicationCommand.SilenceUsage = true
 	var stdout, stderr bytes.Buffer
 	applicationCommand.SetOut(&stdout)
 	applicationCommand.SetErr(&stderr)
