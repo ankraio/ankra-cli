@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## v0.137.0 - 2027-01-02
+
 ### Added
 
-- **`ankra ai keys` takes an OpenAI API key.** Add a project key (`sk-...`) and put it first in your order to run your chats and the reviews of your pull requests on OpenAI's GPT models, billed to your own OpenAI organisation. That includes API credits a ChatGPT plan gives it. An older key that starts with `sk-` alone needs `--provider openai`, because other providers use that prefix too. OpenAI admin keys are refused before anything is sent.
+- **`ankra ai keys` takes an OpenAI API key.** Add a project key (`sk-proj-...`) and put it first in your order to run your chats and the reviews of your pull requests on OpenAI's GPT models, billed to your own OpenAI organisation. That includes API credits a ChatGPT plan gives it. An older key that starts with `sk-` alone needs `--provider openai`, because other providers use that prefix too. OpenAI admin keys are refused before anything is sent.
 - **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
 - **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
 
