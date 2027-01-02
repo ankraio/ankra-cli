@@ -72,6 +72,7 @@ Route to the golden-path owner first, then to its detail skill.
 | Ask/Agent mode per Slack, Teams or SCM binding; AI review of PRs; fix PRs for failed runs | `ankra-ai-gateway` | `ankra-cicd` |
 | Managing Ankra itself as code; the Terraform provider | `ankra-terraform` | `ankra-gitops` |
 | Driving the CLI, orienting, scripting, exit codes | `ankra-cli` | |
+| Create a development Box, run a command, share a port, pause or fork | `ankra-boxes` | `ankra-cli` |
 | Designing or reviewing anything on Ankra; choosing a skill | `ankra-platform-principles` (this one) | |
 
 Several usually apply at once. Shipping a new service starts at `ankra-ship` and touches
