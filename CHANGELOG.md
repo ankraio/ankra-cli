@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
+
 ### Changed
 
 - `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.

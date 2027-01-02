@@ -163,8 +163,16 @@ type fakeServicesPlatform struct {
 	reconfigurationNoDigest        bool
 	reconfigurationNoOperation     bool
 	reconfigurations               map[string]map[string]any
-	parametersUnchangeable         bool
-	settingsUnchangeable           bool
+	// The upgrade lane (managed_services_upgrade_test.go): upgradeRefusal
+	// makes every prepare answer the platform's 409 with this detail;
+	// upgradeConfirmStatus, when set, answers every confirm with that status;
+	// upgradeEdit changes a prepared review before it is stored.
+	upgradeRefusal         string
+	upgradeConfirmStatus   int
+	upgradeEdit            func(upgrade map[string]any, plan map[string]any)
+	upgrades               map[string]map[string]any
+	parametersUnchangeable bool
+	settingsUnchangeable   bool
 	// The lane that creates a service from another service's backups
 	// (managed_services_source_test.go). A prepare that names a source
 	// answers a plan that carries it and no consumers. sourceIgnored answers
@@ -673,6 +681,10 @@ func (platform *fakeServicesPlatform) serve(writer http.ResponseWriter, request 
 		platform.servePrepareReconfiguration(writer, bodyBytes)
 	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/reconfigurations/") && strings.HasSuffix(path, "/confirm"):
 		platform.serveConfirmReconfiguration(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/reconfigurations/"), "/confirm"), bodyBytes)
+	case request.Method == http.MethodPost && path == instancePath+"/upgrades":
+		platform.servePrepareUpgrade(writer, bodyBytes)
+	case request.Method == http.MethodPost && strings.HasPrefix(path, instancePath+"/upgrades/") && strings.HasSuffix(path, "/confirm"):
+		platform.serveConfirmUpgrade(writer, strings.TrimSuffix(strings.TrimPrefix(path, instancePath+"/upgrades/"), "/confirm"), bodyBytes)
 	case request.Method == http.MethodGet && path == instancePath+"/postgresql-parameters":
 		platform.servePostgreSQLParameters(writer)
 	case request.Method == http.MethodGet && path == instancePath+"/settings":
@@ -865,7 +877,7 @@ func runServicesCommand(t *testing.T, platform *fakeServicesPlatform, input stri
 
 func TestServicesCommandsRegistered(t *testing.T) {
 	expected := map[string][]string{
-		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "settings", "postgresql-parameters", "packages", "policy",
+		"": {"list", "get", "setup", "delete", "connect", "disconnect", "rotate-credential", "reconfigure", "upgrade", "settings", "postgresql-parameters", "packages", "policy",
 			"consumers", "reviews", "retirements"},
 		"packages":    {"list", "get", "init", "publish", "propose", "probe", "collisions"},
 		"policy":      {"get", "set"},
