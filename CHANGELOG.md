@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Ask an assistant to run an app in a development Box.** The `ankra-boxes` skill covers creating a Box, checking its cost, sharing a link with your organisation and pausing it. It requires Boxes access in your organisation.
 - **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
 - **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
 
