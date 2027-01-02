@@ -480,7 +480,7 @@ func readPersonalAIKey(cmd *cobra.Command) (string, error) {
 		apiKey = line
 	case isTerminal:
 		line, promptError := readHiddenPersonalAIKey(descriptor, cmd.ErrOrStderr(),
-			"Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI API key (it starts with sk-)")
+			"Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI project key (it starts with sk-proj-)")
 		if promptError != nil {
 			if errors.Is(promptError, errCancelled) {
 				return "", errCancelled

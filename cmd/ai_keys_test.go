@@ -324,7 +324,7 @@ func TestAIKeysAddAsksForTheKeyWithHiddenInputOnATerminal(t *testing.T) {
 	if prompts != 1 || mock.added == nil || mock.added.APIKey != rawKey {
 		t.Errorf("prompts = %d, added = %+v; want one hidden prompt and its key sent", prompts, mock.added)
 	}
-	if !strings.Contains(output, "Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI API key (it starts with sk-)") {
+	if !strings.Contains(output, "Paste a Claude Console API key (it starts with sk-ant-), an OpenRouter API key (it starts with sk-or-) or an OpenAI project key (it starts with sk-proj-)") {
 		t.Errorf("the prompt should name every kind of key by their prefix, got:\n%s", output)
 	}
 	if strings.Contains(output, rawKey) {
