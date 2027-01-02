@@ -5,23 +5,57 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
 
-func TestBoxSSHKeyLifetimeAndPin(t *testing.T) {
-	if _, err := exec.LookPath("ssh-keygen"); err != nil {
-		t.Skip("OpenSSH is unavailable")
+// The session and broken pipe invariants also run on minimal images with
+// no passwd entry. Native OpenSSH exits before reading its arguments there.
+func requireOpenSSH(t *testing.T, tool string) {
+	t.Helper()
+	if _, err := exec.LookPath(tool); err != nil {
+		t.Skipf("%s is unavailable", tool)
 	}
+	if uid := os.Getuid(); uid >= 0 {
+		var missing user.UnknownUserIdError
+		if _, err := user.LookupId(strconv.Itoa(uid)); errors.As(err, &missing) {
+			t.Skipf("OpenSSH requires a local account for uid %d", uid)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func fixturePair(key string) error {
+	if err := os.WriteFile(key, []byte("fixture"), 0600); err != nil {
+		return err
+	}
+	return os.WriteFile(key+".pub", []byte("ssh-ed25519 "+uuid.NewString()+"\n"), 0600)
+}
+
+func TestBoxSSHKeyLifetimeAndPin(t *testing.T) {
+	t.Run("session", func(t *testing.T) {
+		checkSession(t, func(target Target) (string, func() error, error) { return target.start(fixturePair) })
+	})
+	t.Run("OpenSSH", func(t *testing.T) {
+		requireOpenSSH(t, "ssh-keygen")
+		checkSession(t, func(target Target) (string, func() error, error) { return target.Start(t.Context()) })
+	})
+}
+
+func checkSession(t *testing.T, start func(Target) (string, func() error, error)) {
+	t.Helper()
 	home := t.TempDir()
 	target, err := New(home, "https://platform.example", uuid.New())
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, cleanup, err := target.Start(t.Context())
+	key, cleanup, err := start(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +64,7 @@ func TestBoxSSHKeyLifetimeAndPin(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	key2, cleanup2, err := target.Start(t.Context())
+	key2, cleanup2, err := start(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +94,7 @@ func TestBoxSSHKeyLifetimeAndPin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target.dir, "1", "session")); err != nil {
 		t.Error("second client lost its key")
 	}
-	_, cleanup3, err := target.Start(t.Context())
+	_, cleanup3, err := start(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,15 +158,15 @@ func TestBoxSSHConfigIsBoundToOneTarget(t *testing.T) {
 			t.Error("bad scope")
 		}
 	}
-	if _, err := exec.LookPath("ssh"); err != nil {
-		t.Skip("OpenSSH is unavailable")
-	}
-	path := filepath.Join(dir, "config")
-	if err := os.WriteFile(path, []byte(entry), 0600); err != nil {
-		t.Fatal(err)
-	}
-	config, err := exec.CommandContext(t.Context(), "ssh", "-G", "-F", path, "ankra-box-demo").CombinedOutput()
-	if err != nil || !bytes.Contains(config, []byte("user box\n")) || !bytes.Contains(config, []byte("hostkeyalias "+target.pin)) {
-		t.Fatalf("OpenSSH did not accept the generated entry %s %v", config, err)
-	}
+	t.Run("OpenSSH", func(t *testing.T) {
+		requireOpenSSH(t, "ssh")
+		path := filepath.Join(dir, "config")
+		if err := os.WriteFile(path, []byte(entry), 0600); err != nil {
+			t.Fatal(err)
+		}
+		config, err := exec.CommandContext(t.Context(), "ssh", "-G", "-F", path, "ankra-box-demo").CombinedOutput()
+		if err != nil || !bytes.Contains(config, []byte("user box\n")) || !bytes.Contains(config, []byte("hostkeyalias "+target.pin)) {
+			t.Fatalf("OpenSSH did not accept the generated entry %s %v", config, err)
+		}
+	})
 }

@@ -118,6 +118,12 @@ func (t Target) prepare() error {
 // Start generates a key in a newly reserved directory. Never replace
 // another proxy's key, including when several editor connections race.
 func (t Target) Start(ctx context.Context) (string, func() error, error) {
+	return t.start(func(key string) error {
+		return exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key).Run()
+	})
+}
+
+func (t Target) start(generate func(string) error) (string, func() error, error) {
 	if err := t.prepare(); err != nil {
 		return "", nil, err
 	}
@@ -130,8 +136,7 @@ func (t Target) Start(ctx context.Context) (string, func() error, error) {
 		}
 		cleanup := sync.OnceValue(func() error { return os.RemoveAll(p) })
 		key := filepath.Join(p, "session")
-		command := exec.CommandContext(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key)
-		if err := command.Run(); err != nil {
+		if err := generate(key); err != nil {
 			return "", nil, errors.Join(fmt.Errorf("creating a temporary OpenSSH key: %w", err), cleanup())
 		}
 		public, err := os.ReadFile(key + ".pub")

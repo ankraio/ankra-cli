@@ -11,9 +11,6 @@ import (
 )
 
 func TestBoxSSHBrokenPipeCleansSession(t *testing.T) {
-	if _, err := exec.LookPath("ssh-keygen"); err != nil {
-		t.Skip("OpenSSH is unavailable")
-	}
 	home := os.Getenv("ANKRA_TEST_BOX_SSH_PIPE_HOME")
 	worker := home != ""
 	if !worker {
@@ -24,9 +21,9 @@ func TestBoxSSHBrokenPipeCleansSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	if worker {
-		ctx, stop := ProxyContext(t.Context())
+		_, stop := ProxyContext(t.Context())
 		defer stop()
-		_, cleanup, err := target.Start(ctx)
+		_, cleanup, err := target.start(fixturePair)
 		if err != nil {
 			t.Fatal(err)
 		}
