@@ -253,8 +253,8 @@ func testBoxExecInput(t *testing.T) {
 func TestBoxExecInterruptWhileOutputBlocked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader, writer := io.Pipe()
-		defer reader.Close()
-		defer writer.Close()
+		defer func() { _ = reader.Close() }()
+		defer func() { _ = writer.Close() }()
 		interrupts := make(chan os.Signal, 1)
 		fixture := boxCommandFixture{
 			read: func(_ context.Context, consume func(client.WorkspaceRunEvent) error) error {
@@ -285,8 +285,8 @@ func TestBoxExecInterruptWhileOutputBlocked(t *testing.T) {
 func TestBoxExecInputFailureWithBlockedStderr(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader, writer := io.Pipe()
-		defer reader.Close()
-		defer writer.Close()
+		defer func() { _ = reader.Close() }()
+		defer func() { _ = writer.Close() }()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		fixture := boxCommandFixture{
