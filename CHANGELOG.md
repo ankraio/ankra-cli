@@ -5,6 +5,8 @@
 ### Added
 
 - **Connect to a Box with OpenSSH.** In projects with Boxes enabled, `ankra box ssh NAME` opens a shell. `ankra box ssh-config [NAME]` prints OpenSSH entries for file transfers and remote editors. Each connection uses a temporary key.
+- **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
+- **`ankra services upgrade <service>` moves a managed service to a newer version of its package.** It shows a review first: the versions it moves between, whether the service keeps answering while it restarts, what each version changed, the connected applications and the newest restore point. Nothing changes until you confirm it at the prompt or with `--yes`. It goes to the newest version unless `--to` names another, and a service whose last upgrade failed can go back to the version before it.
 
 ### Changed
 

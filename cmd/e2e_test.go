@@ -54,6 +54,18 @@ func (m baseMock) SetCostProjectScope(string) {}
 
 func (m baseMock) SetSecurityProjectScope(string) {}
 
+func (m baseMock) StartBoxCommand(ctx context.Context, box uuid.UUID, command client.BoxCommand) (uuid.UUID, error) {
+	return uuid.Nil, errors.New("not implemented")
+}
+
+func (m baseMock) ControlBoxCommand(ctx context.Context, box, run uuid.UUID, control client.BoxCommandControl) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) StreamBoxCommand(ctx context.Context, box, run uuid.UUID, offsets client.WorkspaceRunOffsets, attached func(), consume func(client.WorkspaceRunEvent) error) error {
+	return errors.New("not implemented")
+}
+
 func (m baseMock) ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error) {
 	return nil, errors.New("not implemented")
 }
@@ -7196,6 +7208,14 @@ func (m baseMock) PrepareServiceReconfiguration(context.Context, string, client.
 }
 
 func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string, string) (*client.ServiceReconfiguration, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PrepareServiceUpgrade(context.Context, string, client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceUpgrade(context.Context, string, string, string) (*client.ServiceUpgrade, error) {
 	return nil, errors.New("not implemented")
 }
 

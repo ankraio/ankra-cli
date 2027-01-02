@@ -88,7 +88,8 @@ Credential values are never shown; they stay in the cluster.
 engine's own settings or the server parameters of a PostgreSQL service,
 through a review you confirm. 'ankra services settings <name>' lists the
 settings it can change, and 'ankra services postgresql-parameters <name>' the
-parameters a PostgreSQL service may set.`,
+parameters a PostgreSQL service may set. 'ankra services upgrade <name>' moves
+a running service to a newer version of its package, through a review too.`,
 		Example: `  ankra services packages list
   ankra services setup orders-db --package postgresql --cluster prod --consumer 0b7c4d19-...
   ankra services list
@@ -97,6 +98,7 @@ parameters a PostgreSQL service may set.`,
   ankra services disconnect orders-db --application storefront
   ankra services rotate-credential orders-db
   ankra services reconfigure orders-db --size memory_mib=2048 --postgresql-parameter work_mem=16MB
+  ankra services upgrade orders-db
   ankra services settings events
   ankra services reconfigure events --setting sync_interval=always
   ankra services delete orders-db --acknowledge-data-loss`,
@@ -109,6 +111,7 @@ parameters a PostgreSQL service may set.`,
 	servicesCommand.AddCommand(newServicesDisconnectCommand())
 	servicesCommand.AddCommand(newServicesRotateCredentialCommand())
 	servicesCommand.AddCommand(newServicesReconfigureCommand())
+	servicesCommand.AddCommand(newServicesUpgradeCommand())
 	servicesCommand.AddCommand(newServicesSettingsCommand())
 	servicesCommand.AddCommand(newServicesPostgreSQLParametersCommand())
 	servicesCommand.AddCommand(newServicesPackagesCommand())

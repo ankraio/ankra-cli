@@ -19,6 +19,9 @@ type APIClient interface {
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
 
+	StartBoxCommand(ctx context.Context, box uuid.UUID, command client.BoxCommand) (uuid.UUID, error)
+	ControlBoxCommand(ctx context.Context, box, run uuid.UUID, control client.BoxCommandControl) error
+	StreamBoxCommand(ctx context.Context, box, run uuid.UUID, offsets client.WorkspaceRunOffsets, attached func(), consume func(client.WorkspaceRunEvent) error) error
 	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
 	OpenBoxSSH(ctx context.Context, id uuid.UUID, publicKey string) (*client.BoxSSH, error)
 	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
@@ -1583,6 +1586,8 @@ type APIClient interface {
 	ConfirmServiceOwnerCredentialRotation(ctx context.Context, instanceID string, rotationID string, digest string) (*client.ServiceOwnerCredentialRotation, error)
 	PrepareServiceReconfiguration(ctx context.Context, instanceID string, request client.ServiceReconfigurationRequest) (*client.ServiceReconfiguration, error)
 	ConfirmServiceReconfiguration(ctx context.Context, instanceID string, reconfigurationID string, digest string) (*client.ServiceReconfiguration, error)
+	PrepareServiceUpgrade(ctx context.Context, instanceID string, request client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error)
+	ConfirmServiceUpgrade(ctx context.Context, instanceID string, upgradeID string, digest string) (*client.ServiceUpgrade, error)
 	GetServicePostgreSQLParameters(ctx context.Context, instanceID string) (*client.ServicePostgreSQLParameters, error)
 	GetServiceSettings(ctx context.Context, instanceID string) (*client.ServiceSettings, error)
 }

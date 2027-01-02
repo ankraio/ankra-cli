@@ -260,6 +260,7 @@ func init() {
 	boxPageFlags(history)
 	remove := boxLeaf(boxCmd, "delete <box>", "Permanently delete a box and all its snapshots", "delete checkout", runBoxDelete)
 	remove.Flags().Bool("yes", false, "Skip the confirmation prompt")
+	addBoxExec()
 	addBoxWrites()
 	addBoxPorts()
 	addBoxSnapshots()

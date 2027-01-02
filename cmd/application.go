@@ -19,20 +19,19 @@ import (
 
 type localApplicationRepository struct {
 	// Provider is the repository's host in the platform's vocabulary:
-	// repositoryProviderGitHub, or repositoryProviderBitbucket for a
-	// Bitbucket Cloud repository, whose Owner is the workspace and whose Name
-	// is the repository slug.
-	Provider string
-	Owner    string
-	Name     string
-	Branch   string
+	// GitLab owners include the entire nested namespace.
+	Provider       string
+	GitLabInstance string
+	Owner          string
+	Name           string
+	Branch         string
 }
 
 type applicationAddOutput struct {
 	ID         string `json:"id" yaml:"id"`
 	Name       string `json:"name" yaml:"name"`
 	Repository string `json:"repository" yaml:"repository"`
-	// Provider is reported for a Bitbucket Cloud repository only; a GitHub
+	// Provider is reported for non-GitHub repositories only; a GitHub
 	// one leaves it out, as the platform does, so its output is unchanged.
 	Provider       string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Branch         string `json:"branch" yaml:"branch"`
@@ -107,6 +106,12 @@ those registries before the analysis finishes.`,
 		"GitHub or Bitbucket Cloud credential name or ID, matching the remote's host (auto-detected when omitted)"
 	addCommand.Flags().Lookup("remote").Usage =
 		"Git remote used to identify the repository, on github.com or bitbucket.org"
+	if gitLabApplicationsEnabled() {
+		addCommand.Short = "Add an application from a local GitHub, Bitbucket Cloud or GitLab checkout"
+		addCommand.Long += "\n\nFor GitLab, use an HTTPS or SSH remote and a credential for the same GitLab instance. Nested groups are supported. GitHub Actions secret flags do not apply."
+		addCommand.Flags().Lookup("credential").Usage = "Credential name or ID matching the remote's provider and instance (auto-detected when omitted)"
+		addCommand.Flags().Lookup("remote").Usage = "Git remote used to identify the repository"
+	}
 	// --timeout is registered here rather than in registerApplicationAddFlags
 	// because `application ship` shares that helper and already carries a
 	// --timeout of its own, which --wait reads there instead; pflag panics on
@@ -229,16 +234,16 @@ var applicationAddActionsSecretFlags = []string{
 // secret flag for a repository that is not on GitHub, rather than letting it
 // be accepted and ignored.
 func refuseActionsSecretFlagsOffGitHub(command *cobra.Command, repository localApplicationRepository) error {
-	if repository.Provider != repositoryProviderBitbucket {
+	if repository.Provider != repositoryProviderBitbucket && repository.Provider != repositoryProviderGitLab {
 		return nil
 	}
 	for _, flagName := range applicationAddActionsSecretFlags {
 		if command.Flags().Changed(flagName) {
 			return withExitCode(exitUsage, fmt.Errorf(
-				"--%s configures a GitHub Actions secret, and %s/%s is a Bitbucket Cloud repository: "+
+				"--%s configures a GitHub Actions secret, and %s/%s is a %s repository: "+
 					"its application builds on Ankra Pipelines, which hands the registry login to the build itself; "+
 					"drop the flag",
-				flagName, repository.Owner, repository.Name))
+				flagName, repository.Owner, repository.Name, applicationRepositoryHostFor(repository.Provider).label))
 		}
 	}
 	return nil
@@ -272,8 +277,11 @@ var (
 )
 
 // applicationRepositoryHostFor answers the host of a repository's provider.
-// Anything that is not Bitbucket Cloud is GitHub, the platform's default.
 func applicationRepositoryHostFor(provider string) applicationRepositoryHost {
+	if provider == repositoryProviderGitLab {
+		return applicationRepositoryHost{provider: provider, label: "GitLab", ownerNoun: "namespace",
+			noCredentialFix: "connect the remote's GitLab instance under Credentials, then run this command again"}
+	}
 	if provider == repositoryProviderBitbucket {
 		return bitbucketCloudApplicationHost
 	}
@@ -335,8 +343,7 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 		return applicationAddPlan{}, withExitCode(exitUsage, errors.New("credential cannot be empty"))
 	}
 	repositoryHost := applicationRepositoryHostFor(repository.Provider)
-	credentialProvider := repositoryHost.provider
-	credentials, credentialsError := apiClient.ListCredentials(&credentialProvider)
+	credentials, credentialsError := applicationCredentials(&repository)
 	if credentialsError != nil {
 		return applicationAddPlan{}, fmt.Errorf("listing %s credentials: %w", repositoryHost.label, credentialsError)
 	}
@@ -373,12 +380,10 @@ func resolveApplicationAddPlan(command *cobra.Command, repositoryPath string) (a
 // createApplicationFromPlan registers the planned application on the platform
 // and returns the created identity.
 func createApplicationFromPlan(requestContext context.Context, plan applicationAddPlan) (applicationAddOutput, error) {
-	// The provider is named for Bitbucket Cloud only: the platform reads an
-	// absent app_repo_provider as GitHub, so a GitHub request stays the body
-	// every platform version accepts.
-	repositoryProvider := ""
-	if plan.repository.Provider == repositoryProviderBitbucket {
-		repositoryProvider = repositoryProviderBitbucket
+	// Only GitHub uses the historical omitted provider.
+	repositoryProvider := plan.repository.Provider
+	if repositoryProvider == repositoryProviderGitHub {
+		repositoryProvider = ""
 	}
 	applicationResponse, createError := apiClient.CreateApplication(requestContext, client.CreateApplicationRequest{
 		Name:                     plan.name,
@@ -440,8 +445,8 @@ func runApplicationAdd(command *cobra.Command, arguments []string) error {
 	_, _ = fmt.Fprintf(output, "  ID:         %s\n", result.ID)
 	_, _ = fmt.Fprintf(output, "  Name:       %s\n", result.Name)
 	_, _ = fmt.Fprintf(output, "  Repository: %s\n", result.Repository)
-	if result.Provider == repositoryProviderBitbucket {
-		_, _ = fmt.Fprintln(output, "  Provider:   Bitbucket Cloud (builds on Ankra Pipelines)")
+	if result.Provider != "" {
+		_, _ = fmt.Fprintf(output, "  Provider:   %s (builds on Ankra Pipelines)\n", applicationRepositoryHostFor(result.Provider).label)
 	}
 	_, _ = fmt.Fprintf(output, "  Branch:     %s\n", result.Branch)
 	_, _ = fmt.Fprintf(output, "  Credential: %s\n", result.CredentialName)
@@ -677,12 +682,16 @@ func inspectLocalApplicationCheckout(
 		)
 	}
 
-	return localApplicationRepository{
+	repository := localApplicationRepository{
 		Provider: remote.Provider,
 		Owner:    remote.Owner,
 		Name:     remote.Name,
 		Branch:   branchName,
-	}, nil
+	}
+	if remote.Provider == repositoryProviderGitLab {
+		repository.GitLabInstance = remote.Host
+	}
+	return repository, nil
 }
 
 // Variables through which Git binds a command to one specific repository,
@@ -817,16 +826,15 @@ func parseGitHubApplicationRemote(remoteURL string) (repositoryRemote, error) {
 	}, nil
 }
 
-// errApplicationRemoteHostUnsupported refuses a remote on any host
-// `application add` does not register from, GitLab included.
+// errApplicationRemoteHostUnsupported preserves the default-off refusal.
 var errApplicationRemoteHostUnsupported = errors.New("remote is not a github.com or bitbucket.org repository")
 
-// parseApplicationRepositoryRemote reads the repository `application add`
-// registers off a git remote: a github.com one, read exactly as
-// parseGitHubRepositoryRemote reads it, or a bitbucket.org one, a Bitbucket
-// Cloud repository whose owner is the workspace and whose name is the
-// repository slug. parseRepositoryRemote is the provider-neutral reading both
-// narrow.
+func gitLabApplicationsEnabled() bool {
+	return os.Getenv("ANKRA_GITLAB_APPLICATIONS") == "true"
+}
+
+// Unknown hosts are GitLab candidates only behind the gate. The add plan
+// must still confirm a matching instance before registration.
 func parseApplicationRepositoryRemote(remoteURL string) (repositoryRemote, error) {
 	host, _, splitError := splitRemoteURL(remoteURL)
 	switch {
@@ -844,6 +852,9 @@ func parseApplicationRepositoryRemote(remoteURL string) (repositoryRemote, error
 		return remote, nil
 	}
 	if !strings.EqualFold(host, "github.com") {
+		if gitLabApplicationsEnabled() && repositoryProviderForHost(host) != repositoryProviderGitHub {
+			return parseGitLabApplicationRemote(remoteURL)
+		}
 		return repositoryRemote{}, errApplicationRemoteHostUnsupported
 	}
 	return parseGitHubApplicationRemote(remoteURL)

@@ -42,6 +42,9 @@ func boxRead(path, response string) boxStep { return boxStep{"GET", path, "", 20
 var boxLookup = boxRead("?name=demo", boxTestList)
 
 func resetBoxFlags(command *cobra.Command) {
+	// pflag keeps the position of a previous -- across Parse calls. Each
+	// invocation needs a fresh delimiter position, just like a new process.
+	command.Flags().Init(command.Flags().Name(), pflag.ContinueOnError)
 	command.LocalNonPersistentFlags().VisitAll(func(flag *pflag.Flag) {
 		_ = flag.Value.Set(flag.DefValue)
 		flag.Changed = false
