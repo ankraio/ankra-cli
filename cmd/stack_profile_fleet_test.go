@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,13 @@ type rolloutMock struct {
 	extraLiveMembers      map[string][]string
 	unlistableCluster     string
 	removalRefusedCluster string
+	// the in-place lane's previews: what was asked, what the platform says
+	// each cluster's stack would lose and besides, and a platform that takes a
+	// preview for the update itself.
+	previewed         []client.InstantiateStackProfileRequest
+	previewRemovals   map[string][]client.PlannedMemberRemoval
+	previewWarnings   []string
+	previewsAreWrites bool
 }
 
 // rolloutVersionPayload is the version detail the plan reads: the same one
@@ -96,6 +104,9 @@ func (mock *rolloutMock) DeleteStack(ctx context.Context, clusterID string, stac
 }
 
 func (mock *rolloutMock) InstantiateStackProfile(ctx context.Context, clusterID string, request client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error) {
+	if request.DryRun {
+		return mock.previewStackProfile(clusterID, request)
+	}
 	mock.upgraded = append(mock.upgraded, request)
 	mock.upgradeClusters = append(mock.upgradeClusters, clusterID)
 	name := ""
@@ -117,6 +128,28 @@ func (mock *rolloutMock) InstantiateStackProfile(ctx context.Context, clusterID 
 	}
 	operationID := "op-" + clusterID[:8]
 	return &client.InstantiateStackProfileResult{StackName: request.NewStackName, ProfileVersion: 2, Deployed: true, OperationID: &operationID, JobCount: 4, ManifestsCount: 4}, nil
+}
+
+// previewStackProfile answers a dry run as the platform does: the removals
+// it planned, each confirmed when the request named it.
+func (mock *rolloutMock) previewStackProfile(clusterID string, request client.InstantiateStackProfileRequest) (*client.InstantiateStackProfileResult, error) {
+	mock.previewed = append(mock.previewed, request)
+	for _, cluster := range mock.clusters {
+		if cluster.ID == clusterID && cluster.Name == mock.failCluster {
+			return nil, errors.New("cluster is offline")
+		}
+	}
+	result := &client.InstantiateStackProfileResult{StackName: request.NewStackName, ProfileVersion: 2, Warnings: mock.previewWarnings}
+	if mock.previewsAreWrites {
+		result.Deployed = true
+		return result, nil
+	}
+	result.DryRun = true
+	for _, removal := range mock.previewRemovals[clusterID] {
+		removal.Confirmed = slices.Contains(request.ConfirmedMemberRemovals, removal.Kind+"/"+removal.Name)
+		result.MemberRemovals = append(result.MemberRemovals, removal)
+	}
+	return result, nil
 }
 
 func (mock *rolloutMock) GetStackProfile(profileID string) (*client.StackProfileDetail, error) {
@@ -233,8 +266,8 @@ func TestStackProfilesRolloutDryRunWritesNothing(t *testing.T) {
 	if executeError != nil {
 		t.Fatalf("dry run failed: %v", executeError)
 	}
-	if len(mock.applied) != 0 || mock.exportVersion != 0 {
-		t.Errorf("dry run must not export or apply: applied=%d export=%d", len(mock.applied), mock.exportVersion)
+	if len(mock.applied) != 0 || mock.exportVersion != 0 || len(mock.upgraded) != 0 {
+		t.Errorf("dry run must not export, apply or update: applied=%d export=%d upgraded=%d", len(mock.applied), mock.exportVersion, len(mock.upgraded))
 	}
 	for _, want := range []string{"Dry run", "prod-eu", "prod-us", "WOULD REMOVE", "nothing"} {
 		if !strings.Contains(output, want) {

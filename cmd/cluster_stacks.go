@@ -10,7 +10,6 @@ import (
 	"ankra/internal/client"
 
 	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/jedib0t/go-pretty/v6/text"
 	"github.com/spf13/cobra"
 )
 
@@ -20,203 +19,188 @@ var clusterStacksCmd = &cobra.Command{
 	Long:  "Commands to list, create, delete, rename, redeploy, uninstall and install stacks, and view their history.",
 }
 
+const stackManifestReadHelp = `The CLI fetches the listing each time. Health comes from stored reports.
+Use --cluster for a fresh cluster state lookup. The CLI ignores the state
+cached in a saved selection.
+
+For a named stack, the CLI can make up to two extra requests for missing
+manifest details. It reads the draft once for new or edited manifests
+and the stack once for unchanged ones. The requests share a ten-second
+timeout. An edit between reads can make the kind or declared namespace
+newer than the listed status. Namespace variables appear as written.
+A dash means the value is unavailable. It implies neither a default
+namespace nor cluster-wide scope.`
+
 var clusterStacksListCmd = &cobra.Command{
 	Use:   "list [stack name]",
-	Short: "List stacks for the active cluster; or show details for a single stack",
-	Args:  cobra.MaximumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		cluster, err := resolveActiveCluster(cmd)
-		if err != nil {
-			return err
-		}
+	Short: "List stacks and their last deploy, or show one stack in detail",
+	Long: `Show when each stack's last deploy started (UTC) and how it ended.
+The last deploy is the newest deploy that touched the stack itself or any
+of its parts. A description-only change counts. An open draft shows its
+own wave and can hide deployed state.
 
-		stacks, err := apiClient.ListClusterStacks(cluster.ID)
-		if err != nil {
-			return fmt.Errorf("listing stacks: %w", err)
+Attention counts each affected part once. Check for jobs that failed or
+timed out and for parts marked Unhealthy or Missing. An active job takes
+precedence over health. On a locked or uninstalled stack, check for failed
+removals. "At least" means some parts could not be assessed. "Not reported"
+means the platform gave too little information. "Last reported" means
+the CLI cannot confirm that work is still in progress.
+
+Pass a name for the same detail as 'ankra cluster stacks get <name>'.
+
+` + stackManifestReadHelp,
+	Example: `  ankra cluster stacks list
+  ankra cluster stacks list --cluster staging -o json
+  ankra cluster stacks list checkout`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runClusterStacksList,
+}
+
+var clusterStacksGetCmd = &cobra.Command{
+	Use:   "get <name>",
+	Short: "Show a stack's last deploy and each part's job and health",
+	Long: `Read a stack from the cluster's stack listing. The last deploy is the
+newest deploy that touched the stack itself or any of its parts, even a
+change to the description alone. Each part's job comes from its own latest
+deploy. A superseded failure no longer counts against that part.
+"Last reported" means the CLI cannot confirm that work is still in
+progress. A failed removal can leave other parts waiting.
+
+An open draft shows its own wave and can hide deployed state. The last
+recorded job still belongs to the deployed part.
+
+` + stackManifestReadHelp + `
+
+Use -o json or -o yaml for last_deploy, job, health, health_read_at and
+health_unknown_reason as the platform reported them.`,
+	Example: `  ankra cluster stacks get checkout
+  ankra cluster stacks get checkout --cluster staging -o yaml`,
+	Args: cobra.ExactArgs(1),
+	RunE: runClusterStacksList,
+}
+
+func runClusterStacksList(cmd *cobra.Command, args []string) error {
+	cluster, err := resolveActiveCluster(cmd)
+	if err != nil {
+		return err
+	}
+	stacks, err := apiClient.ListClusterStacks(cluster.ID)
+	if err != nil {
+		return fmt.Errorf("listing stacks: %w", err)
+	}
+	annotateStackPortalURLs(cluster, stacks)
+
+	// A persisted selection contains the state at selection time. Only
+	// --cluster resolved the cluster afresh for this invocation.
+	var clusterState string
+	if clusterFlagOverride(cmd) != "" {
+		clusterState = strings.ToLower(cluster.State)
+		if strings.EqualFold(cluster.Kind, "sandbox") {
+			clusterState = "online"
 		}
-		annotateStackPortalURLs(cluster, stacks)
-		if len(args) == 0 {
-			if stacks == nil {
-				stacks = []client.ClusterStackListItem{}
+	}
+	if len(args) == 1 {
+		name := strings.TrimSpace(args[0])
+		for i := range stacks {
+			stack := &stacks[i]
+			if !strings.EqualFold(stack.Name, name) {
+				continue
 			}
-			if rendered, err := renderStructured(cmd, stacks); rendered || err != nil {
+			fillStackManifestIdentities(cmd.Context(), cluster.ID, stack, stacks[i+1:])
+			if rendered, err := renderStructured(cmd, stack); rendered || err != nil {
 				return err
 			}
-		}
-		if len(stacks) == 0 {
-			fmt.Println("No stacks found for the active cluster.")
+			printStackDetails(cluster, stack, stackPageStates(stacks, clusterState)[stack.ResponsePage])
 			return nil
 		}
-
-		if len(args) == 1 {
-			name := strings.TrimSpace(args[0])
-			var found *client.ClusterStackListItem
-			for i := range stacks {
-				if strings.EqualFold(stacks[i].Name, name) {
-					found = &stacks[i]
-					break
-				}
-			}
-			if found == nil {
-				return withExitCode(exitNotFound, fmt.Errorf("stack %q not found on the active cluster", name))
-			}
-			if rendered, err := renderStructured(cmd, found); rendered || err != nil {
-				return err
-			}
-
-			fmt.Println("Stack Details:")
-			fmt.Printf("  Name:         %s\n", found.Name)
-			fmt.Printf("  Description:  %s\n", found.Description)
-			fmt.Printf("  State:        %s\n", found.State)
-			if found.Uninstalled {
-				fmt.Printf("  Uninstalled:  yes, its members are off the cluster or being taken off; "+
-					"'ankra cluster stacks install %s --cluster %s' deploys it again\n",
-					found.Name, stackInstallationClusterFlag(cluster))
-			}
-			fmt.Printf("  Deploy wave:  %s\n", formatDeployWave(found.DeployWave))
-			fmt.Printf("  Manifests:    %d\n", len(found.Manifests))
-			fmt.Printf("  Addons:       %d\n", len(found.Addons))
-			fmt.Printf("  Applications: %d\n", len(found.Applications))
-			if found.PortalURL != "" {
-				fmt.Printf("  Portal:       %s\n", found.PortalURL)
-			}
-
-			if len(found.Manifests) > 0 {
-				fmt.Println("\n  Manifests:")
-				for _, manifest := range found.Manifests {
-					kind := extractKindFromBase64(manifest.ManifestBase64)
-
-					fmt.Printf("    %s %s\n", stackMemberStateIcon(manifest.State), manifest.Name)
-					fmt.Printf("      ├─ kind: %s\n", kind)
-					fmt.Printf("      ├─ namespace: %s\n", manifest.Namespace)
-					fmt.Printf("      ├─ state: %s\n", manifest.State)
-
-					if len(manifest.Parents) > 0 {
-						fmt.Printf("      └─ parents: ")
-						for i, parent := range manifest.Parents {
-							if i > 0 {
-								fmt.Print(", ")
-							}
-							fmt.Printf("%s (%s)", parent.Name, parent.Kind)
-						}
-						fmt.Println()
-					} else {
-						fmt.Printf("      └─ parents: none\n")
-					}
-					fmt.Println()
-				}
-			}
-
-			if len(found.Addons) > 0 {
-				fmt.Println("  Addons:")
-				for _, addon := range found.Addons {
-					fmt.Printf("    %s %s\n", stackMemberStateIcon(addon.State), addon.Name)
-					fmt.Printf("      ├─ chart: %s:%s\n", addon.ChartName, addon.ChartVersion)
-					fmt.Printf("      ├─ namespace: %s\n", addon.Namespace)
-					fmt.Printf("      ├─ state: %s\n", addon.State)
-
-					if len(addon.Parents) > 0 {
-						fmt.Printf("      └─ parents: ")
-						for i, parent := range addon.Parents {
-							if i > 0 {
-								fmt.Print(", ")
-							}
-							fmt.Printf("%s (%s)", parent.Name, parent.Kind)
-						}
-						fmt.Println()
-					} else {
-						fmt.Printf("      └─ parents: none\n")
-					}
-					fmt.Println()
-				}
-			}
-
-			if len(found.Applications) > 0 {
-				fmt.Println("  Applications:")
-				for _, application := range found.Applications {
-					fmt.Printf("    %s %s\n", stackMemberStateIcon(application.State), application.Name)
-					fmt.Printf("      ├─ application: %s\n", formatApplicationReference(application))
-					fmt.Printf("      ├─ namespace: %s\n", application.Namespace)
-					fmt.Printf("      ├─ state: %s\n", application.State)
-
-					if len(application.Parents) > 0 {
-						fmt.Printf("      └─ parents: ")
-						for i, parent := range application.Parents {
-							if i > 0 {
-								fmt.Print(", ")
-							}
-							fmt.Printf("%s (%s)", parent.Name, parent.Kind)
-						}
-						fmt.Println()
-					} else {
-						fmt.Printf("      └─ parents: none\n")
-					}
-					fmt.Println()
-				}
-			}
-			return nil
-		}
-
-		t := table.NewWriter()
-		t.SetOutputMirror(os.Stdout)
-		t.SetStyle(table.StyleRounded)
-		t.AppendHeader(table.Row{
-			"Name", "Description", "State", "Wave", "Manifests", "Addons", "Applications",
-		})
-		t.SetColumnConfigs([]table.ColumnConfig{
-			{Number: 1, WidthMin: 20},
-			{Number: 2, WidthMin: 30},
-			{Number: 3, WidthMin: 12},
-			{Number: 4, WidthMin: 6},
-			{Number: 5, WidthMin: 10},
-			{Number: 6, WidthMin: 10},
-			{Number: 7, WidthMin: 12},
-		})
-
-		for _, stack := range stacks {
-			description := stack.Description
-			if description == "" {
-				description = "-"
-			}
-
-			// An uninstalled stack's own state still reads up while its
-			// members are off the cluster, so it must not list as running.
-			// Any other state it reports is kept beside the mark.
-			state := stack.State
-			switch {
-			case stack.Uninstalled && (state == "" || strings.EqualFold(state, "up")):
-				state = text.FgYellow.Sprint("○ uninstalled")
-			case stack.Uninstalled:
-				state = text.FgYellow.Sprint("○ uninstalled (" + state + ")")
-			case strings.EqualFold(state, "up"):
-				state = text.FgGreen.Sprint("✓ " + state)
-			case strings.EqualFold(state, "failed"):
-				state = text.FgRed.Sprint("✗ " + state)
-			default:
-				state = text.FgYellow.Sprint("⟳ " + state)
-			}
-
-			t.AppendRow(table.Row{
-				stack.Name,
-				description,
-				state,
-				formatDeployWave(stack.DeployWave),
-				len(stack.Manifests),
-				len(stack.Addons),
-				len(stack.Applications),
-			})
-		}
-		t.Render()
+		return withExitCode(exitNotFound, fmt.Errorf("stack %q not found on the active cluster", name))
+	}
+	if stacks == nil {
+		stacks = []client.ClusterStackListItem{}
+	}
+	if rendered, err := renderStructured(cmd, stacks); rendered || err != nil {
+		return err
+	}
+	if len(stacks) == 0 {
+		fmt.Println("No stacks found for the active cluster.")
 		return nil
-	},
+	}
+	printStackTable(stacks, stackPageStates(stacks, clusterState))
+	return nil
+}
+
+func printStackDetails(cluster client.ClusterListItem, stack *client.ClusterStackListItem, clusterState string) {
+	status := readStackStatus(stack, clusterState)
+	fmt.Println("Stack Details:")
+	fmt.Printf("  Name:         %s\n", stack.Name)
+	fmt.Printf("  Description:  %s\n", stack.Description)
+	fmt.Printf("  State:        %s\n", status.state)
+	if status.partlyUninstalled {
+		fmt.Println("  Uninstall:    Partly uninstalled. At least one part still reports up.")
+	} else if stack.Uninstalled && !status.draft {
+		fmt.Printf("  Uninstalled:  yes. Once removals finish and the cluster is online,\n"+
+			"                'ankra cluster stacks install %s --cluster %s' deploys it again\n",
+			stack.Name, stackInstallationClusterFlag(cluster))
+	}
+	if status.draft {
+		fmt.Printf("  Draft wave:   %s\n", formatDeployWave(stack.DeployWave))
+	} else {
+		fmt.Printf("  Deploy wave:  %s\n", formatDeployWave(stack.DeployWave))
+	}
+	fmt.Printf("  Last deploy:  %s\n", status.deploy)
+	fmt.Printf("  Attention:    %s\n", status.attention)
+	fmt.Printf("  Manifests:    %d\n", len(stack.Manifests))
+	fmt.Printf("  Addons:       %d\n", len(stack.Addons))
+	fmt.Printf("  Applications: %d\n", len(stack.Applications))
+	if stack.PortalURL != "" {
+		fmt.Printf("  Portal:       %s\n", stack.PortalURL)
+	}
+
+	if len(stack.Manifests) > 0 {
+		fmt.Println("\n  Manifests:")
+		for i, manifest := range stack.Manifests {
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.manifests[i].state), manifest.Name)
+			fmt.Printf("      ├─ kind: %s\n", valueOrDashString(manifest.Kind))
+			printStackPart(manifest.Namespace, status.manifests[i], manifest.Parents)
+		}
+	}
+	if len(stack.Addons) > 0 {
+		fmt.Println("  Addons:")
+		for i, addon := range stack.Addons {
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.addons[i].state), addon.Name)
+			fmt.Printf("      ├─ chart: %s:%s\n", addon.ChartName, addon.ChartVersion)
+			printStackPart(addon.Namespace, status.addons[i], addon.Parents)
+		}
+	}
+	if len(stack.Applications) > 0 {
+		fmt.Println("  Applications:")
+		for i, application := range stack.Applications {
+			fmt.Printf("    %s %s\n", stackMemberStateIcon(status.applications[i].state), application.Name)
+			fmt.Printf("      ├─ application: %s\n", formatApplicationReference(application))
+			printStackPart(application.Namespace, status.applications[i], application.Parents)
+		}
+	}
+}
+
+func printStackPart(namespace string, status stackPartStatus, parents []client.Parent) {
+	fmt.Printf("      ├─ namespace: %s\n", valueOrDashString(namespace))
+	fmt.Printf("      ├─ state: %s\n", valueOrDashString(status.state))
+	fmt.Printf("      ├─ job: %s\n", status.job)
+	fmt.Printf("      ├─ health: %s\n", status.health)
+	names := make([]string, 0, len(parents))
+	for _, parent := range parents {
+		names = append(names, fmt.Sprintf("%s (%s)", parent.Name, parent.Kind))
+	}
+	if len(names) == 0 {
+		names = append(names, "none")
+	}
+	fmt.Printf("      └─ parents: %s\n\n", strings.Join(names, ", "))
 }
 
 // stackMemberStateIcon renders the leading glyph a stack member gets in the
 // detail view, shared by manifests, addons and applications.
 func stackMemberStateIcon(state string) string {
 	switch strings.ToLower(state) {
-	case "up":
-		return "✓"
 	case "updating":
 		return "⟳"
 	case "failed":
@@ -516,9 +500,9 @@ func resolveClusterID(nameOrID string) (string, error) {
 func init() {
 	clusterStacksDeleteCmd.Flags().Bool("yes", false, "Skip the confirmation prompt")
 
-	registerStructuredOutputFlags(clusterStacksListCmd, clusterStacksHistoryCmd)
+	registerStructuredOutputFlags(clusterStacksListCmd, clusterStacksGetCmd, clusterStacksHistoryCmd)
 
-	clusterStacksCmd.AddCommand(clusterStacksListCmd)
+	clusterStacksCmd.AddCommand(clusterStacksListCmd, clusterStacksGetCmd)
 	clusterStacksCmd.AddCommand(clusterStacksDeleteCmd)
 	clusterStacksCmd.AddCommand(clusterStacksRenameCmd)
 	clusterStacksCmd.AddCommand(clusterStacksHistoryCmd)

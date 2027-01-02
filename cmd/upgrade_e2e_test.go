@@ -801,6 +801,36 @@ func TestRunAddonsValues_PrintsDecoded(t *testing.T) {
 	}
 }
 
+func checkManifestDisconnectNotice(t *testing.T, text string) {
+	t.Helper()
+	for _, want := range []string{"Kubernetes objects stay in place", "ankra cluster delete <kind> <name>", "ankra cluster apply", "--confirm-removal manifest/"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in disconnect guidance:\n%s", want, text)
+		}
+	}
+}
+
+func TestRunManifestsDelete_ExplainsRetentionBeforeDisconnect(t *testing.T) {
+	checkManifestDisconnectNotice(t, clusterManifestsDeleteCmd.Long)
+	mock := &upgradeMock{iac: sampleIaCYAMLForCmd}
+	setMockClient(t, mock)
+	resetUpgradeCommandFlags(t)
+	out := new(bytes.Buffer)
+	previous := rootCmd.InOrStdin()
+	t.Cleanup(func() { rootCmd.SetIn(previous) })
+	rootCmd.SetIn(strings.NewReader("n\n"))
+	rootCmd.SetOut(out)
+	rootCmd.SetErr(out)
+	rootCmd.SetArgs([]string{"cluster", "manifests", "delete", "demo-namespace", "--cluster", fakeClusterUUID})
+	if err := rootCmd.Execute(); !errors.Is(err, errCancelled) {
+		t.Fatalf("expected cancellation, got %v\n%s", err, out)
+	}
+	if len(mock.disconnectCalls) != 0 {
+		t.Fatal("declining must leave the manifest connected")
+	}
+	checkManifestDisconnectNotice(t, out.String())
+}
+
 func TestRunManifestsDelete_DisconnectsResolvedStack(t *testing.T) {
 	mock := &upgradeMock{iac: sampleIaCYAMLForCmd}
 	setMockClient(t, mock)
@@ -817,6 +847,7 @@ func TestRunManifestsDelete_DisconnectsResolvedStack(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("execute failed: %v\noutput: %s", err, out.String())
 	}
+	checkManifestDisconnectNotice(t, out.String())
 	if len(mock.disconnectCalls) != 1 {
 		t.Fatalf("expected one disconnect call, got %d", len(mock.disconnectCalls))
 	}
@@ -1267,6 +1298,7 @@ func TestRunManifestsDelete_DryRunNoCall(t *testing.T) {
 	if len(mock.disconnectCalls) != 0 {
 		t.Errorf("dry-run must not call disconnect, got %d", len(mock.disconnectCalls))
 	}
+	checkManifestDisconnectNotice(t, out.String())
 	if !strings.Contains(out.String(), "Would disconnect") {
 		t.Errorf("expected dry-run notice, got:\n%s", out.String())
 	}

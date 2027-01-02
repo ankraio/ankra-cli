@@ -57,6 +57,14 @@ type RegistryStorage struct {
 	BaseLimitBytes *int64 `json:"base_limit_bytes,omitempty" yaml:"base_limit_bytes,omitempty"`
 }
 
+// Why nothing pays for an organisation's registry storage. Only
+// RegistryStorageUnpaidCreditRanOut ends by adding credit.
+const (
+	RegistryStorageUnpaidCreditRanOut = "credit_ran_out"
+	RegistryStorageUnpaidCreditOnHold = "credit_on_hold"
+	RegistryStorageUnpaidNotBilled    = "not_billed"
+)
+
 // RegistryStorageAddon is the organisation's paid registry storage: blocks
 // of BlockGiB bought self-serve at PriceCentsPerBlockMonth each, on top of
 // the base limit.
@@ -71,9 +79,24 @@ type RegistryStorageAddon struct {
 	Currency                string  `json:"currency" yaml:"currency"`
 	MaxBlocks               int     `json:"max_blocks" yaml:"max_blocks"`
 	Blocks                  int     `json:"blocks" yaml:"blocks"`
-	BaseLimitBytes          int64   `json:"base_limit_bytes" yaml:"base_limit_bytes"`
-	EffectiveLimitBytes     int64   `json:"effective_limit_bytes" yaml:"effective_limit_bytes"`
-	MonthlyCents            int64   `json:"monthly_cents" yaml:"monthly_cents"`
+	// PausedBlocks are blocks that stopped counting because nothing pays for
+	// them. They cost nothing and come back once they are paid for again. 0
+	// on a platform from before prepaid storage.
+	PausedBlocks int `json:"paused_blocks" yaml:"paused_blocks"`
+	// UnpaidReason is why nothing pays for the blocks held or paused, one of
+	// the RegistryStorageUnpaid values, and nil while they are paid for. It
+	// came with PausedBlocks, so nil beside paused blocks means they are
+	// paid for again and about to come back.
+	UnpaidReason *string `json:"unpaid_reason" yaml:"unpaid_reason"`
+	// PausesAt is when the blocks held are paused unless they are paid for
+	// by then, and nil when no pause is due.
+	PausesAt *string `json:"pauses_at" yaml:"pauses_at"`
+	// PaidFrom is "invoice" or "credit", and nil when the platform does not
+	// say.
+	PaidFrom            *string `json:"paid_from" yaml:"paid_from"`
+	BaseLimitBytes      int64   `json:"base_limit_bytes" yaml:"base_limit_bytes"`
+	EffectiveLimitBytes int64   `json:"effective_limit_bytes" yaml:"effective_limit_bytes"`
+	MonthlyCents        int64   `json:"monthly_cents" yaml:"monthly_cents"`
 	// BillingReady is false, with BillingBlocker saying why in a sentence,
 	// when billing would refuse a purchase (an overdue invoice, no payment
 	// method or billing account).
@@ -269,6 +292,49 @@ type RegistryRetentionRunProject struct {
 	Project string  `json:"project" yaml:"project"`
 	Started bool    `json:"started" yaml:"started"`
 	Reason  *string `json:"reason" yaml:"reason"`
+	// RunID is the run GetRegistryRetentionRun reports the outcome of. It is
+	// nil when nothing started, when the registry did not name the run, and
+	// from a platform that predates it.
+	RunID *string `json:"run_id,omitempty" yaml:"run_id,omitempty"`
+}
+
+// What the latest cleanup of a registry project came to. None is a
+// successful read that found no run; unknown is a read that failed.
+const (
+	RegistryRetentionRunNone     = "none"
+	RegistryRetentionRunRunning  = "running"
+	RegistryRetentionRunFinished = "finished"
+	RegistryRetentionRunFailed   = "failed"
+	RegistryRetentionRunUnknown  = "unknown"
+)
+
+// Who started a cleanup.
+const (
+	RegistryRetentionTriggerManual   = "manual"
+	RegistryRetentionTriggerSchedule = "schedule"
+)
+
+// RegistryRetentionRunOutcomes is the latest cleanup of every registry
+// project the organisation has.
+type RegistryRetentionRunOutcomes struct {
+	Projects []RegistryRetentionRunOutcome `json:"projects" yaml:"projects"`
+}
+
+// RegistryRetentionRunOutcome is the latest cleanup of one registry project.
+// The counts are nil until the run has ended. On a failed run they cover the
+// repositories that were done, so ImagesRemoved is the least it removed.
+type RegistryRetentionRunOutcome struct {
+	Project            string  `json:"project" yaml:"project"`
+	State              string  `json:"state" yaml:"state"`
+	RunID              *string `json:"run_id" yaml:"run_id"`
+	Trigger            *string `json:"trigger" yaml:"trigger"`
+	StartedAt          *string `json:"started_at" yaml:"started_at"`
+	FinishedAt         *string `json:"finished_at" yaml:"finished_at"`
+	ImagesRemoved      *int64  `json:"images_removed" yaml:"images_removed"`
+	ImagesKept         *int64  `json:"images_kept" yaml:"images_kept"`
+	RepositoriesFailed *int64  `json:"repositories_failed" yaml:"repositories_failed"`
+	// Reason says why there is no outcome.
+	Reason *string `json:"reason" yaml:"reason"`
 }
 
 const (
@@ -365,7 +431,7 @@ func (c *Client) UpdateRegistryRetention(ctx context.Context, update RegistryRet
 }
 
 // RunRegistryRetention starts the retention cleanup now instead of at its
-// daily time. Space is freed at the registry's next garbage collection.
+// daily time. GetRegistryRetentionRun says what it came to.
 func (c *Client) RunRegistryRetention(ctx context.Context) (*RegistryRetentionRun, error) {
 	var run RegistryRetentionRun
 	if requestError := c.registryStorageRequest(ctx, http.MethodPost, registryStorageRetentionRunAPIPath, nil,
@@ -373,6 +439,17 @@ func (c *Client) RunRegistryRetention(ctx context.Context) (*RegistryRetentionRu
 		return nil, requestError
 	}
 	return &run, nil
+}
+
+// GetRegistryRetentionRun reads what the latest cleanup of every registry
+// project removed and kept, whether a person or the daily schedule started it.
+func (c *Client) GetRegistryRetentionRun(ctx context.Context) (*RegistryRetentionRunOutcomes, error) {
+	var outcomes RegistryRetentionRunOutcomes
+	if requestError := c.registryStorageRequest(ctx, http.MethodGet, registryStorageRetentionRunAPIPath, nil,
+		&outcomes, http.StatusOK); requestError != nil {
+		return nil, requestError
+	}
+	return &outcomes, nil
 }
 
 func (c *Client) registryStorageRequest(ctx context.Context, method string, path string, body []byte, target any,

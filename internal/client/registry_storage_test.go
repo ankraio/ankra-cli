@@ -30,7 +30,7 @@ func TestRegistryStorageLaneParity(t *testing.T) {
 			"updated_by": nil, "updated_at": nil,
 			"rules": []any{map[string]any{"id": "r1", "repository_pattern": "ankra-ci/**", "application_id": nil,
 				"keep_days": 7, "keep_latest": 2, "updated_by": "a@b.c", "updated_at": "2026-10-01T00:00:00Z"}},
-			"recently_pulled_days": 0, "runs_daily_at": "14:37 UTC", "space_freed_at": "weekly, Sunday 03:00 UTC",
+			"recently_pulled_days": 0, "runs_daily_at": "14:37 UTC", "space_freed_at": "when the cleanup finishes",
 		}
 		switch {
 		case request.Method == http.MethodGet && request.URL.Path == "/api/v1/org/registry-storage":
@@ -56,9 +56,18 @@ func TestRegistryStorageLaneParity(t *testing.T) {
 				"harbor_apply_error": "registry unreachable"})
 		case request.Method == http.MethodPost && request.URL.Path == "/api/v1/org/registry-storage/retention/run":
 			jsonResponse(t, writer, http.StatusAccepted, map[string]any{
-				"projects":       []any{map[string]any{"project": "org-1", "started": true, "reason": nil}},
-				"space_freed_at": "weekly, Sunday 03:00 UTC",
+				"projects":       []any{map[string]any{"project": "org-1", "started": true, "reason": nil, "run_id": "2141"}},
+				"space_freed_at": "when the cleanup finishes",
 			})
+		case request.Method == http.MethodGet && request.URL.Path == "/api/v1/org/registry-storage/retention/run":
+			jsonResponse(t, writer, http.StatusOK, map[string]any{"projects": []any{
+				map[string]any{"project": "org-1", "state": "finished", "run_id": "2141", "trigger": "manual",
+					"started_at": "2026-12-31T00:50:00Z", "finished_at": "2026-12-31T00:52:00Z",
+					"images_removed": 0, "images_kept": 12, "repositories_failed": 0, "reason": nil},
+				map[string]any{"project": "org-1-staging", "state": "unknown", "run_id": nil, "trigger": nil,
+					"started_at": nil, "finished_at": nil, "images_removed": nil, "images_kept": nil,
+					"repositories_failed": nil, "reason": "The latest retention run could not be read."},
+			}})
 		default:
 			t.Errorf("unexpected %s %s", request.Method, request.URL.Path)
 			writer.WriteHeader(http.StatusTeapot)
@@ -99,7 +108,24 @@ func TestRegistryStorageLaneParity(t *testing.T) {
 		t.Fatalf("run: %+v %v", run, runError)
 	}
 
-	if len(calls) != 5 {
+	if run.Projects[0].RunID == nil || *run.Projects[0].RunID != "2141" {
+		t.Fatalf("a started run names its id: %+v", run.Projects[0])
+	}
+
+	outcomes, outcomesError := client.GetRegistryRetentionRun(ctx)
+	if outcomesError != nil || len(outcomes.Projects) != 2 {
+		t.Fatalf("outcomes: %+v %v", outcomes, outcomesError)
+	}
+	finished, unknown := outcomes.Projects[0], outcomes.Projects[1]
+	if finished.State != RegistryRetentionRunFinished || finished.ImagesRemoved == nil || *finished.ImagesRemoved != 0 ||
+		finished.ImagesKept == nil || *finished.ImagesKept != 12 || finished.RunID == nil || *finished.RunID != "2141" {
+		t.Fatalf("finished outcome: %+v", finished)
+	}
+	if unknown.State != RegistryRetentionRunUnknown || unknown.ImagesRemoved != nil || unknown.Reason == nil {
+		t.Fatalf("an unread outcome must keep its counts nil, never 0: %+v", unknown)
+	}
+
+	if len(calls) != 6 {
 		t.Fatalf("calls = %+v", calls)
 	}
 	if calls[3].body != `{"default":null}` {

@@ -691,7 +691,17 @@ webhook and reports controller are what load a small control plane) while
 native pod security keeps observing in audit - audit or enforce afterwards
 do not reinstall it. Every mode asks for confirmation; --yes skips the
 prompt. The change is committed to the cluster's GitOps repository and
-rolled out by the platform.`,
+rolled out by the platform.
+
+Before enforcing, run ankra security violations on the target cluster.
+Check the platform posture, cache age and number of workloads evaluated.
+An empty or incomplete result cannot tell you whether all pods will run.
+Node agents for metrics, logs and backups may need host access. Review
+pod_security_exempt_namespaces on the ankra-security-baseline profile.
+On an existing baseline, check data.exempt_namespaces in the
+ankra-pod-security ConfigMap in the Stack. Changing mode preserves the
+list. An exception affects the whole namespace and cannot override
+cluster-wide admission policies.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		mode := strings.ToLower(strings.TrimSpace(args[0]))
@@ -708,7 +718,9 @@ rolled out by the platform.`,
 		}
 		prompt := fmt.Sprintf("Set the pod-security policy mode to %s? [y/N]: ", mode)
 		if mode == "enforce" {
-			prompt = "Set the pod-security policy mode to enforce? Non-compliant workloads will be rejected at admission. [y/N]: "
+			prompt = "Enforcement can block replacement pods for node agents that collect metrics, ship logs or run backups.\n" +
+				"Check coverage in ankra security violations and review pod_security_exempt_namespaces in the security baseline first.\n" +
+				"Set the pod-security policy mode to enforce? Non-compliant workloads will be rejected at admission. [y/N]: "
 		}
 		if mode == "off" {
 			prompt = "Set the pod-security policy mode to off? The Kyverno policy engine will be uninstalled from the cluster; native pod security keeps observing in audit. [y/N]: "

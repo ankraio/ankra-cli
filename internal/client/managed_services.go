@@ -321,7 +321,27 @@ type ServiceInstanceConsumerRequest struct {
 	// application's own where the service can carry one and the service's
 	// owner credential where it cannot; the answer's consumer says which.
 	Credential string `json:"credential,omitempty"`
+	// Account is where the application's NATS user lives: ServiceAccountShared
+	// or ServiceAccountOwn. Empty is shared for an application that is not
+	// connected yet, and leaves a connected one where it is. Only a NATS
+	// service on package 1.4.0 or later takes it.
+	Account string `json:"account,omitempty"`
+	// ManagesStreams says whether the application's NATS user may update,
+	// delete and purge streams. Nil is true for an application that is not
+	// connected yet, and leaves a connected one as it is. Only a NATS service
+	// on package 1.4.0 or later takes it.
+	ManagesStreams *bool `json:"manages_streams,omitempty"`
 }
+
+// The accounts a NATS consumer's user can live in, as a connect asks for them.
+const (
+	// ServiceAccountShared is the account every application of the service
+	// shares: they exchange messages and reach each other's streams.
+	ServiceAccountShared = "shared"
+	// ServiceAccountOwn is an account of the application's own, whose subjects
+	// and streams no other application reaches.
+	ServiceAccountOwn = "own"
+)
 
 // The credentials a consumer connects with, as ServiceConsumerCredential.Mode
 // answers them and a connect asks for the first two.
@@ -342,10 +362,10 @@ const (
 // object storage service connects with, as the platform recorded it: names,
 // never a value. Mode is one of the ServiceCredential values or
 // own_database, kept as the platform sent it so a mode added later decodes
-// and prints as is. State says how far a role of its own is: provisioning
+// and prints as is. State says how far a login of its own is: provisioning
 // (being created; nothing delivers it yet), ready or revoking. Description
 // says in the platform's words what the credential means for the
-// application, and Waiting what a role still being created waits for.
+// application, and Waiting what a login still being created waits for.
 type ServiceConsumerCredential struct {
 	Mode        string `json:"mode" yaml:"mode"`
 	State       string `json:"state,omitempty" yaml:"state,omitempty"`
@@ -437,6 +457,10 @@ type ServiceReviewSummary struct {
 	// keeps no backups, an organisation whose backups are not enabled, and
 	// a platform that does not report it.
 	Backups *ServiceReviewBackups `json:"backups,omitempty" yaml:"backups,omitempty"`
+	// PublicHostnames is what the reviewed setup publishes on the internet.
+	// Absent when the plan publishes nothing, and on a platform that does
+	// not report it.
+	PublicHostnames *ServiceReviewPublicHostnames `json:"public_hostnames,omitempty" yaml:"public_hostnames,omitempty"`
 }
 
 // The states a reviewed plan gives a service's backups.
@@ -456,6 +480,13 @@ type ServiceReviewBackups struct {
 	Reason    string `json:"reason,omitempty" yaml:"reason,omitempty"`
 	Vault     string `json:"vault,omitempty" yaml:"vault,omitempty"`
 	Statement string `json:"statement" yaml:"statement"`
+}
+
+// ServiceReviewPublicHostnames is every name a reviewed setup publishes on the
+// internet, and the sentence the platform asks the person to approve.
+type ServiceReviewPublicHostnames struct {
+	Hostnames []string `json:"hostnames" yaml:"hostnames"`
+	Statement string   `json:"statement" yaml:"statement"`
 }
 
 // ServiceReviewBackupVault is the backup vault a reviewed setup is backed up
@@ -608,6 +639,14 @@ type ServiceConnection struct {
 	Secret    ServiceSecretReference `json:"secret" yaml:"secret"`
 }
 
+// ServiceWebAccess is where people open the web application a service runs,
+// and the Secret in the service's namespace that holds the login it was set up
+// with. A password changed in the application is not written back to it.
+type ServiceWebAccess struct {
+	URL    string                 `json:"url" yaml:"url"`
+	Secret ServiceSecretReference `json:"secret" yaml:"secret"`
+}
+
 // ServiceHealth is what the platform last observed of the instance from the
 // service cluster's synced state: serving, progressing, degraded or unknown.
 type ServiceHealth struct {
@@ -736,6 +775,9 @@ type ServiceInstance struct {
 	Connection            *ServiceConnection         `json:"connection" yaml:"connection"`
 	Health                *ServiceHealth             `json:"health" yaml:"health"`
 	Retirement            *ServiceInstanceRetirement `json:"retirement" yaml:"retirement"`
+	// WebAccess is nil for a service without a web application of its own, for
+	// a retired one, and from a platform that predates the field.
+	WebAccess *ServiceWebAccess `json:"web_access,omitempty" yaml:"web_access,omitempty"`
 	// Capabilities are the day-2 actions the platform serves for the service
 	// (ankra-otrxtu.46.6); nil from a platform that predates them.
 	Capabilities *ServiceInstanceCapabilities `json:"capabilities,omitempty" yaml:"capabilities,omitempty"`

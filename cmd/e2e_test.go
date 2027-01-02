@@ -15,6 +15,7 @@ import (
 
 	"ankra/internal/client"
 
+	"github.com/google/uuid"
 	"github.com/jedib0t/go-pretty/v6/text"
 )
 
@@ -52,6 +53,78 @@ func (m baseMock) ProjectOverride() string { return "" }
 func (m baseMock) SetCostProjectScope(string) {}
 
 func (m baseMock) SetSecurityProjectScope(string) {}
+
+func (m baseMock) ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PauseBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ResumeBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ResizeBox(ctx context.Context, id uuid.UUID, size string) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UpdateBox(ctx context.Context, id uuid.UUID, change client.BoxChange) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ForkBox(ctx context.Context, id uuid.UUID, name string, count int, key string) (*client.BoxFork, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ListBoxPorts(ctx context.Context, id uuid.UUID) (*client.BoxPortList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) PublishBoxPort(ctx context.Context, id uuid.UUID, port int, access string) (*client.BoxPort, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) UnpublishBoxPort(ctx context.Context, id uuid.UUID, port int) error {
+	return errors.New("not implemented")
+}
+
+func (m baseMock) ListBoxSnapshots(ctx context.Context, id uuid.UUID) (*client.BoxSnapshotList, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) SaveBoxSnapshot(ctx context.Context, id uuid.UUID, name string) (*client.BoxSnapshot, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) DeleteBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxSnapshot, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) RestoreBoxSnapshot(ctx context.Context, id uuid.UUID, snapshotID uuid.UUID) (*client.BoxResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBoxHistory(ctx context.Context, id uuid.UUID, cursor string, limit int) (*client.BoxHistory, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetBoxUsage(ctx context.Context, id uuid.UUID) (*client.BoxUsage, error) {
+	return nil, errors.New("not implemented")
+}
 
 func (m baseMock) ListProjects() ([]client.ProjectSummary, error) {
 	return nil, errors.New("not implemented")
@@ -643,7 +716,7 @@ func (m baseMock) GetApplicationJobs(requestContext context.Context, application
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) RetryApplication(requestContext context.Context, applicationID string) (json.RawMessage, error) {
+func (m baseMock) RetryApplication(requestContext context.Context, applicationID string, retryRequest client.RetryApplicationRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -1785,6 +1858,10 @@ func (m baseMock) ListClusterManifests(clusterID string) ([]client.ClusterManife
 }
 
 func (m baseMock) ListClusterStacks(clusterID string) ([]client.ClusterStackListItem, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetStackManifestView(ctx context.Context, clusterID, stackName string) (*client.ClusterStackListItem, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -4648,6 +4725,10 @@ func (m baseMock) CreateAlertIngestCredential(client.CreateAlertIngestCredential
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) RotateAlertIngestCredential(string, *int) (*client.RotatedAlertIngestCredential, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) DeleteAlertIngestCredential(string) (*client.DeleteAlertIngestCredentialResult, error) {
 	return nil, errors.New("not implemented")
 }
@@ -5005,8 +5086,8 @@ func (m baseMock) GetWorkspaceRun(ctx context.Context, workspaceID string, runID
 	return nil, errors.New("not implemented")
 }
 
-func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) error {
-	return errors.New("not implemented")
+func (m baseMock) CancelWorkspaceRun(ctx context.Context, workspaceID string, runID string) (*client.WorkspaceRun, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (m baseMock) CreateWorkspaceRunExport(ctx context.Context, workspaceID string, runID string, request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error) {
@@ -5625,6 +5706,7 @@ func (m *clusterStacksListMock) ListClusterStacks(clusterID string) ([]client.Cl
 }
 
 func TestClusterStacksListCommand(t *testing.T) {
+	t.Setenv("COLUMNS", "120") // Keep the full name and description on one line each.
 	writeSelectedClusterJSON(t)
 	mock := &clusterStacksListMock{
 		stacks: []client.ClusterStackListItem{
@@ -6645,6 +6727,10 @@ func (m baseMock) RunRegistryRetention(requestContext context.Context) (*client.
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) GetRegistryRetentionRun(requestContext context.Context) (*client.RegistryRetentionRunOutcomes, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetRegistryStorageAddon(requestContext context.Context) (*client.RegistryStorageAddon, error) {
 	return nil, errors.New("not implemented")
 }
@@ -6666,6 +6752,10 @@ func (m baseMock) GetApplicationRepositoryCredential(requestContext context.Cont
 }
 
 func (m baseMock) SetApplicationRepositoryCredential(requestContext context.Context, applicationID string, credentialRequest client.SetApplicationRepositoryCredentialRequest) (json.RawMessage, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) MoveApplicationRepository(requestContext context.Context, applicationID string, moveRequest client.MoveApplicationRepositoryRequest) (json.RawMessage, error) {
 	return nil, errors.New("not implemented")
 }
 
@@ -7105,7 +7195,19 @@ func (m baseMock) ConfirmServiceReconfiguration(context.Context, string, string,
 	return nil, errors.New("not implemented")
 }
 
+func (m baseMock) PrepareServiceUpgrade(context.Context, string, client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) ConfirmServiceUpgrade(context.Context, string, string, string) (*client.ServiceUpgrade, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m baseMock) GetServicePostgreSQLParameters(context.Context, string) (*client.ServicePostgreSQLParameters, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m baseMock) GetServiceSettings(context.Context, string) (*client.ServiceSettings, error) {
 	return nil, errors.New("not implemented")
 }
 

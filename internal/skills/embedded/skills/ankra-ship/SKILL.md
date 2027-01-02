@@ -400,7 +400,9 @@ development and production is the proof you shipped what you tested. Fleets of c
 profile (`ankra-stack-profiles`) or a published add-on (`ankra-applications` §8), never copied YAML.
 
 **Schedules, manual runs, alerts.** A nightly is `ankra pipeline schedules create --application
-<application-id> --cron "0 3 * * 1-5" --ref main --timezone Europe/London`; a dispatch with inputs is
+<application-id> --cron "0 3 * * 1-5" --ref main --timezone Europe/London`, with an `on.schedule`
+entry of the same cron in the pipeline file: without the entry its firings are refused, and without
+the schedule the entry never runs (`ankra pipeline schedules list` names both). A dispatch with inputs is
 `ankra pipeline run --application <application-id> --ref main --input environment=staging`. Route
 `pipeline_run_failed`, `pipeline_run_succeeded`, `image_gate_blocked`, `preview_ready` and
 `preview_failed` to Slack, Teams, Discord, PagerDuty or a webhook with `ankra alerts destinations

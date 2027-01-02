@@ -25,12 +25,26 @@ import (
 	"ankra/internal/client"
 )
 
+// createExport asks for what the run left behind, through an outage: the
+// command is done, and its results are still there when the platform answers
+// again.
+func (runner *execRunner) createExport(ctx context.Context, runID string,
+	request client.WorkspaceRunExportRequest) (*client.WorkspaceRunExport, error) {
+	var export *client.WorkspaceRunExport
+	outage := execOutage{}
+	exportError := runner.askThrough(ctx, &outage, "bringing back what run "+runID+" left", isPassingExportError, func() error {
+		created, attemptError := apiClient.CreateWorkspaceRunExport(ctx, runner.workspace.ID, runID, request)
+		export = created
+		return attemptError
+	})
+	return export, exportError
+}
+
 // applyPatch fetches the changes an --apply run made and applies them to the
 // worktree. A patch that no longer applies is kept under the git dir. It
 // answers false when the changes did not reach the worktree.
 func (runner *execRunner) applyPatch(ctx context.Context, runID string) bool {
-	export, exportError := apiClient.CreateWorkspaceRunExport(ctx, runner.workspace.ID, runID,
-		client.WorkspaceRunExportRequest{Kind: "patch"})
+	export, exportError := runner.createExport(ctx, runID, client.WorkspaceRunExportRequest{Kind: "patch"})
 	if exportError != nil {
 		runner.say("could not fetch the changes from the workspace: %v", exportError)
 		return false
@@ -125,7 +139,7 @@ func (runner *execRunner) fetchBack(ctx context.Context, runID string) {
 	if len(directories) == 0 {
 		return
 	}
-	export, exportError := apiClient.CreateWorkspaceRunExport(ctx, runner.workspace.ID, runID,
+	export, exportError := runner.createExport(ctx, runID,
 		client.WorkspaceRunExportRequest{Kind: "dirs", Paths: directories})
 	if exportError != nil {
 		runner.say("could not copy back %s: %v", strings.Join(directories, " "), exportError)

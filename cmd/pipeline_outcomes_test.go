@@ -105,6 +105,56 @@ func TestPipelineOutcomesReadsOneRepositoryWithTheDefaultWindow(t *testing.T) {
 	}
 }
 
+const pipelineOutcomeTestHoldupBody = `{"window":"7d","from":"2026-12-21T00:00:00Z",
+	"to":"2026-12-28T00:00:00Z","bucket_seconds":10800,
+	"totals":{"runs":80,"succeeded":80,"failed":0,"infra_error":0,"timed_out":0,"cancelled":0,"skipped":0},
+	"buckets":[],
+	"repositories":[{"repository_id":"` + testPipelineRepositoryID + `","full_name":"acme/api",
+	"p95_queue_seconds":20,"p95_duration_seconds":420,
+	"runs":80,"succeeded":80,"failed":0,"infra_error":0,"timed_out":0,"cancelled":0,"skipped":0}],
+	"holdup":{"standing":"found","runs_read":80,"stage":"pan-checks","runs_with_stage":74,"runs_held_up":63,
+	"median_run_seconds":379,"median_sooner_seconds":118,"median_wait_seconds":43,"median_work_seconds":321,
+	"runs_retried":0,
+	"wait":{"slot_seconds":2,"node_room_seconds":18,"volume_seconds":1,"image_pull_seconds":31},
+	"limit":"cpu","wait_is_ankras":null,"cpu_limit":"4","cpu_throttled_share":0.24,"suggested_cpu":"6",
+	"suggested_cpu_request":"2","suggested_memory":null,
+	"finding":"pan-checks decides how long runs take: it held up 63 of the 74 runs it ran in.",
+	"advice":"In .ankra/pipeline.yaml set its resources.cpu to 6."}}`
+
+func TestPipelineOutcomesNamesTheStageThatHoldsTheRunsUp(t *testing.T) {
+	server, _ := servePipelineOutcomes(t, http.StatusOK, pipelineOutcomeTestHoldupBody)
+	stdout, _, executeError := runPipelineOutcomesAgainst(t, server, "--repository", testPipelineRepositoryID,
+		"--window", "7d")
+	if executeError != nil {
+		t.Fatalf("pipeline outcomes: %v", executeError)
+	}
+	want := "Run time (p95): 7 min\nHoldup: pan-checks decides how long runs take: it held up 63 of the 74 " +
+		"runs it ran in. In .ankra/pipeline.yaml set its resources.cpu to 6.\n"
+	if !strings.HasSuffix(stdout, want) {
+		t.Fatalf("output:\nwant suffix:\n%s\ngot:\n%s", want, stdout)
+	}
+}
+
+func TestPipelineOutcomeHoldupLineSaysNothingWithoutAStage(t *testing.T) {
+	finding := "build decides how long runs take."
+	for _, holdup := range []*client.PipelineOutcomeHoldup{
+		nil,
+		{Standing: client.PipelineHoldupNoClearStage, RunsRead: 75},
+		{Standing: client.PipelineHoldupTooFewRuns, RunsRead: 3},
+		{Standing: client.PipelineHoldupUnknown},
+		{Standing: client.PipelineHoldupFound},
+		{Standing: client.PipelineHoldupNoClearStage, Finding: &finding},
+	} {
+		if line := pipelineOutcomeHoldupLine(holdup); line != "" {
+			t.Fatalf("%+v printed %q", holdup, line)
+		}
+	}
+	if line := pipelineOutcomeHoldupLine(&client.PipelineOutcomeHoldup{Standing: client.PipelineHoldupFound,
+		Finding: &finding}); line != finding {
+		t.Fatalf("a finding without advice is printed alone, got %q", line)
+	}
+}
+
 func TestPipelineOutcomesJSONPassesTheBodyThrough(t *testing.T) {
 	server, _ := servePipelineOutcomes(t, http.StatusOK, pipelineOutcomeTestOrganisationBody)
 	stdout, _, executeError := runPipelineOutcomesAgainst(t, server, "--window", "7d", "-o", "json")
