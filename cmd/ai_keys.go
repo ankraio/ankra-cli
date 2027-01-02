@@ -46,10 +46,13 @@ sk-ant-), an OpenRouter key (it starts with sk-or-) or an OpenAI project key
 because Anthropic does not allow other services to store them, and so are
 Anthropic and OpenAI admin keys.
 
-The first key that works decides which models answer: an OpenAI key runs
-OpenAI's GPT models. Ankra tries your keys from the top. A key that runs out of credit is tried
-again an hour later; a key the provider rejects is not used until
-'ankra ai keys test' passes.
+Ankra tries your keys from the top, and the first one that works decides which
+models answer: an OpenAI key runs OpenAI's GPT models. When a chat message
+starts on an OpenAI key, only your other OpenAI keys can take it over. When it
+starts on another key, your OpenAI keys are left out of it.
+
+A key that runs out of credit is tried again an hour later; a key the provider
+rejects is not used until 'ankra ai keys test' passes.
 
 An organisation administrator can turn members' own keys off for the
 organisation ('ankra ai keys policy disable'). Your keys then stay on your
