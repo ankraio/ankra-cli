@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Run commands inside a Box and get their exit codes.** In projects with Boxes enabled, `ankra box exec NAME -- COMMAND [ARGS...]` streams output and errors separately. Use `--stdin` to pipe data into the program or `--workdir` to set its working directory.
+
 ### Changed
 
 - `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.
