@@ -747,6 +747,14 @@ func (m mockClientAdapter) ConfirmServiceReview(a0 context.Context, a1 string, a
 	}
 	return baseMock{}.ConfirmServiceReview(a0, a1, a2)
 }
+func (m mockClientAdapter) ConfirmServiceUpgrade(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceUpgrade, error) {
+	if target, ok := m.target.(interface {
+		ConfirmServiceUpgrade(a0 context.Context, a1 string, a2 string, a3 string) (*client.ServiceUpgrade, error)
+	}); ok {
+		return target.ConfirmServiceUpgrade(a0, a1, a2, a3)
+	}
+	return baseMock{}.ConfirmServiceUpgrade(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConnectCloudflareCredential(a0 context.Context, a1 string, a2 string, a3 string) (*client.CloudflareVerification, error) {
 	if target, ok := m.target.(interface {
 		ConnectCloudflareCredential(a0 context.Context, a1 string, a2 string, a3 string) (*client.CloudflareVerification, error)
@@ -8826,6 +8834,14 @@ func (m mockClientAdapter) PrepareServiceReview(a0 context.Context, a1 client.Se
 		return target.PrepareServiceReview(a0, a1)
 	}
 	return baseMock{}.PrepareServiceReview(a0, a1)
+}
+func (m mockClientAdapter) PrepareServiceUpgrade(a0 context.Context, a1 string, a2 client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error) {
+	if target, ok := m.target.(interface {
+		PrepareServiceUpgrade(a0 context.Context, a1 string, a2 client.ServiceUpgradeRequest) (*client.ServiceUpgrade, error)
+	}); ok {
+		return target.PrepareServiceUpgrade(a0, a1, a2)
+	}
+	return baseMock{}.PrepareServiceUpgrade(a0, a1, a2)
 }
 func (m mockClientAdapter) PreviewApplicationAlert(a0 context.Context, a1 string, a2 string, a3 client.ApplicationAlertCondition) (json.RawMessage, error) {
 	if target, ok := m.target.(interface {

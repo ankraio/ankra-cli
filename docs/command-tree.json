@@ -1442,6 +1442,7 @@
     "ankra services rotate-credential",
     "ankra services settings",
     "ankra services setup",
+    "ankra services upgrade",
     "ankra skills",
     "ankra skills clients",
     "ankra skills guard",
