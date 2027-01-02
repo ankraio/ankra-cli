@@ -241,7 +241,7 @@ func testBoxExecInput(t *testing.T) {
 		code, err := (boxSession{api: adaptMockClient(fixture), stderr: &stderr}).follow(ctx, strings.NewReader(strings.Repeat("x", 65537)), nil)
 		cancel()
 		if fail {
-			if code != 0 || err != nil || len(sizes) != 1 || !strings.Contains(stderr.String(), "Input was interrupted") {
+			if code != 0 || err != nil || len(sizes) != 1 || stderr.Len() != 0 {
 				t.Errorf("unexpected result after interruption: %d %v %v %q", code, err, sizes, stderr.String())
 			}
 		} else if err != nil || code != 0 || fmt.Sprint(sizes) != "[65536 1 0]" {
@@ -278,6 +278,30 @@ func TestBoxExecInterruptWhileOutputBlocked(t *testing.T) {
 		session := boxSession{api: adaptMockClient(fixture), stdout: writer, stderr: io.Discard}
 		if code, err := session.follow(t.Context(), nil, interrupts); code != 130 || err != nil {
 			t.Fatalf("exit %d, %v", code, err)
+		}
+	})
+}
+
+func TestBoxExecInputFailureWithBlockedStderr(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		fixture := boxCommandFixture{
+			read: func(ctx context.Context, _ func(client.WorkspaceRunEvent) error) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			send: func(client.BoxCommandControl) error {
+				time.AfterFunc(5*time.Second, cancel)
+				return errors.New("already closed")
+			},
+		}
+		session := boxSession{api: adaptMockClient(fixture), stderr: writer}
+		if _, err := session.follow(ctx, nil, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel with unread stderr: %v", err)
 		}
 	})
 }

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -87,8 +86,6 @@ func (s boxSession) follow(parent context.Context, input io.Reader, interrupts <
 	// Never read from stdin unless requested. A blocked terminal read must
 	// not prevent delivery of an interrupt or the remote exit status.
 	inputCtx, stopInput := context.WithCancel(ctx)
-	var warning sync.WaitGroup
-	defer warning.Wait()
 	defer stopInput()
 	inputResult := make(chan error, 1)
 	// A starting or unconfirmed run may not yet be addressable. Send input
@@ -101,10 +98,8 @@ func (s boxSession) follow(parent context.Context, input io.Reader, interrupts <
 		err  error
 	}
 	done := make(chan answer, 1)
-	// stdout and stderr may be backed by the same writer.
-	writes := make(chan struct{}, 1)
 	go func() {
-		code, err := s.output(ctx, attached, writes)
+		code, err := s.output(ctx, attached)
 		done <- answer{code, err}
 	}()
 	// Do not return while the output reader can still write to the caller.
@@ -117,38 +112,24 @@ func (s boxSession) follow(parent context.Context, input io.Reader, interrupts <
 		return 0, err
 	}
 	var deadline <-chan time.Time
-	var warnInput <-chan time.Time
+	var inputErr error
 	for {
 		select {
 		case result := <-done:
+			if result.err != nil && inputErr != nil {
+				return 0, fmt.Errorf("input was interrupted (%v). %w", inputErr, result.err)
+			}
 			return result.code, result.err
 		case <-parent.Done():
 			return stop(parent.Err())
 		case err := <-inputResult:
 			if err != nil && inputCtx.Err() == nil {
-				// A short command can close its pipe before we deliver EOF.
-				// Warn on longer runs, but never abandon the output stream or
-				// retry input whose delivery is uncertain.
-				warnInput = time.After(2 * time.Second)
-			}
-		case <-warnInput:
-			warnInput = nil
-			if s.stderr != nil {
-				// Neither a full pipe nor a stalled diagnostic may delay Ctrl-C.
-				warning.Go(func() {
-					select {
-					case writes <- struct{}{}:
-						defer func() { <-writes }()
-					case <-inputCtx.Done():
-						return
-					}
-					if inputCtx.Err() == nil {
-						_, _ = fmt.Fprintln(s.stderr, "Input was interrupted. Waiting for the command to exit. Press Ctrl-C to interrupt it.")
-					}
-				})
+				// A command can close its pipe before we deliver EOF. Keep
+				// following it without retrying input. Only the stream reader
+				// writes to the caller, even when stderr is a blocked pipe.
+				inputErr = err
 			}
 		case <-interrupts:
-			warnInput = nil
 			if deadline != nil {
 				return stop(withExitCode(130, errors.New("stopped waiting for the interrupted command")))
 			}
@@ -204,7 +185,7 @@ func (s boxSession) forwardInput(ctx context.Context, input io.Reader) error {
 	}
 }
 
-func (s boxSession) output(ctx context.Context, attached func(), writes chan struct{}) (int, error) {
+func (s boxSession) output(ctx context.Context, attached func()) (int, error) {
 	var cursor client.WorkspaceRunOffsets
 	opened := false
 	onOpen := func() {
@@ -227,9 +208,7 @@ func (s boxSession) output(ctx context.Context, attached func(), writes chan str
 		if event.Type == client.WorkspaceRunEventStderr {
 			writer = s.stderr
 		}
-		writes <- struct{}{}
 		n, err := writer.Write(event.Data)
-		<-writes
 		if err != nil {
 			return err
 		}
