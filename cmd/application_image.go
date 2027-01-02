@@ -67,14 +67,14 @@ command again continues the copy where it stopped.
 It needs an application with one component, built on Ankra Pipelines from the
 repository's root, that publishes to the organisation's own registry on Ankra,
 and nothing running for it at that moment: no setup, pipeline run, build or
-deploy. Otherwise nothing is changed and the message says why.
+deploy. Otherwise nothing is renamed and the message says why.
 
 Afterwards rename the component in the repository too; the command prints
 what to change.
 
 Exit codes: 0 when the image is renamed or already has the name, 2 for a name
 an image cannot take, 3 when there is no such application, 4 when you decline,
-8 when the rename is refused (nothing was changed), 9 when the copy stopped
+8 when the rename is refused (nothing was renamed), 9 when the copy stopped
 before it was done (the same command continues it), 1 when the registry could
 not copy or answered too slowly.`,
 		Example: "  ankra application image rename shop webshop\n" +
@@ -162,7 +162,10 @@ type imageRenameRun struct {
 
 // repeat sends the request until the platform answers the rename or refuses
 // it. When it stops early, because the count stood still or Ctrl-C, it
-// answers the last progress the platform sent beside an exitWaiting error.
+// answers the last progress the platform sent beside an exitWaiting error. An
+// answer that arrived is never dropped for a Ctrl-C that came with it: the
+// rename may be written. Any other error comes alone, since an earlier
+// progress is not its answer.
 func (renaming imageRenameRun) repeat(ctx context.Context) (*client.ApplicationImageRenameAnswer, error) {
 	request := client.RenameApplicationImageRequest{Name: renaming.name}
 	var last *client.ApplicationImageRenameAnswer
@@ -170,18 +173,18 @@ func (renaming imageRenameRun) repeat(ctx context.Context) (*client.ApplicationI
 	unmoved := 0
 	for {
 		answer, renameError := apiClient.RenameApplicationImage(ctx, renaming.applicationID, request)
-		if ctx.Err() != nil {
+		if renameError != nil && ctx.Err() != nil {
 			return last, renaming.interrupted(lastProgress)
 		}
 		if renameError != nil {
-			return last, imageRenameError(renameError)
+			return nil, imageRenameError(renameError)
 		}
 		if !answer.IsUnfinished {
 			return answer, nil
 		}
 		var progress applicationImageRenameCopy
 		if decodeError := json.Unmarshal(answer.Document, &progress); decodeError != nil {
-			return answer, fmt.Errorf("the platform answered that the copy goes on, but its answer could not be read: %w", decodeError)
+			return nil, fmt.Errorf("the platform answered that the copy goes on, but its answer could not be read: %w", decodeError)
 		}
 		_, _ = fmt.Fprintf(renaming.notes, "Copied %d of %d images to %s.\n", progress.ImagesCopied,
 			progress.ImagesToCopy, progress.ImageRepository)
@@ -191,6 +194,9 @@ func (renaming imageRenameRun) repeat(ctx context.Context) (*client.ApplicationI
 			unmoved = 0
 		}
 		last, lastProgress = answer, progress
+		if ctx.Err() != nil {
+			return last, renaming.interrupted(lastProgress)
+		}
 		if unmoved >= imageRenameStalledAnswers {
 			return last, withExitCode(exitWaiting, fmt.Errorf(
 				"the copy has not moved for %d answers in a row, at %d of %d images. Nothing was renamed yet; "+
@@ -214,7 +220,7 @@ func (renaming imageRenameRun) interrupted(lastProgress applicationImageRenameCo
 }
 
 // imageRenameError gives the platform's refusal its exit code and its own
-// sentence. A name no image can take is a bad argument, a refusal changed
+// sentence. A name no image can take is a bad argument, a refusal renamed
 // nothing, and a registry that could not copy or answered too slowly is a
 // failure the same command can meet again later. A platform without the
 // route says so instead of reading as a missing application.

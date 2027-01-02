@@ -302,6 +302,45 @@ func TestApplicationImageRenameStructuredOutputIsTheAnswerAlone(t *testing.T) {
 	}
 }
 
+// A refusal or a registry failure after some copies is an error alone: the
+// progress before it is not its answer. A copy that stopped early prints the
+// progress it reached.
+func TestApplicationImageRenameStructuredOutputAfterProgress(t *testing.T) {
+	for _, testCase := range []struct {
+		name     string
+		last     imageRenameServerAnswer
+		exitCode int
+		isAnswer bool
+	}{
+		{"refused", imageRenameServerAnswer{http.StatusConflict, `{"detail":"A build is running. Nothing was renamed."}`},
+			exitBlocked, false},
+		{"registry failure", imageRenameServerAnswer{http.StatusBadGateway,
+			`{"detail":"The registry did not copy an image. Nothing was renamed."}`}, exitError, false},
+		{"stalled", imageRenameProgress(4, 10), exitWaiting, true},
+	} {
+		fake := &imageRenameServer{answers: []imageRenameServerAnswer{imageRenameProgress(4, 10), testCase.last}}
+		server := fake.start(t)
+		stdout, _, renameError := runImageRename(t, context.Background(), client.New("token", server.URL), "",
+			testApplicationID, "webshop", "--yes", "-o", "json")
+		if exitCodeFor(renameError) != testCase.exitCode {
+			t.Errorf("%s: error = %v (exit %d), want exit %d", testCase.name, renameError, exitCodeFor(renameError),
+				testCase.exitCode)
+		}
+		if !testCase.isAnswer {
+			if stdout != "" {
+				t.Errorf("%s: stdout = %q, want nothing", testCase.name, stdout)
+			}
+			continue
+		}
+		var progress map[string]any
+		if decodeError := json.Unmarshal([]byte(stdout), &progress); decodeError != nil {
+			t.Errorf("%s: stdout is not JSON: %v in %q", testCase.name, decodeError, stdout)
+		} else if progress["images_copied"] != float64(4) {
+			t.Errorf("%s: progress = %v, want the 4 copied images", testCase.name, progress)
+		}
+	}
+}
+
 func TestApplicationImageRenameStructuredOutputNeedsYes(t *testing.T) {
 	fake := &imageRenameServer{answers: []imageRenameServerAnswer{{http.StatusOK, imageRenamedBody}}}
 	server := fake.start(t)
@@ -338,6 +377,33 @@ func TestApplicationImageRenameTakesTheApplicationsName(t *testing.T) {
 		t.Errorf("renamed %q, want the application named shop", mockClient.renamedApplicationID)
 	}
 	if !strings.Contains(stdout, "Renamed the image of shop from shop to webshop.") {
+		t.Errorf("stdout = %q", stdout)
+	}
+}
+
+// imageRenameInterruptedMock answers the rename as written at the moment
+// Ctrl-C arrives.
+type imageRenameInterruptedMock struct {
+	applicationLookupMock
+	interrupt context.CancelFunc
+}
+
+func (mock *imageRenameInterruptedMock) RenameApplicationImage(context.Context, string, client.RenameApplicationImageRequest) (*client.ApplicationImageRenameAnswer, error) {
+	mock.interrupt()
+	return &client.ApplicationImageRenameAnswer{Document: json.RawMessage(imageRenamedBody)}, nil
+}
+
+// A rename whose answer arrives together with Ctrl-C is written, so it is
+// reported as renamed and not as stopped.
+func TestApplicationImageRenameReportsTheAnswerThatArrivesWithCtrlC(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stdout, _, renameError := runImageRename(t, ctx, &imageRenameInterruptedMock{interrupt: cancel}, "",
+		testApplicationID, "webshop", "--yes")
+	if renameError != nil {
+		t.Fatalf("rename error = %v, want the rename reported", renameError)
+	}
+	if !strings.Contains(stdout, "Renamed the image of "+testApplicationID+" from shop to webshop.") {
 		t.Errorf("stdout = %q", stdout)
 	}
 }
