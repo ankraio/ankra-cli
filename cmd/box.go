@@ -239,6 +239,7 @@ func runBoxDelete(ctx context.Context, cmd *cobra.Command, args []string) (any, 
 
 func init() {
 	rootCmd.AddCommand(boxCmd)
+	addBoxSSH()
 	list := boxLeaf(boxCmd, "list", "List boxes in this project", "list --state running -o json", runBoxList)
 	boxPageFlags(list)
 	list.Flags().String("name", "", "Match one exact box name")

@@ -232,8 +232,14 @@ func TestBoxExamplesAndOutputFlags(t *testing.T) {
 	visit = func(cmd *cobra.Command) {
 		if cmd.Runnable() {
 			count++
-			if !strings.Contains(cmd.Example, cmd.CommandPath()) || cmd.Flags().ShorthandLookup("o") == nil {
-				t.Errorf("%s needs an example and -o", cmd.CommandPath())
+			// Raw commands carry program output, SSH bytes or OpenSSH text.
+			// Structured rendering would corrupt that protocol.
+			raw := cmd.Parent() == boxCmd && (cmd.Name() == "exec" || cmd.Name() == "ssh" || cmd.Name() == "ssh-config" || cmd.Name() == "ssh-proxy")
+			if (cmd.Flags().ShorthandLookup("o") != nil) == raw {
+				t.Errorf("%s has the wrong output flags", cmd.CommandPath())
+			}
+			if !cmd.Hidden && !strings.Contains(cmd.Example, cmd.CommandPath()) {
+				t.Errorf("%s needs a command example", cmd.CommandPath())
 			}
 		}
 		for _, child := range cmd.Commands() {

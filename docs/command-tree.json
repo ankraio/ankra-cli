@@ -293,6 +293,8 @@
     "ankra box snapshot delete",
     "ankra box snapshot list",
     "ankra box snapshot save",
+    "ankra box ssh",
+    "ankra box ssh-config",
     "ankra box update",
     "ankra box usage",
     "ankra bucket create",

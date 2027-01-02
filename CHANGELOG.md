@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Connect to a Box with OpenSSH.** In projects with Boxes enabled, `ankra box ssh NAME` opens a shell. `ankra box ssh-config [NAME]` prints OpenSSH entries for file transfers and remote editors. Each connection uses a temporary key.
+
 ### Changed
 
 - `ankra security policy-mode enforce` warns before confirmation that node agents may lose access to the host. The command help explains where to review namespace exceptions.

@@ -20,6 +20,7 @@ type APIClient interface {
 	SetSecurityProjectScope(scope string)
 
 	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
+	OpenBoxSSH(ctx context.Context, id uuid.UUID, publicKey string) (*client.BoxSSH, error)
 	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
 	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)
 	DeleteBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)

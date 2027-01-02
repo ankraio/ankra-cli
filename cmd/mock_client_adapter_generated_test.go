@@ -8605,6 +8605,14 @@ func (m mockClientAdapter) NestTicket(a0 string, a1 client.TicketNestRequest) (*
 	}
 	return baseMock{}.NestTicket(a0, a1)
 }
+func (m mockClientAdapter) OpenBoxSSH(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxSSH, error) {
+	if target, ok := m.target.(interface {
+		OpenBoxSSH(a0 context.Context, a1 uuid.UUID, a2 string) (*client.BoxSSH, error)
+	}); ok {
+		return target.OpenBoxSSH(a0, a1, a2)
+	}
+	return baseMock{}.OpenBoxSSH(a0, a1, a2)
+}
 func (m mockClientAdapter) OpenPodTerminal(a0 context.Context, a1 string, a2 client.PodTerminalRequest) (client.PodTerminal, error) {
 	if target, ok := m.target.(interface {
 		OpenPodTerminal(a0 context.Context, a1 string, a2 client.PodTerminalRequest) (client.PodTerminal, error)
