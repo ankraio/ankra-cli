@@ -35,7 +35,7 @@ Keep this first terminal running. An agent can start the CLI in a managed
 terminal and run the next commands in another.
 
 ```bash
-ankra box exec hello-box -- sh -ec 'mkdir -m 700 /home/box/demo && echo "Hello from my Box" > /home/box/demo/index.html && exec python3 -m http.server 8000 --directory /home/box/demo'
+ankra box exec hello-box -- sh -ec 'mkdir -m 700 /home/box/demo && echo "Hello from my Box" > /home/box/demo/index.html && cd /home/box/demo && exec python3 -m http.server 8000'
 ```
 
 Use a second terminal in the same project. Publish only once.
