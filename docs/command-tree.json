@@ -279,6 +279,7 @@
     "ankra backup vaults verify",
     "ankra box create",
     "ankra box delete",
+    "ankra box exec",
     "ankra box fork",
     "ankra box get",
     "ankra box history",

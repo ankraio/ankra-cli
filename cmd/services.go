@@ -19,6 +19,9 @@ type APIClient interface {
 	SetCostProjectScope(scope string)
 	SetSecurityProjectScope(scope string)
 
+	StartBoxCommand(ctx context.Context, box uuid.UUID, command client.BoxCommand) (uuid.UUID, error)
+	ControlBoxCommand(ctx context.Context, box, run uuid.UUID, control client.BoxCommandControl) error
+	StreamBoxCommand(ctx context.Context, box, run uuid.UUID, offsets client.WorkspaceRunOffsets, attached func(), consume func(client.WorkspaceRunEvent) error) error
 	ListBoxes(ctx context.Context, query client.BoxQuery) (*client.BoxList, error)
 	CreateBox(ctx context.Context, input client.BoxCreate, key string) (*client.BoxResponse, error)
 	GetBox(ctx context.Context, id uuid.UUID) (*client.BoxResponse, error)

@@ -803,6 +803,14 @@ func (m mockClientAdapter) ControlAITask(a0 context.Context, a1 string, a2 strin
 	}
 	return baseMock{}.ControlAITask(a0, a1, a2)
 }
+func (m mockClientAdapter) ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error {
+	if target, ok := m.target.(interface {
+		ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error
+	}); ok {
+		return target.ControlBoxCommand(a0, a1, a2, a3)
+	}
+	return baseMock{}.ControlBoxCommand(a0, a1, a2, a3)
+}
 func (m mockClientAdapter) ConvergeHetznerExternalCloudProvider(a0 context.Context, a1 string) (*client.HetznerExternalCloudProviderConvergence, error) {
 	if target, ok := m.target.(interface {
 		ConvergeHetznerExternalCloudProvider(a0 context.Context, a1 string) (*client.HetznerExternalCloudProviderConvergence, error)
@@ -10993,6 +11001,14 @@ func (m mockClientAdapter) StartAwsCluster(a0 string, a1 client.StartClusterOpti
 	}
 	return baseMock{}.StartAwsCluster(a0, a1)
 }
+func (m mockClientAdapter) StartBoxCommand(a0 context.Context, a1 uuid.UUID, a2 client.BoxCommand) (uuid.UUID, error) {
+	if target, ok := m.target.(interface {
+		StartBoxCommand(a0 context.Context, a1 uuid.UUID, a2 client.BoxCommand) (uuid.UUID, error)
+	}); ok {
+		return target.StartBoxCommand(a0, a1, a2)
+	}
+	return baseMock{}.StartBoxCommand(a0, a1, a2)
+}
 func (m mockClientAdapter) StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error) {
 	if target, ok := m.target.(interface {
 		StartDigitaloceanCluster(a0 string, a1 client.StartClusterOptions) (*client.StartDigitaloceanClusterResult, error)
@@ -11200,6 +11216,14 @@ func (m mockClientAdapter) StopUpcloudCluster(a0 string, a1 client.StopClusterOp
 		return target.StopUpcloudCluster(a0, a1)
 	}
 	return baseMock{}.StopUpcloudCluster(a0, a1)
+}
+func (m mockClientAdapter) StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error {
+	if target, ok := m.target.(interface {
+		StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error
+	}); ok {
+		return target.StreamBoxCommand(a0, a1, a2, a3, a4, a5)
+	}
+	return baseMock{}.StreamBoxCommand(a0, a1, a2, a3, a4, a5)
 }
 func (m mockClientAdapter) StreamChat(a0 *string, a1 client.ChatRequest) (<-chan client.ChatStreamEvent, error) {
 	if target, ok := m.target.(interface {
@@ -13650,6 +13674,12 @@ var _ interface {
 var _ interface {
 	UpdateHetznerBastionInstanceType(a0 context.Context, a1 string, a2 string, a3 bool) (*client.UpdateBastionInstanceTypeResult, bool, error)
 } = (*bastionResizeMock)(nil)
+var _ interface {
+	ControlBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.BoxCommandControl) error
+} = (*boxCommandFixture)(nil)
+var _ interface {
+	StreamBoxCommand(a0 context.Context, a1 uuid.UUID, a2 uuid.UUID, a3 client.WorkspaceRunOffsets, a4 func(), a5 func(client.WorkspaceRunEvent) error) error
+} = (*boxCommandFixture)(nil)
 var _ interface {
 	CreateObjectStorageBucket(a0 client.CreateObjectStorageBucketRequest) (*client.ObjectStorageBucket, error)
 } = (*bucketsMock)(nil)
