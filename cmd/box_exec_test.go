@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"ankra/internal/client"
@@ -189,10 +190,32 @@ func TestBoxExecExitRacingClosedInput(t *testing.T) {
 	}
 }
 
-func TestBoxExecForwardsInputAndStopsOnAmbiguity(t *testing.T) {
+func TestBoxExecRejectsInvalidCursorBeforeWriting(t *testing.T) {
+	var out bytes.Buffer
+	fixture := boxCommandFixture{
+		read: func(_ context.Context, consume func(client.WorkspaceRunEvent) error) error {
+			if err := consume(client.WorkspaceRunEvent{Type: "stdout", ID: "1:0", Data: []byte("a")}); err != nil {
+				return err
+			}
+			return consume(client.WorkspaceRunEvent{Type: "stdout", ID: "invalid", Data: []byte("b")})
+		},
+		send: func(client.BoxCommandControl) error { return nil },
+	}
+	_, err := (boxSession{api: adaptMockClient(fixture), stdout: &out}).follow(t.Context(), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "cursor") || out.String() != "a" {
+		t.Fatalf("invalid cursor: %q, %v", out.String(), err)
+	}
+}
+
+func TestBoxExecForwardsInputWithoutReplayAndWaitsForExit(t *testing.T) {
+	synctest.Test(t, testBoxExecInput)
+}
+
+func testBoxExecInput(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		var sizes []int
 		end := make(chan struct{})
+		var stderr bytes.Buffer
 		fixture := boxCommandFixture{
 			read: func(ctx context.Context, consume func(client.WorkspaceRunEvent) error) error {
 				select {
@@ -205,6 +228,7 @@ func TestBoxExecForwardsInputAndStopsOnAmbiguity(t *testing.T) {
 			send: func(control client.BoxCommandControl) error {
 				sizes = append(sizes, len(control.Input))
 				if fail {
+					time.AfterFunc(5*time.Second, func() { close(end) })
 					return errors.New("delivery unknown")
 				}
 				if control.EOF {
@@ -213,15 +237,47 @@ func TestBoxExecForwardsInputAndStopsOnAmbiguity(t *testing.T) {
 				return nil
 			},
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-		code, err := (boxSession{api: adaptMockClient(fixture)}).follow(ctx, strings.NewReader(strings.Repeat("x", 65537)), nil)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		code, err := (boxSession{api: adaptMockClient(fixture), stderr: &stderr}).follow(ctx, strings.NewReader(strings.Repeat("x", 65537)), nil)
 		cancel()
 		if fail {
-			if err == nil || len(sizes) != 1 {
-				t.Errorf("input replayed: %v %v", err, sizes)
+			if code != 0 || err != nil || len(sizes) != 1 || !strings.Contains(stderr.String(), "Input was interrupted") {
+				t.Errorf("unexpected result after interruption: %d %v %v %q", code, err, sizes, stderr.String())
 			}
 		} else if err != nil || code != 0 || fmt.Sprint(sizes) != "[65536 1 0]" {
 			t.Errorf("input: %d %v %v", code, err, sizes)
 		}
 	}
+}
+
+func TestBoxExecInterruptWhileOutputBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		interrupts := make(chan os.Signal, 1)
+		fixture := boxCommandFixture{
+			read: func(_ context.Context, consume func(client.WorkspaceRunEvent) error) error {
+				if err := consume(client.WorkspaceRunEvent{Type: "stdout", ID: "1:0", Data: []byte("x")}); err != nil {
+					return err
+				}
+				return consume(client.WorkspaceRunEvent{Type: "exit", ExitCode: 130, Started: true})
+			},
+			send: func(control client.BoxCommandControl) error {
+				if control.EOF {
+					time.AfterFunc(5*time.Second, func() { interrupts <- os.Interrupt })
+					return errors.New("already closed")
+				}
+				if control.Signal != "INT" {
+					t.Errorf("unexpected control: %v", control)
+				}
+				_, err := reader.Read(make([]byte, 1))
+				return err
+			},
+		}
+		session := boxSession{api: adaptMockClient(fixture), stdout: writer, stderr: io.Discard}
+		if code, err := session.follow(t.Context(), nil, interrupts); code != 130 || err != nil {
+			t.Fatalf("exit %d, %v", code, err)
+		}
+	})
 }
